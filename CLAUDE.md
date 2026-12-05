@@ -26,7 +26,8 @@ See `README.md` for the commands. The compiler and package toolchain are chosen 
 - One CMake library target per module, with explicit file lists in `FILE_SET CXX_MODULES`. No globbing.
 - `airship.sim` and `airship.game` never import `airship.gfx`, `airship.platform` or `airship.ui`. They must run headless.
 - Naming: `CamelCase` types, `snake_case` functions and variables, `m_` prefix on private members.
-- Formatting is `clang-format` with the repository's `.clang-format`. Run it before committing.
+- Formatting is `clang-format` for C++ and `gersemi` for CMake. Run `tools/format.sh` before committing; CI runs `tools/format.sh --check`.
+- GitHub Actions are pinned to a full commit SHA with the version in a trailing comment. The repository rejects unpinned actions.
 - New simulation or game logic comes with Catch2 tests under `tests/<area>/`.
 
 ## Assets

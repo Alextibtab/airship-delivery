@@ -164,7 +164,6 @@ Applied once with `gh` in M0 and kept as a script in the repo:
 | `preview.yml` | Push to `main` | Replaces a rolling `preview` pre-release with the latest Linux and Windows builds. |
 | `test-build.yml` | Manual, any branch | Publishes a named pre-release from a feature branch, for trying something out or sending a build to a friend. |
 | `release.yml` | Push to `main` | release-please keeps a "release PR" open with the version bump and changelog generated from the Conventional Commit titles. Merging that PR tags `vX.Y.Z`, builds both platforms and attaches them to a GitHub Release. Later it also pushes to itch.io with `butler`. |
-| `ci-image.yml` | Change to the CI Dockerfile | Rebuilds the toolchain container image and pushes it to GitHub's container registry. |
 
 **Jobs in `ci.yml`.**
 
@@ -183,7 +182,7 @@ So every PR has downloadable Linux and Windows builds, every merge refreshes the
 ### CI environment
 
 - The stock `ubuntu-26.04` runner has CMake 4.5.1 and Ninja 1.13.2 but Clang only up to 22, and not libstdc++ 16.
-- **Plan:** CI runs in our own container image, defined by a Dockerfile in the repo, based on Arch so it matches your machine, and referenced by digest so it only changes when we rebuild it on purpose. Docker is installed locally, so a failing CI job can be reproduced on your machine in the same image.
+- **Plan:** CI runs in our own container image, defined by `.github/ci/Dockerfile` and based on Arch so it matches your machine. The Dockerfile pins the base image, a dated snapshot of the Arch package archive, and the vcpkg commit, so rebuilding it gives the same toolchain. The first job of `ci.yml` tags the image with a hash of the Dockerfile, builds and pushes it to GitHub's container registry only if that tag does not exist yet, and passes its digest to the other jobs. The toolchain therefore changes only when the Dockerfile does. Docker is installed locally, so a failing CI job can be reproduced on your machine in the same image.
 - **Fallback:** the stock runner plus Clang 23 from apt.llvm.org with libc++, at the cost of the custom vcpkg triplet described in section 2.
 - **vcpkg caching:** vcpkg's old GitHub Actions cache provider was removed in 2025. We use vcpkg's `files` cache directory saved with `actions/cache`, keyed on `vcpkg.json` and the baseline.
 

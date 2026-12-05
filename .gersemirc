@@ -1,0 +1,7 @@
+# Requires gersemi 0.29 or newer.
+line_length: 100
+indent: 2
+# Lets gersemi learn the argument layout of our own functions, such as airship_add_test.
+definitions: [cmake, tests/CMakeLists.txt]
+# Commands from third-party CMake modules (catch_discover_tests) are unknown to gersemi.
+warn_about_unknown_commands: false
