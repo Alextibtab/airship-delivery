@@ -1,0 +1,342 @@
+# Airship Delivery — Project Plan
+
+Working title. Draft 1, 2026-12-05, with the first decisions recorded the same day: the repository is public, there is no licence file for now, and Windows and Linux are both built from the first milestone.
+
+Items marked **(decide)** are yours to choose; each has a recommendation, and they are collected in [section 9](#9-open-decisions-and-your-to-do-list).
+
+---
+
+## 1. The game
+
+**Pitch.** You fly a small cargo airship around an island archipelago, taking delivery contracts between ports. The skill is in reading the wind and loading the ship sensibly: a heavy hold climbs slowly, a headwind burns fuel, and a fragile crate does not forgive a hard docking.
+
+**Core loop (about 5–10 minutes per cycle).**
+
+1. Dock at a port and pick contracts from the board (destination, payout, deadline, cargo traits).
+2. Load cargo. Weight and volume are limited, and weight changes how the ship handles.
+3. Plan a route on the map using the wind forecast, then fly it.
+4. Dock, or airdrop by parachute where there is no dock, and get paid.
+5. Spend on fuel, repairs and upgrades; new islands and contract types unlock.
+
+**Pillars.**
+
+- *Flight feels good on its own.* Buoyancy, momentum and wind make simply flying around pleasant. This is prototyped first, in greybox, before any content.
+- *A readable world.* A handful of distinct, hand-placed islands you learn by sight, rather than an endless procedural sea.
+- *Small and finishable.* Every milestone ends in something playable.
+
+**Flight model (arcade, not simulation).** Controls are throttle, rudder (yaw) and climb/descend (ballast and elevator combined). Forces are buoyant lift against total weight (hull, cargo, fuel), propeller thrust, high drag, and a wind field made of a prevailing wind plus local gusts and updrafts near islands. It runs at a fixed 60 Hz step, independent of rendering, so it is deterministic and unit-testable.
+
+**Cargo traits** give contracts variety without new systems: *heavy*, *fragile* (impact limit), *perishable* (timer), *airdrop* (no dock at destination).
+
+**Out of scope for 0.1.** Multiplayer, combat, walking around on foot, procedural infinite worlds, story and dialogue systems, modding.
+
+**Version 0.1 ("vertical slice") is done when:** one airship, 4–5 islands with 3 ports, wind, contracts with at least three cargo traits, money, one upgrade track, fuel, a HUD and map, save/load, sound, and a packaged Linux and Windows build.
+
+---
+
+## 2. Technology
+
+Everything in the "verified" column was built and run on your machine today (Arch, RTX 4090, Vulkan 1.4 driver).
+
+| Area | Choice | Notes |
+|---|---|---|
+| Language | C++26, named modules, `import std;` | Verified: Clang 23.1.5 + libstdc++ 16, Clang + libc++, and GCC 16.2 all build a partitioned-module test with `import std`. |
+| Compiler | Clang 23 + libstdc++ 16 on Linux **(decide)** | This is what your existing projects already use (Arch's Clang defaults to libstdc++). See the comparison below. |
+| Build | CMake 4.5 + Ninja + presets | `import std` is no longer experimental in 4.5, so the UUID line in your older projects goes away. |
+| Packages | vcpkg manifest mode, pinned baseline | Same as your existing projects. |
+| Window, input, gamepad | SDL3 **(decide)** | You have used GLFW so far. SDL3 adds gamepad mapping, rumble, audio devices and better Wayland and Steam Deck behaviour, which a flying game wants. |
+| Graphics API | Vulkan 1.4 via the Vulkan-Hpp module (`import vulkan;`, `vk::raii`) | Verified: builds from vcpkg's `vulkan-headers` 1.4.363 and enumerates the GPU. The module is still marked experimental upstream. |
+| GPU memory | Vulkan Memory Allocator | |
+| Shaders | Slang, compiled to SPIR-V at build time | Matches the current Khronos tutorial your `cxx-vulkan-template` follows. `slangc` is not installed system-wide (Arch's `slang` package is an unrelated library), so it comes from vcpkg's `shader-slang`. |
+| Math | GLM | Ships its own module interface. |
+| Tools and debug UI | Dear ImGui 1.92, docking branch, SDL3 + Vulkan backends | Also the first HUD; a proper game UI comes later. |
+| Entities | EnTT | Small entity counts, so this is for structure rather than speed. |
+| Physics | Custom flight model; Jolt for collision from M4 | Jolt is not needed until ships can hit islands and cargo can shift. |
+| Models | glTF 2.0 through fastgltf | Textures start as PNG via stb_image, move to KTX2 later. |
+| Audio | miniaudio | Single-file, has 3D spatialisation. |
+| Tests | Catch2 v3 + CTest | Test files `#include` Catch2 and `import` our modules. |
+| Profiling | Tracy | From M3, when frame time starts to matter. |
+
+**Which standard library.** I probed C++26 support on your machine:
+
+| | Clang 23 + libstdc++ 16 | Clang 23 + libc++ 23 | GCC 16 |
+|---|---|---|---|
+| `import std`, partitions, pack indexing, `#embed`, `flat_map`, `mdspan` | yes | yes | yes |
+| `std::inplace_vector`, `std::function_ref` | yes | no | yes |
+| Contracts (`pre`/`post`) | no | no | yes |
+| Static reflection (`^^T`, `<meta>`) | no | no | yes |
+| Works with vcpkg's default Linux triplet | yes | no, needs a custom triplet | yes |
+| clangd, clang-tidy, clang-format understand the code | yes | yes | not for contracts or reflection |
+
+Recommendation: Clang + libstdc++. It has the wider C++26 library, and vcpkg's dependencies (built with GCC by default) link against it without extra work. The cost is that CI needs libstdc++ 16, which the stock Ubuntu runners do not have, so CI runs inside a pinned container image (section 5). Contracts and reflection stay off the table until Clang has them, because losing clangd and clang-tidy is not worth it.
+
+**Two things that differ from your existing CMake projects, and why.**
+
+1. *No compiler set inside `CMakeLists.txt`.* The compiler and vcpkg toolchain live in `CMakePresets.json`, so CI and Windows can choose differently without editing the build.
+2. *One library target per module, with explicit file lists, instead of one executable with a glob.* This gives real dependency boundaries (the simulation cannot accidentally import the renderer) and makes each module testable alone.
+
+**Rule for third-party headers.** Each C or header-only library is included in exactly one module's global module fragment and re-exported through a thin wrapper. No other file uses `#include` for it. The standard library is only ever `import std;`.
+
+---
+
+## 3. Architecture
+
+```
+airship.core       types, logging, assertions, time, handles
+airship.platform   window, input, gamepad, paths            (wraps SDL3)
+airship.gfx        device, swapchain, frame graph, passes   (wraps Vulkan, VMA)
+airship.assets     glTF, textures, shader blobs, registry
+airship.scene      components, transforms, camera           (wraps EnTT)
+airship.sim        flight model, wind, cargo physics        (no graphics imports)
+airship.game       contracts, economy, ports, progression, save
+airship.audio      (wraps miniaudio)
+airship.ui         ImGui integration, debug panels, HUD
+app/               the executable: main loop and wiring
+tools/             asset cooker and other command-line tools
+tests/             one test executable per module
+```
+
+The important boundary: `sim` and `game` never import `gfx`, `platform` or `ui`. They can run headless, which is what makes real unit tests possible in CI without a GPU.
+
+**Frame structure.** Input, then zero or more fixed 60 Hz simulation steps, then an interpolated render.
+
+**Renderer, in the order it gets built.** Dynamic rendering, forward shading, one sun light, HDR target with tonemapping, MSAA, then cascaded shadows, sky and atmosphere, a stylised ocean, distance fog, instanced props, and clouds last (your `clouds` project is a head start).
+
+**Repository layout.**
+
+```
+CMakeLists.txt  CMakePresets.json  vcpkg.json  vcpkg-configuration.json
+cmake/          Warnings, Sanitizers, CompileShaders, VulkanModule
+src/<module>/   *.cppm interfaces and *.cpp implementations
+app/  shaders/  assets/  tests/  tools/  docs/
+.github/        workflows, PR template, issue templates
+.claude/        project skills and settings
+CLAUDE.md       conventions for me to follow in every session
+```
+
+---
+
+## 4. How we work
+
+**Branching.** Trunk-based. `main` is protected and always builds. Work happens on short-lived branches named `feat/…`, `fix/…`, `chore/…`, `docs/…`.
+
+**Pull requests.**
+
+- One idea per PR, aiming for under roughly 400 changed lines so you can actually read it. Larger features are split into a chain of PRs.
+- The PR title follows Conventional Commits (`feat(sim): add wind field`). It becomes the squash commit and feeds the changelog.
+- The PR description uses a template: what changed, why, how it was tested, and a screenshot or clip for anything visual.
+- I open the PR. CodeRabbit reviews it. I answer or fix its comments. **You review and merge; I never merge.**
+- Each PR links to a GitHub issue, and issues are grouped into the milestones in section 6.
+
+**Because you want to follow the code,** every PR description also carries a short "what to look at" note pointing to the two or three places where the real decisions are, and new Vulkan or C++26 techniques get a comment or a `docs/` note the first time they appear.
+
+**Definition of done for a PR.** Builds on Linux and Windows, tests pass, formatting clean, no new validation-layer messages, new simulation or game logic has tests, visual changes have a screenshot.
+
+**Local workflow.** `cmake --workflow --preset dev` configures, builds and tests. A git pre-commit hook runs `clang-format` on staged files so CI never fails on formatting.
+
+**Claude Code setup.**
+
+- Installed today from the official marketplace: `clangd-lsp` (go-to-definition and diagnostics in C++) and `coderabbit` (local CodeRabbit review before a PR). The clangd plugin's file-type list covers `.cpp` and `.hpp` but not `.cppm`, so in M0 I add a small project-level setting to cover module interface files and confirm it works.
+- Looked for and found nothing trustworthy: there are no official skills for CMake, Vulkan or shaders, and the community ones could not be vetted, so I am not installing any. Blender has an official MCP connector if you later want me to drive Blender interactively; the headless scripts in section 7 do not need it.
+- Already built in and used here: `/code-review`, `/security-review`, `/simplify`, `/ship` and `/steward` (the last two are yours to type; they push, open the PR and watch CI and review comments).
+- Written in M0 as project skills under `.claude/skills/`: `run` (build, launch, capture a screenshot so I can see my own changes), `new-module` (scaffold a module plus test target), and `shader` (compile and validate one Slang file).
+- `CLAUDE.md` records the conventions in this plan so they hold across sessions.
+
+---
+
+## 5. CI/CD and review
+
+Facts in this section were checked against the tools' own documentation on 2026-12-05. Anything not confirmed is marked *unverified* and gets proven in M0.
+
+### Repository settings
+
+Applied once with `gh` in M0 and kept as a script in the repo:
+
+- Squash merge only, PR title becomes the commit message, branches deleted on merge.
+- A ruleset on `main`: changes only through PRs, required status checks must pass, linear history, no force pushes or deletion. Zero required approvals, since you are the only human; you still do the merging.
+- Dependabot keeps GitHub Actions versions current. Actions are pinned by commit SHA.
+
+### Workflows
+
+| Workflow | Runs on | What it does |
+|---|---|---|
+| `ci.yml` | Every PR, every push to `main` | The jobs listed below. All blocking jobs are required checks. |
+| `preview.yml` | Push to `main` | Replaces a rolling `preview` pre-release with the latest Linux and Windows builds. |
+| `test-build.yml` | Manual, any branch | Publishes a named pre-release from a feature branch, for trying something out or sending a build to a friend. |
+| `release.yml` | Push to `main` | release-please keeps a "release PR" open with the version bump and changelog generated from the Conventional Commit titles. Merging that PR tags `vX.Y.Z`, builds both platforms and attaches them to a GitHub Release. Later it also pushes to itch.io with `butler`. |
+| `ci-image.yml` | Change to the CI Dockerfile | Rebuilds the toolchain container image and pushes it to GitHub's container registry. |
+
+**Jobs in `ci.yml`.**
+
+| Job | Blocking | Detail |
+|---|---|---|
+| `format` | yes | `clang-format` 23 in check mode; `gersemi --check` for CMake files. |
+| `pr-title` | yes | Conventional Commits check on the PR title. |
+| `linux-debug` | yes | Build with AddressSanitizer and UBSan, warnings as errors, run all tests. |
+| `linux-release` | yes | Optimised build, tests, uploads a playable archive as a PR artifact. |
+| `windows-release` | yes, once proven | MSVC + Ninja, tests, uploads a playable zip. |
+| `render-smoke` | yes, from M0 PR 8 | Runs the game headless for a fixed number of frames on Mesa's software Vulkan driver with validation layers on. Any validation message fails the job. A screenshot is uploaded so a PR's visual result can be seen without building it. |
+| `clang-tidy` | advisory at first | Runs after the build, because clang-tidy needs the compiled module interfaces. Becomes blocking when it is quiet enough to trust. |
+
+So every PR has downloadable Linux and Windows builds, every merge refreshes the preview build, and a real release is one merge of the release PR.
+
+### CI environment
+
+- The stock `ubuntu-26.04` runner has CMake 4.5.1 and Ninja 1.13.2 but Clang only up to 22, and not libstdc++ 16.
+- **Plan:** CI runs in our own container image, defined by a Dockerfile in the repo, based on Arch so it matches your machine, and referenced by digest so it only changes when we rebuild it on purpose. Docker is installed locally, so a failing CI job can be reproduced on your machine in the same image.
+- **Fallback:** the stock runner plus Clang 23 from apt.llvm.org with libc++, at the cost of the custom vcpkg triplet described in section 2.
+- **vcpkg caching:** vcpkg's old GitHub Actions cache provider was removed in 2025. We use vcpkg's `files` cache directory saved with `actions/cache`, keyed on `vcpkg.json` and the baseline.
+
+### Windows
+
+This is the least certain part of the plan.
+
+- CMake supports `import std` on Windows only with MSVC and a Ninja generator, so that is the route. The `windows-2025-vs2026` runner has Visual Studio 2026 and CMake 4.5.
+- *Unverified:* there is a CMake issue report about MSVC failing `import std` at C++26, whose current status could not be read. MSVC may also lack some C++26 features Clang has, which would limit us to the common subset.
+- It is tested in M0 PR 5, before any real code depends on it. If it does not work, the fallbacks are Clang under MSYS2 or shipping Linux-only until it does.
+
+### CodeRabbit
+
+**Cost depends on repository visibility.** The repository is public, so the left column applies.
+
+| | Public repo | Private repo |
+|---|---|---|
+| CodeRabbit | Free, full line-by-line reviews | Free plan gives PR summaries only. Full reviews need a paid plan, from $24 per month billed annually or $30 monthly. A 14-day trial comes first. |
+| GitHub Actions | Free | A monthly allowance of free minutes; check the current figure. |
+
+**Setup.** One step is yours: sign in at coderabbit.ai with GitHub and install the app on this repository only. Everything else is a `.coderabbit.yaml` file I add in M0 PR 4:
+
+- Review profile `chill` to start; `assertive` is available if you want more comments.
+- Drafts are not reviewed, so I can open a draft PR, let CI run, and mark it ready when it is worth your time.
+- Build output, `vcpkg_installed`, compiled shaders and binary assets are excluded.
+- Path instructions tell it our rules: modules and `import std` only, RAII ownership of Vulkan handles, shader bindings matching the C++ side, target-based CMake.
+- Its bundled linters for shell scripts, workflow files, YAML, Markdown and leaked secrets are on, plus cppcheck. Its clang-tidy integration is *unverified* with modules, so it starts off and our own CI job covers that.
+- It reads `CLAUDE.md` by default, so the conventions are written once.
+
+**Useful comments on a PR:** `@coderabbitai review`, `full review`, `pause`, `resume`, `resolve`, `summary`. You can also just ask it questions in a review thread.
+
+**The review loop for each PR.**
+
+1. I open a draft PR; CI runs.
+2. When CI is green I mark it ready; CodeRabbit reviews.
+3. I fix or answer each CodeRabbit comment and say which I disagreed with and why.
+4. You read the description's "what to look at" notes, the diff, and the CodeRabbit thread, then merge or ask for changes.
+
+**Review before the PR.** CodeRabbit also has a command-line tool and a Claude Code plugin, so I can run a CodeRabbit pass locally before pushing. The plugin is installed; it needs the CLI installed and logged in with your account (section 9).
+
+### Asset storage
+
+- Generated and CC0 low-poly models are a few kilobytes to a few hundred kilobytes each, so they go in plain git to begin with.
+- Git LFS (10 GiB storage and 10 GiB monthly bandwidth free) is added when audio and textures make the repo heavy.
+- Paid or otherwise non-redistributable assets never go into a public repository. If we buy any, they live in a separate private repository that CI fetches with a token.
+
+---
+
+## 6. Milestones
+
+Each milestone is a GitHub milestone made of small PRs. Estimates are deliberately omitted; the order is what matters.
+
+**M0 — Foundations.** The process works end to end before any game code exists.
+
+1. Repository, licence, `.gitignore`, `.clang-format`, `.clang-tidy`, `CLAUDE.md`, this plan.
+2. CMake presets, vcpkg manifest, `airship.core` with one test.
+3. CI: format, build, test on Linux.
+4. CodeRabbit configuration, PR and issue templates, branch ruleset.
+5. Windows build in CI.
+6. `airship.platform`: an SDL3 window and event loop.
+7. `airship.gfx`: Vulkan device, swapchain, clear colour, validation layers.
+8. ImGui on screen; headless smoke test under a software renderer in CI.
+9. Release workflow, proven with a `v0.0.1` tag.
+
+**M1 — Renderer basics.** Shader pipeline, triangle, depth, camera, textured mesh, glTF loading, sun light.
+
+**M2 — Flight prototype.** Greybox airship and one greybox island. Flight model, wind, chase camera, gamepad, an ImGui panel for tuning. *Gate: is flying fun? If not, we stay here.*
+
+**M3 — The world.** Several islands, ocean, sky, fog, shadows, instanced props, world-space wind visualisation.
+
+**M4 — The delivery loop.** Ports and docking, contracts, cargo and weight, money, fuel, HUD and map, save/load, collision via Jolt.
+
+**M5 — Feel and content.** Audio, upgrades, weather, more islands and contracts, first real art in place of greybox.
+
+**M6 — Release 0.1.** Settings menu, key rebinding, packaging, store page, public build.
+
+---
+
+## 7. Art and assets
+
+**Art direction (decide).** Recommended: flat-shaded low-poly with one shared colour palette, bright sky and sea. It is the style where free packs, generated placeholders and commissioned work can sit together without clashing, and it keeps the renderer simple.
+
+**Pipeline.** Blender to glTF 2.0 (`.glb`) to `assets/`. Conventions: 1 unit = 1 m, +Y up, −Z forward, transforms applied, pivots at base centre, separate named nodes for moving parts (propellers, rudder), collision hulls suffixed `_COL`. Every third-party file is logged in `assets/CREDITS.md` with source, author and licence on the day it is added.
+
+**Stage 1: generated placeholders (M1–M4).** Blender 5.3 on your machine exports glTF headlessly (verified), so greybox models are produced by Python scripts in `tools/blender/` and are reproducible from the repo: an airship (envelope, gondola, propellers, fins), island meshes from heightmaps, docks, crates, a mooring mast. These are ours, carry no licence questions, and are enough to prove the game.
+
+**Stage 2: free packs (M5).** All checked on 2026-12-05.
+
+| Pack | Licence | Use |
+|---|---|---|
+| [Quaternius Pirate Kit](https://quaternius.com/packs/piratekit.html), [Stylized Nature MegaKit](https://quaternius.com/packs/stylizednaturemegakit.html), [Ultimate Stylized Nature](https://quaternius.com/packs/ultimatestylizednature.html) | CC0 | Island vegetation, rocks, characters. Ship glTF directly. |
+| [Kenney Pirate Kit](https://kenney.nl/assets/pirate-kit), [Watercraft Kit](https://kenney.nl/assets/watercraft-kit), [Fantasy Town Kit](https://kenney.nl/assets/fantasy-town-kit), [Nature Kit](https://kenney.nl/assets/nature-kit) | CC0 | Boats, villages, more nature. |
+| [KayKit Forest Nature](https://kaylousberg.itch.io/kaykit-forest), [KayKit Medieval Hexagon](https://kaylousberg.itch.io/kaykit-medieval-hexagon) | CC0, free tier | Buildings, windmill, water pieces. |
+| [Kenney UI Pack](https://kenney.nl/assets/ui-pack) and [audio packs](https://kenney.nl/assets/category:Audio) | CC0 | HUD and interface sounds. |
+| [Poly Haven](https://polyhaven.com/license) sky HDRIs | CC0 | Sky lighting reference and skyboxes. |
+| [Sonniss GDC bundles](https://sonniss.com/gameaudiogdc/), [Freesound](https://freesound.org/help/faq/) (CC0 or CC-BY only) | Royalty-free / per sound | Wind, engines, gulls, harbour ambience. |
+
+**The airship is the gap.** No free CC0 airship was found; Kenney and Quaternius have none. Options, in order of preference:
+
+1. Keep the generated placeholder until the game is proven, then commission a hero airship (below).
+2. A CC-BY model with credit, for example [Steampunk Balloon Airship](https://sketchfab.com/3d-models/steampunk-balloon-airship-edea200b5b9c442fb417eb663edb933e) (3.7k triangles, untextured, easy to recolour) or [Lowpoly Flying Ship](https://sketchfab.com/3d-models/lowpoly-flying-ship-7ef264221c6d41bf82fcf0c58915ad91) (13.6k).
+3. [Beelim Steampunk & Clockpunk Aircraft Pack](https://beelim-solutions.itch.io/3d-models-steampunk-fliers), about $4, CC BY 4.0, GLB included: nine dirigibles at roughly 1k polygons, good for background air traffic.
+
+**Cheap paid filler.** [RG Poly Low Poly Island Mega Pack](https://rg-poly.itch.io/low-poly-island-mega-pack-rg), $5, CC0, 118 island models.
+
+**Things to watch.**
+
+- Many late-2026 itch.io packs are labelled AI-assisted. Steam's content survey requires disclosing AI-generated content that ships in the game, so I would avoid those packs unless you are happy to disclose.
+- Synty's licence allows custom engines, but prices and file contents could not be confirmed today (their site rate-limited the check). Verify before buying.
+- CGTrader's royalty-free licence requires models to be shipped in a protected format, not as loose `.glb` files.
+- AI mesh generators (Meshy, Rodin) are usable for blockouts only: messy topology, and licence terms vary by tier.
+
+**Stage 3: commissioning (after M4, when the game is proven).**
+
+- *Who.* Kay Lousberg (KayKit) is not taking projects but refers to [Isa Lousberg](https://www.isalousberg.com/), who does custom low-poly game assets in a KayKit-compatible style, which would match the free packs above. Quaternius takes custom requests through Patreon. General venues are ArtStation, Polycount, r/gameDevClassifieds and Fiverr; their current rules could not be checked today.
+- *Budget.* These are rough estimates from one rate guide, not quotes: a hero airship $200–500 on a budget marketplace or $600–2,000 from an experienced freelancer; a 30–50 prop island kit $1,000–8,000; a simple rigged character $150–2,500.
+- *How.* A one-page style sheet with reference screenshots of the packs being matched, the palette texture, an itemised list, and the technical conventions above plus triangle budgets (airship 8–15k, props 100–1,500). Pay for one test asset first. Pay in stages (for example 30/40/30). The contract assigns copyright on final payment, with a portfolio right for the artist and a warranty that the work is original.
+
+---
+
+## 8. Risks
+
+| Risk | Mitigation |
+|---|---|
+| Module tooling is still rough at the edges (clangd, clang-tidy, Windows). | Proven early in M0 PRs 2, 3 and 5. clang-tidy starts as advisory, not blocking. |
+| The Vulkan-Hpp module is experimental and could change. | Vulkan headers are pinned by the vcpkg baseline; all Vulkan use sits behind `airship.gfx`. |
+| Mixing `#include` of a library that pulls in std headers with `import std` in one file. | The one-wrapper-module rule in section 2. Catch2 test files are the known exception; I verified today that a Catch2 test which includes Catch2 and then imports `std` and our module builds and passes. Includes always go before imports. |
+| Renderer work swallows the project. | M2 comes before M3 on purpose: gameplay is proven in greybox first. |
+| Asset licences. | Every third-party asset is recorded in `assets/CREDITS.md` with source and licence when it is added. |
+| Scope. | The 0.1 definition in section 1 is the contract; anything else goes to a "later" milestone. |
+
+---
+
+## 9. Open decisions and your to-do list
+
+**Decisions.** The first three are settled; the rest can wait until the milestone that needs them.
+
+| # | Decision | Recommendation or outcome | Why |
+|---|---|---|---|
+| 1 | Public or private repository | **Decided: public** | CodeRabbit's full reviews and GitHub Actions are free. The catch: paid assets must be kept out of it. |
+| 2 | Code licence, if public | **Decided: no licence file for now** (source visible, all rights reserved) | It is the reversible choice; you can open it up under MIT later but cannot take that back. |
+| 3 | Windows builds from M0, or Linux only at first | **Decided: both from M0** | Keeping a second platform working is far cheaper than adding it later, and it is where most players are. |
+| 4 | Standard library on Linux | Clang + libstdc++ | Section 2. |
+| 5 | SDL3 or GLFW | SDL3 | Gamepad support and audio devices. |
+| 6 | Art direction | Flat-shaded low-poly, shared palette | Section 7. |
+| 7 | Tone of flight | Cozy arcade | A simulation needs much more tuning and UI to be fun. |
+| 8 | Islands hand-placed or procedural | Hand-placed, built from heightmaps | Memorable geography suits a delivery game. |
+| 9 | Where releases go | GitHub Releases now, itch.io at 0.1, Steam later | Each adds process; none is needed before there is a game. |
+| 10 | Is this meant to be sold eventually | Assume yes when choosing assets | It only costs keeping `CREDITS.md` and avoiding non-commercial licences. |
+
+**Only you can do these.**
+
+1. Install the CodeRabbit GitHub app on that repository (coderabbit.ai, sign in with GitHub, "Only select repositories").
+2. Optional, for local CodeRabbit reviews: install its command-line tool and run `coderabbit auth login`. I have not run its installer, since it is a script piped from the internet and needs your account anyway.
+
+**What happens next.** M0 is nine small PRs (section 6), each going through the full loop in section 5, so the process itself is tested before the first line of game code.

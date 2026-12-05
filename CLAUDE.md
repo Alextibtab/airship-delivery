@@ -1,0 +1,34 @@
+# Airship Delivery
+
+A 3D airship cargo-delivery game in C++26 and Vulkan. The full plan, including milestones and the reasons behind the choices below, is in `docs/PLAN.md`. Read the relevant section before starting a milestone.
+
+## Process
+
+- All changes reach `main` through a pull request. Never push to `main` and never merge a PR; the repository owner reviews and merges.
+- Branch names: `feat/…`, `fix/…`, `chore/…`, `docs/…`.
+- One idea per PR, aiming for under about 400 changed lines. Split larger work into several PRs.
+- PR titles follow Conventional Commits, for example `feat(sim): add wind field`. The title becomes the squash commit and feeds the changelog.
+- Open PRs as drafts, wait for CI to pass, then mark them ready so CodeRabbit reviews them.
+- Every PR description says what changed, why, how it was tested, and has a "what to look at" note naming the two or three places where the real decisions are. Visual changes include a screenshot.
+- Answer or fix every CodeRabbit comment, and say which ones were declined and why.
+- The owner wants to follow the code. The first time a Vulkan or C++26 technique appears, explain it in a comment or a note under `docs/`.
+
+## Build
+
+See `README.md` for the commands. The compiler and package toolchain are chosen in `CMakePresets.json`, never in `CMakeLists.txt`.
+
+## Code conventions
+
+- C++26, Clang with libstdc++ on Linux, MSVC on Windows. Do not use contracts or static reflection; Clang does not support them yet.
+- Everything is a named module. The standard library is only ever `import std;`.
+- A third-party header is included in exactly one module's global module fragment and re-exported through a thin wrapper. No other file includes it. Catch2 in test files is the one exception, and there the includes go before any import.
+- Module names are `airship.<area>`, partitions are `airship.<area>:<part>`, and the namespace mirrors the module: `airship::<area>`.
+- One CMake library target per module, with explicit file lists in `FILE_SET CXX_MODULES`. No globbing.
+- `airship.sim` and `airship.game` never import `airship.gfx`, `airship.platform` or `airship.ui`. They must run headless.
+- Naming: `CamelCase` types, `snake_case` functions and variables, `m_` prefix on private members.
+- Formatting is `clang-format` with the repository's `.clang-format`. Run it before committing.
+- New simulation or game logic comes with Catch2 tests under `tests/<area>/`.
+
+## Assets
+
+Every third-party asset is recorded in `assets/CREDITS.md` with its source, author and licence when it is added. The repository is public, so nothing that cannot be redistributed may be committed.

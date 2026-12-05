@@ -1,0 +1,13 @@
+* text=auto eol=lf
+
+*.cppm linguist-language=C++
+*.slang linguist-language=HLSL
+
+*.glb binary
+*.blend binary
+*.png binary
+*.jpg binary
+*.ktx2 binary
+*.ogg binary
+*.wav binary
+*.ttf binary
