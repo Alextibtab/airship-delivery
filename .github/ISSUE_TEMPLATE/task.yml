@@ -1,0 +1,20 @@
+name: Feature or task
+description: Something to build or change.
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What
+      description: What should exist or be different when this is done?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: What does it make possible, or which part of docs/PLAN.md does it belong to?
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      description: How we will know it is finished.

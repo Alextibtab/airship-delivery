@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Refuses a commit when a C++ or CMake file is not formatted.
+# Enable once per clone with: git config core.hooksPath tools/hooks
+set -euo pipefail
+
+if ! "$(git rev-parse --show-toplevel)/tools/format.sh" --check; then
+  echo >&2
+  echo "pre-commit: formatting check failed. Run tools/format.sh, stage the result and commit again." >&2
+  exit 1
+fi

@@ -132,7 +132,7 @@ CLAUDE.md       conventions for me to follow in every session
 
 **Definition of done for a PR.** Builds on Linux and Windows, tests pass, formatting clean, no new validation-layer messages, new simulation or game logic has tests, visual changes have a screenshot.
 
-**Local workflow.** `cmake --workflow --preset dev` configures, builds and tests. A git pre-commit hook runs `clang-format` on staged files so CI never fails on formatting.
+**Local workflow.** `cmake --workflow --preset dev` configures, builds and tests. A git pre-commit hook runs the format check so CI never fails on formatting; enable it once per clone with `git config core.hooksPath tools/hooks`.
 
 **Claude Code setup.**
 
@@ -150,7 +150,7 @@ Facts in this section were checked against the tools' own documentation on 2026-
 
 ### Repository settings
 
-Applied once with `gh` in M0 and kept as a script in the repo:
+Applied by `tools/github-settings.sh`, with the ruleset in `.github/rulesets/main.json`, so the settings are reviewed like code and can be reapplied:
 
 - Squash merge only, PR title becomes the commit message, branches deleted on merge.
 - A ruleset on `main`: changes only through PRs, required status checks must pass, linear history, no force pushes or deletion. Zero required approvals, since you are the only human; you still do the merging.
@@ -170,7 +170,7 @@ Applied once with `gh` in M0 and kept as a script in the repo:
 | Job | Blocking | Detail |
 |---|---|---|
 | `format` | yes | `clang-format` 23 in check mode; `gersemi --check` for CMake files. |
-| `pr-title` | yes | Conventional Commits check on the PR title. |
+| `PR title` | yes | Conventional Commits check on the PR title. It lives in its own small workflow, `pr-title.yml`, so that editing a title does not rebuild the project. |
 | `linux-debug` | yes | Build with AddressSanitizer and UBSan, warnings as errors, run all tests. |
 | `linux-release` | yes | Optimised build, tests, uploads a playable archive as a PR artifact. |
 | `windows-release` | yes, once proven | MSVC + Ninja, tests, uploads a playable zip. |

@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Applies the GitHub repository settings this project relies on.
+#
+# The settings live here so they are reviewed like code and can be reapplied.
+# Running it again is safe. It needs `gh` logged in as someone who administers the
+# repository. Pass OWNER/REPO to target a repository other than the current one.
+set -euo pipefail
+
+cd "$(git rev-parse --show-toplevel)"
+repo="${1:-$(gh repo view --json nameWithOwner --jq .nameWithOwner)}"
+echo "Applying settings to $repo"
+
+echo "- merging: squash only, PR title and description as the commit, delete merged branches"
+gh api --silent -X PATCH "repos/$repo" \
+  -F allow_squash_merge=true \
+  -F allow_merge_commit=false \
+  -F allow_rebase_merge=false \
+  -f squash_merge_commit_title=PR_TITLE \
+  -f squash_merge_commit_message=PR_BODY \
+  -F delete_branch_on_merge=true \
+  -F allow_update_branch=true \
+  -F allow_auto_merge=true \
+  -F has_wiki=false \
+  -F has_projects=false
+
+echo "- security: Dependabot alerts and fixes, private vulnerability reporting, secret scanning"
+gh api --silent -X PUT "repos/$repo/vulnerability-alerts"
+gh api --silent -X PUT "repos/$repo/automated-security-fixes"
+gh api --silent -X PUT "repos/$repo/private-vulnerability-reporting"
+gh api --silent -X PATCH "repos/$repo" --input - <<'JSON'
+{
+  "security_and_analysis": {
+    "secret_scanning": { "status": "enabled" },
+    "secret_scanning_push_protection": { "status": "enabled" }
+  }
+}
+JSON
+
+echo "- code scanning: CodeQL default setup"
+if [[ "$(gh api "repos/$repo/code-scanning/default-setup" --jq .state)" != "configured" ]]; then
+  gh api --silent -X PATCH "repos/$repo/code-scanning/default-setup" -f state=configured
+fi
+
+echo "- Actions: pinned SHAs only, read-only token, approval for outside contributors"
+gh api --silent -X PUT "repos/$repo/actions/permissions" \
+  -F enabled=true -f allowed_actions=all -F sha_pinning_required=true
+gh api --silent -X PUT "repos/$repo/actions/permissions/workflow" \
+  -f default_workflow_permissions=read -F can_approve_pull_request_reviews=false
+gh api --silent -X PUT "repos/$repo/actions/permissions/fork-pr-contributor-approval" \
+  -f approval_policy=all_external_contributors
+
+echo "- ruleset: Protect main"
+ruleset=.github/rulesets/main.json
+name="$(jq -r .name "$ruleset")"
+id="$(gh api "repos/$repo/rulesets" --jq ".[] | select(.name == \"$name\") | .id")"
+if [[ -n "$id" ]]; then
+  gh api --silent -X PUT "repos/$repo/rulesets/$id" --input "$ruleset"
+else
+  gh api --silent -X POST "repos/$repo/rulesets" --input "$ruleset"
+fi
+
+echo "Done."
