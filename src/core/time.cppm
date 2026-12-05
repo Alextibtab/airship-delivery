@@ -31,20 +31,28 @@ public:
   }
 
   // Banks `frame_time` and returns how many simulation steps to run now.
-  // Negative frame times are ignored. If more steps are due than the per-frame
-  // limit, the limit is returned and the backlog is dropped: the game slows down
-  // for a moment instead of trying to catch up.
+  // Zero and negative frame times are ignored. If more steps are due than the
+  // per-frame limit, the limit is returned and the backlog is dropped: the game
+  // slows down for a moment instead of trying to catch up.
   [[nodiscard]] constexpr int advance(Duration frame_time) {
-    if (frame_time > Duration::zero()) {
-      m_banked += frame_time;
+    if (frame_time <= Duration::zero()) {
+      return 0;
     }
-    const auto due = m_banked / m_step;
-    if (due > m_max_steps_per_frame) {
+    // Split the frame time into whole steps and a remainder before combining it
+    // with the banked time. Adding a huge frame time straight onto the banked time
+    // could overflow; this way every intermediate value stays below one step.
+    const auto whole = frame_time / m_step;
+    const Duration rest = frame_time % m_step;
+    // The banked time is always less than one step. If the remainder fills the
+    // room left in it, that completes one more step.
+    const Duration room = m_step - m_banked;
+    const bool carry = rest >= room;
+    if (whole > m_max_steps_per_frame - (carry ? 1 : 0)) {
       m_banked = Duration::zero();
       return m_max_steps_per_frame;
     }
-    m_banked -= due * m_step;
-    return static_cast<int>(due);
+    m_banked = carry ? rest - room : m_banked + rest;
+    return static_cast<int>(whole) + (carry ? 1 : 0);
   }
 
   // Fraction of a step currently banked, in [0, 1).

@@ -59,6 +59,25 @@ TEST_CASE("FixedTimestep runs exactly the cap without dropping time", "[core][ti
   CHECK_THAT(clock.alpha(), WithinAbs(0.5, 1e-12));
 }
 
+TEST_CASE("FixedTimestep survives the longest possible frame time", "[core][time]") {
+  // Adding Duration::max() to the banked time would overflow a signed integer.
+  FixedTimestep clock{10ns, 4};
+
+  CHECK(clock.advance(1ns) == 0);
+  CHECK(clock.advance(Duration::max()) == 4);
+  CHECK_THAT(clock.alpha(), WithinAbs(0.0, 1e-12));
+  CHECK(clock.advance(10ns) == 1);
+}
+
+TEST_CASE("FixedTimestep survives the longest possible step", "[core][time]") {
+  FixedTimestep clock{Duration::max()};
+
+  CHECK(clock.advance(Duration::max() - 1ns) == 0);
+  CHECK(clock.advance(Duration::max() - 1ns) == 1);
+  CHECK(clock.advance(2ns) == 1);
+  CHECK(clock.advance(Duration::zero()) == 0);
+}
+
 TEST_CASE("FixedTimestep ignores negative frame times", "[core][time]") {
   FixedTimestep clock{10ms};
 
@@ -84,4 +103,11 @@ TEST_CASE("FixedTimestep rejects a non-positive step or step limit", "[core][tim
 static_assert([] {
   FixedTimestep clock{10ms};
   return clock.advance(25ms) == 2 && clock.alpha() == 0.5;
+}());
+
+// Undefined behaviour is not allowed in a constant expression, so this would fail
+// to compile if any step of advance() overflowed.
+static_assert([] {
+  FixedTimestep clock{10ns, 4};
+  return clock.advance(1ns) == 0 && clock.advance(Duration::max()) == 4 && clock.alpha() == 0.0;
 }());
