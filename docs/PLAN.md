@@ -191,7 +191,7 @@ So every PR has downloadable Linux and Windows builds, every merge refreshes the
 Proven in M0 PR 5: the `windows-2025-vs2026` runner (Visual Studio 2026, MSVC 19.52, CMake 4.5.0) builds the modules with `import std` and passes the tests.
 
 - CMake supports `import std` on Windows only with MSVC and a Ninja generator, so that is the route.
-- CMake has no C++26 mode for MSVC yet and rejects `CMAKE_CXX_STANDARD 26` there. On MSVC the build asks for C++23, which selects MSVC's newest language mode.
+- CMake has no C++26 flag for MSVC yet and rejects `CMAKE_CXX_STANDARD 26` there. The build defines that mapping itself, to `/std:c++latest`, MSVC's newest language mode. Because "latest" moves with each MSVC release, an update to the runner image can change what compiles.
 - The consequence is that the code must stay within what both Clang and MSVC implement. Nothing tells us that list in advance; the Windows job fails when a PR uses something MSVC lacks, and that PR then has to do without it. If that becomes too limiting, the fallback is Clang under MSYS2.
 
 ### CodeRabbit
