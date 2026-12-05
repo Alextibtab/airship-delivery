@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Refuses a commit when a staged C++ or CMake change is not formatted.
+# Enable once per clone with: git config core.hooksPath tools/hooks
+set -euo pipefail
+
+if ! "$(git rev-parse --show-toplevel)/tools/format.sh" --staged; then
+  echo >&2
+  echo "pre-commit: a staged change is not formatted. Run tools/format.sh, stage the result with git add, and commit again." >&2
+  exit 1
+fi
