@@ -48,7 +48,7 @@ jobs:
           if docker manifest inspect "$name:$tag" > /dev/null 2>&1; then
             echo "Image $name:$tag already exists."
           elif [[ "$CAN_PUBLISH" != "true" ]]; then
-            echo "::error file=.github/ci/Dockerfile::This pull request changes the CI image but cannot publish it, because pull requests from forks and from Dependabot get a read-only token. A maintainer needs to push this branch to the main repository so that CI can build and publish the image."
+            echo "::error file=.github/ci/Dockerfile::This pull request changes the CI image but cannot publish it, because pull requests from forks and from Dependabot get a read-only token. After reviewing the change, a maintainer needs to open a pull request for it from a branch in the main repository. That run publishes the image, and the checks on this pull request can then be re-run."
             exit 1
           else
             docker build \
