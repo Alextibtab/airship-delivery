@@ -132,7 +132,7 @@ CLAUDE.md       conventions for me to follow in every session
 
 **Definition of done for a PR.** Builds on Linux and Windows, tests pass, formatting clean, no new validation-layer messages, new simulation or game logic has tests, visual changes have a screenshot.
 
-**Local workflow.** `cmake --workflow --preset dev` configures, builds and tests. A git pre-commit hook runs the format check so CI never fails on formatting; enable it once per clone with `git config core.hooksPath tools/hooks`.
+**Local workflow.** `cmake --workflow --preset dev` configures, builds and tests. A git pre-commit hook checks the formatting of what is staged, so CI never fails on formatting; enable it once per clone with `git config core.hooksPath tools/hooks`.
 
 **Claude Code setup.**
 
