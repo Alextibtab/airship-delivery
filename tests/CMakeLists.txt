@@ -8,4 +8,8 @@ function(airship_add_test name)
   catch_discover_tests(${name})
 endfunction()
 
-airship_add_test(core_tests SOURCES core/time.test.cpp LIBRARIES airship::core)
+airship_add_test(
+  core_tests
+  SOURCES core/language_mode.test.cpp core/time.test.cpp
+  LIBRARIES airship::core
+)

@@ -38,12 +38,36 @@
       "displayName": "Release",
       "inherits": "linux-clang",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+    },
+    {
+      "name": "windows-msvc",
+      "hidden": true,
+      "inherits": "base",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" },
+      "cacheVariables": {
+        "CMAKE_CXX_COMPILER": "cl",
+        "VCPKG_TARGET_TRIPLET": "x64-windows-static-md"
+      }
+    },
+    {
+      "name": "windows-dev",
+      "displayName": "Windows Debug",
+      "inherits": "windows-msvc",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+    },
+    {
+      "name": "windows-release",
+      "displayName": "Windows Release",
+      "inherits": "windows-msvc",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
     }
   ],
   "buildPresets": [
     { "name": "dev", "configurePreset": "dev" },
     { "name": "asan", "configurePreset": "asan" },
-    { "name": "release", "configurePreset": "release" }
+    { "name": "release", "configurePreset": "release" },
+    { "name": "windows-dev", "configurePreset": "windows-dev" },
+    { "name": "windows-release", "configurePreset": "windows-release" }
   ],
   "testPresets": [
     {
@@ -54,7 +78,9 @@
     },
     { "name": "dev", "configurePreset": "dev", "inherits": "test-base" },
     { "name": "asan", "configurePreset": "asan", "inherits": "test-base" },
-    { "name": "release", "configurePreset": "release", "inherits": "test-base" }
+    { "name": "release", "configurePreset": "release", "inherits": "test-base" },
+    { "name": "windows-dev", "configurePreset": "windows-dev", "inherits": "test-base" },
+    { "name": "windows-release", "configurePreset": "windows-release", "inherits": "test-base" }
   ],
   "workflowPresets": [
     {
@@ -79,6 +105,22 @@
         { "type": "configure", "name": "release" },
         { "type": "build", "name": "release" },
         { "type": "test", "name": "release" }
+      ]
+    },
+    {
+      "name": "windows-dev",
+      "steps": [
+        { "type": "configure", "name": "windows-dev" },
+        { "type": "build", "name": "windows-dev" },
+        { "type": "test", "name": "windows-dev" }
+      ]
+    },
+    {
+      "name": "windows-release",
+      "steps": [
+        { "type": "configure", "name": "windows-release" },
+        { "type": "build", "name": "windows-release" },
+        { "type": "test", "name": "windows-release" }
       ]
     }
   ]

@@ -2,6 +2,14 @@ cmake_minimum_required(VERSION 4.5)
 
 project(airship-delivery VERSION 0.0.0 LANGUAGES CXX)
 
+# CMake has no C++26 flag for MSVC yet and would reject the request below. Until it
+# gains one, map C++26 to MSVC's newest language mode, which enables the C++26
+# features MSVC has implemented so far. The check makes this a no-op once CMake
+# defines the flag itself.
+if(MSVC AND NOT DEFINED CMAKE_CXX26_STANDARD_COMPILE_OPTION)
+  set(CMAKE_CXX26_STANDARD_COMPILE_OPTION "-std:c++latest")
+  set(CMAKE_CXX26_EXTENSION_COMPILE_OPTION "-std:c++latest")
+endif()
 set(CMAKE_CXX_STANDARD 26)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
