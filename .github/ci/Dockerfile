@@ -4,6 +4,10 @@
 # come from a dated snapshot of the Arch Linux package archive, and vcpkg is pinned
 # to one commit. CI tags the image with a hash of this file, so the toolchain only
 # changes when this file does. To update the toolchain, change the pins below.
+#
+# Only branches in the main repository can publish a new image. A pull request
+# from a fork that changes this file fails in CI until a maintainer pushes the
+# branch to the main repository.
 FROM archlinux:base-devel@sha256:25f10772416c8021a1a6bbdc2598c76b71645cc405335b52c02d13bdf37059a3
 
 # Snapshot of the Arch package repositories, as YYYY/MM/DD.

@@ -34,6 +34,12 @@ jobs:
         id: image
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Pull requests from forks and from Dependabot get a read-only token,
+          # so they can use an existing image but cannot publish a new one.
+          CAN_PUBLISH: >-
+            ${{ github.actor != 'dependabot[bot]' &&
+                (github.event_name != 'pull_request' ||
+                 github.event.pull_request.head.repo.full_name == github.repository) }}
         run: |
           name="ghcr.io/${GITHUB_REPOSITORY,,}/ci"
           tag="$(sha256sum .github/ci/Dockerfile | cut -c1-16)"
@@ -41,6 +47,9 @@ jobs:
 
           if docker manifest inspect "$name:$tag" > /dev/null 2>&1; then
             echo "Image $name:$tag already exists."
+          elif [[ "$CAN_PUBLISH" != "true" ]]; then
+            echo "::error file=.github/ci/Dockerfile::This pull request changes the CI image but cannot publish it, because pull requests from forks and from Dependabot get a read-only token. A maintainer needs to push this branch to the main repository so that CI can build and publish the image."
+            exit 1
           else
             docker build \
               --tag "$name:$tag" \
