@@ -2,7 +2,13 @@ cmake_minimum_required(VERSION 4.5)
 
 project(airship-delivery VERSION 0.0.0 LANGUAGES CXX)
 
-set(CMAKE_CXX_STANDARD 26)
+# CMake has no C++26 mode for MSVC yet. Asking for C++23 there selects MSVC's
+# newest language mode, which includes the C++26 features it has implemented.
+if(MSVC)
+  set(CMAKE_CXX_STANDARD 23)
+else()
+  set(CMAKE_CXX_STANDARD 26)
+endif()
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 # Makes `import std;` available to every target.
