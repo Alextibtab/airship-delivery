@@ -173,7 +173,7 @@ Applied once with `gh` in M0 and kept as a script in the repo:
 | `pr-title` | yes | Conventional Commits check on the PR title. |
 | `linux-debug` | yes | Build with AddressSanitizer and UBSan, warnings as errors, run all tests. |
 | `linux-release` | yes | Optimised build, tests, uploads a playable archive as a PR artifact. |
-| `windows-release` | yes, once proven | MSVC + Ninja, tests, uploads a playable zip. |
+| `Windows (release)` | yes | MSVC + Ninja, tests, uploads a playable zip once there is something to play. |
 | `render-smoke` | yes, from M0 PR 8 | Runs the game headless for a fixed number of frames on Mesa's software Vulkan driver with validation layers on. Any validation message fails the job. A screenshot is uploaded so a PR's visual result can be seen without building it. |
 | `clang-tidy` | advisory at first | Runs after the build, because clang-tidy needs the compiled module interfaces. Becomes blocking when it is quiet enough to trust. |
 
@@ -188,11 +188,11 @@ So every PR has downloadable Linux and Windows builds, every merge refreshes the
 
 ### Windows
 
-This is the least certain part of the plan.
+Proven in M0 PR 5: the `windows-2025-vs2026` runner (Visual Studio 2026, MSVC 19.52, CMake 4.5.0) builds the modules with `import std` and passes the tests.
 
-- CMake supports `import std` on Windows only with MSVC and a Ninja generator, so that is the route. The `windows-2025-vs2026` runner has Visual Studio 2026 and CMake 4.5.
-- *Unverified:* there is a CMake issue report about MSVC failing `import std` at C++26, whose current status could not be read. MSVC may also lack some C++26 features Clang has, which would limit us to the common subset.
-- It is tested in M0 PR 5, before any real code depends on it. If it does not work, the fallbacks are Clang under MSYS2 or shipping Linux-only until it does.
+- CMake supports `import std` on Windows only with MSVC and a Ninja generator, so that is the route.
+- CMake has no C++26 mode for MSVC yet and rejects `CMAKE_CXX_STANDARD 26` there. On MSVC the build asks for C++23, which selects MSVC's newest language mode.
+- The consequence is that the code must stay within what both Clang and MSVC implement. Nothing tells us that list in advance; the Windows job fails when a PR uses something MSVC lacks, and that PR then has to do without it. If that becomes too limiting, the fallback is Clang under MSYS2.
 
 ### CodeRabbit
 

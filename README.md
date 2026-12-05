@@ -6,13 +6,15 @@ Written in C++26 with named modules, rendered with Vulkan. Early days: the plan 
 
 ## Building
 
-Linux needs Clang 23, CMake 4.5, Ninja, and [vcpkg](https://vcpkg.io) with `VCPKG_ROOT` pointing at it. Windows presets are not there yet.
+Both platforms need CMake 4.5, Ninja, and [vcpkg](https://vcpkg.io) with `VCPKG_ROOT` pointing at it. Linux builds with Clang 23. Windows builds with MSVC from Visual Studio 2026, from a "x64 Native Tools" command prompt so the compiler is on the `PATH`.
 
 ```sh
 cmake --workflow --preset dev      # configure, build and run the tests (Debug)
 cmake --workflow --preset asan     # the same with AddressSanitizer and UBSan
 cmake --workflow --preset release  # optimised build
 ```
+
+On Windows the presets are `windows-dev` and `windows-release`.
 
 `tools/format.sh` formats the C++ and CMake sources; it needs `clang-format` 23 and [gersemi](https://github.com/BlankSpruce/gersemi).
 

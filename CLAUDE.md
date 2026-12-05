@@ -20,6 +20,7 @@ See `README.md` for the commands. The compiler and package toolchain are chosen 
 ## Code conventions
 
 - C++26, Clang with libstdc++ on Linux, MSVC on Windows. Do not use contracts or static reflection; Clang does not support them yet.
+- Code must build with both compilers. MSVC implements less of C++26 than Clang; if the `Windows (release)` job rejects a feature, do without it and do not add compiler-specific branches.
 - Everything is a named module. The standard library is only ever `import std;`.
 - A third-party header is included in exactly one module's global module fragment and re-exported through a thin wrapper. No other file includes it. Catch2 in test files is the one exception, and there the includes go before any import.
 - Module names are `airship.<area>`, partitions are `airship.<area>:<part>`, and the namespace mirrors the module: `airship::<area>`.
