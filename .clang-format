@@ -1,0 +1,11 @@
+# Requires clang-format 23 or newer.
+BasedOnStyle: LLVM
+Standard: Latest
+ColumnLimit: 100
+IndentWidth: 2
+PointerAlignment: Right
+AllowShortFunctionsOnASingleLine: Inline
+AlwaysBreakTemplateDeclarations: Yes
+InsertNewlineAtEOF: true
+# Includes only appear in global module fragments and tests, where order can matter.
+SortIncludes: Never
