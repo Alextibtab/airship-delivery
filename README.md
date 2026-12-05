@@ -16,6 +16,10 @@ cmake --workflow --preset release  # optimised build
 
 On Windows the presets are `windows-dev` and `windows-release`.
 
-`tools/format.sh` formats the C++ and CMake sources; it needs `clang-format` 23 and [gersemi](https://github.com/BlankSpruce/gersemi).
+`tools/format.sh` formats the C++ and CMake sources; it needs `clang-format` 23 and [gersemi](https://github.com/BlankSpruce/gersemi). To have every commit checked, enable the pre-commit hook once per clone:
+
+```sh
+git config core.hooksPath tools/hooks
+```
 
 Build output goes to `build/<preset>/`. To run a single step, use `cmake --preset dev`, `cmake --build --preset dev` or `ctest --preset dev`.

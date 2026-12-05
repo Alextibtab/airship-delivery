@@ -1,0 +1,80 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# CodeRabbit also reads CLAUDE.md, which holds the project's conventions.
+language: en-GB
+
+reviews:
+  profile: chill
+  high_level_summary: true
+  collapse_walkthrough: true
+  poem: false
+  in_progress_fortune: false
+
+  auto_review:
+    enabled: true
+    # Draft PRs wait for CI; the review starts when the PR is marked ready.
+    drafts: false
+
+  path_filters:
+    - "!build/**"
+    - "!vcpkg_installed/**"
+    - "!assets/**"
+    - "!**/*.spv"
+    - "!**/*.{glb,blend,png,jpg,ktx2,ogg,wav,ttf}"
+
+  path_instructions:
+    - path: "**/*.{cppm,cpp}"
+      instructions: >-
+        C++26 with named modules. The standard library is only ever `import std;`.
+        A third-party header may be included in exactly one module's global module
+        fragment; flag any other #include, except Catch2 in test files, where the
+        includes must come before the imports. Contracts and static reflection are
+        not allowed yet. Check ownership and lifetime: Vulkan objects are held in
+        vk::raii types, and nothing may outlive the device that created it.
+    - path: "src/{sim,game}/**"
+      instructions: >-
+        These modules must run headless. Flag any import of airship.gfx,
+        airship.platform or airship.ui. Simulation code advances in fixed steps and
+        must be deterministic: flag use of wall-clock time or unseeded randomness.
+        New logic needs Catch2 tests under tests/.
+    - path: "shaders/**"
+      instructions: >-
+        Slang shaders compiled to SPIR-V at build time. Check that descriptor set
+        and binding numbers, vertex input locations and push-constant layouts match
+        the C++ side.
+    - path: "**/{CMakeLists.txt,*.cmake}"
+      instructions: >-
+        Target-based CMake only. One library target per module, with explicit file
+        lists in FILE_SET CXX_MODULES and no globbing. The compiler and toolchain
+        are chosen in CMakePresets.json, never in CMakeLists.txt.
+    - path: ".github/**"
+      instructions: >-
+        Actions must be pinned to a full commit SHA with the version in a trailing
+        comment. Workflow permissions are read-only unless a job needs more, and
+        then only on that job. Never interpolate untrusted event fields such as PR
+        titles directly into a run script; pass them through env.
+
+  tools:
+    cppcheck:
+      enabled: true
+    # Off until it is known to cope with named modules; CI will run clang-tidy itself.
+    clang:
+      enabled: false
+    shellcheck:
+      enabled: true
+    actionlint:
+      enabled: true
+    zizmor:
+      enabled: true
+    hadolint:
+      enabled: true
+    yamllint:
+      enabled: true
+    markdownlint:
+      enabled: true
+    gitleaks:
+      enabled: true
+    github-checks:
+      enabled: true
+
+chat:
+  auto_reply: true

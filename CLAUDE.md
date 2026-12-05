@@ -9,6 +9,8 @@ A 3D airship cargo-delivery game in C++26 and Vulkan. The full plan, including m
 - One idea per PR, aiming for under about 400 changed lines. Split larger work into several PRs.
 - PR titles follow Conventional Commits, for example `feat(sim): add wind field`. The title becomes the squash commit and feeds the changelog.
 - Open PRs as drafts, wait for CI to pass, then mark them ready so CodeRabbit reviews them.
+- Each PR closes a GitHub issue (`Closes #N` in the description), and issues belong to the milestones in `docs/PLAN.md`.
+- Repository settings are changed by editing `tools/github-settings.sh` or `.github/rulesets/main.json` in a PR and running the script, not by hand.
 - Every PR description says what changed, why, how it was tested, and has a "what to look at" note naming the two or three places where the real decisions are. Visual changes include a screenshot.
 - Answer or fix every CodeRabbit comment, and say which ones were declined and why.
 - The owner wants to follow the code. The first time a Vulkan or C++26 technique appears, explain it in a comment or a note under `docs/`.
