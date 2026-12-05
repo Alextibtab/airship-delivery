@@ -44,7 +44,7 @@ Everything in the "verified" column was built and run on your machine today (Arc
 | Compiler | Clang 23 + libstdc++ 16 on Linux **(decide)** | This is what your existing projects already use (Arch's Clang defaults to libstdc++). See the comparison below. |
 | Build | CMake 4.5 + Ninja + presets | `import std` is no longer experimental in 4.5, so the UUID line in your older projects goes away. |
 | Packages | vcpkg manifest mode, pinned baseline | Same as your existing projects. |
-| Window, input, gamepad | SDL3 **(decide)** | You have used GLFW so far. SDL3 adds gamepad mapping, rumble, audio devices and better Wayland and Steam Deck behaviour, which a flying game wants. |
+| Window, input, gamepad | SDL3 | Decided. Your earlier projects use GLFW; SDL3 adds gamepad mapping, rumble, audio devices and better Wayland and Steam Deck behaviour, which a flying game wants. |
 | Graphics API | Vulkan 1.4 via the Vulkan-Hpp module (`import vulkan;`, `vk::raii`) | Verified: builds from vcpkg's `vulkan-headers` 1.4.363 and enumerates the GPU. The module is still marked experimental upstream. |
 | GPU memory | Vulkan Memory Allocator | |
 | Shaders | Slang, compiled to SPIR-V at build time | Matches the current Khronos tutorial your `cxx-vulkan-template` follows. `slangc` is not installed system-wide (Arch's `slang` package is an unrelated library), so it comes from vcpkg's `shader-slang`. |
@@ -222,6 +222,8 @@ This is the least certain part of the plan.
 3. I fix or answer each CodeRabbit comment and say which I disagreed with and why.
 4. You read the description's "what to look at" notes, the diff, and the CodeRabbit thread, then merge or ask for changes.
 
+**Before CI exists.** M0 PRs 1 and 2 are opened before PR 3 adds the CI workflow. For those two, local runs stand in for CI: I run the `dev`, `asan` and `release` workflows and the format check, and report the results in the PR description.
+
 **Review before the PR.** CodeRabbit also has a command-line tool and a Claude Code plugin, so I can run a CodeRabbit pass locally before pushing. The plugin is installed; it needs the CLI installed and logged in with your account (section 9).
 
 ### Asset storage
@@ -319,7 +321,7 @@ Each milestone is a GitHub milestone made of small PRs. Estimates are deliberate
 
 ## 9. Open decisions and your to-do list
 
-**Decisions.** The first three are settled; the rest can wait until the milestone that needs them.
+**Decisions.** Those marked decided are settled; the rest can wait until the milestone that needs them.
 
 | # | Decision | Recommendation or outcome | Why |
 |---|---|---|---|
@@ -327,7 +329,7 @@ Each milestone is a GitHub milestone made of small PRs. Estimates are deliberate
 | 2 | Code licence, if public | **Decided: no licence file for now** (source visible, all rights reserved) | It is the reversible choice; you can open it up under MIT later but cannot take that back. |
 | 3 | Windows builds from M0, or Linux only at first | **Decided: both from M0** | Keeping a second platform working is far cheaper than adding it later, and it is where most players are. |
 | 4 | Standard library on Linux | Clang + libstdc++ | Section 2. |
-| 5 | SDL3 or GLFW | SDL3 | Gamepad support and audio devices. |
+| 5 | SDL3 or GLFW | **Decided: SDL3** | Gamepad support and audio devices. |
 | 6 | Art direction | Flat-shaded low-poly, shared palette | Section 7. |
 | 7 | Tone of flight | Cozy arcade | A simulation needs much more tuning and UI to be fun. |
 | 8 | Islands hand-placed or procedural | Hand-placed, built from heightmaps | Memorable geography suits a delivery game. |
@@ -339,4 +341,4 @@ Each milestone is a GitHub milestone made of small PRs. Estimates are deliberate
 1. Install the CodeRabbit GitHub app on that repository (coderabbit.ai, sign in with GitHub, "Only select repositories").
 2. Optional, for local CodeRabbit reviews: install its command-line tool and run `coderabbit auth login`. I have not run its installer, since it is a script piped from the internet and needs your account anyway.
 
-**What happens next.** M0 is nine small PRs (section 6), each going through the full loop in section 5, so the process itself is tested before the first line of game code.
+**What happens next.** M0 is nine small PRs (section 6), each going through the loop in section 5 (the first two with local checks standing in for CI), so the process itself is tested before the first line of game code.
