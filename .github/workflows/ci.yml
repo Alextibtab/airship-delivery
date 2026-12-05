@@ -1,0 +1,118 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# A new push to a pull request cancels the run for the previous push.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  # Makes sure the toolchain image for this commit exists and hands its exact
+  # reference to the other jobs. The image tag is a hash of the Dockerfile, so it
+  # is only rebuilt when the Dockerfile changes, which takes a few minutes.
+  image:
+    name: CI image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      ref: ${{ steps.image.outputs.ref }}
+      tag: ${{ steps.image.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Find or build the image
+        id: image
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Pull requests from forks and from Dependabot get a read-only token,
+          # so they can use an existing image but cannot publish a new one.
+          CAN_PUBLISH: >-
+            ${{ github.actor != 'dependabot[bot]' &&
+                (github.event_name != 'pull_request' ||
+                 github.event.pull_request.head.repo.full_name == github.repository) }}
+        run: |
+          name="ghcr.io/${GITHUB_REPOSITORY,,}/ci"
+          tag="$(sha256sum .github/ci/Dockerfile | cut -c1-16)"
+          echo "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+          if docker manifest inspect "$name:$tag" > /dev/null 2>&1; then
+            echo "Image $name:$tag already exists."
+          elif [[ "$CAN_PUBLISH" != "true" ]]; then
+            echo "::error file=.github/ci/Dockerfile::This pull request changes the CI image but cannot publish it, because pull requests from forks and from Dependabot get a read-only token. After reviewing the change, a maintainer needs to open a pull request for it from a branch in the main repository. That run publishes the image, and the checks on this pull request can then be re-run."
+            exit 1
+          else
+            docker build \
+              --tag "$name:$tag" \
+              --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+              --label "org.opencontainers.image.description=Toolchain image for CI" \
+              .github/ci
+            docker push "$name:$tag"
+          fi
+
+          digest="$(docker buildx imagetools inspect "$name:$tag" --format '{{.Manifest.Digest}}')"
+          echo "ref=$name@$digest" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  format:
+    name: Format
+    needs: image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ${{ needs.image.outputs.ref }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The job runs as root inside the container but the checkout belongs to the
+      # runner's user, so git refuses to read it until the directory is marked safe.
+      - name: Trust the checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Check formatting
+        run: tools/format.sh --check
+
+  linux:
+    name: Linux (${{ matrix.preset }})
+    needs: image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [asan, release]
+    container:
+      image: ${{ needs.image.outputs.ref }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Packages vcpkg has already built, so they are not rebuilt on every run.
+      # The path is set by VCPKG_DEFAULT_BINARY_CACHE in the image.
+      - name: Restore vcpkg packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /var/cache/vcpkg-archives
+          key: vcpkg-${{ needs.image.outputs.tag }}-${{ hashFiles('vcpkg.json') }}
+          restore-keys: vcpkg-${{ needs.image.outputs.tag }}-
+      - name: Configure, build and test
+        run: cmake --workflow --preset ${{ matrix.preset }}
