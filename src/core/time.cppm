@@ -1,0 +1,68 @@
+export module airship.core:time;
+
+import std;
+
+export namespace airship::core {
+
+using Duration = std::chrono::nanoseconds;
+
+// Turns variable frame times into a whole number of fixed-length simulation steps.
+//
+// The game simulates at a fixed rate so that flight behaves the same at any frame
+// rate and can be tested deterministically. Each frame, pass the elapsed time to
+// advance() and run that many simulation steps. Whatever time is left over stays
+// banked for the next frame; alpha() reports it as a fraction of a step so the
+// renderer can blend between the previous and current simulation states.
+//
+// Time is kept in integer nanoseconds, so no rounding error builds up.
+class FixedTimestep {
+public:
+  // `max_steps_per_frame` bounds the work done after a long stall (a breakpoint, a
+  // window drag). Without it a slow frame asks for more steps, which makes the
+  // next frame slower still.
+  constexpr explicit FixedTimestep(Duration step, int max_steps_per_frame = 8)
+      : m_step{step}, m_max_steps_per_frame{max_steps_per_frame} {
+    if (step <= Duration::zero()) {
+      throw std::invalid_argument{"FixedTimestep: step must be positive"};
+    }
+    if (max_steps_per_frame < 1) {
+      throw std::invalid_argument{"FixedTimestep: max_steps_per_frame must be at least 1"};
+    }
+  }
+
+  // Banks `frame_time` and returns how many simulation steps to run now.
+  // Negative frame times are ignored. If more steps are due than the per-frame
+  // limit, the limit is returned and the backlog is dropped: the game slows down
+  // for a moment instead of trying to catch up.
+  [[nodiscard]] constexpr int advance(Duration frame_time) {
+    if (frame_time > Duration::zero()) {
+      m_banked += frame_time;
+    }
+    const auto due = m_banked / m_step;
+    if (due > m_max_steps_per_frame) {
+      m_banked = Duration::zero();
+      return m_max_steps_per_frame;
+    }
+    m_banked -= due * m_step;
+    return static_cast<int>(due);
+  }
+
+  // Fraction of a step currently banked, in [0, 1).
+  [[nodiscard]] constexpr double alpha() const {
+    return static_cast<double>(m_banked.count()) / static_cast<double>(m_step.count());
+  }
+
+  [[nodiscard]] constexpr Duration step() const { return m_step; }
+
+  // The step length in seconds, for use as `dt` in simulation code.
+  [[nodiscard]] constexpr double step_seconds() const {
+    return std::chrono::duration<double>{m_step}.count();
+  }
+
+private:
+  Duration m_step;
+  Duration m_banked{};
+  int m_max_steps_per_frame;
+};
+
+} // namespace airship::core
