@@ -116,3 +116,32 @@ jobs:
           restore-keys: vcpkg-${{ needs.image.outputs.tag }}-
       - name: Configure, build and test
         run: cmake --workflow --preset ${{ matrix.preset }}
+
+  # Windows builds with MSVC and Ninja, the only combination CMake supports for
+  # `import std` on Windows. It runs directly on the runner, not in the CI image.
+  windows:
+    name: Windows (release)
+    runs-on: windows-2025-vs2026
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Restore vcpkg packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}\vcpkg-archives
+          key: vcpkg-windows-${{ hashFiles('vcpkg.json') }}
+          restore-keys: vcpkg-windows-
+      # vcvars64.bat puts the MSVC compiler on the PATH; it only lasts for this step.
+      - name: Configure, build and test
+        shell: cmd
+        run: |
+          set "VCPKG_ROOT=%VCPKG_INSTALLATION_ROOT%"
+          set "VCPKG_DEFAULT_BINARY_CACHE=%RUNNER_TEMP%\vcpkg-archives"
+          if not exist "%VCPKG_DEFAULT_BINARY_CACHE%" mkdir "%VCPKG_DEFAULT_BINARY_CACHE%"
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSDIR=%%i"
+          call "%VSDIR%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          cmake --version
+          cmake --workflow --preset windows-release
