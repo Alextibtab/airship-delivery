@@ -70,6 +70,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The job runs as root inside the container but the checkout belongs to the
+      # runner's user, so git refuses to read it until the directory is marked safe.
+      - name: Trust the checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Check formatting
         run: tools/format.sh --check
 
