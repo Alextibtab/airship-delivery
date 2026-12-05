@@ -73,6 +73,8 @@ TEST_CASE("FixedTimestep survives the longest possible step", "[core][time]") {
   FixedTimestep clock{Duration::max()};
 
   CHECK(clock.advance(Duration::max() - 1ns) == 0);
+  // One nanosecond short of a full step: both counts round to the same double.
+  CHECK(clock.alpha() < 1.0);
   CHECK(clock.advance(Duration::max() - 1ns) == 1);
   CHECK(clock.advance(2ns) == 1);
   CHECK(clock.advance(Duration::zero()) == 0);

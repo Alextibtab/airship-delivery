@@ -57,7 +57,12 @@ public:
 
   // Fraction of a step currently banked, in [0, 1).
   [[nodiscard]] constexpr double alpha() const {
-    return static_cast<double>(m_banked.count()) / static_cast<double>(m_step.count());
+    const double fraction =
+        static_cast<double>(m_banked.count()) / static_cast<double>(m_step.count());
+    // Two very large counts can round to the same double, giving exactly 1.0.
+    // Keep the result inside [0, 1).
+    constexpr double below_one = 1.0 - std::numeric_limits<double>::epsilon() / 2;
+    return std::min(fraction, below_one);
   }
 
   [[nodiscard]] constexpr Duration step() const { return m_step; }
