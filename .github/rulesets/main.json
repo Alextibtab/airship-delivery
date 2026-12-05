@@ -26,6 +26,7 @@
           { "context": "Format" },
           { "context": "Linux (asan)" },
           { "context": "Linux (release)" },
+          { "context": "Windows (release)" },
           { "context": "PR title" }
         ]
       }
