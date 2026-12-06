@@ -70,7 +70,17 @@ jobs:
           BRANCH: ${{ github.ref_name }}
         run: |
           ls -l packages
-          gh release delete "test-$NAME" --cleanup-tag --yes 2>/dev/null || true
+          # The old release and its tag are removed separately, each only if it
+          # is there, so that a real failure stops this step and the new release
+          # cannot end up on a tag that still points at an old commit.
+          if gh release view "test-$NAME" >/dev/null 2>&1; then
+            gh release delete "test-$NAME" --yes
+          fi
+          old_tag=$(gh api "repos/$GH_REPO/git/matching-refs/tags/test-$NAME" \
+            --jq ".[] | select(.ref == \"refs/tags/test-$NAME\") | .ref")
+          if [[ -n "$old_tag" ]]; then
+            gh api --silent -X DELETE "repos/$GH_REPO/git/refs/tags/test-$NAME"
+          fi
           gh release create "test-$NAME" \
             "packages/airship-delivery-test-$NAME-linux-x64.tar.gz" \
             "packages/airship-delivery-test-$NAME-windows-x64.zip" \

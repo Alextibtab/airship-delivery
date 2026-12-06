@@ -72,7 +72,16 @@ jobs:
               exit 0
             fi
           fi
-          gh release delete preview --cleanup-tag --yes 2>/dev/null || true
+          # The old release and its tag are removed separately, each only if it
+          # is there, so that a real failure stops this step. Ignoring errors
+          # here could leave the old tag behind, and the new release would then
+          # sit on a tag that still points at the old commit.
+          if gh release view preview >/dev/null 2>&1; then
+            gh release delete preview --yes
+          fi
+          if [[ -n "$published" ]]; then
+            gh api --silent -X DELETE "repos/$GH_REPO/git/refs/tags/preview"
+          fi
           gh release create preview \
             packages/airship-delivery-preview-linux-x64.tar.gz \
             packages/airship-delivery-preview-windows-x64.zip \

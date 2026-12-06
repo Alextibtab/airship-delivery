@@ -106,6 +106,14 @@ jobs:
           VERSION: ${{ needs.release-please.outputs.version }}
         run: |
           ls -l packages
+          # If this job is started again after the release went public (the
+          # publish worked but the job was recorded as failed, say), leave the
+          # release alone: replacing the files of a public release would take
+          # the downloads away while it happened.
+          if [[ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" != "true" ]]; then
+            echo "::notice::$TAG is already published, so nothing was changed."
+            exit 0
+          fi
           gh release upload "$TAG" --clobber \
             "packages/airship-delivery-$VERSION-linux-x64.tar.gz" \
             "packages/airship-delivery-$VERSION-windows-x64.zip"
