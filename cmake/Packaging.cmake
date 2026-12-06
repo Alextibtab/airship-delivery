@@ -28,6 +28,7 @@ function(airship_install_vcpkg_licence package)
 endfunction()
 airship_install_vcpkg_licence(sdl3)
 airship_install_vcpkg_licence(vulkan-headers)
+airship_install_vcpkg_licence(vulkan-memory-allocator)
 # Dear ImGui does not come from vcpkg (see ImGui.cmake), so its licence is taken
 # from its own source folder.
 install(FILES "${imgui_SOURCE_DIR}/LICENSE.txt" DESTINATION licenses RENAME imgui.txt)
