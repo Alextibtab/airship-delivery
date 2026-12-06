@@ -14,12 +14,21 @@ on:
           that are not releases: "preview" gives airship-delivery-preview-linux-x64.
         type: string
         default: ""
+      ref:
+        description: >-
+          The commit to build, when it is not the one that started the run. The
+          release workflow passes the commit that was tagged. Empty means the
+          commit that started the run.
+        type: string
+        default: ""
 
 # A new push to a pull request cancels the run for the previous push. When this
 # workflow is called by another, github.workflow is the caller's name, so each
-# caller gets a group of its own.
+# caller gets a group of its own. The label is part of the name so that two test
+# builds of one branch with different names do not share a group: a group holds
+# one running and one waiting run, and a third would push the second out.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ inputs.package_label }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -41,6 +50,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
       - name: Find or build the image
         id: image
@@ -90,6 +100,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
       # The job runs as root inside the container but the checkout belongs to the
       # runner's user, so git refuses to read it until the directory is marked safe.
@@ -117,6 +128,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
       # Packages vcpkg has already built, so they are not rebuilt on every run.
       # The path is set by VCPKG_DEFAULT_BINARY_CACHE in the image.
@@ -174,6 +186,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
       - name: Restore vcpkg packages
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

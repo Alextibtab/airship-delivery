@@ -23,6 +23,8 @@ jobs:
     permissions: {}
     outputs:
       created: ${{ steps.release.outputs.release_created }}
+      # The commit the release was tagged at.
+      sha: ${{ steps.release.outputs.sha }}
       tag: ${{ steps.release.outputs.tag_name }}
       version: ${{ steps.release.outputs.version }}
     steps:
@@ -49,7 +51,11 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
-  # Only when the commit that started this run was a merged release pull request.
+  # Only when release-please tagged a release in this run. The tagged commit is
+  # built, not the one that started the run. They are normally the same, but if
+  # two merges arrive while an earlier run is still going, the run for the
+  # release pull request is dropped from the queue and the run for the later
+  # commit is the one that tags the release.
   build:
     name: Build
     needs: release-please
@@ -58,6 +64,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+    with:
+      ref: ${{ needs.release-please.outputs.sha }}
 
   # release-please made the release as a draft. The packages are attached and
   # only then is it published, so a release never appears without its downloads,

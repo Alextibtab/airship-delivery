@@ -14,9 +14,9 @@ Each holds two files: `airship-delivery-<label>-linux-x64.tar.gz` and `airship-d
 
 1. Merge pull requests as usual. After each merge, the `Release` workflow updates one standing pull request titled `chore(main): release X.Y.Z`. It contains the new version number (in `version.txt`) and the new section of `CHANGELOG.md`, both worked out from the titles of the pull requests merged since the last release. This is done by a tool called [release-please](https://github.com/googleapis/release-please).
 2. When you want to release, read that pull request and merge it. That is the whole decision.
-3. The `Release` workflow then tags the merge commit `vX.Y.Z`, creates a draft release with the changelog as its notes, builds and tests both platforms, attaches the packages and publishes the release. If the build fails the draft stays a draft; fix `main` and re-run the workflow.
+3. The `Release` workflow then tags the merge commit `vX.Y.Z`, creates a draft release with the changelog as its notes, builds and tests both platforms, attaches the packages and publishes the release. If the build fails the draft stays a draft: see "When a release build fails" below.
 
-**How the version number is chosen.** From the pull request titles since the last release. While the version is below 1.0.0, `fix:` and `feat:` both raise the last number (0.0.1 to 0.0.2) and a breaking change (`feat!:`) raises the middle one. Titles of other types (`docs:`, `ci:`, `chore:`) do not cause a release on their own. To choose a number yourself, such as 0.1.0 for the first public release, put this on a line of its own in the description of any pull request before merging it:
+**How the version number is chosen.** From the pull request titles since the last release. The first release is 0.0.1, which is set as `initial-version` in `release-please-config.json`; without it release-please would start at 1.0.0. While the version is below 1.0.0, `fix:` and `feat:` both raise the last number (0.0.1 to 0.0.2) and a breaking change (`feat!:`) raises the middle one. Titles of other types (`docs:`, `ci:`, `chore:`) do not cause a release on their own. To choose a number yourself, such as 0.1.0 for the first public release, put this on a line of its own in the description of any pull request before merging it:
 
 ```text
 Release-As: 0.1.0
@@ -24,9 +24,14 @@ Release-As: 0.1.0
 
 **Release tags are permanent.** A ruleset stops tags beginning with `v` from being moved or deleted, so a published version always means the same commit. A bad release is followed by a new one, not replaced.
 
+**When a release build fails.** The tag `vX.Y.Z` already exists by then, and the release is still a draft that players cannot see. What to do depends on why it failed:
+
+- *Something outside the code* (a download timed out, a runner died): open the failed run and choose "Re-run failed jobs". Not "Re-run all jobs": that would run release-please again, which has already done its part and would report nothing to release, so the build would be skipped.
+- *The code is broken*: a re-run builds the same commit again, so it cannot help, and the tag cannot be moved. Delete the draft release (the tag stays, and nothing points at it), merge a `fix:` pull request, then merge the release pull request that follows. The broken version number is simply skipped.
+
 ## Preview builds
 
-Nothing to do: the `Preview` workflow runs on every merge. It is also what builds and tests `main`, so a red `Preview` run means `main` is broken. The download links do not change:
+Nothing to do: the `Preview` workflow runs on every merge. It is also what builds and tests `main`, so a red `Preview` run means `main` is broken. The preview only moves forwards: starting an old run again does not put an older build back. The download links do not change:
 
 ```text
 https://github.com/Alextibtab/airship-delivery/releases/download/preview/airship-delivery-preview-linux-x64.tar.gz
