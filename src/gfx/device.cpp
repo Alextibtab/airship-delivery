@@ -121,6 +121,10 @@ std::optional<std::string> reason_unsuitable(const vk::raii::PhysicalDevice &gpu
 
 } // namespace
 
+std::uint32_t Device::api_version() const {
+  return required_api_version;
+}
+
 void rethrow_as_gfx_error(std::string_view action) {
   // A bare `throw` rethrows the exception the caller is handling, which lets the
   // translation be written once here instead of at every call into Vulkan.

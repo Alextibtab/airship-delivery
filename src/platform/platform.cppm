@@ -65,8 +65,16 @@ public:
 
   [[nodiscard]] bool headless() const { return m_headless; }
 
+  // Hands every event to `observer` in SDL's own form, before poll_event
+  // translates it. The argument is an SDL_Event, passed as an untyped pointer
+  // because this module's interface does not expose SDL's types. It is for code
+  // that drives a library with SDL support of its own, such as the debug UI.
+  // Pass an empty function to stop.
+  void set_raw_event_observer(std::function<void(const void *event)> observer);
+
 private:
   bool m_headless = false;
+  std::function<void(const void *event)> m_raw_event_observer;
 };
 
 struct WindowOptions {
@@ -82,6 +90,10 @@ public:
   Window(const Context &context, const WindowOptions &options);
 
   [[nodiscard]] core::Extent size_in_pixels() const;
+
+  // The SDL_Window behind this window, as an untyped pointer. For the same kind
+  // of code as Context::set_raw_event_observer.
+  [[nodiscard]] void *native_handle() const { return m_window.get(); }
 
   // The two functions below connect the window to Vulkan. This module does not
   // know Vulkan's types, so its handles are passed as untyped pointers; the

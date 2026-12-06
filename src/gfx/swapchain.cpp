@@ -141,6 +141,7 @@ void Swapchain::recreate(core::Extent size) {
     }
     m_images = std::move(images);
     m_extent = extent;
+    m_format = format.format;
   } catch (...) {
     rethrow_as_gfx_error("creating the swapchain");
   }

@@ -30,6 +30,7 @@ include(Warnings)
 
 find_package(SDL3 CONFIG REQUIRED)
 include(VulkanModule)
+include(ImGui)
 
 # Defines BUILD_TESTING and enables add_test() for the directories below.
 include(CTest)
@@ -37,6 +38,7 @@ include(CTest)
 add_subdirectory(src/core)
 add_subdirectory(src/platform)
 add_subdirectory(src/gfx)
+add_subdirectory(src/ui)
 add_subdirectory(app)
 
 include(Packaging)

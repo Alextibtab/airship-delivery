@@ -1,6 +1,6 @@
 add_executable(airship_app main.cpp)
 set_target_properties(airship_app PROPERTIES OUTPUT_NAME airship-delivery)
-target_link_libraries(airship_app PRIVATE airship::core airship::gfx airship::platform)
+target_link_libraries(airship_app PRIVATE airship::core airship::gfx airship::platform airship::ui)
 
 airship_target_warnings(airship_app)
 

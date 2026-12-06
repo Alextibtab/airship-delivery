@@ -21,6 +21,18 @@ struct Colour {
   [[nodiscard]] static Colour from_srgb(std::uint8_t red, std::uint8_t green, std::uint8_t blue);
 };
 
+// Something that adds its own drawing on top of a frame, such as the debug UI.
+// It is called while the frame is being recorded and is given the command buffer
+// to record into. Rendering to the window's image has already begun.
+//
+// It is also told the pixel format of that image, every time, because the format
+// is not fixed: there is none until the window first has an area, and a rebuilt
+// swapchain may come back with a different one. A pipeline is built for one
+// format, so the overlay must check this before it draws.
+//
+// If it throws, the frame is abandoned and the exception leaves draw_frame.
+using DrawOverlay = std::function<void(vk::CommandBuffer commands, vk::Format target_format)>;
+
 // Draws frames to the window. For now a frame is a single colour.
 class Renderer {
 public:
@@ -39,10 +51,10 @@ public:
   // Draws and presents one frame, waiting for the display's refresh. Returns
   // false if nothing could be drawn: the window has no area or is hidden, or the
   // swapchain has to be rebuilt first. The caller should then wait a little itself.
-  bool draw_frame(Colour clear);
+  bool draw_frame(Colour clear, const DrawOverlay &overlay = {});
 
 private:
-  void record(const Swapchain::Image &target, Colour clear);
+  void record(const Swapchain::Image &target, Colour clear, const DrawOverlay &overlay);
 
   const Device *m_device;
   Swapchain m_swapchain;
