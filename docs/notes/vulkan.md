@@ -60,7 +60,7 @@ A few settings can be left out of the pipeline and supplied while drawing: **dyn
 
 Because we use dynamic rendering, the pipeline is told the format of the image it will draw to, and it only works with images of that format. The swapchain's format can change when it is rebuilt, so `Renderer` checks each frame and builds the pipeline again if it has. The debug overlay does the same with ImGui's pipeline.
 
-`gfx::Pipeline` is deliberately minimal for now: no vertex buffers, no depth test, no blending, nothing passed to the shaders. Each of those arrives with the feature that needs it.
+`gfx::Pipeline` is deliberately minimal for now: one vertex layout, no depth test, no blending, and nothing passed to the shaders but the vertices. Each of those arrives with the feature that needs it.
 
 ## Meshes (`src/gfx/mesh.cpp`)
 
@@ -79,7 +79,7 @@ Three places have to agree on what a vertex looks like, and nothing checks that 
 2. `vertex_attributes()` in `mesh.cpp`, which tells the pipeline where each field is and gives it a numbered *location*.
 3. `VertexInput` in `shaders/mesh.slang`, which declares an input at each location.
 
-There is no camera yet, so positions are used as they are, from -1 to 1 across the window whatever its shape. That is why the square is as wide as the window is.
+There is no camera yet, so positions are used as they are, from -1 to 1 across the window whatever its shape. The square's corners are at -0.5 and 0.5, so it covers the middle half of the window's width and the middle half of its height, and is only truly square when the window is.
 
 ## GPU memory (`src/gfx/memory.cpp`)
 
