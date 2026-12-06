@@ -29,14 +29,19 @@ struct Image {
 };
 
 // The largest width or height accepted. Far beyond anything the game uses; it
-// stops a damaged or hostile file from asking for gigabytes of memory.
-inline constexpr int max_image_dimension = 16384;
+// stops a damaged or hostile file from asking for gigabytes of memory. A
+// picture of this size is 256 MiB of pixels, and decoding it needs two to four
+// times that for a moment: the data as unpacked from the file, the pixels the
+// decoder makes of it, and the copy returned.
+inline constexpr int max_image_dimension = 8192;
 
 // Decodes the contents of a PNG file. `name` is only used in error messages.
-// Throws Error if the bytes are not a PNG that can be read.
+// Throws Error if the bytes are not a PNG that can be read, or if decoding them
+// would take more memory than a picture of the size they claim can need.
 [[nodiscard]] Image decode_image(std::span<const std::byte> file, std::string_view name = "image");
 
-// Reads and decodes a PNG file. Throws Error if it cannot be opened or read.
+// Reads and decodes a PNG file. Throws Error if it cannot be opened or read. A
+// file of 2 GiB or more is refused without being read.
 [[nodiscard]] Image load_image(const std::filesystem::path &path);
 
 } // namespace airship::assets

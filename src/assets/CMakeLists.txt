@@ -4,7 +4,7 @@ add_library(airship::assets ALIAS airship_assets)
 target_sources(
   airship_assets
   PUBLIC FILE_SET CXX_MODULES FILES assets.cppm image.cppm
-  PRIVATE image.cpp
+  PRIVATE image.cpp stb_image_allocator.h
 )
 target_link_libraries(airship_assets PUBLIC airship::core)
 # stb is a set of single-header libraries with no CMake target, only a folder.
