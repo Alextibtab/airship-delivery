@@ -26,6 +26,8 @@ To run the game after building:
 
 It opens a plain sky-blue window for now. Close it with the window's close button or Escape.
 
+`tools/screenshot.sh shot.png` builds the working tree inside the CI's Docker image, runs the game there on a software GPU without opening a window, and saves a screenshot. It needs Docker.
+
 `tools/format.sh` formats the C++ and CMake sources; it needs `clang-format` 23 and [gersemi](https://github.com/BlankSpruce/gersemi). To have every commit checked, enable the pre-commit hook once per clone:
 
 ```sh
