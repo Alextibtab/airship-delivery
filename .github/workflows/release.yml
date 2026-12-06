@@ -1,0 +1,120 @@
+name: Release
+
+# On every commit to main, release-please updates a pull request that holds the
+# next version number and the changelog, both worked out from the commit titles.
+# Merging that pull request is what makes a release: this workflow then tags it,
+# builds it and publishes the packages. The whole process: docs/RELEASING.md.
+on:
+  push:
+    branches: [main]
+
+# One at a time, in order, and every run keeps its place in the queue ("queue:
+# max"). Without that a group holds only one waiting run and a newer one would
+# cancel it, so the run for a merged release pull request could be dropped.
+concurrency:
+  group: release
+  cancel-in-progress: false
+  queue: max
+
+permissions: {}
+
+jobs:
+  release-please:
+    name: Release pull request
+    runs-on: ubuntu-latest
+    # The personal token below is a secret of this "environment", not of the
+    # repository. The environment may only be used from main
+    # (tools/github-settings.sh sets that), so a workflow on any other branch
+    # that asks for the token is refused. A repository secret would be handed to
+    # any workflow on any branch.
+    environment: release
+    # Nothing here uses the workflow's own token; release-please is given the
+    # personal token.
+    permissions: {}
+    outputs:
+      created: ${{ steps.release.outputs.release_created }}
+      # The commit the release was tagged at.
+      sha: ${{ steps.release.outputs.sha }}
+      tag: ${{ steps.release.outputs.tag_name }}
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      # Pull requests opened with the workflow's own token do not start other
+      # workflows, so CI would never run on the release pull request and it could
+      # not be merged. A personal access token avoids that. Until the secret
+      # exists the job says so and does nothing.
+      - name: Check for the token
+        id: token
+        env:
+          TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+        run: |
+          if [[ -n "$TOKEN" ]]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::The RELEASE_PLEASE_TOKEN secret is not set, so no release pull request was made. See docs/RELEASING.md."
+          fi
+      - name: Update the release pull request, or tag the release
+        id: release
+        if: ${{ steps.token.outputs.present == 'true' }}
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        with:
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  # Only when release-please tagged a release in this run. The tagged commit is
+  # built, not the one that started the run. They are the same unless the run
+  # for a merged release pull request never happened (it was cancelled, say) and
+  # a later commit's run is the one that tags the release.
+  build:
+    name: Build
+    needs: release-please
+    if: ${{ needs.release-please.outputs.created == 'true' }}
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+      packages: write
+    with:
+      ref: ${{ needs.release-please.outputs.sha }}
+
+  # release-please made the release as a draft. The packages are attached and
+  # only then is it published, so a release never appears without its downloads,
+  # and a failed build leaves a draft behind, not a broken release.
+  publish:
+    name: Publish the release
+    needs: [release-please, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download the Linux package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: airship-delivery-${{ needs.release-please.outputs.version }}-linux-x64.tar.gz
+          path: packages
+      - name: Download the Windows package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: airship-delivery-${{ needs.release-please.outputs.version }}-windows-x64.zip
+          path: packages
+          # The package is itself a zip, which this action would otherwise unpack.
+          skip-decompress: true
+      - name: Attach the packages and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.release-please.outputs.tag }}
+          VERSION: ${{ needs.release-please.outputs.version }}
+        run: |
+          ls -l packages
+          # If this job is started again after the release went public (the
+          # publish worked but the job was recorded as failed, say), leave the
+          # release alone: replacing the files of a public release would take
+          # the downloads away while it happened.
+          if [[ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" != "true" ]]; then
+            echo "::notice::$TAG is already published, so nothing was changed."
+            exit 0
+          fi
+          gh release upload "$TAG" --clobber \
+            "packages/airship-delivery-$VERSION-linux-x64.tar.gz" \
+            "packages/airship-delivery-$VERSION-windows-x64.zip"
+          gh release edit "$TAG" --draft=false

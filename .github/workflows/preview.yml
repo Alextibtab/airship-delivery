@@ -1,0 +1,91 @@
+name: Preview
+
+# Every commit on main is built, tested and published as the "preview"
+# pre-release, replacing the one before. How to use it: docs/RELEASING.md.
+on:
+  push:
+    branches: [main]
+
+# One at a time, in order. "queue: max" lets every waiting run keep its place;
+# without it a group holds only one waiting run, and a newer arrival (or an old
+# run started again) would cancel it, which could leave the preview behind main.
+concurrency:
+  group: preview
+  cancel-in-progress: false
+  queue: max
+
+permissions: {}
+
+jobs:
+  # The whole of CI, with the packages named "preview" in place of a version.
+  build:
+    name: Build
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+      packages: write
+    with:
+      package_label: preview
+
+  publish:
+    name: Publish the preview
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download the Linux package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: airship-delivery-preview-linux-x64.tar.gz
+          path: packages
+      - name: Download the Windows package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: airship-delivery-preview-windows-x64.zip
+          path: packages
+          # The package is itself a zip, which this action would otherwise unpack.
+          skip-decompress: true
+      # The release and its tag are deleted and made again at the new commit, so
+      # "preview" always means the latest main.
+      #
+      # A run that is started again builds the commit it was first started for.
+      # If a newer commit has been published since, it is left alone: the
+      # preview only ever moves forwards. Runs of this workflow go one at a
+      # time (the concurrency group above), so nothing else can publish between
+      # the check and the replacement.
+      - name: Replace the preview release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          ls -l packages
+          # matching-refs finds every tag that starts with "preview" and gives
+          # an empty list, not an error, when there is none.
+          published=$(gh api "repos/$GH_REPO/git/matching-refs/tags/preview" \
+            --jq '.[] | select(.ref == "refs/tags/preview") | .object.sha')
+          if [[ -n "$published" ]]; then
+            # "behind" means this commit is an ancestor of the published one.
+            status=$(gh api "repos/$GH_REPO/compare/$published...$GITHUB_SHA" --jq .status)
+            if [[ "$status" == "behind" ]]; then
+              echo "::notice::The preview is already at the newer commit $published, so it was not replaced."
+              exit 0
+            fi
+          fi
+          # The old release and its tag are removed separately, each only if it
+          # is there, so that a real failure stops this step. Ignoring errors
+          # here could leave the old tag behind, and the new release would then
+          # sit on a tag that still points at the old commit.
+          if gh release view preview >/dev/null 2>&1; then
+            gh release delete preview --yes
+          fi
+          if [[ -n "$published" ]]; then
+            gh api --silent -X DELETE "repos/$GH_REPO/git/refs/tags/preview"
+          fi
+          gh release create preview \
+            packages/airship-delivery-preview-linux-x64.tar.gz \
+            packages/airship-delivery-preview-windows-x64.zip \
+            --prerelease \
+            --target "$GITHUB_SHA" \
+            --title "Preview build" \
+            --notes "The latest build of the main branch, replaced on every merge. Built from commit $GITHUB_SHA. It may be broken; the numbered releases are the ones to play."
