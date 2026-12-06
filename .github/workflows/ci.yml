@@ -134,6 +134,23 @@ jobs:
           path: render-smoke-${{ matrix.preset }}.png
           if-no-files-found: warn
           retention-days: 14
+      # The archive a player would download: made from the release build, then
+      # extracted into an empty folder and started from there.
+      - name: Package the game
+        if: ${{ matrix.preset == 'release' }}
+        run: |
+          cpack --preset release
+          tools/check-package.sh build/release/packages/airship-delivery-*-linux-x64.tar.gz
+      # `archive: false` uploads the file as it is. Otherwise it would be wrapped
+      # in a second zip.
+      - name: Upload the package
+        if: ${{ matrix.preset == 'release' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: build/release/packages/airship-delivery-*-linux-x64.tar.gz
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
 
   # Windows builds with MSVC and Ninja, the only combination CMake supports for
   # `import std` on Windows. It runs directly on the runner, not in the CI image.
@@ -163,3 +180,17 @@ jobs:
           call "%VSDIR%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
           cmake --version
           cmake --workflow --preset windows-release
+      # Git's bash, which the runner provides, so the same script checks both
+      # systems' packages.
+      - name: Package the game
+        shell: bash
+        run: |
+          cpack --preset windows-release
+          tools/check-package.sh build/windows-release/packages/airship-delivery-*-windows-x64.zip
+      - name: Upload the package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: build/windows-release/packages/airship-delivery-*-windows-x64.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
