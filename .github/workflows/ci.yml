@@ -1,13 +1,25 @@
 name: CI
 
+# Runs on every pull request. It is also the build step of the workflows that
+# publish builds (preview.yml, release.yml and test-build.yml), which call it as
+# a "reusable workflow" and then publish the packages it uploads. Commits on main
+# are therefore built and tested by preview.yml, not by a second run of this.
 on:
   pull_request:
-  push:
-    branches: [main]
+  workflow_call:
+    inputs:
+      package_label:
+        description: >-
+          Used in place of the version number in the package names, for builds
+          that are not releases: "preview" gives airship-delivery-preview-linux-x64.
+        type: string
+        default: ""
 
-# A new push to a pull request cancels the run for the previous push.
+# A new push to a pull request cancels the run for the previous push. When this
+# workflow is called by another, github.workflow is the caller's name, so each
+# caller gets a group of its own.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -138,9 +150,9 @@ jobs:
       # extracted into an empty folder and started from there.
       - name: Package the game
         if: ${{ matrix.preset == 'release' }}
-        run: |
-          cpack --preset release
-          tools/check-package.sh build/release/packages/airship-delivery-*-linux-x64.tar.gz
+        env:
+          LABEL: ${{ inputs.package_label }}
+        run: tools/package.sh release "$LABEL"
       # `archive: false` uploads the file as it is. Otherwise it would be wrapped
       # in a second zip.
       - name: Upload the package
@@ -184,9 +196,9 @@ jobs:
       # systems' packages.
       - name: Package the game
         shell: bash
-        run: |
-          cpack --preset windows-release
-          tools/check-package.sh build/windows-release/packages/airship-delivery-*-windows-x64.zip
+        env:
+          LABEL: ${{ inputs.package_label }}
+        run: tools/package.sh windows-release "$LABEL"
       - name: Upload the package
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

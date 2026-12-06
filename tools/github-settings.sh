@@ -49,14 +49,18 @@ gh api --silent -X PUT "repos/$repo/actions/permissions/workflow" \
 gh api --silent -X PUT "repos/$repo/actions/permissions/fork-pr-contributor-approval" \
   -f approval_policy=all_external_contributors
 
-echo "- ruleset: Protect main"
-ruleset=.github/rulesets/main.json
-name="$(jq -r .name "$ruleset")"
-id="$(gh api "repos/$repo/rulesets" --jq ".[] | select(.name == \"$name\") | .id")"
-if [[ -n "$id" ]]; then
-  gh api --silent -X PUT "repos/$repo/rulesets/$id" --input "$ruleset"
-else
-  gh api --silent -X POST "repos/$repo/rulesets" --input "$ruleset"
-fi
+# Every file in .github/rulesets is one ruleset, matched to the repository's by
+# its name: main.json protects the main branch, release-tags.json stops release
+# tags (v*) from being moved or deleted once made.
+for ruleset in .github/rulesets/*.json; do
+  name="$(jq -r .name "$ruleset")"
+  echo "- ruleset: $name"
+  id="$(gh api "repos/$repo/rulesets" --jq ".[] | select(.name == \"$name\") | .id")"
+  if [[ -n "$id" ]]; then
+    gh api --silent -X PUT "repos/$repo/rulesets/$id" --input "$ruleset"
+  else
+    gh api --silent -X POST "repos/$repo/rulesets" --input "$ruleset"
+  fi
+done
 
 echo "Done."

@@ -1,0 +1,59 @@
+name: Preview
+
+# Every commit on main is built, tested and published as the "preview"
+# pre-release, replacing the one before. How to use it: docs/RELEASING.md.
+on:
+  push:
+    branches: [main]
+
+# One at a time, in order. A run that is waiting gives way to a newer one.
+concurrency:
+  group: preview
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  # The whole of CI, with the packages named "preview" in place of a version.
+  build:
+    name: Build
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+      packages: write
+    with:
+      package_label: preview
+
+  publish:
+    name: Publish the preview
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download the Linux package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: airship-delivery-preview-linux-x64.tar.gz
+          path: packages
+      - name: Download the Windows package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: airship-delivery-preview-windows-x64.zip
+          path: packages
+      # The release and its tag are deleted and made again at the new commit, so
+      # "preview" always means the latest main.
+      - name: Replace the preview release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          ls -l packages
+          gh release delete preview --cleanup-tag --yes 2>/dev/null || true
+          gh release create preview \
+            packages/airship-delivery-preview-linux-x64.tar.gz \
+            packages/airship-delivery-preview-windows-x64.zip \
+            --prerelease \
+            --target "$GITHUB_SHA" \
+            --title "Preview build" \
+            --notes "The latest build of the main branch, replaced on every merge. Built from commit $GITHUB_SHA. It may be broken; the numbered releases are the ones to play."

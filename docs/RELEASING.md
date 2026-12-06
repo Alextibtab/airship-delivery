@@ -1,0 +1,66 @@
+# Builds and releases
+
+Three kinds of build are published on the repository's Releases page. All of them are made by GitHub Actions; nothing is built or uploaded by hand.
+
+| Kind | When | Where | For |
+|---|---|---|---|
+| Preview | Every merge to `main` | The `preview` pre-release, replaced each time | Trying the latest state of the game |
+| Test build | When you start it, from any branch | A `test-<name>` pre-release | Trying a branch on another machine, or sending it to someone |
+| Release | When you merge the release pull request | `vX.Y.Z` | Players |
+
+Each holds two files: `airship-delivery-<label>-linux-x64.tar.gz` and `airship-delivery-<label>-windows-x64.zip`. Every pull request also has both attached to its CI run, under "Artifacts", for 14 days.
+
+## Making a release
+
+1. Merge pull requests as usual. After each merge, the `Release` workflow updates one standing pull request titled `chore(main): release X.Y.Z`. It contains the new version number (in `version.txt`) and the new section of `CHANGELOG.md`, both worked out from the titles of the pull requests merged since the last release. This is done by a tool called [release-please](https://github.com/googleapis/release-please).
+2. When you want to release, read that pull request and merge it. That is the whole decision.
+3. The `Release` workflow then tags the merge commit `vX.Y.Z`, creates a draft release with the changelog as its notes, builds and tests both platforms, attaches the packages and publishes the release. If the build fails the draft stays a draft; fix `main` and re-run the workflow.
+
+**How the version number is chosen.** From the pull request titles since the last release. While the version is below 1.0.0, `fix:` and `feat:` both raise the last number (0.0.1 to 0.0.2) and a breaking change (`feat!:`) raises the middle one. Titles of other types (`docs:`, `ci:`, `chore:`) do not cause a release on their own. To choose a number yourself, such as 0.1.0 for the first public release, put this on a line of its own in the description of any pull request before merging it:
+
+```text
+Release-As: 0.1.0
+```
+
+**Release tags are permanent.** A ruleset stops tags beginning with `v` from being moved or deleted, so a published version always means the same commit. A bad release is followed by a new one, not replaced.
+
+## Preview builds
+
+Nothing to do: the `Preview` workflow runs on every merge. It is also what builds and tests `main`, so a red `Preview` run means `main` is broken. The download links do not change:
+
+```text
+https://github.com/Alextibtab/airship-delivery/releases/download/preview/airship-delivery-preview-linux-x64.tar.gz
+https://github.com/Alextibtab/airship-delivery/releases/download/preview/airship-delivery-preview-windows-x64.zip
+```
+
+## Test builds
+
+On GitHub: Actions, `Test build`, "Run workflow", pick the branch and type a short name. Or from a terminal:
+
+```sh
+gh workflow run test-build.yml --ref my-branch -f name=wind-tuning
+```
+
+The result is the pre-release `test-wind-tuning`. Running it again with the same name replaces it. Delete it when it is no longer needed:
+
+```sh
+gh release delete test-wind-tuning --cleanup-tag --yes
+```
+
+## One-time set-up: the release token
+
+The `Release` workflow needs a personal access token, stored as the repository secret `RELEASE_PLEASE_TOKEN`. Without it the workflow prints a warning and does nothing else; previews and test builds work regardless.
+
+The reason: GitHub does not start workflows for pull requests that a workflow opens with its own built-in token. The release pull request would then never get its CI checks, and the rules on `main` would refuse to merge it. A pull request opened with your token is treated like one you opened yourself.
+
+1. On GitHub: your avatar, Settings, Developer settings, Personal access tokens, Fine-grained tokens, "Generate new token".
+2. Repository access: "Only select repositories", then this repository.
+3. Repository permissions: **Contents: Read and write** and **Pull requests: Read and write**. Nothing else.
+4. Choose an expiry (a year at most) and note the date; the workflow starts failing when the token expires, and the fix is a new token.
+5. In the repository: Settings, Secrets and variables, Actions, "New repository secret", named `RELEASE_PLEASE_TOKEN`.
+
+## How the workflows fit together
+
+`ci.yml` does all building, testing and packaging. On a pull request it runs by itself. `preview.yml`, `test-build.yml` and `release.yml` each call it and then add one small job that publishes the two packages it produced. So every published build has passed exactly the checks a pull request must pass.
+
+`tools/package.sh <preset> [label]` makes and checks a package locally; see `README.md`.
