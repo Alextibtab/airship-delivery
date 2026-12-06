@@ -169,6 +169,14 @@ int run(const Options &options) {
     // from here it knows where the pointer is now and whether a panel is under
     // it. Asking before this point would get last frame's answer, and a click
     // made just as the pointer arrived on a panel would go to the game as well.
+    //
+    // The answer is one per frame, not one per event. ImGui takes in at most one
+    // change of each button per frame and holds the rest of a burst back for the
+    // next, so if a button is pressed, released and pressed again within a single
+    // frame, the answer can be about the first press while the game handles the
+    // second. Nobody clicks that fast unless a frame has stalled, and the worst
+    // outcome is the debug camera turning until the button is let go, so the
+    // game does not keep its own record of which panel each click landed on.
     if (overlay) {
       overlay->begin_frame();
     }
@@ -268,6 +276,11 @@ int run(const Options &options) {
     }
     ++frames;
   }
+
+  // Give the pointer back if the loop ended while the camera was being turned:
+  // Escape with the button still held, or a press that arrived in the same batch
+  // of events as the request to quit.
+  stop_looking();
 
   std::println("Ran {} frames and {} simulation steps.", frames, steps);
 
