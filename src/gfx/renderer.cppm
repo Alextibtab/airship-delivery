@@ -29,6 +29,8 @@ struct Colour {
 // is not fixed: there is none until the window first has an area, and a rebuilt
 // swapchain may come back with a different one. A pipeline is built for one
 // format, so the overlay must check this before it draws.
+//
+// If it throws, the frame is abandoned and the exception leaves draw_frame.
 using DrawOverlay = std::function<void(vk::CommandBuffer commands, vk::Format target_format)>;
 
 // Draws frames to the window. For now a frame is a single colour.

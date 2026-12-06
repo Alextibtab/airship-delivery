@@ -31,10 +31,19 @@ void convert_theme_to_linear() {
   }
 }
 
-// ImGui's Vulkan code calls this with the result of each Vulkan call it makes.
+// ImGui's Vulkan code calls this with the result of every Vulkan call it makes.
+// That is the only way it reports a failure: its own functions return nothing
+// and carry on. The overlay leaves the address of a vk::Result in ImGui's slot
+// for application data, and a failure is recorded there, for
+// Overlay::throw_if_backend_failed to turn into an exception once ImGui returns.
+// (Throwing from here would unwind through ImGui's own code.)
 void report_vulkan_result(VkResult result) {
-  if (result != VK_SUCCESS) {
-    std::println(std::cerr, "[imgui] a Vulkan call failed with code {}", static_cast<int>(result));
+  // Negative codes are errors. Positive ones, such as "incomplete", are not.
+  if (result >= 0) {
+    return;
+  }
+  if (auto *failure = static_cast<vk::Result *>(ImGui::GetIO().UserData)) {
+    *failure = static_cast<vk::Result>(result);
   }
 }
 
@@ -60,6 +69,8 @@ Overlay::Overlay(platform::Context &context, const platform::Window &window,
   // ImGui would otherwise save panel positions to imgui.ini in whatever folder
   // the game was started from. That waits until the game has a settings folder.
   io.IniFilename = nullptr;
+  // Where report_vulkan_result records a failure.
+  io.UserData = &m_backend_failure;
   ImGui::StyleColorsDark();
   convert_theme_to_linear();
 
@@ -98,7 +109,11 @@ Overlay::Overlay(platform::Context &context, const platform::Window &window,
   // build_pipeline.
   info.UseDynamicRendering = true;
   info.CheckVkResultFn = &report_vulkan_result;
-  if (!ImGui_ImplVulkan_Init(&info)) {
+  const bool initialised = ImGui_ImplVulkan_Init(&info);
+  if (!initialised || m_backend_failure != vk::Result::eSuccess) {
+    if (initialised) {
+      ImGui_ImplVulkan_Shutdown();
+    }
     ImGui_ImplSDL3_Shutdown();
     ImGui::DestroyContext();
     throw Error{"Could not set up the debug UI's Vulkan renderer."};
@@ -161,7 +176,19 @@ void Overlay::build_pipeline(vk::Format target_format) {
   // ImGui copies the format, so pointing at a local variable is fine.
   info.PipelineRenderingCreateInfo.pColorAttachmentFormats = &format;
   ImGui_ImplVulkan_CreateMainPipeline(&info);
+  // If that failed, ImGui now holds no pipeline at all. The format must not be
+  // recorded as built, and nothing may be drawn: this throws before either.
+  throw_if_backend_failed("building its pipeline");
   m_pipeline_format = target_format;
+}
+
+void Overlay::throw_if_backend_failed(std::string_view action) {
+  if (m_backend_failure == vk::Result::eSuccess) {
+    return;
+  }
+  const vk::Result failure = std::exchange(m_backend_failure, vk::Result::eSuccess);
+  throw Error{std::format("The debug UI failed while {}: Vulkan reported {}.", action,
+                          vk::to_string(failure))};
 }
 
 gfx::DrawOverlay Overlay::drawer() {
@@ -173,6 +200,9 @@ gfx::DrawOverlay Overlay::drawer() {
       build_pipeline(target_format);
     }
     ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), static_cast<VkCommandBuffer>(commands));
+    // Thrown while the frame is still being recorded, so a frame that ImGui
+    // could not finish drawing is never sent to the GPU.
+    throw_if_backend_failed("drawing");
   };
 }
 

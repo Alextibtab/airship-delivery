@@ -48,16 +48,22 @@ public:
 
   // Draws what was built between begin_frame and end_frame. Pass it to
   // gfx::Renderer::draw_frame. The overlay must outlive the returned function.
+  // The function throws Error if ImGui's Vulkan code fails, which in practice
+  // means the GPU has run out of memory.
   [[nodiscard]] gfx::DrawOverlay drawer();
 
 private:
   // Builds ImGui's pipeline for images of this format, replacing any earlier one.
   void build_pipeline(vk::Format target_format);
+  // Throws Error if a Vulkan call made by ImGui has failed since the last check.
+  void throw_if_backend_failed(std::string_view action);
 
   platform::Context *m_context;
   const gfx::Device *m_device;
   // The format ImGui's pipeline was last built for. Undefined means not built yet.
   vk::Format m_pipeline_format = vk::Format::eUndefined;
+  // The most recent error from a Vulkan call made inside ImGui, or eSuccess.
+  vk::Result m_backend_failure = vk::Result::eSuccess;
 };
 
 } // namespace airship::ui
