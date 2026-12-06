@@ -26,6 +26,7 @@ jobs:
       packages: write
     with:
       package_label: preview
+      trusted_image: true
 
   publish:
     name: Publish the preview

@@ -31,7 +31,7 @@ Release-As: 0.1.0
 
 ## Preview builds
 
-Nothing to do: the `Preview` workflow runs on every merge. It is also what builds and tests `main`, so a red `Preview` run means `main` is broken. The preview only moves forwards: starting an old run again does not put an older build back. The download links do not change:
+Nothing to do: the `Preview` workflow runs on every merge. It is also what builds and tests `main`, so a red `Preview` run means `main` is broken. The preview only moves forwards: starting an old run again does not put an older build back. If the last job of a `Preview` run ("Publish the preview") fails part way, the preview's download links may stop working: the old build is removed just before the new one is put up, and GitHub offers no way to swap them in one step. Open the run and choose "Re-run failed jobs", or merge the next pull request. The download links do not change:
 
 ```text
 https://github.com/Alextibtab/airship-delivery/releases/download/preview/airship-delivery-preview-linux-x64.tar.gz
@@ -64,12 +64,14 @@ The reason: GitHub does not start workflows for pull requests that a workflow op
 4. Choose an expiry (a year at most) and note the date; the workflow starts failing when the token expires, and the fix is a new token.
 5. In the repository: Settings, Environments, `release`, "Add environment secret", named `RELEASE_PLEASE_TOKEN`. Not under "Secrets and variables": a repository secret can be read by a workflow on any branch.
 
-**Do this after `tools/github-settings.sh` has been run**, and check two things first: Settings, Environments, `release` lists `main` as its only deployment branch, and Settings, Rules shows "Release tags are permanent" as active. The first keeps the token away from other branches; the second must be in force before the first `v` tag is made.
+**Do this after `tools/github-settings.sh` has been run**, and check two things first: Settings, Environments, `release` lists `main` as its only deployment branch, and Settings, Rules shows "Release tags are permanent" as active. The `Release` workflow checks the second itself and stops with an error if it is missing. The first keeps the token away from other branches; the second must be in force before the first `v` tag is made.
 
 **What the token can do, and what to do if it leaks.** It acts as you, in this repository only: it can push branches, open and merge pull requests that pass their checks, create tags, and change the files attached to a release. It cannot push to `main` directly or move a `v` tag. The environment stops a workflow on another branch from reading it, but not someone who administers the repository, who could change the environment's rules. If you ever suspect it has been copied, delete it under your avatar, Settings, Developer settings, Personal access tokens (it stops working at once). Then make a new one as above and put it in the same place: Settings, Environments, `release`, edit `RELEASE_PLEASE_TOKEN`. Until the secret holds the new token the `Release` workflow fails. The same goes for a token that has expired.
 
 ## How the workflows fit together
 
 `ci.yml` does all building, testing and packaging. On a pull request it runs by itself. `preview.yml`, `test-build.yml` and `release.yml` each call it and then add one small job that publishes the two packages it produced. So every published build has passed exactly the checks a pull request must pass.
+
+**Which toolchain builds the packages.** The Linux jobs run inside a container image built from `.github/ci/Dockerfile` and stored in the repository's package registry under a tag made from a hash of that file. Any run on a branch of this repository can publish under that tag, which is what lets a pull request that changes the Dockerfile test itself. `Preview` and `Release` therefore do not trust the tag. They use the image whose *digest* (a hash of the image's contents) an earlier run on `main` recorded, and build the image themselves when there is no record. The record lives in the Actions cache, where a run on `main` can only see what runs on `main` saved. The first `Preview` after a change to the Dockerfile is a few minutes slower for it.
 
 `tools/package.sh <preset> [label]` makes and checks a package locally; see `README.md`.

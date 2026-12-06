@@ -21,6 +21,13 @@ on:
           commit that started the run.
         type: string
         default: ""
+      trusted_image:
+        description: >-
+          Build with a toolchain image that a run on main built, never one found
+          under the shared tag. For the workflows whose packages players
+          download. See the "image" job.
+        type: boolean
+        default: false
 
 # A new push to a pull request cancels the run for the previous push. When this
 # workflow is called by another, github.workflow is the caller's name, so each
@@ -38,6 +45,15 @@ jobs:
   # Makes sure the toolchain image for this commit exists and hands its exact
   # reference to the other jobs. The image tag is a hash of the Dockerfile, so it
   # is only rebuilt when the Dockerfile changes, which takes a few minutes.
+  #
+  # Any run on a branch of this repository may publish under that tag, which is
+  # fine for checking a pull request but not for building what players
+  # download: a branch could put a different image there. So a run that asks for
+  # a trusted image does not look at the tag. It uses the image whose digest an
+  # earlier run on main recorded, and builds the image itself if there is none.
+  # A digest names an image by its contents, so nobody can swap what it refers
+  # to. The record is kept in the Actions cache, which GitHub keeps apart per
+  # branch: a run on main only ever sees entries that runs on main saved.
   image:
     name: CI image
     runs-on: ubuntu-latest
@@ -52,10 +68,18 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
+      - name: Look up the image main built
+        if: ${{ inputs.trusted_image }}
+        id: recorded
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ci-image-digest
+          key: ci-image-digest-${{ hashFiles('.github/ci/Dockerfile') }}
       - name: Find or build the image
         id: image
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TRUSTED: ${{ inputs.trusted_image }}
           # Pull requests from forks and from Dependabot get a read-only token,
           # so they can use an existing image but cannot publish a new one.
           CAN_PUBLISH: >-
@@ -67,23 +91,54 @@ jobs:
           tag="$(sha256sum .github/ci/Dockerfile | cut -c1-16)"
           echo "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
 
-          if docker manifest inspect "$name:$tag" > /dev/null 2>&1; then
-            echo "Image $name:$tag already exists."
-          elif [[ "$CAN_PUBLISH" != "true" ]]; then
-            echo "::error file=.github/ci/Dockerfile::This pull request changes the CI image but cannot publish it, because pull requests from forks and from Dependabot get a read-only token. After reviewing the change, a maintainer needs to open a pull request for it from a branch in the main repository. That run publishes the image, and the checks on this pull request can then be re-run."
-            exit 1
-          else
+          build_and_push() {
             docker build \
               --tag "$name:$tag" \
               --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
               --label "org.opencontainers.image.description=Toolchain image for CI" \
               .github/ci
             docker push "$name:$tag"
+          }
+
+          if [[ "$TRUSTED" == "true" ]]; then
+            digest="$(cat .ci-image-digest 2> /dev/null || true)"
+            if [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] &&
+              docker manifest inspect "$name@$digest" > /dev/null 2>&1; then
+              echo "Using $name@$digest, which an earlier run on main built."
+            else
+              build_and_push
+              # The digest of what was just pushed, taken from this machine's
+              # own record of the push and not by asking the registry what the
+              # tag points at now, which someone else could have changed since.
+              pushed="$(docker image inspect "$name:$tag" --format '{{index .RepoDigests 0}}')"
+              digest="${pushed#*@}"
+              [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] ||
+                { echo "::error::Could not read the digest of the image just pushed."; exit 1; }
+              echo "$digest" > .ci-image-digest
+            fi
+            echo "ref=$name@$digest" >> "$GITHUB_OUTPUT"
+            echo "tag=$tag" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if docker manifest inspect "$name:$tag" > /dev/null 2>&1; then
+            echo "Image $name:$tag already exists."
+          elif [[ "$CAN_PUBLISH" != "true" ]]; then
+            echo "::error file=.github/ci/Dockerfile::This pull request changes the CI image but cannot publish it, because pull requests from forks and from Dependabot get a read-only token. After reviewing the change, a maintainer needs to open a pull request for it from a branch in the main repository. That run publishes the image, and the checks on this pull request can then be re-run."
+            exit 1
+          else
+            build_and_push
           fi
 
           digest="$(docker buildx imagetools inspect "$name:$tag" --format '{{.Manifest.Digest}}')"
           echo "ref=$name@$digest" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Record the image for later runs on main
+        if: ${{ inputs.trusted_image && steps.recorded.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ci-image-digest
+          key: ci-image-digest-${{ hashFiles('.github/ci/Dockerfile') }}
 
   format:
     name: Format

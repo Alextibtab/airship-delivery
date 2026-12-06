@@ -52,6 +52,31 @@ jobs:
           else
             echo "::warning::The RELEASE_PLEASE_TOKEN secret is not set, so no release pull request was made. See docs/RELEASING.md."
           fi
+      # A release tag is promised to be permanent, and that promise is kept by
+      # a ruleset (.github/rulesets/release-tags.json) which has to be switched
+      # on in the repository's settings. If it is not, stop before anything can
+      # be tagged. Reading rulesets needs no permission beyond the token's
+      # basic read access to a public repository.
+      - name: Check that release tags are protected
+        if: ${{ steps.token.outputs.present == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          protected=false
+          ids="$(gh api --paginate "repos/$GITHUB_REPOSITORY/rulesets" \
+            --jq '.[] | select(.target == "tag" and .enforcement == "active") | .id')"
+          for id in $ids; do
+            covers="$(gh api "repos/$GITHUB_REPOSITORY/rulesets/$id" --jq '
+              ((.conditions.ref_name.include // []) | index("refs/tags/v*")) != null
+              and ([.rules[].type] | (index("update") != null and index("deletion") != null))')"
+            if [[ "$covers" == "true" ]]; then
+              protected=true
+            fi
+          done
+          if [[ "$protected" != true ]]; then
+            echo "::error::No active ruleset stops v* tags from being moved or deleted. Run tools/github-settings.sh, then run this workflow again. See docs/RELEASING.md."
+            exit 1
+          fi
       - name: Update the release pull request, or tag the release
         id: release
         if: ${{ steps.token.outputs.present == 'true' }}
@@ -75,6 +100,7 @@ jobs:
       packages: write
     with:
       ref: ${{ needs.release-please.outputs.sha }}
+      trusted_image: true
 
   # release-please made the release as a draft. The packages are attached and
   # only then is it published, so a release never appears without its downloads,
@@ -110,7 +136,10 @@ jobs:
           # publish worked but the job was recorded as failed, say), leave the
           # release alone: replacing the files of a public release would take
           # the downloads away while it happened.
-          if [[ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" != "true" ]]; then
+          # Read on a line of its own, so that a failed request stops the step
+          # and the job can be run again, instead of being taken for "public".
+          draft="$(gh release view "$TAG" --json isDraft --jq .isDraft)"
+          if [[ "$draft" == "false" ]]; then
             echo "::notice::$TAG is already published, so nothing was changed."
             exit 0
           fi
