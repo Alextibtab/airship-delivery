@@ -4,4 +4,5 @@ export module airship.gfx;
 
 export import :device;
 export import :renderer;
+export import :shader;
 export import :swapchain;

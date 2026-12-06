@@ -56,10 +56,11 @@ Vulkan drivers do almost no error checking, for speed: a wrong call can do anyth
 
 They are installed separately from the driver (`vulkan-validation-layers` on Arch, the Vulkan SDK on Windows), so players will not have them. `Validation::IfAvailable` uses them when present. Tests ask for `Validation::Required`, and a correct program produces no messages at all.
 
-## The two features we switch on
+## The features we switch on
 
-Both became a guaranteed part of Vulkan in version 1.3, so any 1.4 driver has them.
+The first two became a guaranteed part of Vulkan in version 1.3, so any 1.4 driver has them. The third is optional, so a GPU without it is rejected when the device is chosen; in practice every desktop GPU has it.
 
+- **Shader draw parameters.** Lets a shader read which vertex and which instance it is being run for, counted from the start of the draw call. The Slang compiler uses it for something as ordinary as a vertex's index, so nearly every vertex shader we write needs it.
 - **Dynamic rendering.** Lets drawing commands name the images they draw into directly. The original design needed "render pass" and "framebuffer" objects set up in advance, which is a lot of ceremony for no benefit on desktop GPUs.
 - **Synchronization2.** A cleaner version of the calls that tell the GPU when one piece of work must wait for another.
 
