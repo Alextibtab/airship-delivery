@@ -21,7 +21,11 @@ airship_add_test(
   SOURCES core/language_mode.test.cpp core/time.test.cpp
   LIBRARIES airship::core
 )
-airship_add_test(platform_tests SOURCES platform/window.test.cpp LIBRARIES airship::platform)
+airship_add_test(
+  platform_tests
+  SOURCES platform/window.test.cpp
+  LIBRARIES airship::core airship::platform
+)
 
 airship_add_test(gfx_tests LOADS_GPU_DRIVER SOURCES gfx/device.test.cpp LIBRARIES airship::gfx)
 target_compile_definitions(

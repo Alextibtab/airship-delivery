@@ -30,9 +30,21 @@ enum class Validation {
   Required,
 };
 
+// How the device gets a window to draw to, without this module knowing which
+// windowing library made the window. airship.platform's Window provides both parts.
+struct SurfaceSource {
+  // The Vulkan instance extensions the windowing system needs.
+  std::vector<std::string> instance_extensions;
+  // Given the VkInstance, returns a VkSurfaceKHR for the window. Both are passed
+  // as untyped pointers. The device takes ownership of the surface.
+  std::function<void *(void *instance)> create;
+};
+
 struct DeviceOptions {
   std::string application_name = "Airship Delivery";
   Validation validation = Validation::IfAvailable;
+  // Set this to draw to a window. Without it the device can only render off screen.
+  std::optional<SurfaceSource> surface = std::nullopt;
 };
 
 enum class DeviceKind { Discrete, Integrated, Virtual, Software, Other };
@@ -78,6 +90,8 @@ private:
   vk::raii::Context m_context;
   vk::raii::Instance m_instance{nullptr};
   vk::raii::DebugUtilsMessengerEXT m_messenger{nullptr};
+  // Vulkan's view of the window. Empty unless the device was given one.
+  vk::raii::SurfaceKHR m_surface{nullptr};
   vk::raii::PhysicalDevice m_physical_device{nullptr};
   vk::raii::Device m_device{nullptr};
   vk::raii::Queue m_queue{nullptr};

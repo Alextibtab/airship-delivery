@@ -78,28 +78,43 @@ int preference(DeviceKind kind) {
   return 0;
 }
 
-// The index of a queue family that can run drawing commands, if the GPU has one.
-// A queue is the channel through which commands are submitted to the GPU.
-std::optional<std::uint32_t> graphics_queue_family(const vk::raii::PhysicalDevice &gpu) {
+// The index of a queue family that can run drawing commands and, when there is a
+// surface, show the result on it. A queue is the channel through which commands
+// are submitted to the GPU.
+std::optional<std::uint32_t> graphics_queue_family(const vk::raii::PhysicalDevice &gpu,
+                                                   const vk::raii::SurfaceKHR &surface) {
   const auto families = gpu.getQueueFamilyProperties();
   for (std::uint32_t index = 0; index < families.size(); ++index) {
-    if (families[index].queueFlags & vk::QueueFlagBits::eGraphics) {
+    const bool draws{families[index].queueFlags & vk::QueueFlagBits::eGraphics};
+    const bool presents = *surface == nullptr || gpu.getSurfaceSupportKHR(index, *surface);
+    if (draws && presents) {
       return index;
     }
   }
   return std::nullopt;
 }
 
+bool has_swapchain_extension(const vk::raii::PhysicalDevice &gpu) {
+  return std::ranges::any_of(gpu.enumerateDeviceExtensionProperties(), [](const auto &extension) {
+    return std::string_view{extension.extensionName.data()} == vk::KHRSwapchainExtensionName;
+  });
+}
+
 // Why a GPU cannot run the game, or nothing if it can. Checking the version is
 // enough for the features the renderer needs: every Vulkan 1.3 or later driver
 // must provide dynamic rendering and synchronization2.
-std::optional<std::string> reason_unsuitable(const vk::raii::PhysicalDevice &gpu) {
+std::optional<std::string> reason_unsuitable(const vk::raii::PhysicalDevice &gpu,
+                                             const vk::raii::SurfaceKHR &surface) {
   const auto properties = gpu.getProperties();
   if (properties.apiVersion < required_api_version) {
     return std::format("supports only Vulkan {}", version_string(properties.apiVersion));
   }
-  if (!graphics_queue_family(gpu)) {
-    return "has no graphics queue";
+  const bool windowed = *surface != nullptr;
+  if (windowed && !has_swapchain_extension(gpu)) {
+    return "cannot show images in a window";
+  }
+  if (!graphics_queue_family(gpu, surface)) {
+    return windowed ? "cannot draw to this window" : "has no graphics queue";
   }
   return std::nullopt;
 }
@@ -127,6 +142,11 @@ Device::Device(const DeviceOptions &options) try : m_context{load_vulkan()} {
     layers.push_back(validation_layer);
     extensions.push_back(vk::EXTDebugUtilsExtensionName);
   }
+  if (options.surface) {
+    for (const std::string &name : options.surface->instance_extensions) {
+      extensions.push_back(name.c_str());
+    }
+  }
   const vk::ApplicationInfo application{
       .pApplicationName = options.application_name.c_str(),
       .apiVersion = required_api_version,
@@ -153,12 +173,22 @@ Device::Device(const DeviceOptions &options) try : m_context{load_vulkan()} {
                     }};
   }
 
+  if (options.surface) {
+    // A surface is Vulkan's view of the window. It has to exist before a GPU is
+    // chosen, because not every GPU can necessarily show images on it.
+    void *const surface = options.surface->create(static_cast<vk::Instance::CType>(*m_instance));
+    if (surface == nullptr) {
+      throw Error{"The window did not provide a Vulkan surface."};
+    }
+    m_surface = vk::raii::SurfaceKHR{m_instance, static_cast<vk::SurfaceKHR::CType>(surface)};
+  }
+
   // Pick the best GPU that can run the game, remembering why the others cannot.
   std::string rejected;
   int best = -1;
   for (auto &gpu : m_instance.enumeratePhysicalDevices()) {
     const auto properties = gpu.getProperties();
-    if (const auto reason = reason_unsuitable(gpu)) {
+    if (const auto reason = reason_unsuitable(gpu, m_surface)) {
       rejected += std::format("\n  {}: {}", properties.deviceName.data(), *reason);
       continue;
     }
@@ -182,15 +212,26 @@ Device::Device(const DeviceOptions &options) try : m_context{load_vulkan()} {
   // Open the GPU with one graphics queue and the two Vulkan 1.3 features the
   // renderer is built on: dynamic rendering (drawing without render pass objects)
   // and the simpler synchronisation interface.
-  m_queue_family = graphics_queue_family(m_physical_device).value();
+  m_queue_family = graphics_queue_family(m_physical_device, m_surface).value();
   const float priority = 1.0F;
   const vk::DeviceQueueCreateInfo queue{
       .queueFamilyIndex = m_queue_family,
       .queueCount = 1,
       .pQueuePriorities = &priority,
   };
+  // The swapchain, which shows images in a window, is an extension: Vulkan can
+  // also run on machines with no display at all.
+  std::vector<const char *> device_extensions;
+  if (options.surface) {
+    device_extensions.push_back(vk::KHRSwapchainExtensionName);
+  }
   const vk::StructureChain<vk::DeviceCreateInfo, vk::PhysicalDeviceVulkan13Features> create{
-      vk::DeviceCreateInfo{.queueCreateInfoCount = 1, .pQueueCreateInfos = &queue},
+      vk::DeviceCreateInfo{
+          .queueCreateInfoCount = 1,
+          .pQueueCreateInfos = &queue,
+          .enabledExtensionCount = static_cast<std::uint32_t>(device_extensions.size()),
+          .ppEnabledExtensionNames = device_extensions.data(),
+      },
       vk::PhysicalDeviceVulkan13Features{.synchronization2 = vk::True,
                                          .dynamicRendering = vk::True},
   };

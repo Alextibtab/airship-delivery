@@ -6,10 +6,12 @@ module;
 // that; the header is still needed for SDL_SetMainReady().
 #define SDL_MAIN_HANDLED
 #include <SDL3/SDL_main.h>
+#include <SDL3/SDL_vulkan.h>
 
 module airship.platform;
 
 import std;
+import airship.core;
 
 namespace airship::platform {
 
@@ -35,7 +37,7 @@ std::optional<Event> translate(const SDL_Event &event) {
   case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
     return QuitRequested{};
   case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
-    return WindowResized{.width = event.window.data1, .height = event.window.data2};
+    return WindowResized{.size = {.width = event.window.data1, .height = event.window.data2}};
   case SDL_EVENT_KEY_DOWN:
   case SDL_EVENT_KEY_UP:
     return KeyChanged{
@@ -47,7 +49,7 @@ std::optional<Event> translate(const SDL_Event &event) {
 
 } // namespace
 
-Context::Context(ContextOptions options) {
+Context::Context(ContextOptions options) : m_headless{options.headless} {
   // We provide main() ourselves instead of letting SDL wrap it, so SDL needs
   // telling that the program has started normally.
   SDL_SetMainReady();
@@ -86,8 +88,13 @@ void Context::request_quit() {
   }
 }
 
-Window::Window(const Context &, const WindowOptions &options) {
+Window::Window(const Context &context, const WindowOptions &options) {
   SDL_WindowFlags flags = SDL_WINDOW_HIGH_PIXEL_DENSITY;
+  if (!context.headless()) {
+    // Needed for create_vulkan_surface. The headless video driver has no Vulkan
+    // support and refuses to create a window with this flag.
+    flags |= SDL_WINDOW_VULKAN;
+  }
   if (options.resizable) {
     flags |= SDL_WINDOW_RESIZABLE;
   }
@@ -97,8 +104,8 @@ Window::Window(const Context &, const WindowOptions &options) {
   }
 }
 
-Extent Window::size_in_pixels() const {
-  Extent size;
+core::Extent Window::size_in_pixels() const {
+  core::Extent size;
   if (!SDL_GetWindowSizeInPixels(m_window.get(), &size.width, &size.height)) {
     fail("Could not read the window size");
   }
@@ -115,6 +122,29 @@ void Window::fill(Colour colour) {
   if (!SDL_FillSurfaceRect(surface, nullptr, pixel) || !SDL_UpdateWindowSurface(m_window.get())) {
     fail("Could not paint the window");
   }
+}
+
+std::vector<std::string> Window::vulkan_instance_extensions() const {
+  // SDL crashes if asked for the extensions under a video driver that has no
+  // Vulkan support, such as the headless one, so that is ruled out first.
+  if ((SDL_GetWindowFlags(m_window.get()) & SDL_WINDOW_VULKAN) == 0) {
+    throw Error{"This window cannot be connected to Vulkan."};
+  }
+  Uint32 count = 0;
+  const char *const *names = SDL_Vulkan_GetInstanceExtensions(&count);
+  if (names == nullptr) {
+    fail("Could not find out how to connect Vulkan to the window");
+  }
+  return {names, names + count};
+}
+
+void *Window::create_vulkan_surface(void *instance) const {
+  VkSurfaceKHR surface{};
+  if (!SDL_Vulkan_CreateSurface(m_window.get(), static_cast<VkInstance>(instance), nullptr,
+                                &surface)) {
+    fail("Could not create a Vulkan surface for the window");
+  }
+  return surface;
 }
 
 void Window::Deleter::operator()(SDL_Window *window) const noexcept {

@@ -1,9 +1,11 @@
 #include <catch2/catch_test_macros.hpp>
 
 import std;
+import airship.core;
 import airship.platform;
 
 using namespace airship::platform;
+using airship::core::Extent;
 
 namespace {
 
@@ -42,6 +44,14 @@ TEST_CASE("A headless window can be painted", "[platform]") {
   Window window{context, {.title = "test"}};
 
   CHECK_NOTHROW(window.fill({.red = 10, .green = 20, .blue = 30}));
+}
+
+TEST_CASE("A headless window cannot be connected to Vulkan", "[platform]") {
+  Context context{{.headless = true}};
+  const Window window{context, {.title = "test"}};
+
+  CHECK_THROWS_AS(window.vulkan_instance_extensions(), Error);
+  CHECK_THROWS_AS(window.create_vulkan_surface(nullptr), Error);
 }
 
 TEST_CASE("SDL can be started again after it was shut down", "[platform]") {

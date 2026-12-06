@@ -1,5 +1,6 @@
 import std;
 import airship.core;
+import airship.gfx;
 import airship.platform;
 
 namespace {
@@ -39,9 +40,38 @@ std::expected<Options, std::string> parse_options(std::span<const char *const> a
   return options;
 }
 
+// Opens the GPU for the window, reports which one was chosen, and closes it
+// again. Returns false if the Vulkan validation layers found a problem.
+//
+// The device must not stay open while SDL paints the window. The first time SDL's
+// software painting is used on a Vulkan window, SDL replaces the native window,
+// which would leave the device holding a surface for a window that no longer
+// exists. Once the renderer replaces SDL's painting, the device stays open.
+bool check_gpu(const platform::Window &window) {
+  const gfx::Device device{gfx::DeviceOptions{
+      .surface = gfx::SurfaceSource{
+          .instance_extensions = window.vulkan_instance_extensions(),
+          .create = [&window](void *instance) { return window.create_vulkan_surface(instance); },
+      }}};
+  const gfx::DeviceInfo &gpu = device.info();
+  std::println("GPU: {} (Vulkan {}), validation layers {}.", gpu.name, gpu.api_version,
+               gpu.validation_enabled ? "on" : "off");
+  if (device.validation_message_count() > 0) {
+    std::println(std::cerr, "error: the Vulkan validation layers reported {} problem(s).",
+                 device.validation_message_count());
+    return false;
+  }
+  return true;
+}
+
 int run(const Options &options) {
   platform::Context context{{.headless = options.headless}};
   platform::Window window{context, {.title = "Airship Delivery"}};
+
+  // Without a display there is no window surface to open the GPU for.
+  if (!options.headless && !check_gpu(window)) {
+    return 1;
+  }
 
   // The simulation will advance in fixed steps of one sixtieth of a second, however
   // long each frame takes. Nothing is simulated yet; the steps are only counted.

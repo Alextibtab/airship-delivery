@@ -246,7 +246,7 @@ Each milestone is a GitHub milestone made of small PRs. Estimates are deliberate
 4. CodeRabbit configuration, PR and issue templates, branch ruleset.
 5. Windows build in CI.
 6. `airship.platform`: an SDL3 window and event loop.
-7. `airship.gfx`, in two PRs: the Vulkan device with validation layers, then the swapchain and clear colour.
+7. `airship.gfx`, in three PRs: the Vulkan device with validation layers, the window surface, then the swapchain and clear colour.
 8. ImGui on screen; headless smoke test under a software renderer in CI.
 9. Release workflow, proven with a `v0.0.1` tag.
 
