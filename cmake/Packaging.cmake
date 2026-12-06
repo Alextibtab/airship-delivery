@@ -28,6 +28,9 @@ function(airship_install_vcpkg_licence package)
 endfunction()
 airship_install_vcpkg_licence(sdl3)
 airship_install_vcpkg_licence(vulkan-headers)
+# Dear ImGui does not come from vcpkg (see ImGui.cmake), so its licence is taken
+# from its own source folder.
+install(FILES "${imgui_SOURCE_DIR}/LICENSE.txt" DESTINATION licenses RENAME imgui.txt)
 
 if(WIN32)
   # The Microsoft C++ runtime DLLs (vcruntime140.dll and friends) are not part of

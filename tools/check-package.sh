@@ -45,7 +45,7 @@ if [[ -f "$game.exe" ]]; then
 fi
 [[ -f "$game" ]] || fail "the game executable is missing"
 
-for file in README.txt licenses/sdl3.txt licenses/vulkan-headers.txt; do
+for file in README.txt licenses/imgui.txt licenses/sdl3.txt licenses/vulkan-headers.txt; do
   [[ -s "$root/$file" ]] || fail "$file is missing or empty"
 done
 
