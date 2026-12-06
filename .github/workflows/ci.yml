@@ -118,7 +118,10 @@ jobs:
         run: cmake --workflow --preset ${{ matrix.preset }}
       # Runs the game with a real window in a virtual display, on a software GPU
       # with the Vulkan validation layers on, and checks what it draws.
+      # The script limits its own waits; the step limit is the backstop for
+      # anything it cannot, since a job otherwise runs for up to six hours.
       - name: Render smoke test
+        timeout-minutes: 5
         env:
           PRESET: ${{ matrix.preset }}
         run: tools/render-smoke.sh "build/$PRESET/app/airship-delivery" "render-smoke-$PRESET.png"
