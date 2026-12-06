@@ -42,7 +42,7 @@ The GPU runs asynchronously: Vulkan calls queue work and return at once. Three k
 
 1. Wait on the fence for the previous frame, because the one command buffer is about to be reused.
 2. Acquire a swapchain image. The image may not be ready yet; a semaphore (`m_image_available`) is signalled when it is.
-3. Record the commands: change the image's layout so it can be drawn to, begin rendering with the "clear" load operation (this is the clear; there is no separate clear command), set the viewport, bind the pipeline and draw, let the debug overlay add its own drawing, end rendering, and change the layout again so the image can be shown.
+3. Record the commands: change the image's layout so it can be drawn to, begin rendering with the "clear" load operation (this is the clear; there is no separate clear command), set the viewport, bind the pipeline and draw the mesh, let the debug overlay add its own drawing, end rendering, and change the layout again so the image can be shown.
 4. Submit the command buffer. It waits for `m_image_available`, and when it finishes it signals the image's own `drawn` semaphore and the fence.
 5. Present the image. Presentation waits for `drawn`, so a half-drawn image is never shown.
 
@@ -52,9 +52,7 @@ An **image layout** is how the GPU arranges an image's memory for one kind of us
 
 ## Pipelines (`src/gfx/pipeline.cpp`)
 
-![The first triangle](../images/triangle.png)
-
-A draw command on its own says almost nothing: "draw three vertices". Everything else comes from the **pipeline** that is bound when it runs. A pipeline is the complete recipe for turning vertices into pixels: which vertex and fragment shader to run, how vertices form triangles, whether triangles are filled, how the result is blended with what is already in the image, and the format of that image.
+A draw command on its own says almost nothing: "draw six indices". Everything else comes from the **pipeline** that is bound when it runs. A pipeline is the complete recipe for turning vertices into pixels: which vertex and fragment shader to run, how vertices form triangles, whether triangles are filled, how the result is blended with what is already in the image, and the format of that image.
 
 Older graphics APIs let a program change those settings one at a time while drawing, and the driver had to work out, in the middle of a frame, what GPU code the current combination needed. That caused stutter. Vulkan asks for the whole combination up front, as one object, so the slow part (the driver compiling the shaders for the GPU) happens when the pipeline is built and not while drawing. The price is that two draws that differ in any of those settings need two pipelines.
 
@@ -62,7 +60,26 @@ A few settings can be left out of the pipeline and supplied while drawing: **dyn
 
 Because we use dynamic rendering, the pipeline is told the format of the image it will draw to, and it only works with images of that format. The swapchain's format can change when it is rebuilt, so `Renderer` checks each frame and builds the pipeline again if it has. The debug overlay does the same with ImGui's pipeline.
 
-`gfx::Pipeline` is deliberately minimal for now: no vertex buffers, no depth test, no blending, nothing passed to the shaders. Each of those arrives with the feature that needs it.
+`gfx::Pipeline` is deliberately minimal for now: one vertex layout, no depth test, no blending, and nothing passed to the shaders but the vertices. Each of those arrives with the feature that needs it.
+
+## Meshes (`src/gfx/mesh.cpp`)
+
+![A square drawn from a vertex and an index buffer](../images/mesh.png)
+
+A **mesh** is a shape made of triangles. It lives on the GPU as two buffers:
+
+- The **vertex buffer** holds each distinct corner once, as a `gfx::Vertex`: a position and a colour for now.
+- The **index buffer** holds three numbers per triangle, each naming a corner by its place in the vertex buffer.
+
+The square above is four vertices and six indices (`0 1 2` and `2 3 0`). The two triangles share the corners on one diagonal, and with indices those corners are stored once and run through the vertex shader once. In a real model a corner is typically shared by six triangles, so this saves most of the work.
+
+Three places have to agree on what a vertex looks like, and nothing checks that they do except the picture:
+
+1. `struct Vertex` in `mesh.cppm`, which is how the bytes are laid out in the buffer.
+2. `vertex_attributes()` in `mesh.cpp`, which tells the pipeline where each field is and gives it a numbered *location*.
+3. `VertexInput` in `shaders/mesh.slang`, which declares an input at each location.
+
+There is no camera yet, so positions are used as they are, from -1 to 1 across the window whatever its shape. The square's corners are at -0.5 and 0.5, so it covers the middle half of the window's width and the middle half of its height, and is only truly square when the window is.
 
 ## GPU memory (`src/gfx/memory.cpp`)
 

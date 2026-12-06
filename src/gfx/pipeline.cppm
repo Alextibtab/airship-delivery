@@ -24,8 +24,8 @@ struct PipelineOptions {
 // needs a second pipeline, with the exception of the few settings left
 // "dynamic", here the viewport and scissor, which are set while drawing.
 //
-// This first one draws filled triangles with no vertex data, no depth test and
-// no blending. docs/notes/vulkan.md has the longer explanation.
+// This first one draws filled triangles from meshes of gfx::Vertex, with no
+// depth test and no blending. docs/notes/vulkan.md has the longer explanation.
 class Pipeline {
 public:
   // The device must outlive the pipeline. The shader code is only needed during

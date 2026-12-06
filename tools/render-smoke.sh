@@ -8,8 +8,8 @@
 # It starts Xvfb, an X server that draws into memory instead of onto a screen,
 # and runs the game in it. Vulkan is provided by Mesa's software GPU (lavapipe)
 # with the validation layers on. The test passes if
-#   - within the time limit the window shows the sky colour, the triangle in
-#     the middle and the debug panel in the top left corner,
+#   - within the time limit the window shows the sky colour, the coloured
+#     square in the middle and the debug panel in the top left corner,
 #   - the game then quits cleanly and promptly when asked to, and
 #   - the validation layers reported nothing, at any point up to the game's exit.
 #
@@ -32,14 +32,22 @@ screenshot=$2
 # clears the window to: `sky` in app/main.cpp.
 sky_point="1100,100"
 expected_sky="108,166,217"
-# The middle of the triangle from shaders/triangle.slang. Its corners are pure
-# red, green and blue, and the middle of the window is half way down from the
-# red corner, so the colour there is half red and a quarter each of green and
-# blue: 0.5, 0.25, 0.25, which is 188, 137, 137 once encoded as sRGB. A little
-# slack allows for how different GPUs round.
-triangle_point="640,360"
-expected_triangle="188,137,137"
-triangle_tolerance=3
+# Two points on the square from src/gfx/renderer.cpp (square_vertices), whose
+# corners are red, green, blue and yellow, clockwise from the top left. The two
+# triangles share the edge from red to blue, so the centre of the window is
+# half red and half blue. Colours blend evenly between corners, and 0.25, 0.5
+# and 0.75 are 137, 188 and 225 once encoded as sRGB.
+#   - Half way from the centre to the green corner, in the first triangle: half
+#     green, a quarter each of red and blue.
+#   - Half way from the centre to the yellow corner, in the second triangle and
+#     the only one to use the fourth vertex: half yellow, a quarter each of red
+#     and blue.
+# The centre itself is not checked: a channel near zero changes by several
+# steps for a tiny error, because sRGB is steep there. A little slack allows
+# for how different GPUs round.
+square_points=("800,270" "480,450")
+expected_square=("137,188,137" "225,188,137")
+square_tolerance=3
 # A point inside the debug panel, which sits in the top left corner. It must not
 # be the sky colour. See Overlay::debug_panel in src/ui/ui.cpp.
 panel_point="60,60"
@@ -138,7 +146,7 @@ game_pid=$!
 # on the same screenshot, and all of it is waited for: ImGui, for one, does not
 # show a new window on its very first frame.
 sky="nothing"
-triangle="nothing"
+square=()
 panel="nothing"
 deadline=$((SECONDS + time_limit_seconds))
 while true; do
@@ -146,16 +154,22 @@ while true; do
   # `timeout` in case the X server itself has stopped answering.
   if DISPLAY=$display timeout 10 magick import -window root "$screenshot" 2>/dev/null; then
     sky=$(pixel "$sky_point")
-    triangle=$(pixel "$triangle_point")
     panel=$(pixel "$panel_point")
-    if [[ "$sky" == "$expected_sky" && "$panel" != "$expected_sky" ]] &&
-      close_to "$triangle" "$expected_triangle" "$triangle_tolerance"; then
+    square=()
+    square_ok=true
+    for i in "${!square_points[@]}"; do
+      square[i]=$(pixel "${square_points[i]}")
+      close_to "${square[i]}" "${expected_square[i]}" "$square_tolerance" || square_ok=false
+    done
+    if [[ "$sky" == "$expected_sky" && "$panel" != "$expected_sky" && $square_ok == true ]]; then
       break
     fi
   fi
   ((SECONDS < deadline)) || fail "the picture is not as expected:
   sky at $sky_point was $sky, expected $expected_sky
-  triangle at $triangle_point was $triangle, expected $expected_triangle give or take $triangle_tolerance
+$(for i in "${!square_points[@]}"; do
+    echo "  square at ${square_points[i]} was ${square[i]:-nothing}, expected ${expected_square[i]} give or take $square_tolerance"
+  done)
   debug panel at $panel_point was $panel, expected anything but the sky colour"
   sleep 0.5
 done
@@ -178,4 +192,4 @@ if grep -q '^\[vulkan ' "$work/game.log"; then
 fi
 
 cat "$work/game.log"
-echo "render smoke test passed: sky $sky, triangle $triangle, debug panel $panel, screenshot in $screenshot"
+echo "render smoke test passed: sky $sky, square ${square[*]}, debug panel $panel, screenshot in $screenshot"

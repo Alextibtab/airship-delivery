@@ -1,0 +1,54 @@
+export module airship.gfx:mesh;
+
+import std;
+import vulkan;
+import :device;
+import :memory;
+
+export namespace airship::gfx {
+
+// One corner of a mesh, laid out exactly as it sits in a vertex buffer. The
+// pipeline is told this layout (vertex_attributes below) and the shader declares
+// matching inputs (VertexInput in shaders/mesh.slang).
+struct Vertex {
+  std::array<float, 3> position;
+  // Linear red, green, blue.
+  std::array<float, 3> colour;
+};
+
+// A shape made of triangles, held in two buffers on the GPU. The vertex buffer
+// holds each distinct corner once. The index buffer holds three numbers per
+// triangle, each picking a corner out of the vertex buffer, so that a corner
+// shared by several triangles is stored, and worked on by the vertex shader,
+// only once.
+//
+// The device must outlive the mesh.
+class Mesh {
+public:
+  // Throws Error if there are no vertices, if the indices do not make up whole
+  // triangles, or if an index refers to a vertex that is not there.
+  Mesh(const Device &device, std::span<const Vertex> vertices,
+       std::span<const std::uint32_t> indices);
+
+  [[nodiscard]] std::uint32_t index_count() const { return m_index_count; }
+
+  // Records the commands that draw the mesh with the pipeline bound at that point.
+  void draw(const vk::raii::CommandBuffer &commands) const;
+
+private:
+  Buffer m_vertices;
+  Buffer m_indices;
+  std::uint32_t m_index_count;
+};
+
+} // namespace airship::gfx
+
+// Not exported: for the pipeline, which needs to know how a Vertex is laid out.
+namespace airship::gfx {
+
+// "Binding" 0 is the one vertex buffer a mesh has: how far apart its vertices are.
+[[nodiscard]] vk::VertexInputBindingDescription vertex_binding();
+// One entry per field of Vertex: where in the vertex it is and what it holds.
+[[nodiscard]] std::array<vk::VertexInputAttributeDescription, 2> vertex_attributes();
+
+} // namespace airship::gfx

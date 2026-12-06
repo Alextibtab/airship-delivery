@@ -1,4 +1,4 @@
-// A single triangle with a colour at each corner: the first thing the game draws.
+// Draws a mesh whose corners each carry a position and a colour.
 //
 // A shader is a small program that runs on the GPU. Two kinds are needed to draw
 // anything. The vertex shader runs once per corner of a triangle and says where
@@ -7,6 +7,14 @@
 // returns, such as the colour here, are blended smoothly across the triangle
 // before the fragment shader sees them.
 
+// One corner as it arrives from the vertex buffer. The numbered locations are
+// how the pipeline matches these to the fields of gfx::Vertex (see
+// vertex_attributes in src/gfx/mesh.cpp); the two must be changed together.
+struct VertexInput {
+    [[vk::location(0)]] float3 position;
+    [[vk::location(1)]] float3 colour;
+};
+
 struct VertexOutput {
     // SV_Position marks the value the GPU uses as the corner's position. x and y
     // run from -1 to 1 across the window, with y pointing down.
@@ -14,15 +22,12 @@ struct VertexOutput {
     float3 colour;
 };
 
-// The triangle has no vertex data: the three corners are picked by index.
-static const float2 positions[3] = { float2(0.0, -0.5), float2(0.5, 0.5), float2(-0.5, 0.5) };
-static const float3 colours[3] = { float3(1.0, 0.0, 0.0), float3(0.0, 1.0, 0.0), float3(0.0, 0.0, 1.0) };
-
 [shader("vertex")]
-VertexOutput vertex_main(uint index : SV_VertexID) {
+VertexOutput vertex_main(VertexInput input) {
     VertexOutput output;
-    output.position = float4(positions[index], 0.0, 1.0);
-    output.colour = colours[index];
+    // There is no camera yet, so positions are used as they are.
+    output.position = float4(input.position, 1.0);
+    output.colour = input.colour;
     return output;
 }
 
