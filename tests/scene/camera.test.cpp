@@ -74,9 +74,26 @@ TEST_CASE("Looking at a point turns the camera towards it and keeps it level", "
   SECTION("straight up and straight down still give a usable direction") {
     camera.look_at({0.0F, 10.0F, 0.0F});
     check_close(camera.forward(), {0.0F, 1.0F, 0.0F});
+    check_close(camera.right(), {1.0F, 0.0F, 0.0F});
     camera.look_at({0.0F, -10.0F, 0.0F});
     check_close(camera.forward(), {0.0F, -1.0F, 0.0F});
+    check_close(camera.right(), {1.0F, 0.0F, 0.0F});
     CHECK_THAT(glm::length(camera.orientation), is(1.0F));
+  }
+  SECTION("almost straight up: the camera does not roll over as it gets closer") {
+    // Both are ahead (towards -Z) and nearly overhead, so the camera's right
+    // must stay the world's right. An earlier version flipped it for the second.
+    camera.look_at({0.0F, 10.0F, -0.2F});
+    check_close(camera.right(), {1.0F, 0.0F, 0.0F});
+    camera.look_at({0.0F, 10.0F, -0.1F});
+    check_close(camera.right(), {1.0F, 0.0F, 0.0F});
+    camera.look_at({0.0F, 10.0F, -0.0001F});
+    check_close(camera.right(), {1.0F, 0.0F, 0.0F});
+  }
+  SECTION("almost straight down, heading east: level, with south on the right") {
+    camera.look_at({0.001F, -10.0F, 0.0F});
+    check_close(camera.right(), {0.0F, 0.0F, 1.0F});
+    CHECK_THAT(camera.forward().y, is(-1.0F));
   }
   SECTION("its own position changes nothing") {
     camera.look_at({10.0F, 0.0F, 0.0F});
