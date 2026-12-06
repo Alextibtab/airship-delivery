@@ -49,6 +49,24 @@ gh api --silent -X PUT "repos/$repo/actions/permissions/workflow" \
 gh api --silent -X PUT "repos/$repo/actions/permissions/fork-pr-contributor-approval" \
   -f approval_policy=all_external_contributors
 
+# The token release-please uses (docs/RELEASING.md) is stored as a secret of this
+# environment. Only workflows running on main may use the environment, so a
+# workflow on another branch cannot read the token.
+echo "- environment: release, usable from main only"
+gh api --silent -X PUT "repos/$repo/environments/release" --input - <<'JSON'
+{
+  "deployment_branch_policy": { "protected_branches": false, "custom_branch_policies": true }
+}
+JSON
+policies="repos/$repo/environments/release/deployment-branch-policies"
+# Remove any branch added by hand, then make sure main is there.
+for id in $(gh api "$policies" --jq '.branch_policies[] | select(.name != "main") | .id'); do
+  gh api --silent -X DELETE "$policies/$id"
+done
+if [[ -z "$(gh api "$policies" --jq '.branch_policies[] | select(.name == "main") | .id')" ]]; then
+  gh api --silent -X POST "$policies" -f name=main -f type=branch
+fi
+
 # Every file in .github/rulesets is one ruleset, matched to the repository's by
 # its name: main.json protects the main branch, release-tags.json stops release
 # tags (v*) from being moved or deleted once made.

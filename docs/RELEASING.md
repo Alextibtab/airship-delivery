@@ -54,7 +54,7 @@ gh release delete test-wind-tuning --cleanup-tag --yes
 
 ## One-time set-up: the release token
 
-The `Release` workflow needs a personal access token, stored as the repository secret `RELEASE_PLEASE_TOKEN`. Without it the workflow prints a warning and does nothing else; previews and test builds work regardless.
+The `Release` workflow needs a personal access token, stored as the secret `RELEASE_PLEASE_TOKEN` of the `release` environment. Without it the workflow prints a warning and does nothing else; previews and test builds work regardless.
 
 The reason: GitHub does not start workflows for pull requests that a workflow opens with its own built-in token. The release pull request would then never get its CI checks, and the rules on `main` would refuse to merge it. A pull request opened with your token is treated like one you opened yourself.
 
@@ -62,7 +62,11 @@ The reason: GitHub does not start workflows for pull requests that a workflow op
 2. Repository access: "Only select repositories", then this repository.
 3. Repository permissions: **Contents: Read and write** and **Pull requests: Read and write**. Nothing else.
 4. Choose an expiry (a year at most) and note the date; the workflow starts failing when the token expires, and the fix is a new token.
-5. In the repository: Settings, Secrets and variables, Actions, "New repository secret", named `RELEASE_PLEASE_TOKEN`.
+5. In the repository: Settings, Environments, `release`, "Add environment secret", named `RELEASE_PLEASE_TOKEN`. Not under "Secrets and variables": a repository secret can be read by a workflow on any branch.
+
+**Do this after `tools/github-settings.sh` has been run**, and check two things first: Settings, Environments, `release` lists `main` as its only deployment branch, and Settings, Rules shows "Release tags are permanent" as active. The first keeps the token away from other branches; the second must be in force before the first `v` tag is made.
+
+**What the token can do, and what to do if it leaks.** It acts as you, in this repository only: it can push branches, open and merge pull requests that pass their checks, create tags, and change the files attached to a release. It cannot push to `main` directly or move a `v` tag. The environment stops a workflow on another branch from reading it, but not someone who administers the repository, who could change the environment's rules. If you ever suspect it has been copied, delete it under your avatar, Settings, Developer settings, Personal access tokens (it stops working at once), and make a new one.
 
 ## How the workflows fit together
 

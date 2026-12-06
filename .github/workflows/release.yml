@@ -18,8 +18,14 @@ jobs:
   release-please:
     name: Release pull request
     runs-on: ubuntu-latest
+    # The personal token below is a secret of this "environment", not of the
+    # repository. The environment may only be used from main
+    # (tools/github-settings.sh sets that), so a workflow on any other branch
+    # that asks for the token is refused. A repository secret would be handed to
+    # any workflow on any branch.
+    environment: release
     # Nothing here uses the workflow's own token; release-please is given the
-    # personal token below.
+    # personal token.
     permissions: {}
     outputs:
       created: ${{ steps.release.outputs.release_created }}
