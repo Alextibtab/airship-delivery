@@ -91,11 +91,16 @@ public:
 
   // Paints the whole window one colour. A stand-in so the window shows something
   // until the Vulkan renderer draws to it; it goes away when that arrives.
+  //
+  // Must not be called while a Vulkan surface for this window exists. SDL paints
+  // through a renderer of its own, and setting that up replaces the native window,
+  // after which the window can no longer be connected to Vulkan either.
   void fill(Colour colour);
 
   // The two functions below connect the window to Vulkan. This module does not
   // know Vulkan's types, so its handles are passed as untyped pointers; the
-  // renderer converts them back. Neither works on a headless window.
+  // renderer converts them back. Both throw on a window that cannot be connected
+  // to Vulkan: a headless one, or one that fill() has been used on.
 
   // The names of the Vulkan instance extensions needed to draw to a window on
   // this system. They differ between Windows, X11 and Wayland.

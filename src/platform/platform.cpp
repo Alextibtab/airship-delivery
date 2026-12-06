@@ -125,6 +125,11 @@ void Window::fill(Colour colour) {
 }
 
 std::vector<std::string> Window::vulkan_instance_extensions() const {
+  // SDL crashes if asked for the extensions under a video driver that has no
+  // Vulkan support, such as the headless one, so that is ruled out first.
+  if ((SDL_GetWindowFlags(m_window.get()) & SDL_WINDOW_VULKAN) == 0) {
+    throw Error{"This window cannot be connected to Vulkan."};
+  }
   Uint32 count = 0;
   const char *const *names = SDL_Vulkan_GetInstanceExtensions(&count);
   if (names == nullptr) {

@@ -50,6 +50,7 @@ TEST_CASE("A headless window cannot be connected to Vulkan", "[platform]") {
   Context context{{.headless = true}};
   const Window window{context, {.title = "test"}};
 
+  CHECK_THROWS_AS(window.vulkan_instance_extensions(), Error);
   CHECK_THROWS_AS(window.create_vulkan_surface(nullptr), Error);
 }
 
