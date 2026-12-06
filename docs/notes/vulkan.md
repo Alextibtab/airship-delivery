@@ -1,0 +1,38 @@
+# Vulkan notes
+
+Short explanations of the Vulkan ideas the code uses, added as each one first appears. The code comments say what a piece of code does; this file says what the Vulkan terms mean.
+
+## Getting to a GPU (`src/gfx/device.cpp`)
+
+Vulkan makes a program ask for everything explicitly, in this order:
+
+1. **Loader.** `libvulkan.so.1` on Linux, `vulkan-1.dll` on Windows. It is not a driver; it finds the drivers installed on the machine and passes calls on to them. We load it at run time instead of linking to it, so the game can start and show a clear message on a machine with no Vulkan at all. `vk::raii::Context` does the loading.
+2. **Instance.** The program's connection to the loader. Creating it is where we say which Vulkan version we are written for (1.4) and which *layers* and *instance extensions* we want.
+3. **Physical device.** One GPU, as the driver describes it: its name, kind, supported Vulkan version and features. Nothing is opened yet. A laptop often has two (integrated and discrete), and Mesa's software renderer shows up as one too. We pick the most capable one that supports Vulkan 1.4.
+4. **Logical device.** An opened physical device. Almost every later Vulkan call goes through it. Creating it is where features are switched on; a feature that is not requested here cannot be used.
+5. **Queue.** Work reaches the GPU by being submitted to a queue. Queues come in *families* with different abilities (graphics, compute, transfer). We take one queue from the first family that can do graphics.
+
+`airship::gfx::Device` owns all five.
+
+## Validation layers
+
+Vulkan drivers do almost no error checking, for speed: a wrong call can do anything from nothing to a crash. The validation layers are an optional component that sits between the program and the driver and checks every call against the specification. Each problem is reported through a callback (`on_validation_message`), which we print and count.
+
+They are installed separately from the driver (`vulkan-validation-layers` on Arch, the Vulkan SDK on Windows), so players will not have them. `Validation::IfAvailable` uses them when present. Tests ask for `Validation::Required`, and a correct program produces no messages at all.
+
+## The two features we switch on
+
+Both became a guaranteed part of Vulkan in version 1.3, so any 1.4 driver has them.
+
+- **Dynamic rendering.** Lets drawing commands name the images they draw into directly. The original design needed "render pass" and "framebuffer" objects set up in advance, which is a lot of ceremony for no benefit on desktop GPUs.
+- **Synchronization2.** A cleaner version of the calls that tell the GPU when one piece of work must wait for another.
+
+## Vulkan-Hpp and `vk::raii`
+
+Vulkan itself is a C API. Vulkan-Hpp is the official C++ wrapper around it, and we use it as a C++ module: `import vulkan;`. Three things about it show up in the code:
+
+- **`vk::raii` types** such as `vk::raii::Device` destroy their Vulkan object in their destructor. An object built from `nullptr` is empty and gets a real value assigned later. Vulkan objects must be destroyed in the reverse of the order they were created in, which is what C++ does with class members anyway, so the member order in `Device` matters.
+- **Structs with designated initialisers.** `vk::ApplicationInfo{.apiVersion = ...}` fills in a Vulkan struct by field name; fields not named are zero. We build the module with `VULKAN_HPP_NO_STRUCT_CONSTRUCTORS` to allow this.
+- **Errors are exceptions.** A Vulkan call that returns an error code throws a `vk::SystemError`. `airship.gfx` catches these at its boundary and rethrows `airship::gfx::Error`, so no other module needs to know about Vulkan's types.
+
+`vk::StructureChain` is the last oddity. Vulkan extends a struct by linking further structs to it through a `pNext` pointer. `StructureChain<A, B>` holds both and does the linking; `get<A>()` returns the first one, ready to pass to Vulkan.

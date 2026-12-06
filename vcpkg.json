@@ -13,6 +13,7 @@
         { "name": "wayland", "platform": "linux" },
         { "name": "x11", "platform": "linux" }
       ]
-    }
+    },
+    "vulkan-headers"
   ]
 }

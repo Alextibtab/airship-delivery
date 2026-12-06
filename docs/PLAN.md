@@ -183,6 +183,7 @@ So every PR has downloadable Linux and Windows builds, every merge refreshes the
 
 - The stock `ubuntu-26.04` runner has CMake 4.5.1 and Ninja 1.13.2 but Clang only up to 22, and not libstdc++ 16.
 - **Plan:** CI runs in our own container image, defined by `.github/ci/Dockerfile` and based on Arch so it matches your machine. The Dockerfile pins the base image, a dated snapshot of the Arch package archive, and the vcpkg commit, so rebuilding it gives the same toolchain. The first job of `ci.yml` tags the image with a hash of the Dockerfile, builds and pushes it to GitHub's container registry only if that tag does not exist yet, and passes its digest to the other jobs. The toolchain therefore changes only when the Dockerfile does. Docker is installed locally, so a failing CI job can be reproduced on your machine in the same image.
+- **GPU tests.** The CI image includes Mesa's software Vulkan driver (lavapipe) and the validation layers, so tests that open a GPU run on Linux runners, which have no graphics card. The Linux presets set `AIRSHIP_TESTS_REQUIRE_VULKAN`, which turns a missing driver into a test failure. GitHub's Windows runners have no Vulkan driver, and there the same tests are reported as skipped. LeakSanitizer is off for tests that load a GPU driver, because both the NVIDIA driver and lavapipe leave memory behind when they are unloaded; the other sanitizer checks stay on.
 - **Fallback:** the stock runner plus Clang 23 from apt.llvm.org with libc++, at the cost of the custom vcpkg triplet described in section 2.
 - **vcpkg caching:** vcpkg's old GitHub Actions cache provider was removed in 2025. We use vcpkg's `files` cache directory saved with `actions/cache`, keyed on `vcpkg.json` and the baseline.
 
@@ -245,7 +246,7 @@ Each milestone is a GitHub milestone made of small PRs. Estimates are deliberate
 4. CodeRabbit configuration, PR and issue templates, branch ruleset.
 5. Windows build in CI.
 6. `airship.platform`: an SDL3 window and event loop.
-7. `airship.gfx`: Vulkan device, swapchain, clear colour, validation layers.
+7. `airship.gfx`, in two PRs: the Vulkan device with validation layers, then the swapchain and clear colour.
 8. ImGui on screen; headless smoke test under a software renderer in CI.
 9. Release workflow, proven with a `v0.0.1` tag.
 

@@ -16,6 +16,8 @@ cmake --workflow --preset release  # optimised build
 
 On Windows the presets are `windows-dev` and `windows-release`.
 
+The tests open the GPU, so on Linux they need a Vulkan 1.4 driver and the validation layers (`vulkan-validation-layers` on Arch). On Windows those tests are skipped when no Vulkan driver is installed.
+
 To run the game after building:
 
 ```sh
