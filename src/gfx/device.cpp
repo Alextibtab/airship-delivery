@@ -121,6 +121,18 @@ std::optional<std::string> reason_unsuitable(const vk::raii::PhysicalDevice &gpu
 
 } // namespace
 
+void rethrow_as_gfx_error(std::string_view action) {
+  // A bare `throw` rethrows the exception the caller is handling, which lets the
+  // translation be written once here instead of at every call into Vulkan.
+  try {
+    throw;
+  } catch (const Error &) {
+    throw;
+  } catch (const vk::SystemError &error) {
+    throw Error{std::format("Vulkan failed while {}: {}", action, error.what())};
+  }
+}
+
 Device::Device(const DeviceOptions &options) try : m_context{load_vulkan()} {
   if (m_context.enumerateInstanceVersion() < required_api_version) {
     throw Unavailable{std::format("Vulkan {} is required, but this system provides {}. "

@@ -22,6 +22,34 @@ The surface has to exist before the GPU is chosen, because a GPU that can draw c
 
 `airship.platform` must not depend on Vulkan and `airship.gfx` must not depend on SDL, so the two handles that cross between them (the instance going in, the surface coming out) are passed as untyped pointers and converted back on the other side. `gfx::SurfaceSource` is that hand-over.
 
+## Showing a frame: the swapchain (`src/gfx/swapchain.cpp`)
+
+A **swapchain** is a small set of images, usually three, that belong to the windowing system. At any moment the display is showing one of them. To draw a frame the program *acquires* an image that is not being shown, draws to it, and *presents* it, which queues it to be shown at the next display refresh. That is where the name comes from: the images are swapped.
+
+A swapchain is built for one window size. When the window is resized it has to be thrown away and rebuilt. Some systems report this themselves (acquire or present fails with "out of date"); Wayland never does, so we also rebuild whenever the window tells us its size changed.
+
+We use the FIFO present mode, which is vertical sync: one frame per display refresh, in order. It is the only mode every driver must support, and it means `draw_frame` itself paces the game loop.
+
+## One frame, step by step (`src/gfx/renderer.cpp`)
+
+The GPU runs asynchronously: Vulkan calls queue work and return at once. Three kinds of object keep things in order.
+
+- A **command buffer** is a recorded list of commands. Nothing happens while recording; the whole list is *submitted* to a queue afterwards.
+- A **semaphore** orders two pieces of GPU work: "do not start B until A has finished". The CPU never waits on one.
+- A **fence** is how the CPU waits for the GPU: "block here until that submission is done".
+
+`Renderer::draw_frame` does this:
+
+1. Wait on the fence for the previous frame, because the one command buffer is about to be reused.
+2. Acquire a swapchain image. The image may not be ready yet; a semaphore (`m_image_available`) is signalled when it is.
+3. Record the commands: change the image's layout so it can be drawn to, begin rendering with the "clear" load operation (this is the clear; there is no separate clear command), end rendering, and change the layout again so the image can be shown.
+4. Submit the command buffer. It waits for `m_image_available`, and when it finishes it signals the image's own `drawn` semaphore and the fence.
+5. Present the image. Presentation waits for `drawn`, so a half-drawn image is never shown.
+
+An **image layout** is how the GPU arranges an image's memory for one kind of use; drawing to it and showing it need different layouts, and the change between them is requested with a *barrier*.
+
+**Colour.** The swapchain images use an sRGB format when one is offered. The renderer works with linear colour values, which is what lighting maths needs, and the GPU converts to the sRGB encoding that displays expect as it writes each pixel. `Colour::from_srgb` goes the other way for colours that were picked on screen.
+
 ## Validation layers
 
 Vulkan drivers do almost no error checking, for speed: a wrong call can do anything from nothing to a crash. The validation layers are an optional component that sits between the program and the driver and checks every call against the specification. Each problem is reported through a callback (`on_validation_message`), which we print and count.

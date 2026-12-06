@@ -76,6 +76,16 @@ public:
   // A correct program keeps this at zero.
   [[nodiscard]] std::uint64_t validation_message_count() const { return m_validation_messages; }
 
+  // The Vulkan handles, for the rest of airship.gfx. Code outside this module has
+  // no use for them. The surface is empty unless the device was given a window.
+  [[nodiscard]] const vk::raii::PhysicalDevice &physical_device() const {
+    return m_physical_device;
+  }
+  [[nodiscard]] const vk::raii::Device &handle() const { return m_device; }
+  [[nodiscard]] const vk::raii::SurfaceKHR &surface() const { return m_surface; }
+  [[nodiscard]] const vk::raii::Queue &queue() const { return m_queue; }
+  [[nodiscard]] std::uint32_t queue_family() const { return m_queue_family; }
+
 private:
   // The validation callback writes to this counter, and Vulkan can call it while
   // the handles below are being destroyed, for example to report an object that
@@ -99,5 +109,16 @@ private:
 
   DeviceInfo m_info;
 };
+
+} // namespace airship::gfx
+
+// Not exported: visible to the other files of this module only.
+namespace airship::gfx {
+
+// Call this from inside a `catch (...)` block. It rethrows the exception being
+// handled, turning Vulkan-Hpp's exception types into airship::gfx::Error so that
+// code outside this module never needs to know Vulkan's. `action` completes the
+// sentence "Vulkan failed while ...".
+[[noreturn]] void rethrow_as_gfx_error(std::string_view action);
 
 } // namespace airship::gfx

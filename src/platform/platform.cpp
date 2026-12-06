@@ -112,18 +112,6 @@ core::Extent Window::size_in_pixels() const {
   return size;
 }
 
-void Window::fill(Colour colour) {
-  // The surface belongs to the window; SDL recreates it when the window resizes.
-  SDL_Surface *surface = SDL_GetWindowSurface(m_window.get());
-  if (surface == nullptr) {
-    fail("Could not get the window surface");
-  }
-  const auto pixel = SDL_MapSurfaceRGB(surface, colour.red, colour.green, colour.blue);
-  if (!SDL_FillSurfaceRect(surface, nullptr, pixel) || !SDL_UpdateWindowSurface(m_window.get())) {
-    fail("Could not paint the window");
-  }
-}
-
 std::vector<std::string> Window::vulkan_instance_extensions() const {
   // SDL crashes if asked for the extensions under a video driver that has no
   // Vulkan support, such as the headless one, so that is ruled out first.
