@@ -3,8 +3,8 @@ add_library(airship::gfx ALIAS airship_gfx)
 
 target_sources(
   airship_gfx
-  PUBLIC FILE_SET CXX_MODULES FILES device.cppm gfx.cppm renderer.cppm swapchain.cppm
-  PRIVATE device.cpp renderer.cpp swapchain.cpp
+  PUBLIC FILE_SET CXX_MODULES FILES device.cppm gfx.cppm renderer.cppm shader.cppm swapchain.cppm
+  PRIVATE device.cpp renderer.cpp shader.cpp swapchain.cpp
 )
 # Public because the module's interface imports `vulkan`, so anything importing
 # airship.gfx needs the compiled Vulkan module too.

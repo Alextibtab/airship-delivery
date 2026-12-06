@@ -13,6 +13,10 @@
         { "name": "x11", "platform": "linux" }
       ]
     },
+    {
+      "name": "shader-slang",
+      "host": true
+    },
     "vulkan-headers"
   ]
 }

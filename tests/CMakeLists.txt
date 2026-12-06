@@ -27,13 +27,24 @@ airship_add_test(
   LIBRARIES airship::core airship::platform
 )
 
+# Helpers shared by the tests that need a GPU. A module of its own, so, like
+# every module in the project, a library of its own.
+add_library(airship_tests_gpu)
+add_library(airship::tests_gpu ALIAS airship_tests_gpu)
+target_sources(airship_tests_gpu PUBLIC FILE_SET CXX_MODULES FILES gfx/gpu.cppm)
+target_link_libraries(airship_tests_gpu PUBLIC airship::gfx PRIVATE Catch2::Catch2)
+target_compile_definitions(
+  airship_tests_gpu
+  PRIVATE AIRSHIP_TESTS_REQUIRE_VULKAN=$<BOOL:${AIRSHIP_TESTS_REQUIRE_VULKAN}>
+)
+airship_target_warnings(airship_tests_gpu)
+
 airship_add_test(
   gfx_tests
   LOADS_GPU_DRIVER
-  SOURCES gfx/colour.test.cpp gfx/device.test.cpp
-  LIBRARIES airship::gfx
+  SOURCES gfx/colour.test.cpp gfx/device.test.cpp gfx/shader.test.cpp
+  LIBRARIES airship::gfx airship::tests_gpu
 )
-target_compile_definitions(
-  gfx_tests
-  PRIVATE AIRSHIP_TESTS_REQUIRE_VULKAN=$<BOOL:${AIRSHIP_TESTS_REQUIRE_VULKAN}>
-)
+target_compile_definitions(gfx_tests PRIVATE AIRSHIP_SHADER_DIRECTORY="${AIRSHIP_SHADER_DIRECTORY}")
+# The shader tests load what the build compiled.
+add_dependencies(gfx_tests airship_shaders)
