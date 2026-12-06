@@ -14,6 +14,14 @@ Vulkan makes a program ask for everything explicitly, in this order:
 
 `airship::gfx::Device` owns all five.
 
+## Drawing to a window: the surface
+
+Vulkan on its own knows nothing about windows. A **surface** (`VkSurfaceKHR`) is Vulkan's handle for one window, and it is created by a function specific to the windowing system: one for Windows, one for X11, one for Wayland. SDL hides that difference. It tells us which instance extensions the current system needs and creates the surface for us (`Window::vulkan_instance_extensions` and `Window::create_vulkan_surface` in `airship.platform`).
+
+The surface has to exist before the GPU is chosen, because a GPU that can draw cannot necessarily show the result on a given window; on a laptop with two GPUs, only one may be wired to the display. So `Device` creates the instance, then the surface, and only then picks a GPU, checking that it can present to that surface.
+
+`airship.platform` must not depend on Vulkan and `airship.gfx` must not depend on SDL, so the two handles that cross between them (the instance going in, the surface coming out) are passed as untyped pointers and converted back on the other side. `gfx::SurfaceSource` is that hand-over.
+
 ## Validation layers
 
 Vulkan drivers do almost no error checking, for speed: a wrong call can do anything from nothing to a crash. The validation layers are an optional component that sits between the program and the driver and checks every call against the specification. Each problem is reported through a callback (`on_validation_message`), which we print and count.

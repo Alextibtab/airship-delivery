@@ -1,5 +1,6 @@
 import std;
 import airship.core;
+import airship.gfx;
 import airship.platform;
 
 namespace {
@@ -43,6 +44,20 @@ int run(const Options &options) {
   platform::Context context{{.headless = options.headless}};
   platform::Window window{context, {.title = "Airship Delivery"}};
 
+  // Without a display there is nothing to draw to, so a headless run does not
+  // open the GPU. Nothing is drawn with it yet either; that is the next step.
+  std::optional<gfx::Device> device;
+  if (!options.headless) {
+    device.emplace(gfx::DeviceOptions{
+        .surface = gfx::SurfaceSource{
+            .instance_extensions = window.vulkan_instance_extensions(),
+            .create = [&window](void *instance) { return window.create_vulkan_surface(instance); },
+        }});
+    const gfx::DeviceInfo &gpu = device->info();
+    std::println("GPU: {} (Vulkan {}), validation layers {}.", gpu.name, gpu.api_version,
+                 gpu.validation_enabled ? "on" : "off");
+  }
+
   // The simulation will advance in fixed steps of one sixtieth of a second, however
   // long each frame takes. Nothing is simulated yet; the steps are only counted.
   core::FixedTimestep clock{core::Duration{std::chrono::seconds{1}} / 60};
@@ -78,6 +93,11 @@ int run(const Options &options) {
   }
 
   std::println("Ran {} frames and {} simulation steps.", frames, steps);
+  if (device && device->validation_message_count() > 0) {
+    std::println(std::cerr, "error: the Vulkan validation layers reported {} problem(s).",
+                 device->validation_message_count());
+    return 1;
+  }
   return 0;
 }
 

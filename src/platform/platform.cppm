@@ -7,6 +7,7 @@ module;
 export module airship.platform;
 
 import std;
+import airship.core;
 
 export namespace airship::platform {
 
@@ -24,11 +25,10 @@ enum class Key { Unknown, Escape };
 // quit shortcut.
 struct QuitRequested {};
 
-// The window's drawable area changed. Sizes are in pixels, which on a high-density
-// display is more than the size the window was created with.
+// The window's drawable area changed. The size is in pixels, which on a
+// high-density display is more than the size the window was created with.
 struct WindowResized {
-  int width{};
-  int height{};
+  core::Extent size;
 };
 
 struct KeyChanged {
@@ -62,13 +62,11 @@ public:
 
   // Queues a QuitRequested event, as if the user had closed the window.
   void request_quit();
-};
 
-struct Extent {
-  int width{};
-  int height{};
+  [[nodiscard]] bool headless() const { return m_headless; }
 
-  bool operator==(const Extent &) const = default;
+private:
+  bool m_headless = false;
 };
 
 struct Colour {
@@ -89,11 +87,24 @@ public:
   // Taking the context makes it impossible to open a window before SDL is started.
   Window(const Context &context, const WindowOptions &options);
 
-  [[nodiscard]] Extent size_in_pixels() const;
+  [[nodiscard]] core::Extent size_in_pixels() const;
 
   // Paints the whole window one colour. A stand-in so the window shows something
-  // until the Vulkan renderer exists; it goes away when that arrives.
+  // until the Vulkan renderer draws to it; it goes away when that arrives.
   void fill(Colour colour);
+
+  // The two functions below connect the window to Vulkan. This module does not
+  // know Vulkan's types, so its handles are passed as untyped pointers; the
+  // renderer converts them back. Neither works on a headless window.
+
+  // The names of the Vulkan instance extensions needed to draw to a window on
+  // this system. They differ between Windows, X11 and Wayland.
+  [[nodiscard]] std::vector<std::string> vulkan_instance_extensions() const;
+
+  // Creates the Vulkan surface for this window. `instance` is a VkInstance and
+  // the result is a VkSurfaceKHR. The caller owns the surface and must destroy
+  // it before the window.
+  [[nodiscard]] void *create_vulkan_surface(void *instance) const;
 
 private:
   struct Deleter {
