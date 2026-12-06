@@ -65,10 +65,13 @@ jobs:
           protected=false
           ids="$(gh api --paginate "repos/$GITHUB_REPOSITORY/rulesets" \
             --jq '.[] | select(.target == "tag" and .enforcement == "active") | .id')"
+          # It must cover every v* tag (nothing excluded) and forbid both moving
+          # and deleting.
           for id in $ids; do
             covers="$(gh api "repos/$GITHUB_REPOSITORY/rulesets/$id" --jq '
               ((.conditions.ref_name.include // []) | index("refs/tags/v*")) != null
-              and ([.rules[].type] | (index("update") != null and index("deletion") != null))')"
+              and ([.rules[].type] | (index("update") != null and index("deletion") != null))
+              and ((.conditions.ref_name.exclude // []) | length == 0)')"
             if [[ "$covers" == "true" ]]; then
               protected=true
             fi

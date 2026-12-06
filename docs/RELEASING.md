@@ -31,7 +31,7 @@ Release-As: 0.1.0
 
 ## Preview builds
 
-Nothing to do: the `Preview` workflow runs on every merge. It is also what builds and tests `main`, so a red `Preview` run means `main` is broken. The preview only moves forwards: starting an old run again does not put an older build back. If the last job of a `Preview` run ("Publish the preview") fails part way, the preview's download links may stop working: the old build is removed just before the new one is put up, and GitHub offers no way to swap them in one step. Open the run and choose "Re-run failed jobs", or merge the next pull request. The download links do not change:
+Nothing to do: the `Preview` workflow runs on every merge. It is also what builds and tests `main`, so a red `Preview` run means `main` is broken. The preview only moves forwards: starting an old run again does not put an older build back. The release is updated where it stands, one file at a time, so the links never go away for more than the moment a file is being replaced. If the last job of a `Preview` run ("Publish the preview") fails part way, the two files may be from different builds; open the run and choose "Re-run failed jobs", or merge the next pull request. The download links do not change:
 
 ```text
 https://github.com/Alextibtab/airship-delivery/releases/download/preview/airship-delivery-preview-linux-x64.tar.gz
