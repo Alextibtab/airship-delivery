@@ -19,6 +19,7 @@
       "name": "shader-slang",
       "host": true
     },
+    "stb",
     "vulkan-headers",
     "vulkan-memory-allocator"
   ]
