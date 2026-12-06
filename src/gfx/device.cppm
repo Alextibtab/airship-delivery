@@ -85,6 +85,9 @@ public:
   [[nodiscard]] const vk::raii::SurfaceKHR &surface() const { return m_surface; }
   [[nodiscard]] const vk::raii::Queue &queue() const { return m_queue; }
   [[nodiscard]] std::uint32_t queue_family() const { return m_queue_family; }
+  [[nodiscard]] const vk::raii::Instance &instance() const { return m_instance; }
+  // The Vulkan version the instance was created for, in Vulkan's packed form.
+  [[nodiscard]] std::uint32_t api_version() const;
 
 private:
   // The validation callback writes to this counter, and Vulkan can call it while

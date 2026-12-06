@@ -90,7 +90,7 @@ void Renderer::resize(core::Extent size) {
   m_rebuild = true;
 }
 
-bool Renderer::draw_frame(Colour clear) {
+bool Renderer::draw_frame(Colour clear, const DrawOverlay &overlay) {
   try {
     // Also retried every frame while there are no images: a window that was
     // minimised does not always report a size change when it comes back.
@@ -115,7 +115,7 @@ bool Renderer::draw_frame(Colour clear) {
     device.resetFences(*m_frame_done);
 
     const Swapchain::Image &target = m_swapchain.image(*index);
-    record(target, clear);
+    record(target, clear, overlay);
 
     // Submit: start once the image is available, signal `drawn` when the commands
     // have run, and signal the fence so the next frame knows this one is done.
@@ -150,7 +150,7 @@ bool Renderer::draw_frame(Colour clear) {
   }
 }
 
-void Renderer::record(const Swapchain::Image &target, Colour clear) {
+void Renderer::record(const Swapchain::Image &target, Colour clear, const DrawOverlay &overlay) {
   m_commands.reset();
   m_commands.begin(
       vk::CommandBufferBeginInfo{.flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit});
@@ -178,7 +178,10 @@ void Renderer::record(const Swapchain::Image &target, Colour clear) {
       .colorAttachmentCount = 1,
       .pColorAttachments = &attachment,
   });
-  // Drawing commands will go here.
+  // The scene's drawing commands will go here, before the overlay.
+  if (overlay) {
+    overlay(*m_commands, m_swapchain.format());
+  }
   m_commands.endRendering();
 
   change_layout(m_commands, target.image,
