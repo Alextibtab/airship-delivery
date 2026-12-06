@@ -19,7 +19,10 @@
       "hidden": true,
       "inherits": "base",
       "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" },
-      "cacheVariables": { "CMAKE_CXX_COMPILER": "clang++" }
+      "cacheVariables": {
+        "CMAKE_CXX_COMPILER": "clang++",
+        "AIRSHIP_TESTS_REQUIRE_VULKAN": "ON"
+      }
     },
     {
       "name": "dev",

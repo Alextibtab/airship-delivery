@@ -1,0 +1,5 @@
+// airship.gfx: everything that talks to the GPU. This is the only module that
+// imports Vulkan.
+export module airship.gfx;
+
+export import :device;

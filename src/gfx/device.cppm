@@ -1,0 +1,89 @@
+export module airship.gfx:device;
+
+import std;
+import vulkan;
+
+export namespace airship::gfx {
+
+// Thrown when Vulkan refuses a request.
+class Error : public std::runtime_error {
+public:
+  using std::runtime_error::runtime_error;
+};
+
+// Thrown when the machine lacks something the request needs: a Vulkan driver, a
+// GPU capable of running the game, or the validation layers when they were
+// required. The message says which, in words fit to show a player.
+class Unavailable : public Error {
+public:
+  using Error::Error;
+};
+
+// The validation layers are a debugging aid that checks every Vulkan call against
+// the specification. They are installed separately from the GPU driver, so they
+// may not be present on a player's machine.
+enum class Validation {
+  Off,
+  // Use the layers if they are installed, carry on without them otherwise.
+  IfAvailable,
+  // Fail if the layers are not installed. For tests and CI.
+  Required,
+};
+
+struct DeviceOptions {
+  std::string application_name = "Airship Delivery";
+  Validation validation = Validation::IfAvailable;
+};
+
+enum class DeviceKind { Discrete, Integrated, Virtual, Software, Other };
+
+struct DeviceInfo {
+  std::string name;
+  DeviceKind kind = DeviceKind::Other;
+  // The Vulkan version the GPU's driver supports, such as "1.4.312".
+  std::string api_version;
+  bool validation_enabled = false;
+};
+
+// The connection to one GPU. It loads Vulkan, picks the most capable GPU that
+// meets the game's requirements, and opens it. Everything else in this module
+// will be created from a Device and must be destroyed before it.
+//
+// docs/notes/vulkan.md explains the Vulkan terms used here.
+class Device {
+public:
+  explicit Device(const DeviceOptions &options = {});
+
+  // The validation callback holds a pointer into this object, so it stays put.
+  Device(const Device &) = delete;
+  Device &operator=(const Device &) = delete;
+
+  [[nodiscard]] const DeviceInfo &info() const { return m_info; }
+
+  // How many warnings and errors the validation layers have reported so far.
+  // A correct program keeps this at zero.
+  [[nodiscard]] std::uint64_t validation_message_count() const { return m_validation_messages; }
+
+private:
+  // The validation callback writes to this counter, and Vulkan can call it while
+  // the handles below are being destroyed, for example to report an object that
+  // was never released. Declaring the counter first makes it the last member to
+  // be destroyed, so it is still alive for those calls.
+  std::atomic<std::uint64_t> m_validation_messages = 0;
+
+  // These are vk::raii handles: each destroys its Vulkan object in its destructor.
+  // Members are destroyed in reverse order of declaration, which is the order
+  // Vulkan requires: the device before the instance, the instance before the loader.
+  // The ones built with nullptr start empty and are filled in by the constructor.
+  vk::raii::Context m_context;
+  vk::raii::Instance m_instance{nullptr};
+  vk::raii::DebugUtilsMessengerEXT m_messenger{nullptr};
+  vk::raii::PhysicalDevice m_physical_device{nullptr};
+  vk::raii::Device m_device{nullptr};
+  vk::raii::Queue m_queue{nullptr};
+  std::uint32_t m_queue_family = 0;
+
+  DeviceInfo m_info;
+};
+
+} // namespace airship::gfx

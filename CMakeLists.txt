@@ -18,18 +18,25 @@ set(CMAKE_CXX_MODULE_STD ON)
 
 option(AIRSHIP_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 option(AIRSHIP_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+option(
+  AIRSHIP_TESTS_REQUIRE_VULKAN
+  "Fail the GPU tests on a machine with no Vulkan driver, instead of skipping them"
+  OFF
+)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(Sanitizers)
 include(Warnings)
 
 find_package(SDL3 CONFIG REQUIRED)
+include(VulkanModule)
 
 # Defines BUILD_TESTING and enables add_test() for the directories below.
 include(CTest)
 
 add_subdirectory(src/core)
 add_subdirectory(src/platform)
+add_subdirectory(src/gfx)
 add_subdirectory(app)
 
 if(BUILD_TESTING)

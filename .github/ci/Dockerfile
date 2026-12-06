@@ -14,7 +14,9 @@ FROM archlinux:base-devel@sha256:25f10772416c8021a1a6bbdc2598c76b71645cc405335b5
 
 # Snapshot of the Arch package repositories, as YYYY/MM/DD.
 # libglvnd, libx11, libxext, libxkbcommon and wayland are the headers vcpkg needs to
-# build SDL3 with X11 and Wayland support.
+# build SDL3 with X11 and Wayland support. vulkan-icd-loader, vulkan-swrast (Mesa's
+# software GPU, "lavapipe") and vulkan-validation-layers let the GPU tests run on
+# runners that have no graphics card.
 ARG ARCH_SNAPSHOT=2026/12/04
 
 RUN echo "Server=https://archive.archlinux.org/repos/${ARCH_SNAPSHOT}/\$repo/os/\$arch" > /etc/pacman.d/mirrorlist \
@@ -31,6 +33,9 @@ RUN echo "Server=https://archive.archlinux.org/repos/${ARCH_SNAPSHOT}/\$repo/os/
       python-pip \
       tar \
       unzip \
+      vulkan-icd-loader \
+      vulkan-swrast \
+      vulkan-validation-layers \
       wayland \
       zip \
  && pacman -Scc --noconfirm

@@ -1,11 +1,19 @@
-# airship_add_test(<name> SOURCES <files...> LIBRARIES <targets...>)
+# airship_add_test(<name> [LOADS_GPU_DRIVER] SOURCES <files...> LIBRARIES <targets...>)
 # Builds one Catch2 test executable and registers each of its test cases with CTest.
 function(airship_add_test name)
-  cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "SOURCES;LIBRARIES")
+  cmake_parse_arguments(PARSE_ARGV 1 arg "LOADS_GPU_DRIVER" "" "SOURCES;LIBRARIES")
   add_executable(${name} ${arg_SOURCES})
   target_link_libraries(${name} PRIVATE ${arg_LIBRARIES} Catch2::Catch2WithMain)
   airship_target_warnings(${name})
-  catch_discover_tests(${name})
+  if(arg_LOADS_GPU_DRIVER)
+    # GPU drivers leave memory allocated when they are unloaded, and the sanitizer
+    # cannot name code that is no longer loaded, so those reports can be neither
+    # attributed nor suppressed one by one. Leak checking is therefore off for
+    # these tests. Every other sanitizer check stays on.
+    catch_discover_tests(${name} PROPERTIES ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+  else()
+    catch_discover_tests(${name})
+  endif()
 endfunction()
 
 airship_add_test(
@@ -14,3 +22,9 @@ airship_add_test(
   LIBRARIES airship::core
 )
 airship_add_test(platform_tests SOURCES platform/window.test.cpp LIBRARIES airship::platform)
+
+airship_add_test(gfx_tests LOADS_GPU_DRIVER SOURCES gfx/device.test.cpp LIBRARIES airship::gfx)
+target_compile_definitions(
+  gfx_tests
+  PRIVATE AIRSHIP_TESTS_REQUIRE_VULKAN=$<BOOL:${AIRSHIP_TESTS_REQUIRE_VULKAN}>
+)
