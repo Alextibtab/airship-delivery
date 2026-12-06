@@ -61,11 +61,15 @@ constexpr std::array coloured_square_vertices{
     Vertex{.position = {-0.5F, -0.5F, 0.0F}, .colour = {1.0F, 1.0F, 0.0F}}, // bottom left, yellow
 };
 constexpr std::array white_square_vertices{
-    Vertex{.position = {-0.5F, 0.5F, 0.0F}, .colour = {1.0F, 1.0F, 1.0F}},
-    Vertex{.position = {0.5F, 0.5F, 0.0F}, .colour = {1.0F, 1.0F, 1.0F}},
-    Vertex{.position = {0.5F, -0.5F, 0.0F}, .colour = {1.0F, 1.0F, 1.0F}},
-    Vertex{.position = {-0.5F, -0.5F, 0.0F}, .colour = {1.0F, 1.0F, 1.0F}},
+    // The whole texture, the right way up: its top left corner on the
+    // square's top left, and so on round.
+    Vertex{.position = {-0.5F, 0.5F, 0.0F}, .colour = {1.0F, 1.0F, 1.0F}, .uv = {0.0F, 0.0F}},
+    Vertex{.position = {0.5F, 0.5F, 0.0F}, .colour = {1.0F, 1.0F, 1.0F}, .uv = {1.0F, 0.0F}},
+    Vertex{.position = {0.5F, -0.5F, 0.0F}, .colour = {1.0F, 1.0F, 1.0F}, .uv = {1.0F, 1.0F}},
+    Vertex{.position = {-0.5F, -0.5F, 0.0F}, .colour = {1.0F, 1.0F, 1.0F}, .uv = {0.0F, 1.0F}},
 };
+// One opaque white pixel: the texture of anything that has none.
+constexpr std::array white_pixel{std::byte{255}, std::byte{255}, std::byte{255}, std::byte{255}};
 constexpr std::array<std::uint32_t, 6> square_indices{0, 1, 2, 2, 3, 0};
 
 // Where the white square is placed in the world (its "model matrix"): enlarged
@@ -86,11 +90,16 @@ Colour Colour::from_srgb(std::uint8_t red, std::uint8_t green, std::uint8_t blue
 }
 
 Renderer::Renderer(const Device &device, core::Extent size,
-                   const std::filesystem::path &shader_directory)
+                   const std::filesystem::path &shader_directory, const TextureSource &test_texture)
     : m_device{&device}, m_swapchain{device, size}, m_size{size},
       m_shader_code{load_spirv(shader_directory / "mesh.spv")},
       m_coloured_square{device, coloured_square_vertices, square_indices},
-      m_white_square{device, white_square_vertices, square_indices} {
+      m_white_square{device, white_square_vertices, square_indices},
+      m_sampler{create_sampler(device)}, m_material_layout{create_material_layout(device)},
+      m_white_texture{device, white_pixel, {.extent = {.width = 1, .height = 1}, .mipmaps = false}},
+      m_test_texture{device, test_texture.pixels, {.extent = test_texture.extent}},
+      m_plain{device, *m_material_layout, m_white_texture, *m_sampler},
+      m_textured{device, *m_material_layout, m_test_texture, *m_sampler} {
   try {
     const vk::raii::Device &handle = device.handle();
     m_pool = vk::raii::CommandPool{
@@ -150,8 +159,9 @@ bool Renderer::draw_frame(Colour clear, const glm::mat4 &view_projection,
     // with another format. The previous frame has finished (the wait above), so
     // nothing is still drawing with the old one.
     if (!m_pipeline || m_pipeline->target_format() != m_swapchain.format()) {
-      m_pipeline.emplace(
-          *m_device, PipelineOptions{.code = m_shader_code, .target_format = m_swapchain.format()});
+      m_pipeline.emplace(*m_device, PipelineOptions{.code = m_shader_code,
+                                                    .target_format = m_swapchain.format(),
+                                                    .material_layout = *m_material_layout});
     }
 
     // The depth image has to be the size of the images being drawn to. As with
@@ -276,10 +286,12 @@ void Renderer::record(const Swapchain::Image &target, Colour clear,
   // The coloured square sits at the world's origin, so it has no matrix of its
   // own to multiply in.
   m_pipeline->push(m_commands, {.transform = view_projection});
+  m_plain.bind(m_commands, m_pipeline->layout());
   m_coloured_square.draw(m_commands);
   // Drawn second on purpose: without the depth test it would cover the half of
   // the coloured square that is in front of it.
   m_pipeline->push(m_commands, {.transform = view_projection * white_square_placement()});
+  m_textured.bind(m_commands, m_pipeline->layout());
   m_white_square.draw(m_commands);
   m_commands.endRendering();
 

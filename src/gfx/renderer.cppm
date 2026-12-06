@@ -5,10 +5,12 @@ import glm;
 import vulkan;
 import airship.core;
 import :device;
+import :material;
 import :memory;
 import :mesh;
 import :pipeline;
 import :swapchain;
+import :texture;
 
 export namespace airship::gfx {
 
@@ -42,8 +44,11 @@ using DrawOverlay = std::function<void(vk::CommandBuffer commands, vk::Format ta
 class Renderer {
 public:
   // The device must have been created with a surface, and must outlive this.
-  // The compiled shaders are read from shader_directory.
-  Renderer(const Device &device, core::Extent size, const std::filesystem::path &shader_directory);
+  // The compiled shaders are read from shader_directory. `test_texture` is the
+  // picture drawn on one of the squares; its pixels are copied to the GPU and
+  // are not needed afterwards.
+  Renderer(const Device &device, core::Extent size, const std::filesystem::path &shader_directory,
+           const TextureSource &test_texture);
   // Waits for the GPU to finish before the Vulkan objects are destroyed.
   ~Renderer();
 
@@ -83,10 +88,19 @@ private:
   // and has to be built again if the swapchain's format changes.
   std::vector<std::uint32_t> m_shader_code;
   std::optional<Pipeline> m_pipeline;
-  // The scene so far: a square with a colour at each corner, and a larger white
-  // one standing across it.
+  // The scene so far: a square with a colour at each corner, and a larger one
+  // standing across it that shows the test texture.
   Mesh m_coloured_square;
   Mesh m_white_square;
+  // Every draw reads a texture, because there is one pipeline. A square with
+  // no picture of its own uses a single white pixel, which changes nothing
+  // when multiplied in.
+  vk::raii::Sampler m_sampler;
+  vk::raii::DescriptorSetLayout m_material_layout;
+  Texture m_white_texture;
+  Texture m_test_texture;
+  Material m_plain;
+  Material m_textured;
   // One depth per pixel of the window: how far away the nearest thing drawn
   // there so far is. Made to match the swapchain's size, and made again when
   // that changes.

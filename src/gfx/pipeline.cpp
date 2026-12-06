@@ -18,7 +18,11 @@ Pipeline::Pipeline(const Device &device, const PipelineOptions &options)
         .offset = 0,
         .size = sizeof(DrawConstants),
     };
+    // It also lists the kinds of descriptor set the shaders read. There is one,
+    // set 0, the material.
     m_layout = vk::raii::PipelineLayout{handle, vk::PipelineLayoutCreateInfo{
+                                                    .setLayoutCount = 1,
+                                                    .pSetLayouts = &options.material_layout,
                                                     .pushConstantRangeCount = 1,
                                                     .pPushConstantRanges = &constants,
                                                 }};

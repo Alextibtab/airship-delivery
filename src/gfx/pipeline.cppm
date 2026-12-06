@@ -15,6 +15,9 @@ struct PipelineOptions {
   const char *fragment_entry = "fragment_main";
   // The pixel format of the image that will be drawn to.
   vk::Format target_format = vk::Format::eUndefined;
+  // What the materials drawn with this pipeline hold (create_material_layout).
+  // It must outlive the pipeline.
+  vk::DescriptorSetLayout material_layout;
 };
 
 // The values a draw can change without needing another pipeline. They travel as
@@ -46,6 +49,8 @@ public:
   Pipeline(const Device &device, const PipelineOptions &options);
 
   [[nodiscard]] vk::Format target_format() const { return m_target_format; }
+  // Needed to bind a material for this pipeline's draws (Material::bind).
+  [[nodiscard]] vk::PipelineLayout layout() const { return *m_layout; }
 
   // Makes this the pipeline that the draw commands recorded after it use.
   void bind(const vk::raii::CommandBuffer &commands) const;
