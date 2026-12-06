@@ -41,6 +41,8 @@ add_subdirectory(src/gfx)
 add_subdirectory(src/ui)
 add_subdirectory(app)
 
+include(Packaging)
+
 if(BUILD_TESTING)
   find_package(Catch2 3 CONFIG REQUIRED)
   include(Catch)
