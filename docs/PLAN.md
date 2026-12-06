@@ -48,7 +48,7 @@ Everything in the "verified" column was built and run on your machine today (Arc
 | Graphics API | Vulkan 1.4 via the Vulkan-Hpp module (`import vulkan;`, `vk::raii`) | Verified: builds from vcpkg's `vulkan-headers` 1.4.363 and enumerates the GPU. The module is still marked experimental upstream. |
 | GPU memory | Vulkan Memory Allocator | From vcpkg. One allocator per device; `docs/notes/vulkan.md` ("GPU memory") explains it. |
 | Shaders | Slang, compiled to SPIR-V at build time | Matches the current Khronos tutorial your `cxx-vulkan-template` follows. `slangc` is not installed system-wide (Arch's `slang` package is an unrelated library), so it comes from vcpkg's `shader-slang`, as a host tool. The package is large (about 500 MB in vcpkg's cache, most of it debug symbols for the compiler). `docs/notes/shaders.md` explains the build step. |
-| Math | GLM | Ships its own module interface. |
+| Math | GLM | Ships its own module interface, built by `cmake/GlmModule.cmake`. The coordinate and depth conventions are in `docs/notes/maths.md`. |
 | Tools and debug UI | Dear ImGui 1.93, docking branch, SDL3 + Vulkan backends | Also the first HUD; a proper game UI comes later. Built from a pinned download (`cmake/ImGui.cmake`), not vcpkg, whose port would make the game link the Vulkan loader. |
 | Entities | EnTT | Small entity counts, so this is for structure rather than speed. |
 | Physics | Custom flight model; Jolt for collision from M4 | Jolt is not needed until ships can hit islands and cargo can shift. |
