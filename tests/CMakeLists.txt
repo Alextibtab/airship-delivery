@@ -26,6 +26,7 @@ airship_add_test(
   SOURCES core/language_mode.test.cpp core/time.test.cpp
   LIBRARIES airship::core
 )
+airship_add_test(scene_tests SOURCES scene/camera.test.cpp LIBRARIES airship::scene)
 airship_add_test(
   platform_tests
   SOURCES platform/window.test.cpp
