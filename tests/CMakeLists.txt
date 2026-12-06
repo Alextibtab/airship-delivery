@@ -13,3 +13,4 @@ airship_add_test(
   SOURCES core/language_mode.test.cpp core/time.test.cpp
   LIBRARIES airship::core
 )
+airship_add_test(platform_tests SOURCES platform/window.test.cpp LIBRARIES airship::platform)

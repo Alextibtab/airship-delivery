@@ -1,0 +1,106 @@
+// airship.platform: the window, input events and other services of the operating
+// system. This is the only module that includes SDL; nothing else may.
+module;
+
+#include <SDL3/SDL.h>
+
+export module airship.platform;
+
+import std;
+
+export namespace airship::platform {
+
+// Thrown when the operating system or SDL refuses a request, such as opening a
+// window. The message includes SDL's own description of what went wrong.
+class Error : public std::runtime_error {
+public:
+  using std::runtime_error::runtime_error;
+};
+
+// Keys the game reacts to. This grows as input handling does.
+enum class Key { Unknown, Escape };
+
+// The user asked to close the game: the window's close button, or the system's
+// quit shortcut.
+struct QuitRequested {};
+
+// The window's drawable area changed. Sizes are in pixels, which on a high-density
+// display is more than the size the window was created with.
+struct WindowResized {
+  int width{};
+  int height{};
+};
+
+struct KeyChanged {
+  Key key{};
+  bool down{};
+  // True when the event comes from the key being held, not from a new press.
+  bool repeat{};
+};
+
+using Event = std::variant<QuitRequested, WindowResized, KeyChanged>;
+
+struct ContextOptions {
+  // Run without a display, for tests and CI. Windows can still be created, but
+  // nothing appears on screen.
+  bool headless = false;
+};
+
+// Starts SDL and shuts it down again. Create exactly one, before anything else in
+// this module, and keep it alive for as long as any window exists.
+class Context {
+public:
+  explicit Context(ContextOptions options = {});
+  ~Context();
+
+  Context(const Context &) = delete;
+  Context &operator=(const Context &) = delete;
+
+  // Returns the next waiting event the game understands, or nothing when the
+  // queue is empty. Call it in a loop once per frame.
+  [[nodiscard]] std::optional<Event> poll_event();
+
+  // Queues a QuitRequested event, as if the user had closed the window.
+  void request_quit();
+};
+
+struct Extent {
+  int width{};
+  int height{};
+
+  bool operator==(const Extent &) const = default;
+};
+
+struct Colour {
+  std::uint8_t red{};
+  std::uint8_t green{};
+  std::uint8_t blue{};
+};
+
+struct WindowOptions {
+  std::string title;
+  int width = 1280;
+  int height = 720;
+  bool resizable = true;
+};
+
+class Window {
+public:
+  // Taking the context makes it impossible to open a window before SDL is started.
+  Window(const Context &context, const WindowOptions &options);
+
+  [[nodiscard]] Extent size_in_pixels() const;
+
+  // Paints the whole window one colour. A stand-in so the window shows something
+  // until the Vulkan renderer exists; it goes away when that arrives.
+  void fill(Colour colour);
+
+private:
+  struct Deleter {
+    void operator()(SDL_Window *window) const noexcept;
+  };
+
+  std::unique_ptr<SDL_Window, Deleter> m_window;
+};
+
+} // namespace airship::platform

@@ -313,6 +313,7 @@ Each milestone is a GitHub milestone made of small PRs. Estimates are deliberate
 | The Vulkan-Hpp module is experimental and could change. | Vulkan headers are pinned by the vcpkg baseline; all Vulkan use sits behind `airship.gfx`. |
 | Mixing `#include` of a library that pulls in std headers with `import std` in one file. | The one-wrapper-module rule in section 2. Catch2 test files are the known exception; I verified today that a Catch2 test which includes Catch2 and then imports `std` and our module builds and passes. Includes always go before imports. |
 | Renderer work swallows the project. | M2 comes before M3 on purpose: gameplay is proven in greybox first. |
+| vcpkg's SDL3 build for Linux leaves out some optional parts: client-side window decorations on Wayland (libdecor) and several X11 extensions, including XInput2 and XRandR. | Acceptable for now: Wayland compositors that draw decorations themselves are unaffected, and players can substitute their system's SDL3 at run time with `SDL3_DYNAMIC_API`. If it bites, switch Linux to an overlay port or the system SDL3. |
 | Asset licences. | Every third-party asset is recorded in `assets/CREDITS.md` with source and licence when it is added. |
 | Scope. | The 0.1 definition in section 1 is the contract; anything else goes to a "later" milestone. |
 
