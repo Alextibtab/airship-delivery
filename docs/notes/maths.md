@@ -15,7 +15,7 @@ These are fixed for the whole game. Models, physics and the camera all have to a
 | Handedness | Right-handed: with X to the right and Y up, Z points towards you. |
 | Rotations | Counter-clockwise when looking down the axis towards the origin. |
 
-This is also what glTF, the model format we load, uses, so models need no conversion. The constants `world_right`, `world_up` and `world_forward` in `airship.scene` name the axes.
+These are also the axes of glTF, the model format we load, so a model's positions need no conversion. One thing does differ: glTF says the front of a model faces +Z, which is the opposite of our forward. A model that should face the way it is travelling is therefore turned half a turn about the up axis when it is placed. The constants `world_right`, `world_up` and `world_forward` in `airship.scene` name the axes.
 
 **Matrices.** A matrix moves, turns or projects a point: `moved = matrix * point`. To apply several, multiply them, and read the product right to left: in `projection * view * model * point` the model matrix is applied first. GLM indexes a matrix as `m[column][row]`, which is the opposite of how a matrix is usually written down.
 
