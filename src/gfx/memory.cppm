@@ -72,4 +72,48 @@ private:
   std::size_t m_size = 0;
 };
 
+// What an Image is created with.
+struct ImageOptions {
+  vk::Extent2D extent;
+  vk::Format format = vk::Format::eUndefined;
+  // What the image will be used for, such as being drawn to as a depth buffer.
+  vk::ImageUsageFlags usage;
+  // Which part of each pixel the image's view shows: its colour or its depth.
+  vk::ImageAspectFlags aspect = vk::ImageAspectFlagBits::eColor;
+};
+
+// A 2D picture on the GPU, with its memory, and a "view" of it, which is the
+// handle that drawing commands actually take. Unlike a Buffer its memory is on
+// the graphics card itself and cannot be written from the CPU.
+//
+// The device must outlive the image, and the GPU must have finished any work
+// that uses the image before it is destroyed.
+class Image {
+public:
+  // Throws Error if the image has no area or the memory cannot be had.
+  Image(const Device &device, const ImageOptions &options);
+  ~Image();
+
+  // Movable but not copyable, like a Buffer.
+  Image(Image &&other) noexcept;
+  Image &operator=(Image &&other) noexcept;
+  Image(const Image &) = delete;
+  Image &operator=(const Image &) = delete;
+
+  [[nodiscard]] vk::Image handle() const { return m_image; }
+  [[nodiscard]] vk::ImageView view() const { return *m_view; }
+  [[nodiscard]] vk::Extent2D extent() const { return m_extent; }
+  [[nodiscard]] vk::Format format() const { return m_format; }
+
+private:
+  void release() noexcept;
+
+  void *m_allocator = nullptr;
+  void *m_allocation = nullptr;
+  vk::Image m_image;
+  vk::raii::ImageView m_view{nullptr};
+  vk::Extent2D m_extent;
+  vk::Format m_format = vk::Format::eUndefined;
+};
+
 } // namespace airship::gfx

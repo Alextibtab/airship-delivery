@@ -42,7 +42,7 @@ The GPU runs asynchronously: Vulkan calls queue work and return at once. Three k
 
 1. Wait on the fence for the previous frame, because the one command buffer is about to be reused.
 2. Acquire a swapchain image. The image may not be ready yet; a semaphore (`m_image_available`) is signalled when it is.
-3. Record the commands: change the image's layout so it can be drawn to, begin rendering with the "clear" load operation (this is the clear; there is no separate clear command), set the viewport, bind the pipeline and draw the mesh, let the debug overlay add its own drawing, end rendering, and change the layout again so the image can be shown.
+3. Record the commands: change the image's layout so it can be drawn to, begin rendering with the "clear" load operation (this is the clear; there is no separate clear command), set the viewport, bind the pipeline and draw the meshes, end rendering, begin it again for the debug overlay to add its own drawing, end rendering, and change the layout again so the image can be shown.
 4. Submit the command buffer. It waits for `m_image_available`, and when it finishes it signals the image's own `drawn` semaphore and the fence.
 5. Present the image. Presentation waits for `drawn`, so a half-drawn image is never shown.
 
@@ -62,7 +62,7 @@ Because we use dynamic rendering, the pipeline is told the format of the image i
 
 **Push constants.** A shader often needs a few values that change from one draw to the next, such as where the thing being drawn is. The cheapest way to supply them is as *push constants*: a small block of bytes (at least 128 are guaranteed) recorded in the command buffer next to the draw command. The pipeline's *layout* declares how many bytes there are and which shader stages read them. Ours is `gfx::DrawConstants`, a single matrix, and `shaders/mesh.slang` declares the same struct. Larger or longer-lived data, such as textures and lights, will use other mechanisms later.
 
-`gfx::Pipeline` is deliberately minimal for now: no depth test, no blending, and one matrix passed to the shaders. Each of those arrives with the feature that needs it.
+`gfx::Pipeline` is deliberately minimal for now: a depth test, no blending, and one matrix passed to the shaders. Each of those arrives with the feature that needs it.
 
 ## Meshes (`src/gfx/mesh.cpp`)
 
@@ -82,6 +82,24 @@ Three places have to agree on what a vertex looks like, and nothing checks that 
 3. `VertexInput` in `shaders/mesh.slang`, which declares an input at each location.
 
 Positions in a mesh are in metres, relative to the mesh's own origin. The vertex shader multiplies each by one matrix that takes it all the way to clip space; `docs/notes/maths.md` describes the steps that matrix combines.
+
+## Depth (`src/gfx/renderer.cpp`, `src/gfx/pipeline.cpp`)
+
+![Two squares passing through each other](../images/depth.png)
+
+Triangles are drawn in the order the program sends them, and by default a later one simply paints over an earlier one. That is wrong whenever something drawn later is further away, and no drawing order can fix two shapes that pass through each other, like the two squares above.
+
+The fix is a second image the size of the window, the **depth buffer**, holding for each pixel how far away the nearest thing drawn there so far is. Before a pixel is written its depth is compared with the stored one: if it is nearer, it is drawn and its depth stored; if not, it is thrown away. This is the **depth test**, and it is a setting of the pipeline.
+
+Our depth is reversed (see `docs/notes/maths.md`): 1 is the near plane and 0 is infinitely far. So the depth image is cleared to 0 at the start of every frame, the test passes when the new depth is **greater**, and the image stores 32-bit floats. A GPU that cannot draw to that format is rejected when the device is chosen.
+
+In the code:
+
+- `gfx::Image` (in `memory.cpp`) is an image with its memory and a *view*, the handle drawing commands take. `Renderer` keeps one as the depth image and makes a new one whenever the swapchain's size changes.
+- Each frame the depth image gets a layout change like the colour image does, and is handed to `beginRendering` next to it.
+- The debug overlay is drawn in a second, separate round of rendering without the depth image. A pipeline must match the images it draws to, and ImGui's pipeline has no notion of depth; a second round is simpler than teaching it one. Vulkan does not order two rounds of rendering by itself, even when one is recorded straight after the other, so a barrier between them says the scene's colours must be finished before the overlay reads them back and draws on top.
+
+**Model matrices.** The two squares are the same shape in two places. Where a mesh sits in the world is a matrix of its own, the *model matrix*, and the matrix pushed for each draw is `view_projection * model`.
 
 ## GPU memory (`src/gfx/memory.cpp`)
 

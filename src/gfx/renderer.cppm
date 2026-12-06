@@ -5,6 +5,7 @@ import glm;
 import vulkan;
 import airship.core;
 import :device;
+import :memory;
 import :mesh;
 import :pipeline;
 import :swapchain;
@@ -36,8 +37,8 @@ struct Colour {
 // If it throws, the frame is abandoned and the exception leaves draw_frame.
 using DrawOverlay = std::function<void(vk::CommandBuffer commands, vk::Format target_format)>;
 
-// Draws frames to the window. For now a frame is one flat mesh on a plain
-// background, seen through a camera.
+// Draws frames to the window. For now a frame is two flat squares that pass
+// through each other, on a plain background, seen through a camera.
 class Renderer {
 public:
   // The device must have been created with a surface, and must outlive this.
@@ -82,8 +83,14 @@ private:
   // and has to be built again if the swapchain's format changes.
   std::vector<std::uint32_t> m_shader_code;
   std::optional<Pipeline> m_pipeline;
-  // The one thing drawn so far: a square with a colour at each corner.
-  Mesh m_mesh;
+  // The scene so far: a square with a colour at each corner, and a larger white
+  // one standing across it.
+  Mesh m_coloured_square;
+  Mesh m_white_square;
+  // One depth per pixel of the window: how far away the nearest thing drawn
+  // there so far is. Made to match the swapchain's size, and made again when
+  // that changes.
+  std::optional<Image> m_depth;
 };
 
 } // namespace airship::gfx

@@ -23,25 +23,30 @@ struct LayoutChange {
   // waits for the first to finish before changing the layout.
   vk::AccessFlags2 access_before;
   vk::AccessFlags2 access_after;
+  // The step of drawing that uses the image, and which part of each pixel is
+  // meant. The defaults are for a colour image; a depth image is tested and
+  // written around the fragment shader instead.
+  vk::PipelineStageFlags2 stage = vk::PipelineStageFlagBits2::eColorAttachmentOutput;
+  vk::ImageAspectFlags aspect = vk::ImageAspectFlagBits::eColor;
 };
 
 // An image's layout is how its memory is arranged for a particular use. It has to
 // be changed explicitly before the image is used differently, with a "barrier".
+// A barrier also makes the next use wait for the last one, and can be used for
+// that alone by giving the same layout twice.
 void change_layout(const vk::raii::CommandBuffer &commands, vk::Image image,
                    const LayoutChange &change) {
   const vk::ImageMemoryBarrier2 barrier{
-      .srcStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+      .srcStageMask = change.stage,
       .srcAccessMask = change.access_before,
-      .dstStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+      .dstStageMask = change.stage,
       .dstAccessMask = change.access_after,
       .oldLayout = change.from,
       .newLayout = change.to,
       .srcQueueFamilyIndex = vk::QueueFamilyIgnored,
       .dstQueueFamilyIndex = vk::QueueFamilyIgnored,
       .image = image,
-      .subresourceRange = {.aspectMask = vk::ImageAspectFlagBits::eColor,
-                           .levelCount = 1,
-                           .layerCount = 1},
+      .subresourceRange = {.aspectMask = change.aspect, .levelCount = 1, .layerCount = 1},
   };
   commands.pipelineBarrier2(
       vk::DependencyInfo{.imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &barrier});
@@ -51,13 +56,30 @@ void change_layout(const vk::raii::CommandBuffer &commands, vk::Image image,
 // +Z: four corners, and two triangles that share the corners on one diagonal.
 // Positions are in metres with +Y up. tools/render-smoke.sh checks the picture
 // this produces.
-constexpr std::array square_vertices{
+constexpr std::array coloured_square_vertices{
     Vertex{.position = {-0.5F, 0.5F, 0.0F}, .colour = {1.0F, 0.0F, 0.0F}},  // top left, red
     Vertex{.position = {0.5F, 0.5F, 0.0F}, .colour = {0.0F, 1.0F, 0.0F}},   // top right, green
     Vertex{.position = {0.5F, -0.5F, 0.0F}, .colour = {0.0F, 0.0F, 1.0F}},  // bottom right, blue
     Vertex{.position = {-0.5F, -0.5F, 0.0F}, .colour = {1.0F, 1.0F, 0.0F}}, // bottom left, yellow
 };
+constexpr std::array white_square_vertices{
+    Vertex{.position = {-0.5F, 0.5F, 0.0F}, .colour = {1.0F, 1.0F, 1.0F}},
+    Vertex{.position = {0.5F, 0.5F, 0.0F}, .colour = {1.0F, 1.0F, 1.0F}},
+    Vertex{.position = {0.5F, -0.5F, 0.0F}, .colour = {1.0F, 1.0F, 1.0F}},
+    Vertex{.position = {-0.5F, -0.5F, 0.0F}, .colour = {1.0F, 1.0F, 1.0F}},
+};
 constexpr std::array<std::uint32_t, 6> square_indices{0, 1, 2, 2, 3, 0};
+
+// Where the white square is placed in the world (its "model matrix"): enlarged
+// to a metre and a half and turned a quarter turn about the vertical axis, so
+// that it stands across the coloured one and passes through it. From any
+// viewpoint half of each square is then in front of half of the other, which
+// only a depth test per pixel can draw correctly.
+glm::mat4 white_square_placement() {
+  const glm::mat4 turned =
+      glm::rotate(glm::mat4{1.0F}, glm::half_pi<float>(), glm::vec3{0.0F, 1.0F, 0.0F});
+  return glm::scale(turned, glm::vec3{1.5F});
+}
 
 } // namespace
 
@@ -69,7 +91,8 @@ Renderer::Renderer(const Device &device, core::Extent size,
                    const std::filesystem::path &shader_directory)
     : m_device{&device}, m_swapchain{device, size}, m_size{size},
       m_shader_code{load_spirv(shader_directory / "mesh.spv")},
-      m_mesh{device, square_vertices, square_indices} {
+      m_coloured_square{device, coloured_square_vertices, square_indices},
+      m_white_square{device, white_square_vertices, square_indices} {
   try {
     const vk::raii::Device &handle = device.handle();
     m_pool = vk::raii::CommandPool{
@@ -133,6 +156,18 @@ bool Renderer::draw_frame(Colour clear, const glm::mat4 &view_projection,
           *m_device, PipelineOptions{.code = m_shader_code, .target_format = m_swapchain.format()});
     }
 
+    // The depth image has to be the size of the images being drawn to. As with
+    // the pipeline, the previous frame has finished, so nothing still uses the
+    // old one.
+    if (!m_depth || m_depth->extent() != m_swapchain.extent()) {
+      m_depth.emplace(*m_device, ImageOptions{
+                                     .extent = m_swapchain.extent(),
+                                     .format = depth_format,
+                                     .usage = vk::ImageUsageFlagBits::eDepthStencilAttachment,
+                                     .aspect = vk::ImageAspectFlagBits::eDepth,
+                                 });
+    }
+
     const auto index = m_swapchain.acquire(*m_image_available);
     if (!index) {
       m_rebuild = index.error() == AcquireFailure::OutOfDate;
@@ -189,9 +224,21 @@ void Renderer::record(const Swapchain::Image &target, Colour clear,
                  .access_before = {},
                  .access_after = vk::AccessFlagBits2::eColorAttachmentWrite});
 
+  // The depth image is started afresh every frame, so its old contents may be
+  // thrown away too.
+  const auto depth_stages = vk::PipelineStageFlagBits2::eEarlyFragmentTests |
+                            vk::PipelineStageFlagBits2::eLateFragmentTests;
+  change_layout(m_commands, m_depth->handle(),
+                {.from = vk::ImageLayout::eUndefined,
+                 .to = vk::ImageLayout::eDepthAttachmentOptimal,
+                 .access_before = vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
+                 .access_after = vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
+                 .stage = depth_stages,
+                 .aspect = vk::ImageAspectFlagBits::eDepth});
+
   // Clearing is not a command of its own: it is what happens to the image when
   // rendering to it begins (the "load operation").
-  const vk::RenderingAttachmentInfo attachment{
+  const vk::RenderingAttachmentInfo colour_attachment{
       .imageView = *target.view,
       .imageLayout = vk::ImageLayout::eColorAttachmentOptimal,
       .loadOp = vk::AttachmentLoadOp::eClear,
@@ -199,11 +246,22 @@ void Renderer::record(const Swapchain::Image &target, Colour clear,
       .clearValue =
           vk::ClearValue{vk::ClearColorValue{clear.red, clear.green, clear.blue, clear.alpha}},
   };
+  // Depth starts at 0, which with reversed depth means "infinitely far away":
+  // anything drawn is nearer. The depths are only needed while the scene is
+  // being drawn, so they are not kept afterwards.
+  const vk::RenderingAttachmentInfo depth_attachment{
+      .imageView = m_depth->view(),
+      .imageLayout = vk::ImageLayout::eDepthAttachmentOptimal,
+      .loadOp = vk::AttachmentLoadOp::eClear,
+      .storeOp = vk::AttachmentStoreOp::eDontCare,
+      .clearValue = vk::ClearValue{vk::ClearDepthStencilValue{.depth = 0.0F}},
+  };
   m_commands.beginRendering(vk::RenderingInfo{
       .renderArea = {.extent = m_swapchain.extent()},
       .layerCount = 1,
       .colorAttachmentCount = 1,
-      .pColorAttachments = &attachment,
+      .pColorAttachments = &colour_attachment,
+      .pDepthAttachment = &depth_attachment,
   });
   // The viewport maps the shader's -1 to 1 coordinates onto the image, and the
   // scissor cuts off anything outside it. Both are set here and not in the
@@ -217,16 +275,48 @@ void Renderer::record(const Swapchain::Image &target, Colour clear,
                             });
   m_commands.setScissor(0, vk::Rect2D{.extent = extent});
   m_pipeline->bind(m_commands);
-  // The square sits at the world's origin, so it has no matrix of its own to
-  // multiply in.
+  // The coloured square sits at the world's origin, so it has no matrix of its
+  // own to multiply in.
   m_pipeline->push(m_commands, {.transform = view_projection});
-  m_mesh.draw(m_commands);
-
-  // The overlay is drawn last, on top of the scene.
-  if (overlay) {
-    overlay(*m_commands, m_swapchain.format());
-  }
+  m_coloured_square.draw(m_commands);
+  // Drawn second on purpose: without the depth test it would cover the half of
+  // the coloured square that is in front of it.
+  m_pipeline->push(m_commands, {.transform = view_projection * white_square_placement()});
+  m_white_square.draw(m_commands);
   m_commands.endRendering();
+
+  // The overlay is drawn last, on top of the finished scene, in a second round
+  // of rendering that keeps the colours ("load") and has no depth image: a
+  // pipeline has to match the images it draws to, and the overlay's pipeline
+  // knows nothing about depth.
+  if (overlay) {
+    // Recording one round of rendering after another does not put them in
+    // order: Vulkan promises nothing between two rounds, even in one command
+    // buffer. This barrier asks for the order. The scene's colours must be
+    // completely written before the overlay's round reads them back (its
+    // "load") and draws over them. The layout does not change; a barrier is
+    // also how one use of an image is made to wait for another.
+    change_layout(m_commands, target.image,
+                  {.from = vk::ImageLayout::eColorAttachmentOptimal,
+                   .to = vk::ImageLayout::eColorAttachmentOptimal,
+                   .access_before = vk::AccessFlagBits2::eColorAttachmentWrite,
+                   .access_after = vk::AccessFlagBits2::eColorAttachmentRead |
+                                   vk::AccessFlagBits2::eColorAttachmentWrite});
+    const vk::RenderingAttachmentInfo overlay_attachment{
+        .imageView = *target.view,
+        .imageLayout = vk::ImageLayout::eColorAttachmentOptimal,
+        .loadOp = vk::AttachmentLoadOp::eLoad,
+        .storeOp = vk::AttachmentStoreOp::eStore,
+    };
+    m_commands.beginRendering(vk::RenderingInfo{
+        .renderArea = {.extent = m_swapchain.extent()},
+        .layerCount = 1,
+        .colorAttachmentCount = 1,
+        .pColorAttachments = &overlay_attachment,
+    });
+    overlay(*m_commands, m_swapchain.format());
+    m_commands.endRendering();
+  }
 
   change_layout(m_commands, target.image,
                 {.from = vk::ImageLayout::eColorAttachmentOptimal,

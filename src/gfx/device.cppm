@@ -141,6 +141,11 @@ namespace airship::gfx {
 // sentence "Vulkan failed while ...".
 [[noreturn]] void rethrow_as_gfx_error(std::string_view action);
 
+// The format of the depth image: one 32-bit float per pixel. Depth is reversed
+// (docs/notes/maths.md), and it is floats that make that worthwhile. A GPU that
+// cannot draw to this format is rejected when the device is chosen.
+inline constexpr vk::Format depth_format = vk::Format::eD32Sfloat;
+
 // Sets up the GPU memory allocator for a device. Defined in memory.cpp.
 [[nodiscard]] void *create_allocator(const vk::raii::Instance &instance,
                                      const vk::raii::PhysicalDevice &gpu,

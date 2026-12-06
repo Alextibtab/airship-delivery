@@ -40,7 +40,7 @@ The usual set-up gives depth 0 to the nearest visible point and 1 to the farthes
 
 The reason is precision. Depth is `near / distance`, so half of the range is used up between the near plane and twice that distance, and everything far away is squeezed into a sliver. Stored the usual way round, that sliver sits next to 1, where a 32-bit float can tell only about 16 million values apart, and distant surfaces flicker through one another ("z-fighting"). Floats are far denser near 0, which is exactly where reversed depth puts the distant values. The two effects cancel, and precision is good at every distance. For a game about flying between islands with the horizon in view, that matters.
 
-What follows from this, when the depth buffer arrives:
+Three things in the renderer follow from this (`docs/notes/vulkan.md`, "Depth"):
 
 - the depth image is cleared to 0, not 1;
 - the depth test keeps a pixel if its depth is **greater** than what is there;

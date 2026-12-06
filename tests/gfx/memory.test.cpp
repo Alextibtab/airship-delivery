@@ -121,3 +121,62 @@ TEST_CASE("Moving a buffer moves its memory with it", "[gfx][memory]") {
   CHECK(memory_usage(*device).allocations == 0);
   CHECK(device->validation_message_count() == 0);
 }
+
+TEST_CASE("An image has the size and format it was asked for, and a view", "[gfx][memory]") {
+  const auto device = open_device({.validation = Validation::Required});
+
+  {
+    const Image image{*device,
+                      {.extent = {.width = 64, .height = 32},
+                       .format = vk::Format::eD32Sfloat,
+                       .usage = vk::ImageUsageFlagBits::eDepthStencilAttachment,
+                       .aspect = vk::ImageAspectFlagBits::eDepth}};
+
+    CHECK(image.extent() == vk::Extent2D{.width = 64, .height = 32});
+    CHECK(image.format() == vk::Format::eD32Sfloat);
+    CHECK(image.handle() != nullptr);
+    CHECK(image.view() != nullptr);
+    CHECK(memory_usage(*device).allocations == 1);
+    CHECK(memory_usage(*device).bytes_used >= 64 * 32 * 4);
+  }
+
+  CHECK(memory_usage(*device).allocations == 0);
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("An image with no area is an error", "[gfx][memory]") {
+  const auto device = open_device({.validation = Validation::Required});
+
+  CHECK_THROWS_AS((Image{*device,
+                         {.extent = {.width = 0, .height = 32},
+                          .format = vk::Format::eD32Sfloat,
+                          .usage = vk::ImageUsageFlagBits::eDepthStencilAttachment,
+                          .aspect = vk::ImageAspectFlagBits::eDepth}}),
+                  Error);
+  CHECK(memory_usage(*device).allocations == 0);
+}
+
+TEST_CASE("Moving an image moves its memory and its view with it", "[gfx][memory]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const ImageOptions options{.extent = {.width = 16, .height = 16},
+                             .format = vk::Format::eD32Sfloat,
+                             .usage = vk::ImageUsageFlagBits::eDepthStencilAttachment,
+                             .aspect = vk::ImageAspectFlagBits::eDepth};
+
+  {
+    Image first{*device, options};
+    const vk::Image handle = first.handle();
+    const vk::ImageView view = first.view();
+    Image second{*device, options};
+    REQUIRE(memory_usage(*device).allocations == 2);
+
+    second = std::move(first);
+
+    CHECK(second.handle() == handle);
+    CHECK(second.view() == view);
+    CHECK(memory_usage(*device).allocations == 1);
+  }
+
+  CHECK(memory_usage(*device).allocations == 0);
+  CHECK(device->validation_message_count() == 0);
+}
