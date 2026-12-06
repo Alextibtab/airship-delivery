@@ -1,13 +1,41 @@
 name: CI
 
+# Runs on every pull request. It is also the build step of the workflows that
+# publish builds (preview.yml, release.yml and test-build.yml), which call it as
+# a "reusable workflow" and then publish the packages it uploads. Commits on main
+# are therefore built and tested by preview.yml, not by a second run of this.
 on:
   pull_request:
-  push:
-    branches: [main]
+  workflow_call:
+    inputs:
+      package_label:
+        description: >-
+          Used in place of the version number in the package names, for builds
+          that are not releases: "preview" gives airship-delivery-preview-linux-x64.
+        type: string
+        default: ""
+      ref:
+        description: >-
+          The commit to build, when it is not the one that started the run. The
+          release workflow passes the commit that was tagged. Empty means the
+          commit that started the run.
+        type: string
+        default: ""
+      trusted_image:
+        description: >-
+          Build the toolchain image in this run and use exactly that, never one
+          found under the shared tag. For the workflows whose packages players
+          download. See the "image" job.
+        type: boolean
+        default: false
 
-# A new push to a pull request cancels the run for the previous push.
+# A new push to a pull request cancels the run for the previous push. When this
+# workflow is called by another, github.workflow is the caller's name, so each
+# caller gets a group of its own. The label is part of the name so that two test
+# builds of one branch with different names do not share a group: a group holds
+# one running and one waiting run, and a third would push the second out.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ inputs.package_label }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -17,6 +45,15 @@ jobs:
   # Makes sure the toolchain image for this commit exists and hands its exact
   # reference to the other jobs. The image tag is a hash of the Dockerfile, so it
   # is only rebuilt when the Dockerfile changes, which takes a few minutes.
+  #
+  # Any run on a branch of this repository may publish under that tag, which is
+  # fine for checking a pull request but not for building what players
+  # download: a branch could put a different image there. So a run that asks for
+  # a trusted image does not look at the tag. It builds the image itself, from
+  # the Dockerfile of the commit being built, and uses it by its digest. A
+  # digest names an image by its contents, so nobody can swap what it refers
+  # to. That costs about two minutes per run, and nothing has to be remembered
+  # between runs that someone could tamper with.
   image:
     name: CI image
     runs-on: ubuntu-latest
@@ -29,11 +66,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
       - name: Find or build the image
         id: image
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TRUSTED: ${{ inputs.trusted_image }}
           # Pull requests from forks and from Dependabot get a read-only token,
           # so they can use an existing image but cannot publish a new one.
           CAN_PUBLISH: >-
@@ -45,18 +84,37 @@ jobs:
           tag="$(sha256sum .github/ci/Dockerfile | cut -c1-16)"
           echo "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
 
-          if docker manifest inspect "$name:$tag" > /dev/null 2>&1; then
-            echo "Image $name:$tag already exists."
-          elif [[ "$CAN_PUBLISH" != "true" ]]; then
-            echo "::error file=.github/ci/Dockerfile::This pull request changes the CI image but cannot publish it, because pull requests from forks and from Dependabot get a read-only token. After reviewing the change, a maintainer needs to open a pull request for it from a branch in the main repository. That run publishes the image, and the checks on this pull request can then be re-run."
-            exit 1
-          else
+          build_and_push() {
             docker build \
               --tag "$name:$tag" \
               --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
               --label "org.opencontainers.image.description=Toolchain image for CI" \
               .github/ci
             docker push "$name:$tag"
+          }
+
+          if [[ "$TRUSTED" == "true" ]]; then
+            build_and_push
+            # The digest of what was just pushed, taken from this machine's own
+            # record of the push and not by asking the registry what the tag
+            # points at now, which someone else could have changed since.
+            pushed="$(docker image inspect "$name:$tag" --format '{{index .RepoDigests 0}}')"
+            digest="${pushed#*@}"
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] ||
+              { echo "::error::Could not read the digest of the image just pushed."; exit 1; }
+            echo "Built $name@$digest in this run."
+            echo "ref=$name@$digest" >> "$GITHUB_OUTPUT"
+            echo "tag=$tag" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if docker manifest inspect "$name:$tag" > /dev/null 2>&1; then
+            echo "Image $name:$tag already exists."
+          elif [[ "$CAN_PUBLISH" != "true" ]]; then
+            echo "::error file=.github/ci/Dockerfile::This pull request changes the CI image but cannot publish it, because pull requests from forks and from Dependabot get a read-only token. After reviewing the change, a maintainer needs to open a pull request for it from a branch in the main repository. That run publishes the image, and the checks on this pull request can then be re-run."
+            exit 1
+          else
+            build_and_push
           fi
 
           digest="$(docker buildx imagetools inspect "$name:$tag" --format '{{.Manifest.Digest}}')"
@@ -78,6 +136,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
       # The job runs as root inside the container but the checkout belongs to the
       # runner's user, so git refuses to read it until the directory is marked safe.
@@ -105,6 +164,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
       # Packages vcpkg has already built, so they are not rebuilt on every run.
       # The path is set by VCPKG_DEFAULT_BINARY_CACHE in the image.
@@ -138,9 +198,9 @@ jobs:
       # extracted into an empty folder and started from there.
       - name: Package the game
         if: ${{ matrix.preset == 'release' }}
-        run: |
-          cpack --preset release
-          tools/check-package.sh build/release/packages/airship-delivery-*-linux-x64.tar.gz
+        env:
+          LABEL: ${{ inputs.package_label }}
+        run: tools/package.sh release "$LABEL"
       # `archive: false` uploads the file as it is. Otherwise it would be wrapped
       # in a second zip.
       - name: Upload the package
@@ -162,6 +222,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
       - name: Restore vcpkg packages
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -184,9 +245,9 @@ jobs:
       # systems' packages.
       - name: Package the game
         shell: bash
-        run: |
-          cpack --preset windows-release
-          tools/check-package.sh build/windows-release/packages/airship-delivery-*-windows-x64.zip
+        env:
+          LABEL: ${{ inputs.package_label }}
+        run: tools/package.sh windows-release "$LABEL"
       - name: Upload the package
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
