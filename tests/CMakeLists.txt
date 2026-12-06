@@ -42,7 +42,12 @@ airship_target_warnings(airship_tests_gpu)
 airship_add_test(
   gfx_tests
   LOADS_GPU_DRIVER
-  SOURCES gfx/colour.test.cpp gfx/device.test.cpp gfx/pipeline.test.cpp gfx/shader.test.cpp
+  SOURCES
+    gfx/colour.test.cpp
+    gfx/device.test.cpp
+    gfx/memory.test.cpp
+    gfx/pipeline.test.cpp
+    gfx/shader.test.cpp
   LIBRARIES airship::gfx airship::tests_gpu
 )
 target_compile_definitions(gfx_tests PRIVATE AIRSHIP_SHADER_DIRECTORY="${AIRSHIP_SHADER_DIRECTORY}")

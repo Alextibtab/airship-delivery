@@ -35,6 +35,7 @@ include(Sanitizers)
 include(Warnings)
 
 find_package(SDL3 CONFIG REQUIRED)
+find_package(VulkanMemoryAllocator CONFIG REQUIRED)
 include(VulkanModule)
 include(ImGui)
 include(CompileShaders)

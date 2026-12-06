@@ -46,7 +46,7 @@ Everything in the "verified" column was built and run on your machine today (Arc
 | Packages | vcpkg manifest mode, pinned baseline | Same as your existing projects. |
 | Window, input, gamepad | SDL3 | Decided. Your earlier projects use GLFW; SDL3 adds gamepad mapping, rumble, audio devices and better Wayland and Steam Deck behaviour, which a flying game wants. |
 | Graphics API | Vulkan 1.4 via the Vulkan-Hpp module (`import vulkan;`, `vk::raii`) | Verified: builds from vcpkg's `vulkan-headers` 1.4.363 and enumerates the GPU. The module is still marked experimental upstream. |
-| GPU memory | Vulkan Memory Allocator | |
+| GPU memory | Vulkan Memory Allocator | From vcpkg. One allocator per device; `docs/notes/vulkan.md` ("GPU memory") explains it. |
 | Shaders | Slang, compiled to SPIR-V at build time | Matches the current Khronos tutorial your `cxx-vulkan-template` follows. `slangc` is not installed system-wide (Arch's `slang` package is an unrelated library), so it comes from vcpkg's `shader-slang`, as a host tool. The package is large (about 500 MB in vcpkg's cache, most of it debug symbols for the compiler). `docs/notes/shaders.md` explains the build step. |
 | Math | GLM | Ships its own module interface. |
 | Tools and debug UI | Dear ImGui 1.93, docking branch, SDL3 + Vulkan backends | Also the first HUD; a proper game UI comes later. Built from a pinned download (`cmake/ImGui.cmake`), not vcpkg, whose port would make the game link the Vulkan loader. |

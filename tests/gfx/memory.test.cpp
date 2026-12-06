@@ -1,0 +1,123 @@
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
+
+import std;
+import vulkan;
+import airship.gfx;
+import airship.tests.gpu;
+
+using namespace airship::gfx;
+using airship::tests::open_device;
+using Catch::Matchers::ContainsSubstring;
+
+namespace {
+
+constexpr auto vertex_usage = vk::BufferUsageFlagBits::eVertexBuffer;
+
+} // namespace
+
+TEST_CASE("A buffer holds what was written to it", "[gfx][memory]") {
+  const auto device = open_device({.validation = Validation::Required});
+  Buffer buffer{*device, 64, vertex_usage};
+  const std::array<std::uint32_t, 4> values{1, 2, 3, 0xdeadbeef};
+
+  buffer.write(std::as_bytes(std::span{values}), 8);
+
+  CHECK(buffer.size() == 64);
+  CHECK(buffer.handle() != nullptr);
+  CHECK(std::ranges::equal(buffer.bytes().subspan(8, 16), std::as_bytes(std::span{values})));
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("A buffer can be written from its own contents", "[gfx][memory]") {
+  const auto device = open_device({.validation = Validation::Required});
+  Buffer buffer{*device, 8, vertex_usage};
+  const std::array<std::uint8_t, 8> values{1, 2, 3, 4, 5, 6, 7, 8};
+  buffer.write(std::as_bytes(std::span{values}));
+
+  // Shifts the first six bytes along by two. Source and destination overlap.
+  buffer.write(buffer.bytes().first(6), 2);
+
+  const std::array<std::uint8_t, 8> expected{1, 2, 1, 2, 3, 4, 5, 6};
+  CHECK(std::ranges::equal(buffer.bytes(), std::as_bytes(std::span{expected})));
+}
+
+TEST_CASE("Writing nothing to a buffer is allowed", "[gfx][memory]") {
+  const auto device = open_device({.validation = Validation::Required});
+  Buffer buffer{*device, 8, vertex_usage};
+
+  CHECK_NOTHROW(buffer.write(std::span<const std::byte>{}));
+  CHECK_NOTHROW(buffer.write(std::span<const std::byte>{}, 8));
+}
+
+TEST_CASE("Writing past the end of a buffer is an error", "[gfx][memory]") {
+  const auto device = open_device({.validation = Validation::Required});
+  Buffer buffer{*device, 16, vertex_usage};
+  const std::array<std::byte, 16> data{};
+
+  SECTION("data that exactly fills the buffer is accepted") {
+    CHECK_NOTHROW(buffer.write(data));
+  }
+  SECTION("data that overhangs the end") {
+    CHECK_THROWS_WITH(buffer.write(data, 1), ContainsSubstring("does not fit"));
+  }
+  SECTION("an offset past the end") {
+    CHECK_THROWS_AS(buffer.write(std::span{data}.first(1), 17), Error);
+  }
+  SECTION("an offset so large that offset plus size wraps around") {
+    CHECK_THROWS_AS(buffer.write(data, std::numeric_limits<std::size_t>::max() - 4), Error);
+  }
+}
+
+TEST_CASE("A buffer of no bytes is an error", "[gfx][memory]") {
+  const auto device = open_device({.validation = Validation::Required});
+
+  CHECK_THROWS_AS((Buffer{*device, 0, vertex_usage}), Error);
+  CHECK(memory_usage(*device).allocations == 0);
+}
+
+TEST_CASE("A buffer gives its memory back when it is destroyed", "[gfx][memory]") {
+  const auto device = open_device({.validation = Validation::Required});
+  REQUIRE(memory_usage(*device).allocations == 0);
+
+  {
+    const Buffer buffer{*device, 1024, vertex_usage};
+    const MemoryUsage usage = memory_usage(*device);
+    CHECK(usage.allocations == 1);
+    CHECK(usage.bytes_used >= 1024);
+    CHECK(usage.bytes_reserved >= usage.bytes_used);
+  }
+
+  CHECK(memory_usage(*device).allocations == 0);
+  CHECK(memory_usage(*device).bytes_used == 0);
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("Moving a buffer moves its memory with it", "[gfx][memory]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const std::array<std::byte, 4> data{std::byte{1}, std::byte{2}, std::byte{3}, std::byte{4}};
+
+  SECTION("into a new buffer") {
+    Buffer first{*device, 4, vertex_usage};
+    first.write(data);
+    const vk::Buffer handle = first.handle();
+
+    const Buffer second{std::move(first)};
+
+    CHECK(second.handle() == handle);
+    CHECK(std::ranges::equal(second.bytes(), data));
+    CHECK(memory_usage(*device).allocations == 1);
+  }
+  SECTION("over an existing buffer, which is released") {
+    Buffer first{*device, 4, vertex_usage};
+    Buffer second{*device, 8, vertex_usage};
+    REQUIRE(memory_usage(*device).allocations == 2);
+
+    second = std::move(first);
+
+    CHECK(second.size() == 4);
+    CHECK(memory_usage(*device).allocations == 1);
+  }
+  CHECK(memory_usage(*device).allocations == 0);
+  CHECK(device->validation_message_count() == 0);
+}
