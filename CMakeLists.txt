@@ -43,6 +43,8 @@ add_subdirectory(src/ui)
 add_subdirectory(shaders)
 add_subdirectory(app)
 
+include(Packaging)
+
 if(BUILD_TESTING)
   find_package(Catch2 3 CONFIG REQUIRED)
   include(Catch)
