@@ -1,0 +1,54 @@
+#include <catch2/catch_test_macros.hpp>
+
+import std;
+import airship.platform;
+
+using namespace airship::platform;
+
+namespace {
+
+// Polls until the queue is empty and reports whether a quit request was among
+// the events. Creating a window queues events of its own, so tests cannot assume
+// the first event is theirs.
+bool drain_and_find_quit(Context &context) {
+  bool found = false;
+  while (const auto event = context.poll_event()) {
+    found = found || std::holds_alternative<QuitRequested>(*event);
+  }
+  return found;
+}
+
+} // namespace
+
+TEST_CASE("A headless window has the size it was created with", "[platform]") {
+  Context context{{.headless = true}};
+  const Window window{context, {.title = "test", .width = 320, .height = 200}};
+
+  CHECK(window.size_in_pixels() == Extent{.width = 320, .height = 200});
+}
+
+TEST_CASE("A quit request comes back as an event, once", "[platform]") {
+  Context context{{.headless = true}};
+  const Window window{context, {.title = "test"}};
+
+  CHECK_FALSE(drain_and_find_quit(context));
+  context.request_quit();
+  CHECK(drain_and_find_quit(context));
+  CHECK_FALSE(drain_and_find_quit(context));
+}
+
+TEST_CASE("A headless window can be painted", "[platform]") {
+  Context context{{.headless = true}};
+  Window window{context, {.title = "test"}};
+
+  CHECK_NOTHROW(window.fill({.red = 10, .green = 20, .blue = 30}));
+}
+
+TEST_CASE("SDL can be started again after it was shut down", "[platform]") {
+  {
+    const Context first{{.headless = true}};
+  }
+  Context second{{.headless = true}};
+
+  CHECK_FALSE(second.poll_event().has_value());
+}

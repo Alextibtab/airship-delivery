@@ -16,6 +16,14 @@ cmake --workflow --preset release  # optimised build
 
 On Windows the presets are `windows-dev` and `windows-release`.
 
+To run the game after building:
+
+```sh
+./build/dev/app/airship-delivery
+```
+
+It opens a plain sky-blue window for now. Close it with the window's close button or Escape.
+
 `tools/format.sh` formats the C++ and CMake sources; it needs `clang-format` 23 and [gersemi](https://github.com/BlankSpruce/gersemi). To have every commit checked, enable the pre-commit hook once per clone:
 
 ```sh

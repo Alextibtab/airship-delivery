@@ -23,9 +23,15 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(Sanitizers)
 include(Warnings)
 
-add_subdirectory(src/core)
+find_package(SDL3 CONFIG REQUIRED)
 
+# Defines BUILD_TESTING and enables add_test() for the directories below.
 include(CTest)
+
+add_subdirectory(src/core)
+add_subdirectory(src/platform)
+add_subdirectory(app)
+
 if(BUILD_TESTING)
   find_package(Catch2 3 CONFIG REQUIRED)
   include(Catch)
