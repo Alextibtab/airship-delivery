@@ -101,9 +101,10 @@ bool has_swapchain_extension(const vk::raii::PhysicalDevice &gpu) {
 }
 
 // Why a GPU cannot run the game, or nothing if it can. Checking the version
-// covers two of the features the renderer needs: every Vulkan 1.3 or later
-// driver must provide dynamic rendering and synchronization2. The third, shader
-// draw parameters, is optional in every version and is asked about.
+// covers three of the features switched on below: every Vulkan 1.3 or later
+// driver must provide dynamic rendering, synchronization2 and maintenance4. The
+// fourth, shader draw parameters, is optional in every version and is asked
+// about.
 std::optional<std::string> reason_unsuitable(const vk::raii::PhysicalDevice &gpu,
                                              const vk::raii::SurfaceKHR &surface) {
   const auto properties = gpu.getProperties();
@@ -236,7 +237,9 @@ Device::Device(const DeviceOptions &options) try : m_context{load_vulkan()} {
   // Open the GPU with one graphics queue and the features the renderer is built
   // on: dynamic rendering (drawing without render pass objects), the simpler
   // synchronisation interface, and shader draw parameters, which the code the
-  // Slang compiler produces relies on.
+  // Slang compiler produces relies on. maintenance4 is for the memory allocator:
+  // it is told this is Vulkan 1.4, and from 1.3 it may ask what memory a buffer
+  // would need before the buffer exists, which is part of that feature.
   m_queue_family = graphics_queue_family(m_physical_device, m_surface).value();
   const float priority = 1.0F;
   const vk::DeviceQueueCreateInfo queue{
@@ -260,8 +263,8 @@ Device::Device(const DeviceOptions &options) try : m_context{load_vulkan()} {
               .ppEnabledExtensionNames = device_extensions.data(),
           },
           vk::PhysicalDeviceVulkan11Features{.shaderDrawParameters = vk::True},
-          vk::PhysicalDeviceVulkan13Features{.synchronization2 = vk::True,
-                                             .dynamicRendering = vk::True},
+          vk::PhysicalDeviceVulkan13Features{
+              .synchronization2 = vk::True, .dynamicRendering = vk::True, .maintenance4 = vk::True},
   };
   m_device = vk::raii::Device{m_physical_device, create.get<vk::DeviceCreateInfo>()};
   m_queue = vk::raii::Queue{m_device, m_queue_family, 0};
