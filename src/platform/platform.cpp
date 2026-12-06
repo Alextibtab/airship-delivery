@@ -21,12 +21,42 @@ namespace {
   throw Error{std::format("{}: {}", action, SDL_GetError())};
 }
 
-Key translate_key(SDL_Keycode key) {
+// A scancode names a key by its position on the keyboard, whatever the layout.
+Key translate_key(SDL_Scancode key) {
   switch (key) {
-  case SDLK_ESCAPE:
+  case SDL_SCANCODE_ESCAPE:
     return Key::Escape;
+  case SDL_SCANCODE_W:
+    return Key::W;
+  case SDL_SCANCODE_A:
+    return Key::A;
+  case SDL_SCANCODE_S:
+    return Key::S;
+  case SDL_SCANCODE_D:
+    return Key::D;
+  case SDL_SCANCODE_Q:
+    return Key::Q;
+  case SDL_SCANCODE_E:
+    return Key::E;
+  case SDL_SCANCODE_SPACE:
+    return Key::Space;
+  case SDL_SCANCODE_LSHIFT:
+    return Key::LeftShift;
   default:
     return Key::Unknown;
+  }
+}
+
+MouseButton translate_button(Uint8 button) {
+  switch (button) {
+  case SDL_BUTTON_LEFT:
+    return MouseButton::Left;
+  case SDL_BUTTON_MIDDLE:
+    return MouseButton::Middle;
+  case SDL_BUTTON_RIGHT:
+    return MouseButton::Right;
+  default:
+    return MouseButton::Other;
   }
 }
 
@@ -41,7 +71,18 @@ std::optional<Event> translate(const SDL_Event &event) {
   case SDL_EVENT_KEY_DOWN:
   case SDL_EVENT_KEY_UP:
     return KeyChanged{
-        .key = translate_key(event.key.key), .down = event.key.down, .repeat = event.key.repeat};
+        .key = translate_key(event.key.scancode),
+        .down = event.key.down,
+        .repeat = event.key.repeat,
+    };
+  case SDL_EVENT_MOUSE_MOTION:
+    return MouseMoved{.dx = event.motion.xrel, .dy = event.motion.yrel};
+  case SDL_EVENT_MOUSE_BUTTON_DOWN:
+  case SDL_EVENT_MOUSE_BUTTON_UP:
+    return MouseButtonChanged{.button = translate_button(event.button.button),
+                              .down = event.button.down};
+  case SDL_EVENT_WINDOW_FOCUS_LOST:
+    return FocusLost{};
   default:
     return std::nullopt;
   }
@@ -117,6 +158,10 @@ core::Extent Window::size_in_pixels() const {
     fail("Could not read the window size");
   }
   return size;
+}
+
+bool Window::set_mouse_captured(bool captured) {
+  return SDL_SetWindowRelativeMouseMode(m_window.get(), captured);
 }
 
 std::vector<std::string> Window::vulkan_instance_extensions() const {

@@ -16,6 +16,65 @@ struct Options {
   std::optional<std::uint64_t> max_frames;
 };
 
+// What the player is doing to steer the debug camera, gathered from events as
+// they arrive and handed to the camera once per frame.
+struct FlyControls {
+  bool forward = false;
+  bool back = false;
+  bool left = false;
+  bool right = false;
+  // Two keys go up. Each has its own switch, so that letting go of one while
+  // the other is still held does not stop the camera.
+  bool up_e = false;
+  bool up_space = false;
+  bool down = false;
+  bool fast = false;
+  // True while the right mouse button is held: the mouse then turns the camera.
+  bool looking = false;
+  float mouse_x = 0.0F;
+  float mouse_y = 0.0F;
+
+  // The switch a key controls, or nothing if it is not one of the camera's keys.
+  bool *held(platform::Key key) {
+    switch (key) {
+    case platform::Key::W:
+      return &forward;
+    case platform::Key::S:
+      return &back;
+    case platform::Key::A:
+      return &left;
+    case platform::Key::D:
+      return &right;
+    case platform::Key::E:
+      return &up_e;
+    case platform::Key::Space:
+      return &up_space;
+    case platform::Key::Q:
+      return &down;
+    case platform::Key::LeftShift:
+      return &fast;
+    default:
+      return nullptr;
+    }
+  }
+
+  // This frame's input. The mouse movement is handed over once and then
+  // forgotten; held keys stay held.
+  scene::FlyInput take() {
+    const auto axis = [](bool positive, bool negative) {
+      return (positive ? 1.0F : 0.0F) - (negative ? 1.0F : 0.0F);
+    };
+    return {
+        .forward = axis(forward, back),
+        .right = axis(right, left),
+        .up = axis(up_e || up_space, down),
+        .mouse_x = std::exchange(mouse_x, 0.0F),
+        .mouse_y = std::exchange(mouse_y, 0.0F),
+        .fast = fast,
+    };
+  }
+};
+
 constexpr std::string_view usage = "usage: airship-delivery [--headless] [--frames <count>]";
 
 // Returns the parsed options, or a message describing what was wrong.
@@ -75,6 +134,16 @@ int run(const Options &options) {
   camera.position = {1.2F, 0.9F, 2.0F};
   camera.look_at({0.0F, 0.0F, 0.0F});
   core::Extent window_size = window.size_in_pixels();
+  // For looking around while developing: hold the right mouse button to turn,
+  // and move with W, A, S, D, with Q and E for down and up.
+  scene::FlyCamera fly{camera};
+  FlyControls controls;
+  const auto stop_looking = [&] {
+    if (controls.looking) {
+      controls.looking = false;
+      static_cast<void>(window.set_mouse_captured(false));
+    }
+  };
 
   // The simulation will advance in fixed steps of one sixtieth of a second, however
   // long each frame takes. Nothing is simulated yet; the steps are only counted.
@@ -86,14 +155,72 @@ int run(const Options &options) {
   // Averaged over recent frames, so the number on screen is readable.
   double frame_milliseconds = 0.0;
   bool running = true;
+  // This frame's input events, kept between frames only to reuse the memory.
+  std::vector<platform::Event> events;
   while (running && frames != options.max_frames) {
-    while (const auto event = context.poll_event()) {
+    // Input is handled in three steps, so that the debug UI gets first refusal.
+    // First, collect everything that has happened since the last frame. The UI
+    // is shown each event as it is collected (see ui::Overlay's constructor).
+    events.clear();
+    while (auto event = context.poll_event()) {
+      events.push_back(std::move(*event));
+    }
+    // Second, begin the UI's frame. That is when it takes those events in, so
+    // from here it knows where the pointer is now and whether a panel is under
+    // it. Asking before this point would get last frame's answer, and a click
+    // made just as the pointer arrived on a panel would go to the game as well.
+    //
+    // The answer is one per frame, not one per event. ImGui takes in at most one
+    // change of each button per frame and holds the rest of a burst back for the
+    // next, so if a button is pressed, released and pressed again within a single
+    // frame, the answer can be about the first press while the game handles the
+    // second. Nobody clicks that fast unless a frame has stalled, and the worst
+    // outcome is the debug camera turning until the button is let go, so the
+    // game does not keep its own record of which panel each click landed on.
+    if (overlay) {
+      overlay->begin_frame();
+    }
+    // Third, give the events to the game.
+    for (const platform::Event &event : events) {
       std::visit(core::Overloaded{
                      [&](const platform::QuitRequested &) { running = false; },
                      [&](const platform::KeyChanged &key) {
+                       // A key pressed while typing into the debug UI belongs
+                       // to the UI. A release is always taken, so that a key
+                       // cannot be left stuck down.
+                       const bool ours = !key.down || !(overlay && overlay->wants_keyboard());
+                       if (!ours) {
+                         return;
+                       }
                        if (key.key == platform::Key::Escape && key.down) {
                          running = false;
+                       } else if (bool *const held = controls.held(key.key)) {
+                         *held = key.down;
                        }
+                     },
+                     [&](const platform::MouseButtonChanged &button) {
+                       if (button.button != platform::MouseButton::Right) {
+                         return;
+                       }
+                       // A click on a debug panel belongs to the panel.
+                       if (button.down && !(overlay && overlay->wants_mouse())) {
+                         controls.looking = true;
+                         // If the display cannot capture the mouse, looking
+                         // around still works, with the pointer visible.
+                         static_cast<void>(window.set_mouse_captured(true));
+                       } else if (!button.down) {
+                         stop_looking();
+                       }
+                     },
+                     [&](const platform::MouseMoved &moved) {
+                       if (controls.looking) {
+                         controls.mouse_x += moved.dx;
+                         controls.mouse_y += moved.dy;
+                       }
+                     },
+                     [&](const platform::FocusLost &) {
+                       stop_looking();
+                       controls = {};
                      },
                      [&](const platform::WindowResized &resized) {
                        window_size = resized.size;
@@ -102,7 +229,7 @@ int run(const Options &options) {
                        }
                      },
                  },
-                 *event);
+                 event);
     }
 
     const auto now = std::chrono::steady_clock::now();
@@ -112,8 +239,13 @@ int run(const Options &options) {
     const double milliseconds = std::chrono::duration<double, std::milli>{frame_time}.count();
     frame_milliseconds += (milliseconds - frame_milliseconds) * 0.05;
 
+    // The camera moves in real time, not in simulation steps. A very long
+    // frame (the window was being dragged, say) is cut short so that the
+    // camera does not leap.
+    const float seconds = std::min(std::chrono::duration<float>{frame_time}.count(), 0.1F);
+    fly.update(camera, controls.take(), seconds);
+
     if (overlay) {
-      overlay->begin_frame();
       overlay->debug_panel({
           .gpu_name = device->info().name,
           .frame_milliseconds = frame_milliseconds,
@@ -121,6 +253,7 @@ int run(const Options &options) {
           .simulation_steps = steps,
           .validation_messages = device->validation_message_count(),
           .gpu_memory = gfx::memory_usage(*device),
+          .camera_position = camera.position,
       });
       overlay->end_frame();
     }
@@ -143,6 +276,11 @@ int run(const Options &options) {
     }
     ++frames;
   }
+
+  // Give the pointer back if the loop ended while the camera was being turned:
+  // Escape with the button still held, or a press that arrived in the same batch
+  // of events as the request to quit.
+  stop_looking();
 
   std::println("Ran {} frames and {} simulation steps.", frames, steps);
 
