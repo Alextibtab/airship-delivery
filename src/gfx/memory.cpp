@@ -143,7 +143,12 @@ void Buffer::write(std::span<const std::byte> data, std::size_t offset) {
     throw Error{std::format("Writing {} bytes at offset {} does not fit in a buffer of {} bytes.",
                             data.size(), offset, m_size)};
   }
-  std::ranges::copy(data, m_mapped + offset);
+  // memmove and not a plain copy, because data may be part of this buffer's own
+  // contents (from bytes()), and only memmove allows the two to overlap. An
+  // empty span may have no address at all, which memmove must not be given.
+  if (!data.empty()) {
+    std::memmove(m_mapped + offset, data.data(), data.size());
+  }
   // Some GPUs only see the new contents once told which part changed. On the
   // rest this does nothing.
   check(vmaFlushAllocation(as_allocator(m_allocator), as_allocation(m_allocation), offset,
