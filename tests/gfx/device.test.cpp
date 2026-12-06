@@ -2,28 +2,10 @@
 
 import std;
 import airship.gfx;
+import airship.tests.gpu;
 
 using namespace airship::gfx;
-
-namespace {
-
-// Opens a device. On a machine with no Vulkan driver, such as GitHub's Windows
-// runners, the test is skipped instead; where AIRSHIP_TESTS_REQUIRE_VULKAN is set
-// that is a failure, so the tests cannot be skipped by accident.
-std::unique_ptr<Device> open_device(DeviceOptions options) {
-  try {
-    return std::make_unique<Device>(options);
-  } catch (const Unavailable &error) {
-#if AIRSHIP_TESTS_REQUIRE_VULKAN
-    FAIL(error.what());
-#else
-    SKIP(error.what());
-#endif
-  }
-  return nullptr;
-}
-
-} // namespace
+using airship::tests::open_device;
 
 TEST_CASE("A device opens, describes its GPU and starts without validation messages", "[gfx]") {
   const auto device = open_device({.validation = Validation::Required});

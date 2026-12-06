@@ -100,14 +100,22 @@ bool has_swapchain_extension(const vk::raii::PhysicalDevice &gpu) {
   });
 }
 
-// Why a GPU cannot run the game, or nothing if it can. Checking the version is
-// enough for the features the renderer needs: every Vulkan 1.3 or later driver
-// must provide dynamic rendering and synchronization2.
+// Why a GPU cannot run the game, or nothing if it can. Checking the version
+// covers two of the features the renderer needs: every Vulkan 1.3 or later
+// driver must provide dynamic rendering and synchronization2. The third, shader
+// draw parameters, is optional in every version and is asked about.
 std::optional<std::string> reason_unsuitable(const vk::raii::PhysicalDevice &gpu,
                                              const vk::raii::SurfaceKHR &surface) {
   const auto properties = gpu.getProperties();
   if (properties.apiVersion < required_api_version) {
     return std::format("supports only Vulkan {}", version_string(properties.apiVersion));
+  }
+  // Features are reported in a chain of structs, one per Vulkan version. The
+  // template arguments name the ones wanted, and get<> picks one out.
+  const auto features =
+      gpu.getFeatures2<vk::PhysicalDeviceFeatures2, vk::PhysicalDeviceVulkan11Features>();
+  if (!features.get<vk::PhysicalDeviceVulkan11Features>().shaderDrawParameters) {
+    return "cannot run the game's shaders (it lacks shader draw parameters)";
   }
   const bool windowed = *surface != nullptr;
   if (windowed && !has_swapchain_extension(gpu)) {
@@ -225,9 +233,10 @@ Device::Device(const DeviceOptions &options) try : m_context{load_vulkan()} {
                                   rejected.empty() ? " No Vulkan GPU was found." : rejected)};
   }
 
-  // Open the GPU with one graphics queue and the two Vulkan 1.3 features the
-  // renderer is built on: dynamic rendering (drawing without render pass objects)
-  // and the simpler synchronisation interface.
+  // Open the GPU with one graphics queue and the features the renderer is built
+  // on: dynamic rendering (drawing without render pass objects), the simpler
+  // synchronisation interface, and shader draw parameters, which the code the
+  // Slang compiler produces relies on.
   m_queue_family = graphics_queue_family(m_physical_device, m_surface).value();
   const float priority = 1.0F;
   const vk::DeviceQueueCreateInfo queue{
@@ -241,15 +250,18 @@ Device::Device(const DeviceOptions &options) try : m_context{load_vulkan()} {
   if (options.surface) {
     device_extensions.push_back(vk::KHRSwapchainExtensionName);
   }
-  const vk::StructureChain<vk::DeviceCreateInfo, vk::PhysicalDeviceVulkan13Features> create{
-      vk::DeviceCreateInfo{
-          .queueCreateInfoCount = 1,
-          .pQueueCreateInfos = &queue,
-          .enabledExtensionCount = static_cast<std::uint32_t>(device_extensions.size()),
-          .ppEnabledExtensionNames = device_extensions.data(),
-      },
-      vk::PhysicalDeviceVulkan13Features{.synchronization2 = vk::True,
-                                         .dynamicRendering = vk::True},
+  const vk::StructureChain<vk::DeviceCreateInfo, vk::PhysicalDeviceVulkan11Features,
+                           vk::PhysicalDeviceVulkan13Features>
+      create{
+          vk::DeviceCreateInfo{
+              .queueCreateInfoCount = 1,
+              .pQueueCreateInfos = &queue,
+              .enabledExtensionCount = static_cast<std::uint32_t>(device_extensions.size()),
+              .ppEnabledExtensionNames = device_extensions.data(),
+          },
+          vk::PhysicalDeviceVulkan11Features{.shaderDrawParameters = vk::True},
+          vk::PhysicalDeviceVulkan13Features{.synchronization2 = vk::True,
+                                             .dynamicRendering = vk::True},
   };
   m_device = vk::raii::Device{m_physical_device, create.get<vk::DeviceCreateInfo>()};
   m_queue = vk::raii::Queue{m_device, m_queue_family, 0};
