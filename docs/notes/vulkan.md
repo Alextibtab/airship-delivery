@@ -64,6 +64,20 @@ Because we use dynamic rendering, the pipeline is told the format of the image i
 
 `gfx::Pipeline` is deliberately minimal for now: no vertex buffers, no depth test, no blending, nothing passed to the shaders. Each of those arrives with the feature that needs it.
 
+## GPU memory (`src/gfx/memory.cpp`)
+
+Vulkan separates a thing from the memory it lives in. Creating a buffer gives a handle with no storage; the program must then ask the driver for memory of a suitable kind and bind the two together. Doing that by hand for every buffer is a poor idea for three reasons:
+
+- Drivers limit the number of separate allocations, often to about 4000. A game has far more buffers and images than that.
+- Each allocation is slow, a request to the operating system.
+- A GPU offers several *memory types* (on the graphics card, in system memory, visible to the CPU or not, cached or not), and picking the right one for each use takes a page of code.
+
+So programs ask for a few large blocks and cut them up themselves. **Vulkan Memory Allocator** (VMA), a library from AMD that almost every Vulkan program uses, does exactly that. `Device` creates one allocator when it opens the GPU. VMA is a "single header" C library: `memory.cpp` is the only file that includes it, and the rest of the module sees an untyped pointer.
+
+`gfx::Buffer` is a buffer together with its memory. Destroying it gives the memory back. `gfx::memory_usage(device)` reports the totals, in two sizes: the bytes buffers occupy, and the bytes of the blocks VMA has taken from the driver to hold them. The second is much larger at first, because the first block is sized for what is to come.
+
+**Where buffers live, for now.** Every buffer is created in memory the CPU can write to directly ("host-visible") and is kept *mapped*, which means the memory has an address in our program and writing to the buffer is a plain copy. On a computer with a separate graphics card that memory is usually in system RAM, and the card reads it across the connection between them each time it draws, which is slower than reading its own memory. For a handful of small meshes this cannot be measured. The usual fix is to copy the data once into memory on the card through a temporary "staging" buffer; that arrives with the first data large enough to need it, the glTF models.
+
 ## Validation layers
 
 Vulkan drivers do almost no error checking, for speed: a wrong call can do anything from nothing to a crash. The validation layers are an optional component that sits between the program and the driver and checks every call against the specification. Each problem is reported through a callback (`on_validation_message`), which we print and count.
