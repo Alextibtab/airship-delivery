@@ -3,3 +3,4 @@
 export module airship.scene;
 
 export import :camera;
+export import :fly_camera;
