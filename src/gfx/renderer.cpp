@@ -32,6 +32,8 @@ struct LayoutChange {
 
 // An image's layout is how its memory is arranged for a particular use. It has to
 // be changed explicitly before the image is used differently, with a "barrier".
+// A barrier also makes the next use wait for the last one, and can be used for
+// that alone by giving the same layout twice.
 void change_layout(const vk::raii::CommandBuffer &commands, vk::Image image,
                    const LayoutChange &change) {
   const vk::ImageMemoryBarrier2 barrier{
@@ -300,6 +302,18 @@ void Renderer::record(const Swapchain::Image &target, Colour clear,
   // pipeline has to match the images it draws to, and the overlay's pipeline
   // knows nothing about depth.
   if (overlay) {
+    // Recording one round of rendering after another does not put them in
+    // order: Vulkan promises nothing between two rounds, even in one command
+    // buffer. This barrier asks for the order. The scene's colours must be
+    // completely written before the overlay's round reads them back (its
+    // "load") and draws over them. The layout does not change; a barrier is
+    // also how one use of an image is made to wait for another.
+    change_layout(m_commands, target.image,
+                  {.from = vk::ImageLayout::eColorAttachmentOptimal,
+                   .to = vk::ImageLayout::eColorAttachmentOptimal,
+                   .access_before = vk::AccessFlagBits2::eColorAttachmentWrite,
+                   .access_after = vk::AccessFlagBits2::eColorAttachmentRead |
+                                   vk::AccessFlagBits2::eColorAttachmentWrite});
     const vk::RenderingAttachmentInfo overlay_attachment{
         .imageView = *target.view,
         .imageLayout = vk::ImageLayout::eColorAttachmentOptimal,
