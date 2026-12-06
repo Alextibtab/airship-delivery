@@ -42,10 +42,16 @@ void text(std::string_view line) {
   ImGui::TextUnformatted(line.data(), line.data() + line.size());
 }
 
+// How many sets of vertex buffers ImGui keeps and takes turns with, so that it
+// never writes to one the GPU is still drawing from. Two is ImGui's minimum and
+// is enough for us: the renderer waits for each frame to finish on the GPU
+// before recording the next. This must grow if frames ever overlap.
+constexpr std::uint32_t buffer_sets = 2;
+
 } // namespace
 
 Overlay::Overlay(platform::Context &context, const platform::Window &window,
-                 const gfx::Device &device, const gfx::Renderer &renderer)
+                 const gfx::Device &device)
     : m_context{&context}, m_device{&device} {
   IMGUI_CHECKVERSION();
   ImGui::CreateContext();
@@ -74,9 +80,6 @@ Overlay::Overlay(platform::Context &context, const platform::Window &window,
       },
       const_cast<vk::raii::Instance *>(&instance));
 
-  const gfx::Swapchain &swapchain = renderer.swapchain();
-  const auto format = static_cast<VkFormat>(swapchain.format());
-  const std::uint32_t image_count = std::max(swapchain.image_count(), 2U);
   ImGui_ImplVulkan_InitInfo info{};
   info.ApiVersion = device.api_version();
   info.Instance = static_cast<VkInstance>(*instance);
@@ -86,15 +89,14 @@ Overlay::Overlay(platform::Context &context, const platform::Window &window,
   info.Queue = static_cast<VkQueue>(*device.queue());
   // Lets ImGui create its own small pool for the font texture.
   info.DescriptorPoolSize = IMGUI_IMPL_VULKAN_MINIMUM_SAMPLED_IMAGE_POOL_SIZE;
-  info.MinImageCount = image_count;
-  info.ImageCount = image_count;
-  // We draw with dynamic rendering (no render pass objects), so ImGui needs to be
-  // told the format of the image it will be drawing to.
+  info.MinImageCount = buffer_sets;
+  info.ImageCount = buffer_sets;
+  // We draw with dynamic rendering (no render pass objects). ImGui's pipeline
+  // then has to be built for the format of the image it draws to, which is not
+  // known yet: the window may have no area, and so no images, at this point.
+  // Leaving PipelineInfoMain empty tells ImGui not to build one now; see
+  // build_pipeline.
   info.UseDynamicRendering = true;
-  info.PipelineInfoMain.PipelineRenderingCreateInfo.sType =
-      VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
-  info.PipelineInfoMain.PipelineRenderingCreateInfo.colorAttachmentCount = 1;
-  info.PipelineInfoMain.PipelineRenderingCreateInfo.pColorAttachmentFormats = &format;
   info.CheckVkResultFn = &report_vulkan_result;
   if (!ImGui_ImplVulkan_Init(&info)) {
     ImGui_ImplSDL3_Shutdown();
@@ -146,8 +148,30 @@ void Overlay::end_frame() {
   ImGui::Render();
 }
 
-gfx::DrawOverlay Overlay::drawer() const {
-  return [](vk::CommandBuffer commands) {
+void Overlay::build_pipeline(vk::Format target_format) {
+  // Building a pipeline destroys the one before it, which the previous frame may
+  // still be drawing with. This happens at most once per swapchain rebuild, so
+  // simply waiting for the GPU to finish everything is affordable.
+  m_device->handle().waitIdle();
+
+  const auto format = static_cast<VkFormat>(target_format);
+  ImGui_ImplVulkan_PipelineInfo info{};
+  info.PipelineRenderingCreateInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
+  info.PipelineRenderingCreateInfo.colorAttachmentCount = 1;
+  // ImGui copies the format, so pointing at a local variable is fine.
+  info.PipelineRenderingCreateInfo.pColorAttachmentFormats = &format;
+  ImGui_ImplVulkan_CreateMainPipeline(&info);
+  m_pipeline_format = target_format;
+}
+
+gfx::DrawOverlay Overlay::drawer() {
+  return [this](vk::CommandBuffer commands, vk::Format target_format) {
+    // A pipeline only works with images of the format it was built for, and the
+    // renderer's images can change format when the swapchain is rebuilt. The
+    // first frame also arrives here, with no pipeline built yet.
+    if (target_format != m_pipeline_format) {
+      build_pipeline(target_format);
+    }
     ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), static_cast<VkCommandBuffer>(commands));
   };
 }

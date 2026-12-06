@@ -58,7 +58,7 @@ int run(const Options &options) {
             .create = [&window](void *instance) { return window.create_vulkan_surface(instance); },
         }});
     renderer.emplace(*device, window.size_in_pixels());
-    overlay.emplace(context, window, *device, *renderer);
+    overlay.emplace(context, window, *device);
     const gfx::DeviceInfo &gpu = device->info();
     std::println("GPU: {} (Vulkan {}), validation layers {}.", gpu.name, gpu.api_version,
                  gpu.validation_enabled ? "on" : "off");

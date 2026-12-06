@@ -32,7 +32,8 @@ ImGui remembers only small things between frames, such as where a window was dra
 ImGui itself knows nothing about windows or graphics. It ships small "backends" for that, and we use two: one feeds it input from SDL3, the other draws its triangles with Vulkan.
 
 - The SDL backend needs the `SDL_Window` and every `SDL_Event`. `airship.platform` hands both over as untyped pointers (`Window::native_handle`, `Context::set_raw_event_observer`), so SDL's types stay out of its interface.
-- The Vulkan backend needs the device's handles and the swapchain's image format. It is built to look Vulkan functions up at run time, like the rest of the game; `Overlay` gives it the lookup function.
+- The Vulkan backend needs the device's handles. It is built to look Vulkan functions up at run time, like the rest of the game; `Overlay` gives it the lookup function.
+- It also needs the pixel format of the image it draws to, because a Vulkan pipeline is built for one format. That format is not fixed: the window has no images at all while it has no area, and a rebuilt swapchain may choose a different one. So the renderer passes the current format with every frame, and `Overlay` builds ImGui's pipeline the first time and again whenever the format differs from the one it last built for.
 
 ## Where ImGui comes from
 

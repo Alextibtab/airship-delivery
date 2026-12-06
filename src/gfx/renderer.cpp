@@ -180,7 +180,7 @@ void Renderer::record(const Swapchain::Image &target, Colour clear, const DrawOv
   });
   // The scene's drawing commands will go here, before the overlay.
   if (overlay) {
-    overlay(*m_commands);
+    overlay(*m_commands, m_swapchain.format());
   }
   m_commands.endRendering();
 

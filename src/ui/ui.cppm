@@ -3,6 +3,7 @@
 export module airship.ui;
 
 import std;
+import vulkan;
 import airship.gfx;
 import airship.platform;
 
@@ -32,10 +33,9 @@ struct DebugStats {
 // renderer is given drawer() so the result is drawn on top of the scene.
 class Overlay {
 public:
-  // All four must outlive the overlay. The device must have been created for
-  // the window, and the renderer for the device.
-  Overlay(platform::Context &context, const platform::Window &window, const gfx::Device &device,
-          const gfx::Renderer &renderer);
+  // All three must outlive the overlay. The device must have been created for
+  // the window.
+  Overlay(platform::Context &context, const platform::Window &window, const gfx::Device &device);
   ~Overlay();
 
   Overlay(const Overlay &) = delete;
@@ -47,12 +47,17 @@ public:
   void end_frame();
 
   // Draws what was built between begin_frame and end_frame. Pass it to
-  // gfx::Renderer::draw_frame.
-  [[nodiscard]] gfx::DrawOverlay drawer() const;
+  // gfx::Renderer::draw_frame. The overlay must outlive the returned function.
+  [[nodiscard]] gfx::DrawOverlay drawer();
 
 private:
+  // Builds ImGui's pipeline for images of this format, replacing any earlier one.
+  void build_pipeline(vk::Format target_format);
+
   platform::Context *m_context;
   const gfx::Device *m_device;
+  // The format ImGui's pipeline was last built for. Undefined means not built yet.
+  vk::Format m_pipeline_format = vk::Format::eUndefined;
 };
 
 } // namespace airship::ui

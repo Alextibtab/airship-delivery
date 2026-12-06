@@ -24,7 +24,12 @@ struct Colour {
 // Something that adds its own drawing on top of a frame, such as the debug UI.
 // It is called while the frame is being recorded and is given the command buffer
 // to record into. Rendering to the window's image has already begun.
-using DrawOverlay = std::function<void(vk::CommandBuffer commands)>;
+//
+// It is also told the pixel format of that image, every time, because the format
+// is not fixed: there is none until the window first has an area, and a rebuilt
+// swapchain may come back with a different one. A pipeline is built for one
+// format, so the overlay must check this before it draws.
+using DrawOverlay = std::function<void(vk::CommandBuffer commands, vk::Format target_format)>;
 
 // Draws frames to the window. For now a frame is a single colour.
 class Renderer {
@@ -45,8 +50,6 @@ public:
   // false if nothing could be drawn: the window has no area or is hidden, or the
   // swapchain has to be rebuilt first. The caller should then wait a little itself.
   bool draw_frame(Colour clear, const DrawOverlay &overlay = {});
-
-  [[nodiscard]] const Swapchain &swapchain() const { return m_swapchain; }
 
 private:
   void record(const Swapchain::Image &target, Colour clear, const DrawOverlay &overlay);
