@@ -123,6 +123,22 @@ TEST_CASE("An image has the size and format it was asked for, and a view", "[gfx
   CHECK(device->validation_message_count() == 0);
 }
 
+TEST_CASE("An image can hold smaller copies of itself", "[gfx][memory]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const ImageOptions options{.extent = {.width = 8, .height = 8},
+                             .format = vk::Format::eR8G8B8A8Unorm,
+                             .usage = vk::ImageUsageFlagBits::eSampled,
+                             .mip_levels = 4};
+
+  CHECK(Image{*device, options}.mip_levels() == 4);
+
+  ImageOptions none = options;
+  none.mip_levels = 0;
+  CHECK_THROWS_AS((Image{*device, none}), Error);
+  CHECK(memory_usage(*device).allocations == 0);
+  CHECK(device->validation_message_count() == 0);
+}
+
 TEST_CASE("An image with no area is an error", "[gfx][memory]") {
   const auto device = open_device({.validation = Validation::Required});
 

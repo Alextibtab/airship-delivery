@@ -6,6 +6,7 @@ target_sources(
   PUBLIC
     FILE_SET CXX_MODULES
       FILES
+        commands.cppm
         device.cppm
         gfx.cppm
         memory.cppm
@@ -14,7 +15,15 @@ target_sources(
         renderer.cppm
         shader.cppm
         swapchain.cppm
-  PRIVATE device.cpp memory.cpp mesh.cpp pipeline.cpp renderer.cpp shader.cpp swapchain.cpp
+  PRIVATE
+    commands.cpp
+    device.cpp
+    memory.cpp
+    mesh.cpp
+    pipeline.cpp
+    renderer.cpp
+    shader.cpp
+    swapchain.cpp
 )
 # Public because the module's interface imports `vulkan` and `glm`, so anything
 # importing airship.gfx needs those compiled modules too.
