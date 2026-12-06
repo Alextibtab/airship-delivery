@@ -56,6 +56,7 @@ airship_add_test(
     gfx/mesh.test.cpp
     gfx/pipeline.test.cpp
     gfx/shader.test.cpp
+    gfx/texture.test.cpp
   MODULES gfx/gpu.cppm
   LIBRARIES airship::gfx
 )
