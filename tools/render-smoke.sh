@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# Runs the game for real, with a window, on a machine that has no display or
+# graphics card, and checks that what it draws is right. CI runs this after the
+# build; see .github/workflows/ci.yml.
+#
+#   tools/render-smoke.sh <path to airship-delivery> <screenshot.png>
+#
+# It starts Xvfb, an X server that draws into memory instead of onto a screen,
+# and runs the game in it. Vulkan is provided by Mesa's software GPU (lavapipe)
+# with the validation layers on. The test passes if
+#   - the centre of the window turns the expected colour within the time limit,
+#   - the game then quits cleanly when asked to, and
+#   - the validation layers reported nothing (the game exits non-zero if they did).
+#
+# It needs Xvfb, ImageMagick, lavapipe and the Vulkan validation layers, all of
+# which are in the CI image. It is not meant for a desktop session: a hardware
+# GPU driver generally cannot present to Xvfb.
+set -euo pipefail
+
+if [[ $# -ne 2 ]]; then
+  echo "usage: $0 <path to airship-delivery> <screenshot.png>" >&2
+  exit 2
+fi
+game=$1
+screenshot=$2
+
+# The colour the game clears the window to, as sRGB red,green,blue. Keep it in
+# step with `sky` in app/main.cpp until the game draws something more telling.
+expected="108,166,217"
+time_limit_seconds=30
+
+work=$(mktemp -d)
+xvfb_pid=""
+game_pid=""
+cleanup() {
+  # Waiting as well as killing, so that nothing is still shutting down when the
+  # script returns and a second run can start straight away.
+  for pid in $game_pid $xvfb_pid; do
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+  done
+  rm -rf "$work"
+}
+trap cleanup EXIT
+
+fail() {
+  echo "render smoke test FAILED: $1" >&2
+  echo "--- game output ---" >&2
+  cat "$work/game.log" >&2 2>/dev/null || true
+  exit 1
+}
+
+# SDL needs this directory to exist; a bare container has none.
+export XDG_RUNTIME_DIR="$work/runtime"
+mkdir -m 700 "$XDG_RUNTIME_DIR"
+
+# -displayfd makes Xvfb pick a free display number itself and write it to the
+# given file descriptor once it is ready to accept connections.
+Xvfb -displayfd 3 -screen 0 1280x720x24 -nolisten tcp 3>"$work/display" >"$work/xvfb.log" 2>&1 &
+xvfb_pid=$!
+for _ in $(seq 100); do
+  [[ -s "$work/display" ]] && break
+  sleep 0.1
+done
+[[ -s "$work/display" ]] || fail "Xvfb did not start: $(cat "$work/xvfb.log")"
+display=":$(cat "$work/display")"
+
+# Leak checking is off for the same reason as in the GPU tests: the driver leaves
+# memory behind when it unloads. See tests/CMakeLists.txt.
+DISPLAY=$display SDL_VIDEO_DRIVER=x11 ASAN_OPTIONS=detect_leaks=0 \
+  "$game" >"$work/game.log" 2>&1 &
+game_pid=$!
+
+# Take screenshots until the window shows the expected colour.
+seen="nothing"
+deadline=$((SECONDS + time_limit_seconds))
+while true; do
+  kill -0 "$game_pid" 2>/dev/null || fail "the game exited before drawing anything"
+  if DISPLAY=$display magick import -window root "$screenshot" 2>/dev/null; then
+    seen=$(magick "$screenshot" -format \
+      '%[fx:round(255*p{640,360}.r)],%[fx:round(255*p{640,360}.g)],%[fx:round(255*p{640,360}.b)]' \
+      info:)
+    [[ "$seen" == "$expected" ]] && break
+  fi
+  ((SECONDS < deadline)) || fail "the window centre was $seen, expected $expected"
+  sleep 0.5
+done
+
+# Ask the game to quit the way a desktop would, and collect its verdict.
+kill -TERM "$game_pid"
+status=0
+wait "$game_pid" || status=$?
+game_pid=""
+[[ $status -eq 0 ]] || fail "the game exited with status $status"
+
+cat "$work/game.log"
+echo "render smoke test passed: window centre is $seen, screenshot in $screenshot"
