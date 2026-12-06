@@ -20,7 +20,11 @@ TEST_CASE("A pipeline builds from the compiled mesh shader", "[gfx][pipeline]") 
 
   // No window is involved: a pipeline only needs to know the format of the image
   // it will draw to, not the image itself.
-  const Pipeline pipeline{*device, {.code = code, .target_format = vk::Format::eB8G8R8A8Srgb}};
+  const vk::raii::DescriptorSetLayout material_layout = create_material_layout(*device);
+  const Pipeline pipeline{*device,
+                          {.code = code,
+                           .target_format = vk::Format::eB8G8R8A8Srgb,
+                           .material_layout = *material_layout}};
 
   CHECK(pipeline.target_format() == vk::Format::eB8G8R8A8Srgb);
   CHECK(device->validation_message_count() == 0);

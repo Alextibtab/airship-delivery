@@ -33,26 +33,36 @@ screenshot=$2
 # clears the window to: `sky` in app/main.cpp.
 sky_point="1100,100"
 expected_sky="108,166,217"
-# Three points in the scene from src/gfx/renderer.cpp: a one-metre square at
-# the world's origin with red, green, blue and yellow corners (clockwise from
-# the top left), and a larger white square standing across it, so that half of
-# each is in front of half of the other. The camera in app/main.cpp is at
-# (1.2, 0.9, 2.0), looking at the origin with a 60 degree field of view; the
-# pixels below are where its view and projection matrices put three points of
-# the coloured square.
-#   - (0.25, 0.25, 0): in front of the white square. Half green and a quarter
-#     each of red and blue, and 0.25, 0.5 and 0.75 are 137, 188 and 225 once
-#     encoded as sRGB.
-#   - (-0.25, -0.25, 0): behind the white square, so the pixel is white.
-#   - (0.25, -0.375, 0): in front of the white square, in the triangle that
+# The scene from src/gfx/renderer.cpp: a one-metre square at the world's origin
+# with red, green, blue and yellow corners (clockwise from the top left), and a
+# larger square standing across it that shows assets/textures/uv-checker.png,
+# so that half of each is in front of half of the other. The camera in
+# app/main.cpp is at (1.2, 0.9, 2.0), looking at the origin with a 60 degree
+# field of view; the pixels below are where its view and projection matrices
+# put the points named.
+#
+# Three points of the coloured square, which check depth:
+#   - (0.25, 0.25, 0): in front of the textured square. Half green and a
+#     quarter each of red and blue, and 0.25, 0.5 and 0.75 are 137, 188 and 225
+#     once encoded as sRGB.
+#   - (-0.25, -0.25, 0): behind the textured square, so the pixel is the
+#     texture's: a light grey cell.
+#   - (0.25, -0.375, 0): in front of the textured square, in the triangle that
 #     uses the fourth vertex. Three quarters blue and an eighth each of red and
 #     yellow, which is 0.25, 0.125, 0.75.
-# The white square is drawn second. Without a depth test the first point would
-# be white; with the squares drawn in the other order the second would be
+# The textured square is drawn second. Without a depth test the first point
+# would be grey; with the squares drawn in the other order the second would be
 # coloured. Only testing depth at every pixel gets both right.
+#
+# Four cells of the texture, each sampled at its centre, which check that the
+# texture is the right way round and its colours survive the trip from sRGB
+# file to linear light and back: the red top left corner, the dark cell below
+# it, the light cell diagonally in from the corner, and the blue bottom left
+# corner. Mirrored or upside down, the corners would be green or yellow.
 # A little slack allows for how different GPUs round.
-square_points=("698,309" "591,403" "693,458")
-expected_square=("137,188,137" "255,255,255" "137,99,225")
+square_points=("698,309" "591,403" "693,458" "519,213" "523,279" "563,267" "545,590")
+expected_square=("137,188,137" "200,200,200" "137,99,225" "230,60,60" "90,90,90" "200,200,200"
+  "60,90,230")
 square_tolerance=3
 # A point inside the debug panel, which sits in the top left corner. It must not
 # be the sky colour. See Overlay::debug_panel in src/ui/ui.cpp.
