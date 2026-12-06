@@ -109,6 +109,7 @@ int run(const Options &options) {
           .frames = frames,
           .simulation_steps = steps,
           .validation_messages = device->validation_message_count(),
+          .gpu_memory = gfx::memory_usage(*device),
       });
       overlay->end_frame();
     }

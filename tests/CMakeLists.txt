@@ -39,6 +39,7 @@ airship_add_test(
     gfx/colour.test.cpp
     gfx/device.test.cpp
     gfx/memory.test.cpp
+    gfx/mesh.test.cpp
     gfx/pipeline.test.cpp
     gfx/shader.test.cpp
   MODULES gfx/gpu.cppm

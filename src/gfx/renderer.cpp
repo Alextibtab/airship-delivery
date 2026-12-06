@@ -46,6 +46,18 @@ void change_layout(const vk::raii::CommandBuffer &commands, vk::Image image,
       vk::DependencyInfo{.imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &barrier});
 }
 
+// A square in the middle of the window: four corners, and two triangles that
+// share the corners on one diagonal. Without a camera the positions are used
+// as they are, x and y from -1 to 1 across the window. tools/render-smoke.sh
+// checks the colours this produces.
+constexpr std::array square_vertices{
+    Vertex{.position = {-0.5F, -0.5F, 0.0F}, .colour = {1.0F, 0.0F, 0.0F}}, // top left, red
+    Vertex{.position = {0.5F, -0.5F, 0.0F}, .colour = {0.0F, 1.0F, 0.0F}},  // top right, green
+    Vertex{.position = {0.5F, 0.5F, 0.0F}, .colour = {0.0F, 0.0F, 1.0F}},   // bottom right, blue
+    Vertex{.position = {-0.5F, 0.5F, 0.0F}, .colour = {1.0F, 1.0F, 0.0F}},  // bottom left, yellow
+};
+constexpr std::array<std::uint32_t, 6> square_indices{0, 1, 2, 2, 3, 0};
+
 } // namespace
 
 Colour Colour::from_srgb(std::uint8_t red, std::uint8_t green, std::uint8_t blue) {
@@ -55,7 +67,8 @@ Colour Colour::from_srgb(std::uint8_t red, std::uint8_t green, std::uint8_t blue
 Renderer::Renderer(const Device &device, core::Extent size,
                    const std::filesystem::path &shader_directory)
     : m_device{&device}, m_swapchain{device, size}, m_size{size},
-      m_triangle_code{load_spirv(shader_directory / "triangle.spv")} {
+      m_shader_code{load_spirv(shader_directory / "mesh.spv")},
+      m_mesh{device, square_vertices, square_indices} {
   try {
     const vk::raii::Device &handle = device.handle();
     m_pool = vk::raii::CommandPool{
@@ -113,9 +126,9 @@ bool Renderer::draw_frame(Colour clear, const DrawOverlay &overlay) {
     // builds it for the first frame, and again if a rebuilt swapchain came back
     // with another format. The previous frame has finished (the wait above), so
     // nothing is still drawing with the old one.
-    if (!m_triangle || m_triangle->target_format() != m_swapchain.format()) {
-      m_triangle.emplace(*m_device, PipelineOptions{.code = m_triangle_code,
-                                                    .target_format = m_swapchain.format()});
+    if (!m_pipeline || m_pipeline->target_format() != m_swapchain.format()) {
+      m_pipeline.emplace(
+          *m_device, PipelineOptions{.code = m_shader_code, .target_format = m_swapchain.format()});
     }
 
     const auto index = m_swapchain.acquire(*m_image_available);
@@ -200,9 +213,8 @@ void Renderer::record(const Swapchain::Image &target, Colour clear, const DrawOv
                                 .maxDepth = 1.0F,
                             });
   m_commands.setScissor(0, vk::Rect2D{.extent = extent});
-  m_triangle->bind(m_commands);
-  // Three vertices, one instance. The shader supplies the positions itself.
-  m_commands.draw(3, 1, 0, 0);
+  m_pipeline->bind(m_commands);
+  m_mesh.draw(m_commands);
 
   // The overlay is drawn last, on top of the scene.
   if (overlay) {

@@ -8,9 +8,9 @@ import airship.tests.gpu;
 using namespace airship::gfx;
 using airship::tests::open_device;
 
-TEST_CASE("A pipeline builds from the compiled triangle shader", "[gfx][pipeline]") {
+TEST_CASE("A pipeline builds from the compiled mesh shader", "[gfx][pipeline]") {
   const auto device = open_device({.validation = Validation::Required});
-  const auto code = load_spirv(std::filesystem::path{AIRSHIP_SHADER_DIRECTORY} / "triangle.spv");
+  const auto code = load_spirv(std::filesystem::path{AIRSHIP_SHADER_DIRECTORY} / "mesh.spv");
 
   // No window is involved: a pipeline only needs to know the format of the image
   // it will draw to, not the image itself.

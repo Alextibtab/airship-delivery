@@ -25,8 +25,16 @@ Pipeline::Pipeline(const Device &device, const PipelineOptions &options)
             .pName = options.fragment_entry,
         },
     };
-    // No vertex buffers yet: the shader works its vertices out from their index.
-    const vk::PipelineVertexInputStateCreateInfo vertex_input{};
+    // What the vertex buffer holds, so the GPU can hand each vertex's fields to
+    // the vertex shader's inputs.
+    const auto binding = vertex_binding();
+    const auto attributes = vertex_attributes();
+    const vk::PipelineVertexInputStateCreateInfo vertex_input{
+        .vertexBindingDescriptionCount = 1,
+        .pVertexBindingDescriptions = &binding,
+        .vertexAttributeDescriptionCount = static_cast<std::uint32_t>(attributes.size()),
+        .pVertexAttributeDescriptions = attributes.data(),
+    };
     // Every three vertices make one triangle.
     const vk::PipelineInputAssemblyStateCreateInfo input_assembly{
         .topology = vk::PrimitiveTopology::eTriangleList,
