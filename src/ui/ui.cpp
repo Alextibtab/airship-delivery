@@ -65,7 +65,10 @@ Overlay::Overlay(platform::Context &context, const platform::Window &window,
   IMGUI_CHECKVERSION();
   ImGui::CreateContext();
   ImGuiIO &io = ImGui::GetIO();
-  io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_DockingEnable;
+  // Keyboard navigation of the panels is left off on purpose. With it on, ImGui
+  // claims the whole keyboard whenever one of its panels has focus, which the
+  // debug panel does from the start, and the game would never see a key.
+  io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
   // ImGui would otherwise save panel positions to imgui.ini in whatever folder
   // the game was started from. That waits until the game has a settings folder.
   io.IniFilename = nullptr;
@@ -161,6 +164,11 @@ void Overlay::debug_panel(const DebugStats &stats) {
                      stats.gpu_memory.allocations,
                      static_cast<double>(stats.gpu_memory.bytes_used) / megabyte,
                      static_cast<double>(stats.gpu_memory.bytes_reserved) / megabyte));
+    ImGui::Separator();
+    text(std::format("Camera: {:.2f}, {:.2f}, {:.2f}", stats.camera_position.x,
+                     stats.camera_position.y, stats.camera_position.z));
+    text("Hold the right mouse button to look around.");
+    text("W A S D move, Q and E go down and up, Shift is faster.");
   }
   // End is called whether or not Begin returned true; that is ImGui's rule.
   ImGui::End();
@@ -196,6 +204,14 @@ void Overlay::throw_if_backend_failed(std::string_view action) {
   const vk::Result failure = std::exchange(m_backend_failure, vk::Result::eSuccess);
   throw Error{std::format("The debug UI failed while {}: Vulkan reported {}.", action,
                           vk::to_string(failure))};
+}
+
+bool Overlay::wants_mouse() const {
+  return ImGui::GetIO().WantCaptureMouse;
+}
+
+bool Overlay::wants_keyboard() const {
+  return ImGui::GetIO().WantCaptureKeyboard;
 }
 
 gfx::DrawOverlay Overlay::drawer() {

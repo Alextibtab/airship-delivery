@@ -3,6 +3,7 @@
 export module airship.ui;
 
 import std;
+import glm;
 import vulkan;
 import airship.gfx;
 import airship.platform;
@@ -23,6 +24,7 @@ struct DebugStats {
   std::uint64_t simulation_steps{};
   std::uint64_t validation_messages{};
   gfx::MemoryUsage gpu_memory;
+  glm::vec3 camera_position{0.0F};
 };
 
 // Dear ImGui drawn over the game. ImGui is an "immediate mode" UI: there are no
@@ -52,6 +54,13 @@ public:
   // The function throws Error if ImGui's Vulkan code fails, which in practice
   // means the GPU has run out of memory.
   [[nodiscard]] gfx::DrawOverlay drawer();
+
+  // Whether the debug UI is using the mouse (the pointer is over a panel, or
+  // one is being dragged) or the keyboard (a text box or another control is in
+  // use).
+  // The game should then leave that input alone.
+  [[nodiscard]] bool wants_mouse() const;
+  [[nodiscard]] bool wants_keyboard() const;
 
 private:
   // Builds ImGui's pipeline for images of this format, replacing any earlier one.
