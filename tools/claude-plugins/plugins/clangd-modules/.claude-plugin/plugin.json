@@ -1,0 +1,8 @@
+{
+  "name": "clangd-modules",
+  "version": "1.0.0",
+  "description": "clangd for C++ module interface files (.cppm), which the official clangd-lsp plugin does not cover",
+  "author": {
+    "name": "Airship Delivery"
+  }
+}
