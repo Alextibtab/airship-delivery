@@ -59,6 +59,8 @@ jobs:
         with:
           name: airship-delivery-test-${{ inputs.name }}-windows-x64.zip
           path: packages
+          # The package is itself a zip, which this action would otherwise unpack.
+          skip-decompress: true
       # Running the workflow again with the same name replaces the build.
       - name: Publish the pre-release
         env:

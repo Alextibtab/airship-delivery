@@ -38,6 +38,8 @@ jobs:
         with:
           name: airship-delivery-test-rehearsal-windows-x64.zip
           path: packages
+          # The package is itself a zip, which this action would otherwise unpack.
+          skip-decompress: true
       - run: |
           ls -l packages
           test -s packages/airship-delivery-test-rehearsal-linux-x64.tar.gz

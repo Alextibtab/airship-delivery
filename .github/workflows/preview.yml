@@ -41,6 +41,8 @@ jobs:
         with:
           name: airship-delivery-preview-windows-x64.zip
           path: packages
+          # The package is itself a zip, which this action would otherwise unpack.
+          skip-decompress: true
       # The release and its tag are deleted and made again at the new commit, so
       # "preview" always means the latest main.
       - name: Replace the preview release
