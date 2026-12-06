@@ -8,8 +8,9 @@
 # It starts Xvfb, an X server that draws into memory instead of onto a screen,
 # and runs the game in it. Vulkan is provided by Mesa's software GPU (lavapipe)
 # with the validation layers on. The test passes if
-#   - within the time limit the window shows the sky colour, the coloured
-#     square in the middle and the debug panel in the top left corner,
+#   - within the time limit the window shows the sky colour, the two squares
+#     in the middle, each in front where it should be, and the debug panel in
+#     the top left corner,
 #   - the game then quits cleanly and promptly when asked to, and
 #   - the validation layers reported nothing, at any point up to the game's exit.
 #
@@ -32,27 +33,26 @@ screenshot=$2
 # clears the window to: `sky` in app/main.cpp.
 sky_point="1100,100"
 expected_sky="108,166,217"
-# Two points on the square from src/gfx/renderer.cpp (square_vertices), whose
-# corners are red, green, blue and yellow, clockwise from the top left. The two
-# triangles share the edge from red to blue, so the centre of the square is
-# half red and half blue. Colours blend evenly between corners, and 0.25, 0.5
-# and 0.75 are 137, 188 and 225 once encoded as sRGB.
-#   - Half way from the centre to the green corner, in the first triangle: half
-#     green, a quarter each of red and blue.
-#   - Half way from the centre to the yellow corner, in the second triangle and
-#     the only one to use the fourth vertex: half yellow, a quarter each of red
-#     and blue.
-# The square is one metre across at the world's origin, and those two points
-# are at (0.25, 0.25, 0) and (-0.25, -0.25, 0). Seen from the camera in
-# app/main.cpp, at (1.2, 0.9, 2.0) looking at the origin with a 60 degree field
-# of view, they land on the pixels below. Working that out is the camera's
-# view and projection matrices followed by the division by w, so these two
-# pixels being the right colours checks the whole path from camera to shader.
-# The centre itself is not checked: a channel near zero changes by several
-# steps for a tiny error, because sRGB is steep there. A little slack allows
-# for how different GPUs round.
-square_points=("698,309" "591,403")
-expected_square=("137,188,137" "225,188,137")
+# Three points in the scene from src/gfx/renderer.cpp: a one-metre square at
+# the world's origin with red, green, blue and yellow corners (clockwise from
+# the top left), and a larger white square standing across it, so that half of
+# each is in front of half of the other. The camera in app/main.cpp is at
+# (1.2, 0.9, 2.0), looking at the origin with a 60 degree field of view; the
+# pixels below are where its view and projection matrices put three points of
+# the coloured square.
+#   - (0.25, 0.25, 0): in front of the white square. Half green and a quarter
+#     each of red and blue, and 0.25, 0.5 and 0.75 are 137, 188 and 225 once
+#     encoded as sRGB.
+#   - (-0.25, -0.25, 0): behind the white square, so the pixel is white.
+#   - (0.25, -0.375, 0): in front of the white square, in the triangle that
+#     uses the fourth vertex. Three quarters blue and an eighth each of red and
+#     yellow, which is 0.25, 0.125, 0.75.
+# The white square is drawn second. Without a depth test the first point would
+# be white; with the squares drawn in the other order the second would be
+# coloured. Only testing depth at every pixel gets both right.
+# A little slack allows for how different GPUs round.
+square_points=("698,309" "591,403" "693,458")
+expected_square=("137,188,137" "255,255,255" "137,99,225")
 square_tolerance=3
 # A point inside the debug panel, which sits in the top left corner. It must not
 # be the sky colour. See Overlay::debug_panel in src/ui/ui.cpp.

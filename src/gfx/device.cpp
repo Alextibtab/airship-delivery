@@ -102,8 +102,9 @@ bool has_swapchain_extension(const vk::raii::PhysicalDevice &gpu) {
 
 // Why a GPU cannot run the game, or nothing if it can. Checking the version
 // covers two of the features the renderer needs: every Vulkan 1.3 or later
-// driver must provide dynamic rendering and synchronization2. The third, shader
-// draw parameters, is optional in every version and is asked about.
+// driver must provide dynamic rendering and synchronization2. Shader draw
+// parameters and the depth format are optional in every version and are asked
+// about.
 std::optional<std::string> reason_unsuitable(const vk::raii::PhysicalDevice &gpu,
                                              const vk::raii::SurfaceKHR &surface) {
   const auto properties = gpu.getProperties();
@@ -116,6 +117,10 @@ std::optional<std::string> reason_unsuitable(const vk::raii::PhysicalDevice &gpu
       gpu.getFeatures2<vk::PhysicalDeviceFeatures2, vk::PhysicalDeviceVulkan11Features>();
   if (!features.get<vk::PhysicalDeviceVulkan11Features>().shaderDrawParameters) {
     return "cannot run the game's shaders (it lacks shader draw parameters)";
+  }
+  const auto depth = gpu.getFormatProperties(depth_format).optimalTilingFeatures;
+  if (!(depth & vk::FormatFeatureFlagBits::eDepthStencilAttachment)) {
+    return "cannot use 32-bit floating point depth";
   }
   const bool windowed = *surface != nullptr;
   if (windowed && !has_swapchain_extension(gpu)) {

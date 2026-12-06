@@ -151,4 +151,84 @@ void Buffer::write(std::span<const std::byte> data, std::size_t offset) {
         "writing to a buffer");
 }
 
+Image::Image(const Device &device, const ImageOptions &options)
+    : m_allocator{device.allocator()}, m_extent{options.extent}, m_format{options.format} {
+  if (options.extent.width == 0 || options.extent.height == 0) {
+    throw Error{"An image cannot have a width or height of zero."};
+  }
+  const vk::ImageCreateInfo image{
+      .imageType = vk::ImageType::e2D,
+      .format = options.format,
+      .extent = {.width = options.extent.width, .height = options.extent.height, .depth = 1},
+      // One full-size picture: no smaller copies for distant viewing ("mip
+      // levels") and no stack of layers.
+      .mipLevels = 1,
+      .arrayLayers = 1,
+      .samples = vk::SampleCountFlagBits::e1,
+      // Lets the driver arrange the pixels however is fastest for the GPU.
+      .tiling = vk::ImageTiling::eOptimal,
+      .usage = options.usage,
+      .sharingMode = vk::SharingMode::eExclusive,
+      .initialLayout = vk::ImageLayout::eUndefined,
+  };
+  // No flags: the CPU never touches this memory, so VMA puts it on the graphics
+  // card.
+  VmaAllocationCreateInfo allocation{};
+  allocation.usage = VMA_MEMORY_USAGE_AUTO;
+  VkImage handle = VK_NULL_HANDLE;
+  VmaAllocation memory = nullptr;
+  check(vmaCreateImage(as_allocator(m_allocator), &static_cast<const VkImageCreateInfo &>(image),
+                       &allocation, &handle, &memory, nullptr),
+        "creating an image");
+  m_image = vk::Image{handle};
+  m_allocation = memory;
+
+  try {
+    m_view = vk::raii::ImageView{
+        device.handle(),
+        vk::ImageViewCreateInfo{
+            .image = m_image,
+            .viewType = vk::ImageViewType::e2D,
+            .format = options.format,
+            .subresourceRange = {.aspectMask = options.aspect, .levelCount = 1, .layerCount = 1},
+        }};
+  } catch (...) {
+    // The destructor does not run for an object whose constructor threw.
+    release();
+    rethrow_as_gfx_error("creating an image view");
+  }
+}
+
+Image::~Image() {
+  release();
+}
+
+Image::Image(Image &&other) noexcept
+    : m_allocator{other.m_allocator}, m_allocation{std::exchange(other.m_allocation, nullptr)},
+      m_image{std::exchange(other.m_image, nullptr)}, m_view{std::move(other.m_view)},
+      m_extent{other.m_extent}, m_format{other.m_format} {}
+
+Image &Image::operator=(Image &&other) noexcept {
+  if (this != &other) {
+    release();
+    m_allocator = other.m_allocator;
+    m_allocation = std::exchange(other.m_allocation, nullptr);
+    m_image = std::exchange(other.m_image, nullptr);
+    m_view = std::move(other.m_view);
+    m_extent = other.m_extent;
+    m_format = other.m_format;
+  }
+  return *this;
+}
+
+void Image::release() noexcept {
+  // The view refers to the image, so it goes first.
+  m_view.clear();
+  if (m_allocation != nullptr) {
+    vmaDestroyImage(as_allocator(m_allocator), static_cast<VkImage>(m_image),
+                    as_allocation(m_allocation));
+    m_allocation = nullptr;
+  }
+}
+
 } // namespace airship::gfx

@@ -65,6 +65,15 @@ Pipeline::Pipeline(const Device &device, const PipelineOptions &options)
     const vk::PipelineMultisampleStateCreateInfo multisample{
         .rasterizationSamples = vk::SampleCountFlagBits::e1,
     };
+    // The depth test: keep a pixel only if it is nearer than whatever has been
+    // drawn there already, and record its depth for the pixels that follow.
+    // "Nearer" is a greater depth, because depth is reversed
+    // (docs/notes/maths.md).
+    const vk::PipelineDepthStencilStateCreateInfo depth{
+        .depthTestEnable = vk::True,
+        .depthWriteEnable = vk::True,
+        .depthCompareOp = vk::CompareOp::eGreater,
+    };
     // The shader's colour replaces what is in the image; nothing is blended.
     const vk::PipelineColorBlendAttachmentState blend_attachment{
         .blendEnable = vk::False,
@@ -84,7 +93,7 @@ Pipeline::Pipeline(const Device &device, const PipelineOptions &options)
     };
 
     // With dynamic rendering there is no render pass object to name, so the
-    // format of the image is given in an extra struct chained to the main one.
+    // formats of the images are given in an extra struct chained to the main one.
     const vk::StructureChain<vk::GraphicsPipelineCreateInfo, vk::PipelineRenderingCreateInfo>
         create{
             vk::GraphicsPipelineCreateInfo{
@@ -95,6 +104,7 @@ Pipeline::Pipeline(const Device &device, const PipelineOptions &options)
                 .pViewportState = &viewport,
                 .pRasterizationState = &rasterization,
                 .pMultisampleState = &multisample,
+                .pDepthStencilState = &depth,
                 .pColorBlendState = &blend,
                 .pDynamicState = &dynamic_state,
                 .layout = *m_layout,
@@ -102,6 +112,7 @@ Pipeline::Pipeline(const Device &device, const PipelineOptions &options)
             vk::PipelineRenderingCreateInfo{
                 .colorAttachmentCount = 1,
                 .pColorAttachmentFormats = &m_target_format,
+                .depthAttachmentFormat = depth_format,
             },
     };
     m_pipeline = vk::raii::Pipeline{handle, nullptr, create.get<vk::GraphicsPipelineCreateInfo>()};

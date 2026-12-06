@@ -157,9 +157,9 @@ void Overlay::debug_panel(const DebugStats &stats) {
     // Our own buffers only; ImGui's are not counted. "Reserved" is what the
     // allocator has taken from the driver to cut them from.
     constexpr double megabyte = 1024.0 * 1024.0;
-    text(std::format("GPU memory: {} allocations, {:.1f} KB ({:.0f} MB reserved)",
+    text(std::format("GPU memory: {} allocations, {:.2f} MB ({:.0f} MB reserved)",
                      stats.gpu_memory.allocations,
-                     static_cast<double>(stats.gpu_memory.bytes_used) / 1024.0,
+                     static_cast<double>(stats.gpu_memory.bytes_used) / megabyte,
                      static_cast<double>(stats.gpu_memory.bytes_reserved) / megabyte));
   }
   // End is called whether or not Begin returned true; that is ImGui's rule.
