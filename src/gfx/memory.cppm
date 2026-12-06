@@ -50,7 +50,9 @@ public:
   [[nodiscard]] std::size_t size() const { return m_size; }
 
   // Copies data into the buffer, starting `offset` bytes in. Throws Error if it
-  // does not fit. The data may be part of this buffer's own contents.
+  // does not fit. The data may be part of this buffer's own contents. The copy
+  // happens at once, so the GPU must not still be reading that part of the
+  // buffer for work it has not finished: it would see a mix of old and new.
   void write(std::span<const std::byte> data, std::size_t offset = 0);
 
   // The buffer's contents, including anything the GPU has copied into it. This
