@@ -49,14 +49,47 @@ gh api --silent -X PUT "repos/$repo/actions/permissions/workflow" \
 gh api --silent -X PUT "repos/$repo/actions/permissions/fork-pr-contributor-approval" \
   -f approval_policy=all_external_contributors
 
-echo "- ruleset: Protect main"
-ruleset=.github/rulesets/main.json
-name="$(jq -r .name "$ruleset")"
-id="$(gh api "repos/$repo/rulesets" --jq ".[] | select(.name == \"$name\") | .id")"
-if [[ -n "$id" ]]; then
-  gh api --silent -X PUT "repos/$repo/rulesets/$id" --input "$ruleset"
-else
-  gh api --silent -X POST "repos/$repo/rulesets" --input "$ruleset"
+# The token release-please uses (docs/RELEASING.md) is stored as a secret of this
+# environment. Only workflows running on main may use the environment, so a
+# workflow on another branch cannot read the token.
+echo "- environment: release, usable from main only"
+gh api --silent -X PUT "repos/$repo/environments/release" --input - <<'JSON'
+{
+  "deployment_branch_policy": { "protected_branches": false, "custom_branch_policies": true }
+}
+JSON
+policies="repos/$repo/environments/release/deployment-branch-policies"
+# The only rule allowed is "the branch main". Anything else, such as a branch
+# added by hand or a tag rule that happens to be called main, is removed.
+# The list is read once, every page of it, into a variable: if the request
+# fails the script stops here, before anything is judged from a partial answer.
+existing="$(gh api --paginate "$policies" \
+  --jq '.branch_policies[] | "\(.id) \(.type) \(.name)"')"
+has_main=false
+while read -r id type name; do
+  [[ -n "$id" ]] || continue
+  if [[ "$type" == "branch" && "$name" == "main" ]]; then
+    has_main=true
+  else
+    gh api --silent -X DELETE "$policies/$id"
+  fi
+done <<<"$existing"
+if [[ "$has_main" == false ]]; then
+  gh api --silent -X POST "$policies" -f name=main -f type=branch
 fi
+
+# Every file in .github/rulesets is one ruleset, matched to the repository's by
+# its name: main.json protects the main branch, release-tags.json stops release
+# tags (v*) from being moved or deleted once made.
+for ruleset in .github/rulesets/*.json; do
+  name="$(jq -r .name "$ruleset")"
+  echo "- ruleset: $name"
+  id="$(gh api "repos/$repo/rulesets" --jq ".[] | select(.name == \"$name\") | .id")"
+  if [[ -n "$id" ]]; then
+    gh api --silent -X PUT "repos/$repo/rulesets/$id" --input "$ruleset"
+  else
+    gh api --silent -X POST "repos/$repo/rulesets" --input "$ruleset"
+  fi
+done
 
 echo "Done."
