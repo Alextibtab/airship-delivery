@@ -1,7 +1,9 @@
 import std;
+import glm;
 import airship.core;
 import airship.gfx;
 import airship.platform;
+import airship.scene;
 import airship.ui;
 
 namespace {
@@ -66,6 +68,14 @@ int run(const Options &options) {
   }
   const gfx::Colour sky = gfx::Colour::from_srgb(0x6c, 0xa6, 0xd9);
 
+  // Where the scene is seen from: a little to the right of and above the
+  // origin, two metres back, turned to face it. tools/render-smoke.sh relies
+  // on this view.
+  scene::Camera camera;
+  camera.position = {1.2F, 0.9F, 2.0F};
+  camera.look_at({0.0F, 0.0F, 0.0F});
+  core::Extent window_size = window.size_in_pixels();
+
   // The simulation will advance in fixed steps of one sixtieth of a second, however
   // long each frame takes. Nothing is simulated yet; the steps are only counted.
   core::FixedTimestep clock{core::Duration{std::chrono::seconds{1}} / 60};
@@ -86,6 +96,7 @@ int run(const Options &options) {
                        }
                      },
                      [&](const platform::WindowResized &resized) {
+                       window_size = resized.size;
                        if (renderer) {
                          renderer->resize(resized.size);
                        }
@@ -116,8 +127,17 @@ int run(const Options &options) {
 
     // Drawing waits for the display's refresh, which paces the loop. When nothing
     // is drawn, wait roughly one frame instead to avoid spinning a processor core.
+    // The projection depends on the window's shape, so it is worked out again
+    // every frame. A minimised window has no shape, and nothing is drawn to it.
+    const bool has_area = window_size.width > 0 && window_size.height > 0;
+    const glm::mat4 view_projection =
+        has_area ? camera.projection(static_cast<float>(window_size.width) /
+                                     static_cast<float>(window_size.height)) *
+                       camera.view()
+                 : glm::mat4{1.0F};
     const bool drawn =
-        renderer && renderer->draw_frame(sky, overlay ? overlay->drawer() : gfx::DrawOverlay{});
+        renderer && renderer->draw_frame(sky, view_projection,
+                                         overlay ? overlay->drawer() : gfx::DrawOverlay{});
     if (!drawn) {
       std::this_thread::sleep_for(clock.step());
     }

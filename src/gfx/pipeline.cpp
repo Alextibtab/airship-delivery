@@ -1,6 +1,7 @@
 module airship.gfx;
 
 import std;
+import glm;
 import vulkan;
 
 namespace airship::gfx {
@@ -10,7 +11,17 @@ Pipeline::Pipeline(const Device &device, const PipelineOptions &options)
   try {
     const vk::raii::Device &handle = device.handle();
     const vk::raii::ShaderModule shader = create_shader_module(device, options.code);
-    m_layout = vk::raii::PipelineLayout{handle, vk::PipelineLayoutCreateInfo{}};
+    // The layout says how many bytes of push constants there are and which
+    // shader stages read them.
+    const vk::PushConstantRange constants{
+        .stageFlags = vk::ShaderStageFlagBits::eVertex,
+        .offset = 0,
+        .size = sizeof(DrawConstants),
+    };
+    m_layout = vk::raii::PipelineLayout{handle, vk::PipelineLayoutCreateInfo{
+                                                    .pushConstantRangeCount = 1,
+                                                    .pPushConstantRanges = &constants,
+                                                }};
 
     // One compiled file holds both shaders; each stage names its entry point.
     const std::array stages{
@@ -101,6 +112,10 @@ Pipeline::Pipeline(const Device &device, const PipelineOptions &options)
 
 void Pipeline::bind(const vk::raii::CommandBuffer &commands) const {
   commands.bindPipeline(vk::PipelineBindPoint::eGraphics, *m_pipeline);
+}
+
+void Pipeline::push(const vk::raii::CommandBuffer &commands, const DrawConstants &constants) const {
+  commands.pushConstants<DrawConstants>(*m_layout, vk::ShaderStageFlagBits::eVertex, 0, constants);
 }
 
 } // namespace airship::gfx

@@ -35,6 +35,10 @@ function(airship_compile_shaders target)
         -target spirv -profile spirv_1_6
         # Keeps each entry point's own name. Otherwise they are all renamed "main".
         -fvk-use-entrypoint-name -warnings-as-errors all
+        # Stores matrices a column at a time, as GLM does on the C++ side, so a
+        # matrix can be handed to a shader as it is. This is slangc's default;
+        # it is spelled out because the C++ code depends on it.
+        -matrix-layout-column-major
         # Writes the list of files this shader imports, so that changing one of
         # them recompiles it. DEPFILE below hands that list to Ninja.
         -depfile "${output}.d" -o "${output}"
