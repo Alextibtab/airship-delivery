@@ -47,3 +47,21 @@ Three things in the renderer follow from this (`docs/notes/vulkan.md`, "Depth"):
 - the depth image uses a 32-bit float format.
 
 `perspective_projection` in `src/scene/camera.cpp` is the matrix. It is four numbers and is written out by hand, with a comment for each, because GLM has no ready-made function for this combination.
+
+## The fly camera keeps two angles
+
+`scene::FlyCamera` (`src/scene/fly_camera.cpp`) is the free-flying camera used while developing. A `Camera` stores its direction as a quaternion, but the fly camera does not turn that quaternion a little each frame. It keeps two angles and rebuilds the quaternion from them every time:
+
+- **yaw**, the heading: a turn about the world's up axis. 0 faces −Z and it grows as the camera turns to its left.
+- **pitch**: looking up (positive) or down, stopped at 89° so the camera can never tip over backwards.
+
+```cpp
+camera.orientation = glm::angleAxis(yaw, world_up) * glm::angleAxis(pitch, world_right);
+```
+
+Read right to left, as with matrices: tilt up or down first, then turn to the heading.
+
+The reason is that the camera must stay level. Applying many small turns to a quaternion, some about the world's up and some about the camera's own right, slowly leaves the horizon tilted, and there is nothing to pull it back. With two angles there is no third, "roll", number to drift.
+
+An airship that banks and pitches freely will need the full quaternion. That is the game's own camera, and comes later.
+
