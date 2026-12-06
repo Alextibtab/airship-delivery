@@ -1,0 +1,42 @@
+module airship.gfx;
+
+import std;
+import vulkan;
+
+namespace airship::gfx {
+
+void run_commands(const Device &device,
+                  const std::function<void(const vk::raii::CommandBuffer &)> &record) {
+  try {
+    const vk::raii::Device &handle = device.handle();
+    // Command buffers are allocated from a pool. "Transient" tells the driver
+    // this one is short-lived, which lets it use a cheaper allocator.
+    const vk::raii::CommandPool pool{handle, vk::CommandPoolCreateInfo{
+                                                 .flags = vk::CommandPoolCreateFlagBits::eTransient,
+                                                 .queueFamilyIndex = device.queue_family(),
+                                             }};
+    const vk::raii::CommandBuffer commands = std::move(vk::raii::CommandBuffers{
+        handle, vk::CommandBufferAllocateInfo{
+                    .commandPool = *pool,
+                    .level = vk::CommandBufferLevel::ePrimary,
+                    .commandBufferCount = 1,
+                }}.front());
+
+    commands.begin(
+        vk::CommandBufferBeginInfo{.flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit});
+    record(commands);
+    commands.end();
+
+    // A fence is a flag the GPU raises when the submitted work is finished.
+    const vk::raii::Fence done{handle, vk::FenceCreateInfo{}};
+    const vk::CommandBufferSubmitInfo submitted{.commandBuffer = *commands};
+    device.queue().submit2(
+        vk::SubmitInfo2{.commandBufferInfoCount = 1, .pCommandBufferInfos = &submitted}, *done);
+    static_cast<void>(
+        handle.waitForFences(*done, vk::True, std::numeric_limits<std::uint64_t>::max()));
+  } catch (...) {
+    rethrow_as_gfx_error("running one-off commands");
+  }
+}
+
+} // namespace airship::gfx

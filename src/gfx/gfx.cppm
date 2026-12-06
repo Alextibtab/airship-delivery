@@ -2,6 +2,7 @@
 // imports Vulkan.
 export module airship.gfx;
 
+export import :commands;
 export import :device;
 export import :memory;
 export import :mesh;
