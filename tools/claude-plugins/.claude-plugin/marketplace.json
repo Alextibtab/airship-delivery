@@ -1,0 +1,14 @@
+{
+  "name": "airship-delivery",
+  "description": "Claude Code plugins that belong to the Airship Delivery repository",
+  "owner": {
+    "name": "Airship Delivery"
+  },
+  "plugins": [
+    {
+      "name": "clangd-modules",
+      "source": "./plugins/clangd-modules",
+      "description": "clangd for C++ module interface files (.cppm), which the official clangd-lsp plugin does not cover"
+    }
+  ]
+}
