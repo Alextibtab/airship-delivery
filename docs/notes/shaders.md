@@ -31,7 +31,13 @@ airship_compile_shaders(
 
 Each `name.slang` becomes `name.spv`. One file can hold several shaders ("entry points"); `triangle.spv` holds both `vertex_main` and `fragment_main`. Warnings are errors, as in the C++ build. A shader is recompiled when it changes, and also when a file it imports changes: the compiler writes the list of files it read, and Ninja reads that list back.
 
-To add a shader, create `shaders/<name>.slang` and add it to the `SOURCES` list.
+To add a shader, create `shaders/<name>.slang` and add it to the `SOURCES` list. Then check it on its own, without building the game:
+
+```sh
+tools/check-shader.sh <name>.slang
+```
+
+That compiles the one file through the build, validates the result against Vulkan 1.4's rules with `spirv-val`, and lists its entry points and the SPIR-V *capabilities* it uses. A capability is a part of SPIR-V that a shader may rely on, and most need a GPU feature to be switched on; the list is how to spot a shader that asks for more than the device provides before a test does.
 
 ## Where the compiled shaders live
 
@@ -39,4 +45,4 @@ In a folder called `shaders` next to the game's executable: `build/<preset>/app/
 
 ## Loading them
 
-`gfx::load_spirv(path)` reads a `.spv` file into 32-bit words and rejects anything that is not SPIR-V. `gfx::create_shader_module(device, words)` hands the words to the driver. The tests in `tests/gfx/shader.test.cpp` do exactly this with the compiled triangle shader, with the validation layers on, so a shader that uses something the device has not switched on fails a test. That is how we found that Slang's output needs the "shader draw parameters" feature (see `vulkan.md`).
+`gfx::load_spirv(path)` reads a `.spv` file into 32-bit words and rejects anything that is not SPIR-V. `gfx::create_shader_module(device, words)` hands the words to the driver. The tests in `tests/gfx/shader.test.cpp` do exactly this with every compiled shader in the folder, with the validation layers on, so a shader that uses something the device has not switched on fails a test. That is how we found that Slang's output needs the "shader draw parameters" feature (see `vulkan.md`).
