@@ -59,11 +59,22 @@ gh api --silent -X PUT "repos/$repo/environments/release" --input - <<'JSON'
 }
 JSON
 policies="repos/$repo/environments/release/deployment-branch-policies"
-# Remove any branch added by hand, then make sure main is there.
-for id in $(gh api "$policies" --jq '.branch_policies[] | select(.name != "main") | .id'); do
-  gh api --silent -X DELETE "$policies/$id"
-done
-if [[ -z "$(gh api "$policies" --jq '.branch_policies[] | select(.name == "main") | .id')" ]]; then
+# The only rule allowed is "the branch main". Anything else, such as a branch
+# added by hand or a tag rule that happens to be called main, is removed.
+# The list is read once, every page of it, into a variable: if the request
+# fails the script stops here, before anything is judged from a partial answer.
+existing="$(gh api --paginate "$policies" \
+  --jq '.branch_policies[] | "\(.id) \(.type) \(.name)"')"
+has_main=false
+while read -r id type name; do
+  [[ -n "$id" ]] || continue
+  if [[ "$type" == "branch" && "$name" == "main" ]]; then
+    has_main=true
+  else
+    gh api --silent -X DELETE "$policies/$id"
+  fi
+done <<<"$existing"
+if [[ "$has_main" == false ]]; then
   gh api --silent -X POST "$policies" -f name=main -f type=branch
 fi
 

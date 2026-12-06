@@ -8,9 +8,13 @@ on:
   push:
     branches: [main]
 
+# One at a time, in order, and every run keeps its place in the queue ("queue:
+# max"). Without that a group holds only one waiting run and a newer one would
+# cancel it, so the run for a merged release pull request could be dropped.
 concurrency:
   group: release
   cancel-in-progress: false
+  queue: max
 
 permissions: {}
 
@@ -58,10 +62,9 @@ jobs:
           manifest-file: .release-please-manifest.json
 
   # Only when release-please tagged a release in this run. The tagged commit is
-  # built, not the one that started the run. They are normally the same, but if
-  # two merges arrive while an earlier run is still going, the run for the
-  # release pull request is dropped from the queue and the run for the later
-  # commit is the one that tags the release.
+  # built, not the one that started the run. They are the same unless the run
+  # for a merged release pull request never happened (it was cancelled, say) and
+  # a later commit's run is the one that tags the release.
   build:
     name: Build
     needs: release-please

@@ -6,10 +6,13 @@ on:
   push:
     branches: [main]
 
-# One at a time, in order. A run that is waiting gives way to a newer one.
+# One at a time, in order. "queue: max" lets every waiting run keep its place;
+# without it a group holds only one waiting run, and a newer arrival (or an old
+# run started again) would cancel it, which could leave the preview behind main.
 concurrency:
   group: preview
   cancel-in-progress: false
+  queue: max
 
 permissions: {}
 
