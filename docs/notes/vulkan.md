@@ -97,7 +97,7 @@ In the code:
 
 - `gfx::Image` (in `memory.cpp`) is an image with its memory and a *view*, the handle drawing commands take. `Renderer` keeps one as the depth image and makes a new one whenever the swapchain's size changes.
 - Each frame the depth image gets a layout change like the colour image does, and is handed to `beginRendering` next to it.
-- The debug overlay is drawn in a second, separate round of rendering without the depth image. A pipeline must match the images it draws to, and ImGui's pipeline has no notion of depth; a second round is simpler than teaching it one.
+- The debug overlay is drawn in a second, separate round of rendering without the depth image. A pipeline must match the images it draws to, and ImGui's pipeline has no notion of depth; a second round is simpler than teaching it one. Vulkan does not order two rounds of rendering by itself, even when one is recorded straight after the other, so a barrier between them says the scene's colours must be finished before the overlay reads them back and draws on top.
 
 **Model matrices.** The two squares are the same shape in two places. Where a mesh sits in the world is a matrix of its own, the *model matrix*, and the matrix pushed for each draw is `view_projection * model`.
 
