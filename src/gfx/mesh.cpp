@@ -13,6 +13,12 @@ void check_mesh(std::span<const Vertex> vertices, std::span<const std::uint32_t>
   if (vertices.empty() || indices.empty()) {
     throw Error{"A mesh needs at least one triangle."};
   }
+  // A draw is told how many indices to use as a 32-bit number. Without this, a
+  // count too big for one would be cut down to its low 32 bits without a word.
+  if (indices.size() > std::numeric_limits<std::uint32_t>::max()) {
+    throw Error{std::format("A mesh can have at most {} indices, but there are {}.",
+                            std::numeric_limits<std::uint32_t>::max(), indices.size())};
+  }
   if (indices.size() % 3 != 0) {
     throw Error{std::format("A mesh's indices come in threes, one triangle each, but there are {}.",
                             indices.size())};
