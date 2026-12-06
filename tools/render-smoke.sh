@@ -9,8 +9,8 @@
 # and runs the game in it. Vulkan is provided by Mesa's software GPU (lavapipe)
 # with the validation layers on. The test passes if
 #   - the centre of the window turns the expected colour within the time limit,
-#   - the game then quits cleanly when asked to, and
-#   - the validation layers reported nothing (the game exits non-zero if they did).
+#   - the game then quits cleanly and promptly when asked to, and
+#   - the validation layers reported nothing, at any point up to the game's exit.
 #
 # It needs Xvfb, ImageMagick, lavapipe and the Vulkan validation layers, all of
 # which are in the CI image. It is not meant for a desktop session: a hardware
@@ -28,16 +28,38 @@ screenshot=$2
 # step with `sky` in app/main.cpp until the game draws something more telling.
 expected="108,166,217"
 time_limit_seconds=30
+quit_limit_seconds=15
 
 work=$(mktemp -d)
 xvfb_pid=""
 game_pid=""
+# Waits until a process has exited, for at most the given number of seconds.
+# Fails if it is still running then.
+exited_within() {
+  local pid=$1
+  local end=$((SECONDS + $2))
+  while kill -0 "$pid" 2>/dev/null; do
+    ((SECONDS < end)) || return 1
+    sleep 0.1
+  done
+}
+
+# Stops a process: politely first, then by force if it does not respond, as when
+# it is stuck inside a driver call. Returns only once the process is gone.
+stop() {
+  local pid=$1
+  kill "$pid" 2>/dev/null || true
+  if ! exited_within "$pid" 5; then
+    kill -KILL "$pid" 2>/dev/null || true
+  fi
+  wait "$pid" 2>/dev/null || true
+}
+
 cleanup() {
-  # Waiting as well as killing, so that nothing is still shutting down when the
-  # script returns and a second run can start straight away.
+  # Nothing is left shutting down when the script returns, so that a second run
+  # can start straight away.
   for pid in $game_pid $xvfb_pid; do
-    kill "$pid" 2>/dev/null || true
-    wait "$pid" 2>/dev/null || true
+    stop "$pid"
   done
   rm -rf "$work"
 }
@@ -88,10 +110,20 @@ done
 
 # Ask the game to quit the way a desktop would, and collect its verdict.
 kill -TERM "$game_pid"
+exited_within "$game_pid" "$quit_limit_seconds" ||
+  fail "the game was still running $quit_limit_seconds seconds after being asked to quit"
 status=0
 wait "$game_pid" || status=$?
 game_pid=""
 [[ $status -eq 0 ]] || fail "the game exited with status $status"
+
+# The game's exit status covers validation messages up to the point where it
+# counts them. The last Vulkan objects are destroyed after that, and anything the
+# layers say then only reaches the log. on_validation_message in
+# src/gfx/device.cpp writes the "[vulkan " prefix.
+if grep -q '^\[vulkan ' "$work/game.log"; then
+  fail "the Vulkan validation layers reported a problem"
+fi
 
 cat "$work/game.log"
 echo "render smoke test passed: window centre is $seen, screenshot in $screenshot"
