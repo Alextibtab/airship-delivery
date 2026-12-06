@@ -32,6 +32,8 @@ A position goes through these steps on its way to a pixel:
 
 Two things here are specific to Vulkan and differ from older tutorials written for OpenGL: y points **down** in clip space, so the projection flips it, and depth runs over 0 to 1, not −1 to 1.
 
+**Where C++ meets the shader.** The app multiplies the camera's two matrices together (`projection * view`) and passes the result to the renderer, which hands it to the vertex shader as a push constant. The shader then does the last multiplication, by each vertex's position: `mul(draw.transform, float4(position, 1.0))`, which is the shading language's spelling of `matrix * vector`. GLM and the compiled shader both store a matrix one column after another, so the bytes are copied across unchanged. `airship.gfx` knows nothing about cameras, only that it is given a matrix.
+
 ## Depth is reversed, and there is no far plane
 
 The usual set-up gives depth 0 to the nearest visible point and 1 to the farthest, and needs a "far plane" beyond which nothing is drawn. We do the opposite: depth is **1 at the near plane and falls towards 0** with distance, and there is no far plane at all.

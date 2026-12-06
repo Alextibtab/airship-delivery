@@ -1,6 +1,7 @@
 module airship.gfx;
 
 import std;
+import glm;
 import vulkan;
 import airship.core;
 
@@ -46,15 +47,15 @@ void change_layout(const vk::raii::CommandBuffer &commands, vk::Image image,
       vk::DependencyInfo{.imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &barrier});
 }
 
-// A square in the middle of the window: four corners, and two triangles that
-// share the corners on one diagonal. Without a camera the positions are used
-// as they are, x and y from -1 to 1 across the window. tools/render-smoke.sh
-// checks the colours this produces.
+// A square one metre across, standing upright at the world's origin and facing
+// +Z: four corners, and two triangles that share the corners on one diagonal.
+// Positions are in metres with +Y up. tools/render-smoke.sh checks the picture
+// this produces.
 constexpr std::array square_vertices{
-    Vertex{.position = {-0.5F, -0.5F, 0.0F}, .colour = {1.0F, 0.0F, 0.0F}}, // top left, red
-    Vertex{.position = {0.5F, -0.5F, 0.0F}, .colour = {0.0F, 1.0F, 0.0F}},  // top right, green
-    Vertex{.position = {0.5F, 0.5F, 0.0F}, .colour = {0.0F, 0.0F, 1.0F}},   // bottom right, blue
-    Vertex{.position = {-0.5F, 0.5F, 0.0F}, .colour = {1.0F, 1.0F, 0.0F}},  // bottom left, yellow
+    Vertex{.position = {-0.5F, 0.5F, 0.0F}, .colour = {1.0F, 0.0F, 0.0F}},  // top left, red
+    Vertex{.position = {0.5F, 0.5F, 0.0F}, .colour = {0.0F, 1.0F, 0.0F}},   // top right, green
+    Vertex{.position = {0.5F, -0.5F, 0.0F}, .colour = {0.0F, 0.0F, 1.0F}},  // bottom right, blue
+    Vertex{.position = {-0.5F, -0.5F, 0.0F}, .colour = {1.0F, 1.0F, 0.0F}}, // bottom left, yellow
 };
 constexpr std::array<std::uint32_t, 6> square_indices{0, 1, 2, 2, 3, 0};
 
@@ -105,7 +106,8 @@ void Renderer::resize(core::Extent size) {
   m_rebuild = true;
 }
 
-bool Renderer::draw_frame(Colour clear, const DrawOverlay &overlay) {
+bool Renderer::draw_frame(Colour clear, const glm::mat4 &view_projection,
+                          const DrawOverlay &overlay) {
   try {
     // Also retried every frame while there are no images: a window that was
     // minimised does not always report a size change when it comes back.
@@ -139,7 +141,7 @@ bool Renderer::draw_frame(Colour clear, const DrawOverlay &overlay) {
     device.resetFences(*m_frame_done);
 
     const Swapchain::Image &target = m_swapchain.image(*index);
-    record(target, clear, overlay);
+    record(target, clear, view_projection, overlay);
 
     // Submit: start once the image is available, signal `drawn` when the commands
     // have run, and signal the fence so the next frame knows this one is done.
@@ -174,7 +176,8 @@ bool Renderer::draw_frame(Colour clear, const DrawOverlay &overlay) {
   }
 }
 
-void Renderer::record(const Swapchain::Image &target, Colour clear, const DrawOverlay &overlay) {
+void Renderer::record(const Swapchain::Image &target, Colour clear,
+                      const glm::mat4 &view_projection, const DrawOverlay &overlay) {
   m_commands.reset();
   m_commands.begin(
       vk::CommandBufferBeginInfo{.flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit});
@@ -214,6 +217,9 @@ void Renderer::record(const Swapchain::Image &target, Colour clear, const DrawOv
                             });
   m_commands.setScissor(0, vk::Rect2D{.extent = extent});
   m_pipeline->bind(m_commands);
+  // The square sits at the world's origin, so it has no matrix of its own to
+  // multiply in.
+  m_pipeline->push(m_commands, {.transform = view_projection});
   m_mesh.draw(m_commands);
 
   // The overlay is drawn last, on top of the scene.

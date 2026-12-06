@@ -16,11 +16,11 @@ target_sources(
         swapchain.cppm
   PRIVATE device.cpp memory.cpp mesh.cpp pipeline.cpp renderer.cpp shader.cpp swapchain.cpp
 )
-# Public because the module's interface imports `vulkan`, so anything importing
-# airship.gfx needs the compiled Vulkan module too.
+# Public because the module's interface imports `vulkan` and `glm`, so anything
+# importing airship.gfx needs those compiled modules too.
 target_link_libraries(
   airship_gfx
-  PUBLIC airship::core Vulkan::HppModule
+  PUBLIC airship::core glm::module Vulkan::HppModule
   PRIVATE GPUOpen::VulkanMemoryAllocator
 )
 

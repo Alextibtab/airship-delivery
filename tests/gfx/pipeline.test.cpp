@@ -8,6 +8,12 @@ import airship.tests.gpu;
 using namespace airship::gfx;
 using airship::tests::open_device;
 
+TEST_CASE("The draw constants are one 4 by 4 matrix of floats", "[gfx][pipeline]") {
+  // The shader declares the same struct and reads these bytes as they are.
+  STATIC_CHECK(sizeof(DrawConstants) == 16 * sizeof(float));
+  STATIC_CHECK(std::is_trivially_copyable_v<DrawConstants>);
+}
+
 TEST_CASE("A pipeline builds from the compiled mesh shader", "[gfx][pipeline]") {
   const auto device = open_device({.validation = Validation::Required});
   const auto code = load_spirv(std::filesystem::path{AIRSHIP_SHADER_DIRECTORY} / "mesh.spv");

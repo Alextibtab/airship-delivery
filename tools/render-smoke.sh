@@ -34,7 +34,7 @@ sky_point="1100,100"
 expected_sky="108,166,217"
 # Two points on the square from src/gfx/renderer.cpp (square_vertices), whose
 # corners are red, green, blue and yellow, clockwise from the top left. The two
-# triangles share the edge from red to blue, so the centre of the window is
+# triangles share the edge from red to blue, so the centre of the square is
 # half red and half blue. Colours blend evenly between corners, and 0.25, 0.5
 # and 0.75 are 137, 188 and 225 once encoded as sRGB.
 #   - Half way from the centre to the green corner, in the first triangle: half
@@ -42,10 +42,16 @@ expected_sky="108,166,217"
 #   - Half way from the centre to the yellow corner, in the second triangle and
 #     the only one to use the fourth vertex: half yellow, a quarter each of red
 #     and blue.
+# The square is one metre across at the world's origin, and those two points
+# are at (0.25, 0.25, 0) and (-0.25, -0.25, 0). Seen from the camera in
+# app/main.cpp, at (1.2, 0.9, 2.0) looking at the origin with a 60 degree field
+# of view, they land on the pixels below. Working that out is the camera's
+# view and projection matrices followed by the division by w, so these two
+# pixels being the right colours checks the whole path from camera to shader.
 # The centre itself is not checked: a channel near zero changes by several
 # steps for a tiny error, because sRGB is steep there. A little slack allows
 # for how different GPUs round.
-square_points=("800,270" "480,450")
+square_points=("698,309" "591,403")
 expected_square=("137,188,137" "225,188,137")
 square_tolerance=3
 # A point inside the debug panel, which sits in the top left corner. It must not
