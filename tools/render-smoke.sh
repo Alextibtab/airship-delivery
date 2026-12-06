@@ -49,13 +49,20 @@ exited_within() {
 }
 
 # Stops a process: politely first, then by force if it does not respond, as when
-# it is stuck inside a driver call. Returns only once the process is gone.
+# it is stuck inside a driver call. Every wait here has a limit. A process stuck
+# inside the kernel cannot exit even when killed, and then it is left behind with
+# a warning instead of holding the script up.
 stop() {
   local pid=$1
   kill "$pid" 2>/dev/null || true
   if ! exited_within "$pid" 5; then
     kill -KILL "$pid" 2>/dev/null || true
+    if ! exited_within "$pid" 5; then
+      echo "warning: process $pid did not exit after being killed; leaving it" >&2
+      return 0
+    fi
   fi
+  # It has exited, so this returns at once; it only collects the exit status.
   wait "$pid" 2>/dev/null || true
 }
 
@@ -102,7 +109,8 @@ seen="nothing"
 deadline=$((SECONDS + time_limit_seconds))
 while true; do
   kill -0 "$game_pid" 2>/dev/null || fail "the game exited before drawing anything"
-  if DISPLAY=$display magick import -window root "$screenshot" 2>/dev/null; then
+  # `timeout` in case the X server itself has stopped answering.
+  if DISPLAY=$display timeout 10 magick import -window root "$screenshot" 2>/dev/null; then
     seen=$(magick "$screenshot" -format \
       '%[fx:round(255*p{640,360}.r)],%[fx:round(255*p{640,360}.g)],%[fx:round(255*p{640,360}.b)]' \
       info:)
