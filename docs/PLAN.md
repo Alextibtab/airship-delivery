@@ -153,6 +153,7 @@ Facts in this section were checked against the tools' own documentation on 2026-
 Applied by `tools/github-settings.sh`, with the ruleset in `.github/rulesets/main.json`, so the settings are reviewed like code and can be reapplied:
 
 - Squash merge only, PR title becomes the commit message, branches deleted on merge.
+- A ruleset on release tags (`v*`): once made they cannot be moved or deleted.
 - A ruleset on `main`: changes only through PRs, required status checks must pass, linear history, no force pushes or deletion. Zero required approvals, since you are the only human; you still do the merging.
 - Dependabot keeps GitHub Actions versions current. Actions are pinned by commit SHA.
 
@@ -160,10 +161,10 @@ Applied by `tools/github-settings.sh`, with the ruleset in `.github/rulesets/mai
 
 | Workflow | Runs on | What it does |
 |---|---|---|
-| `ci.yml` | Every PR, every push to `main` | The jobs listed below. All blocking jobs are required checks. |
-| `preview.yml` | Push to `main` | Replaces a rolling `preview` pre-release with the latest Linux and Windows builds. |
-| `test-build.yml` | Manual, any branch | Publishes a named pre-release from a feature branch, for trying something out or sending a build to a friend. |
-| `release.yml` | Push to `main` | release-please keeps a "release PR" open with the version bump and changelog generated from the Conventional Commit titles. Merging that PR tags `vX.Y.Z`, builds both platforms and attaches them to a GitHub Release. Later it also pushes to itch.io with `butler`. |
+| `ci.yml` | Every PR, and called by the three workflows below | The jobs listed below. All blocking jobs are required checks. The publishing workflows call it as their build step, so a published build has passed the same checks as a PR. |
+| `preview.yml` | Push to `main` | Runs CI on the new commit and replaces the rolling `preview` pre-release with its Linux and Windows packages. This is also the CI run for `main`. |
+| `test-build.yml` | Manual, any branch | Publishes a `test-<name>` pre-release from a feature branch, for trying something out or sending a build to a friend. |
+| `release.yml` | Push to `main` | release-please keeps a "release PR" open with the version bump and changelog generated from the Conventional Commit titles. Merging that PR tags `vX.Y.Z`, builds both platforms and attaches them to a GitHub Release. How to use all three is in `docs/RELEASING.md`. Later it also pushes to itch.io with `butler`. |
 
 **Jobs in `ci.yml`.**
 
@@ -344,5 +345,6 @@ Each milestone is a GitHub milestone made of small PRs. Estimates are deliberate
 
 1. Install the CodeRabbit GitHub app on that repository (coderabbit.ai, sign in with GitHub, "Only select repositories").
 2. Optional, for local CodeRabbit reviews: install its command-line tool and run `coderabbit auth login`. I have not run its installer, since it is a script piped from the internet and needs your account anyway.
+3. Create the personal access token the release workflow needs and store it as the `RELEASE_PLEASE_TOKEN` secret. The steps are in `docs/RELEASING.md`. Previews and test builds work without it.
 
 **What happens next.** M0 is nine small PRs (section 6), each going through the loop in section 5 (the first two with local checks standing in for CI), so the process itself is tested before the first line of game code.
