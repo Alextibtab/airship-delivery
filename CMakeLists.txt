@@ -29,21 +29,27 @@ include(Sanitizers)
 include(Warnings)
 
 find_package(SDL3 CONFIG REQUIRED)
+# stb has no CMake package of its own; vcpkg supplies this module, which sets
+# Stb_INCLUDE_DIR.
+find_package(Stb REQUIRED)
 find_package(VulkanMemoryAllocator CONFIG REQUIRED)
 include(VulkanModule)
 include(GlmModule)
 include(ImGui)
 include(CompileShaders)
+include(CopyAssets)
 
 # Defines BUILD_TESTING and enables add_test() for the directories below.
 include(CTest)
 
 add_subdirectory(src/core)
+add_subdirectory(src/assets)
 add_subdirectory(src/scene)
 add_subdirectory(src/platform)
 add_subdirectory(src/gfx)
 add_subdirectory(src/ui)
 add_subdirectory(shaders)
+add_subdirectory(assets)
 add_subdirectory(app)
 
 include(Packaging)
