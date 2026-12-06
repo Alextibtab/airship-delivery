@@ -2,6 +2,7 @@ import std;
 import airship.core;
 import airship.gfx;
 import airship.platform;
+import airship.ui;
 
 namespace {
 
@@ -45,9 +46,11 @@ int run(const Options &options) {
   platform::Window window{context, {.title = "Airship Delivery"}};
 
   // Without a display there is nothing to draw to, so a headless run has no
-  // renderer. The device is declared first because the renderer depends on it.
+  // renderer or debug UI. The order matters: each depends on the one before it,
+  // and they are destroyed in reverse.
   std::optional<gfx::Device> device;
   std::optional<gfx::Renderer> renderer;
+  std::optional<ui::Overlay> overlay;
   if (!options.headless) {
     device.emplace(gfx::DeviceOptions{
         .surface = gfx::SurfaceSource{
@@ -55,6 +58,7 @@ int run(const Options &options) {
             .create = [&window](void *instance) { return window.create_vulkan_surface(instance); },
         }});
     renderer.emplace(*device, window.size_in_pixels());
+    overlay.emplace(context, window, *device);
     const gfx::DeviceInfo &gpu = device->info();
     std::println("GPU: {} (Vulkan {}), validation layers {}.", gpu.name, gpu.api_version,
                  gpu.validation_enabled ? "on" : "off");
@@ -68,6 +72,8 @@ int run(const Options &options) {
 
   std::uint64_t frames = 0;
   std::uint64_t steps = 0;
+  // Averaged over recent frames, so the number on screen is readable.
+  double frame_milliseconds = 0.0;
   bool running = true;
   while (running && frames != options.max_frames) {
     while (const auto event = context.poll_event()) {
@@ -88,12 +94,29 @@ int run(const Options &options) {
     }
 
     const auto now = std::chrono::steady_clock::now();
-    steps += static_cast<std::uint64_t>(clock.advance(now - previous));
+    const auto frame_time = now - previous;
+    steps += static_cast<std::uint64_t>(clock.advance(frame_time));
     previous = now;
+    const double milliseconds = std::chrono::duration<double, std::milli>{frame_time}.count();
+    frame_milliseconds += (milliseconds - frame_milliseconds) * 0.05;
+
+    if (overlay) {
+      overlay->begin_frame();
+      overlay->debug_panel({
+          .gpu_name = device->info().name,
+          .frame_milliseconds = frame_milliseconds,
+          .frames = frames,
+          .simulation_steps = steps,
+          .validation_messages = device->validation_message_count(),
+      });
+      overlay->end_frame();
+    }
 
     // Drawing waits for the display's refresh, which paces the loop. When nothing
     // is drawn, wait roughly one frame instead to avoid spinning a processor core.
-    if (!renderer || !renderer->draw_frame(sky)) {
+    const bool drawn =
+        renderer && renderer->draw_frame(sky, overlay ? overlay->drawer() : gfx::DrawOverlay{});
+    if (!drawn) {
       std::this_thread::sleep_for(clock.step());
     }
     ++frames;
@@ -101,8 +124,9 @@ int run(const Options &options) {
 
   std::println("Ran {} frames and {} simulation steps.", frames, steps);
 
-  // Shut the renderer down before counting, so that anything the validation
-  // layers say about how it was shut down is counted too.
+  // Shut the debug UI and renderer down before counting, so that anything the
+  // validation layers say about how they were shut down is counted too.
+  overlay.reset();
   renderer.reset();
   if (device && device->validation_message_count() > 0) {
     std::println(std::cerr, "error: the Vulkan validation layers reported {} problem(s).",

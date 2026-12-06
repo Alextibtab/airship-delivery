@@ -1,0 +1,209 @@
+module;
+
+#include <imgui.h>
+#include <imgui_impl_sdl3.h>
+#include <imgui_impl_vulkan.h>
+
+module airship.ui;
+
+import std;
+import vulkan;
+import airship.gfx;
+import airship.platform;
+
+namespace airship::ui {
+
+namespace {
+
+// ImGui's colours are sRGB values, but it writes them to the window unconverted,
+// and the window's image expects linear ones (see docs/notes/vulkan.md, Colour).
+// Converting the theme once makes panels look as designed. Blending of
+// see-through parts is still slightly off, which is fine for a debug UI.
+float srgb_to_linear(float encoded) {
+  return encoded <= 0.04045F ? encoded / 12.92F : std::pow((encoded + 0.055F) / 1.055F, 2.4F);
+}
+
+void convert_theme_to_linear() {
+  for (ImVec4 &colour : ImGui::GetStyle().Colors) {
+    colour.x = srgb_to_linear(colour.x);
+    colour.y = srgb_to_linear(colour.y);
+    colour.z = srgb_to_linear(colour.z);
+  }
+}
+
+// ImGui's Vulkan code calls this with the result of every Vulkan call it makes.
+// That is the only way it reports a failure: its own functions return nothing
+// and carry on. The overlay leaves the address of a vk::Result in ImGui's slot
+// for application data, and a failure is recorded there, for
+// Overlay::throw_if_backend_failed to turn into an exception once ImGui returns.
+// (Throwing from here would unwind through ImGui's own code.)
+void report_vulkan_result(VkResult result) {
+  // Negative codes are errors. Positive ones, such as "incomplete", are not.
+  if (result >= 0) {
+    return;
+  }
+  if (auto *failure = static_cast<vk::Result *>(ImGui::GetIO().UserData)) {
+    *failure = static_cast<vk::Result>(result);
+  }
+}
+
+void text(std::string_view line) {
+  ImGui::TextUnformatted(line.data(), line.data() + line.size());
+}
+
+// How many sets of vertex buffers ImGui keeps and takes turns with, so that it
+// never writes to one the GPU is still drawing from. Two is ImGui's minimum and
+// is enough for us: the renderer waits for each frame to finish on the GPU
+// before recording the next. This must grow if frames ever overlap.
+constexpr std::uint32_t buffer_sets = 2;
+
+} // namespace
+
+Overlay::Overlay(platform::Context &context, const platform::Window &window,
+                 const gfx::Device &device)
+    : m_context{&context}, m_device{&device} {
+  IMGUI_CHECKVERSION();
+  ImGui::CreateContext();
+  ImGuiIO &io = ImGui::GetIO();
+  io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_DockingEnable;
+  // ImGui would otherwise save panel positions to imgui.ini in whatever folder
+  // the game was started from. That waits until the game has a settings folder.
+  io.IniFilename = nullptr;
+  // Where report_vulkan_result records a failure.
+  io.UserData = &m_backend_failure;
+  ImGui::StyleColorsDark();
+  convert_theme_to_linear();
+
+  // ImGui comes in two halves here: one reads input from SDL, the other draws
+  // with Vulkan. The SDL half is given the window and, below, every SDL event.
+  if (!ImGui_ImplSDL3_InitForVulkan(static_cast<SDL_Window *>(window.native_handle()))) {
+    ImGui::DestroyContext();
+    throw Error{"Could not connect the debug UI to the window."};
+  }
+
+  // The Vulkan half is built without Vulkan's function declarations, like the
+  // rest of the game, so it is told how to look each function up by name.
+  const vk::raii::Instance &instance = device.instance();
+  ImGui_ImplVulkan_LoadFunctions(
+      device.api_version(),
+      [](const char *name, void *user) -> PFN_vkVoidFunction {
+        return static_cast<const vk::raii::Instance *>(user)->getProcAddr(name);
+      },
+      const_cast<vk::raii::Instance *>(&instance));
+
+  ImGui_ImplVulkan_InitInfo info{};
+  info.ApiVersion = device.api_version();
+  info.Instance = static_cast<VkInstance>(*instance);
+  info.PhysicalDevice = static_cast<VkPhysicalDevice>(*device.physical_device());
+  info.Device = static_cast<VkDevice>(*device.handle());
+  info.QueueFamily = device.queue_family();
+  info.Queue = static_cast<VkQueue>(*device.queue());
+  // Lets ImGui create its own small pool for the font texture.
+  info.DescriptorPoolSize = IMGUI_IMPL_VULKAN_MINIMUM_SAMPLED_IMAGE_POOL_SIZE;
+  info.MinImageCount = buffer_sets;
+  info.ImageCount = buffer_sets;
+  // We draw with dynamic rendering (no render pass objects). ImGui's pipeline
+  // then has to be built for the format of the image it draws to, which is not
+  // known yet: the window may have no area, and so no images, at this point.
+  // Leaving PipelineInfoMain empty tells ImGui not to build one now; see
+  // build_pipeline.
+  info.UseDynamicRendering = true;
+  info.CheckVkResultFn = &report_vulkan_result;
+  const bool initialised = ImGui_ImplVulkan_Init(&info);
+  if (!initialised || m_backend_failure != vk::Result::eSuccess) {
+    if (initialised) {
+      ImGui_ImplVulkan_Shutdown();
+    }
+    ImGui_ImplSDL3_Shutdown();
+    ImGui::DestroyContext();
+    throw Error{"Could not set up the debug UI's Vulkan renderer."};
+  }
+
+  context.set_raw_event_observer([](const void *event) {
+    ImGui_ImplSDL3_ProcessEvent(static_cast<const SDL_Event *>(event));
+  });
+}
+
+Overlay::~Overlay() {
+  m_context->set_raw_event_observer({});
+  try {
+    // The last frame may still be using ImGui's buffers and textures.
+    m_device->handle().waitIdle();
+  } catch (...) { // NOLINT(bugprone-empty-catch)
+    // Only fails if the GPU itself has failed, and a destructor must not throw.
+  }
+  ImGui_ImplVulkan_Shutdown();
+  ImGui_ImplSDL3_Shutdown();
+  ImGui::DestroyContext();
+}
+
+void Overlay::begin_frame() {
+  ImGui_ImplVulkan_NewFrame();
+  ImGui_ImplSDL3_NewFrame();
+  ImGui::NewFrame();
+}
+
+void Overlay::debug_panel(const DebugStats &stats) {
+  ImGui::SetNextWindowPos(ImVec2{12.0F, 12.0F}, ImGuiCond_FirstUseEver);
+  if (ImGui::Begin("Debug", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+    const double frames_per_second =
+        stats.frame_milliseconds > 0.0 ? 1000.0 / stats.frame_milliseconds : 0.0;
+    text(std::format("{:.2f} ms per frame ({:.0f} per second)", stats.frame_milliseconds,
+                     frames_per_second));
+    text(std::format("{} frames, {} simulation steps", stats.frames, stats.simulation_steps));
+    ImGui::Separator();
+    text(std::format("GPU: {}", stats.gpu_name));
+    text(std::format("Validation messages: {}", stats.validation_messages));
+  }
+  // End is called whether or not Begin returned true; that is ImGui's rule.
+  ImGui::End();
+}
+
+void Overlay::end_frame() {
+  ImGui::Render();
+}
+
+void Overlay::build_pipeline(vk::Format target_format) {
+  // Building a pipeline destroys the one before it, which the previous frame may
+  // still be drawing with. This happens at most once per swapchain rebuild, so
+  // simply waiting for the GPU to finish everything is affordable.
+  m_device->handle().waitIdle();
+
+  const auto format = static_cast<VkFormat>(target_format);
+  ImGui_ImplVulkan_PipelineInfo info{};
+  info.PipelineRenderingCreateInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
+  info.PipelineRenderingCreateInfo.colorAttachmentCount = 1;
+  // ImGui copies the format, so pointing at a local variable is fine.
+  info.PipelineRenderingCreateInfo.pColorAttachmentFormats = &format;
+  ImGui_ImplVulkan_CreateMainPipeline(&info);
+  // If that failed, ImGui now holds no pipeline at all. The format must not be
+  // recorded as built, and nothing may be drawn: this throws before either.
+  throw_if_backend_failed("building its pipeline");
+  m_pipeline_format = target_format;
+}
+
+void Overlay::throw_if_backend_failed(std::string_view action) {
+  if (m_backend_failure == vk::Result::eSuccess) {
+    return;
+  }
+  const vk::Result failure = std::exchange(m_backend_failure, vk::Result::eSuccess);
+  throw Error{std::format("The debug UI failed while {}: Vulkan reported {}.", action,
+                          vk::to_string(failure))};
+}
+
+gfx::DrawOverlay Overlay::drawer() {
+  return [this](vk::CommandBuffer commands, vk::Format target_format) {
+    // A pipeline only works with images of the format it was built for, and the
+    // renderer's images can change format when the swapchain is rebuilt. The
+    // first frame also arrives here, with no pipeline built yet.
+    if (target_format != m_pipeline_format) {
+      build_pipeline(target_format);
+    }
+    ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), static_cast<VkCommandBuffer>(commands));
+    // Thrown while the frame is still being recorded, so a frame that ImGui
+    // could not finish drawing is never sent to the GPU.
+    throw_if_backend_failed("drawing");
+  };
+}
+
+} // namespace airship::ui

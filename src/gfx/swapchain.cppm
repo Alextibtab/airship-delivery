@@ -43,6 +43,9 @@ public:
   // There are no images then and nothing can be drawn.
   [[nodiscard]] bool drawable() const { return !m_images.empty(); }
   [[nodiscard]] vk::Extent2D extent() const { return m_extent; }
+  // The pixel format of the images. Only meaningful while drawable(), and a
+  // rebuild may change it, so ask again after every recreate().
+  [[nodiscard]] vk::Format format() const { return m_format; }
   [[nodiscard]] const Image &image(std::uint32_t index) const { return m_images[index]; }
 
   // Asks for the next image to draw to and returns its index. `available` is
@@ -58,6 +61,7 @@ private:
   const Device *m_device;
   vk::raii::SwapchainKHR m_swapchain{nullptr};
   vk::Extent2D m_extent;
+  vk::Format m_format = vk::Format::eUndefined;
   std::vector<Image> m_images;
 };
 
