@@ -174,7 +174,7 @@ Applied by `tools/github-settings.sh`, with the ruleset in `.github/rulesets/mai
 | `linux-debug` | yes | Build with AddressSanitizer and UBSan, warnings as errors, run all tests. |
 | `linux-release` | yes | Optimised build, tests, uploads a playable archive as a PR artifact. |
 | `Windows (release)` | yes | MSVC + Ninja, tests, uploads a playable zip once there is something to play. |
-| `render-smoke` | yes, from M0 PR 8 | Runs the game headless for a fixed number of frames on Mesa's software Vulkan driver with validation layers on. Any validation message fails the job. A screenshot is uploaded so a PR's visual result can be seen without building it. |
+| render smoke test | yes | A step in both Linux jobs, after the tests. `tools/render-smoke.sh` runs the game with a real window inside Xvfb (a display that exists only in memory) on Mesa's software Vulkan driver, with the validation layers on. It fails if the window does not show the expected colour, if the game does not quit cleanly, or if the validation layers report anything. The screenshot is uploaded as an artifact, so a PR's visual result can be seen without building it. |
 | `clang-tidy` | advisory at first | Runs after the build, because clang-tidy needs the compiled module interfaces. Becomes blocking when it is quiet enough to trust. |
 
 So every PR has downloadable Linux and Windows builds, every merge refreshes the preview build, and a real release is one merge of the release PR.
@@ -247,7 +247,7 @@ Each milestone is a GitHub milestone made of small PRs. Estimates are deliberate
 5. Windows build in CI.
 6. `airship.platform`: an SDL3 window and event loop.
 7. `airship.gfx`, in three PRs: the Vulkan device with validation layers, the window surface, then the swapchain and clear colour.
-8. ImGui on screen; headless smoke test under a software renderer in CI.
+8. In two PRs: a render smoke test in CI under a software renderer, then ImGui on screen.
 9. Release workflow, proven with a `v0.0.1` tag.
 
 **M1 — Renderer basics.** Shader pipeline, triangle, depth, camera, textured mesh, glTF loading, sun light.

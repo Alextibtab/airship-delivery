@@ -116,6 +116,24 @@ jobs:
           restore-keys: vcpkg-${{ needs.image.outputs.tag }}-
       - name: Configure, build and test
         run: cmake --workflow --preset ${{ matrix.preset }}
+      # Runs the game with a real window in a virtual display, on a software GPU
+      # with the Vulkan validation layers on, and checks what it draws.
+      # The script limits its own waits; the step limit is the backstop for
+      # anything it cannot, since a job otherwise runs for up to six hours.
+      - name: Render smoke test
+        timeout-minutes: 5
+        env:
+          PRESET: ${{ matrix.preset }}
+        run: tools/render-smoke.sh "build/$PRESET/app/airship-delivery" "render-smoke-$PRESET.png"
+      # Uploaded on failure too, when the picture is most useful.
+      - name: Upload the screenshot
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: render-smoke-${{ matrix.preset }}
+          path: render-smoke-${{ matrix.preset }}.png
+          if-no-files-found: warn
+          retention-days: 14
 
   # Windows builds with MSVC and Ninja, the only combination CMake supports for
   # `import std` on Windows. It runs directly on the runner, not in the CI image.

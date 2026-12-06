@@ -16,7 +16,9 @@ FROM archlinux:base-devel@sha256:25f10772416c8021a1a6bbdc2598c76b71645cc405335b5
 # libglvnd, libx11, libxext, libxkbcommon and wayland are the headers vcpkg needs to
 # build SDL3 with X11 and Wayland support. vulkan-icd-loader, vulkan-swrast (Mesa's
 # software GPU, "lavapipe") and vulkan-validation-layers let the GPU tests run on
-# runners that have no graphics card.
+# runners that have no graphics card. xorg-server-xvfb (a display that exists only
+# in memory) and imagemagick (to take and inspect a screenshot of it) are for
+# tools/render-smoke.sh.
 ARG ARCH_SNAPSHOT=2026/12/04
 
 RUN echo "Server=https://archive.archlinux.org/repos/${ARCH_SNAPSHOT}/\$repo/os/\$arch" > /etc/pacman.d/mirrorlist \
@@ -25,6 +27,7 @@ RUN echo "Server=https://archive.archlinux.org/repos/${ARCH_SNAPSHOT}/\$repo/os/
       cmake \
       curl \
       git \
+      imagemagick \
       libglvnd \
       libx11 \
       libxext \
@@ -37,6 +40,7 @@ RUN echo "Server=https://archive.archlinux.org/repos/${ARCH_SNAPSHOT}/\$repo/os/
       vulkan-swrast \
       vulkan-validation-layers \
       wayland \
+      xorg-server-xvfb \
       zip \
  && pacman -Scc --noconfirm
 
