@@ -65,6 +65,12 @@ public:
   [[nodiscard]] std::uint64_t validation_message_count() const { return m_validation_messages; }
 
 private:
+  // The validation callback writes to this counter, and Vulkan can call it while
+  // the handles below are being destroyed, for example to report an object that
+  // was never released. Declaring the counter first makes it the last member to
+  // be destroyed, so it is still alive for those calls.
+  std::atomic<std::uint64_t> m_validation_messages = 0;
+
   // These are vk::raii handles: each destroys its Vulkan object in its destructor.
   // Members are destroyed in reverse order of declaration, which is the order
   // Vulkan requires: the device before the instance, the instance before the loader.
@@ -78,7 +84,6 @@ private:
   std::uint32_t m_queue_family = 0;
 
   DeviceInfo m_info;
-  std::atomic<std::uint64_t> m_validation_messages = 0;
 };
 
 } // namespace airship::gfx
