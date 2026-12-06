@@ -1,13 +1,8 @@
-# airship_add_test(<name> [LOADS_GPU_DRIVER]
-#                  SOURCES <files...> [MODULES <files...>] LIBRARIES <targets...>)
+# airship_add_test(<name> [LOADS_GPU_DRIVER] SOURCES <files...> LIBRARIES <targets...>)
 # Builds one Catch2 test executable and registers each of its test cases with CTest.
-# MODULES are module interface files holding helpers the test files share.
 function(airship_add_test name)
-  cmake_parse_arguments(PARSE_ARGV 1 arg "LOADS_GPU_DRIVER" "" "SOURCES;MODULES;LIBRARIES")
+  cmake_parse_arguments(PARSE_ARGV 1 arg "LOADS_GPU_DRIVER" "" "SOURCES;LIBRARIES")
   add_executable(${name} ${arg_SOURCES})
-  if(arg_MODULES)
-    target_sources(${name} PRIVATE FILE_SET CXX_MODULES FILES ${arg_MODULES})
-  endif()
   target_link_libraries(${name} PRIVATE ${arg_LIBRARIES} Catch2::Catch2WithMain)
   airship_target_warnings(${name})
   if(arg_LOADS_GPU_DRIVER)
@@ -45,6 +40,18 @@ airship_add_test(
   LIBRARIES airship::core airship::platform
 )
 
+# Helpers shared by the tests that need a GPU. A module of its own, so, like
+# every module in the project, a library of its own.
+add_library(airship_tests_gpu)
+add_library(airship::tests_gpu ALIAS airship_tests_gpu)
+target_sources(airship_tests_gpu PUBLIC FILE_SET CXX_MODULES FILES gfx/gpu.cppm)
+target_link_libraries(airship_tests_gpu PUBLIC airship::gfx PRIVATE Catch2::Catch2)
+target_compile_definitions(
+  airship_tests_gpu
+  PRIVATE AIRSHIP_TESTS_REQUIRE_VULKAN=$<BOOL:${AIRSHIP_TESTS_REQUIRE_VULKAN}>
+)
+airship_target_warnings(airship_tests_gpu)
+
 airship_add_test(
   gfx_tests
   LOADS_GPU_DRIVER
@@ -55,14 +62,8 @@ airship_add_test(
     gfx/mesh.test.cpp
     gfx/pipeline.test.cpp
     gfx/shader.test.cpp
-  MODULES gfx/gpu.cppm
-  LIBRARIES airship::gfx
+  LIBRARIES airship::gfx airship::tests_gpu
 )
-target_compile_definitions(
-  gfx_tests
-  PRIVATE
-    AIRSHIP_TESTS_REQUIRE_VULKAN=$<BOOL:${AIRSHIP_TESTS_REQUIRE_VULKAN}>
-    AIRSHIP_SHADER_DIRECTORY="${AIRSHIP_SHADER_DIRECTORY}"
-)
+target_compile_definitions(gfx_tests PRIVATE AIRSHIP_SHADER_DIRECTORY="${AIRSHIP_SHADER_DIRECTORY}")
 # The shader tests load what the build compiled.
 add_dependencies(gfx_tests airship_shaders)
