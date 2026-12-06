@@ -38,7 +38,9 @@ public:
   ~Buffer();
 
   // A buffer owns its memory, so it can be moved but not copied. A moved-from
-  // buffer is empty and may only be destroyed or assigned to.
+  // buffer is empty and may only be destroyed or assigned to. Assigning to a
+  // buffer frees what it held at once, exactly as destroying it would, so the
+  // GPU must have finished with that too.
   Buffer(Buffer &&other) noexcept;
   Buffer &operator=(Buffer &&other) noexcept;
   Buffer(const Buffer &) = delete;
@@ -48,7 +50,7 @@ public:
   [[nodiscard]] std::size_t size() const { return m_size; }
 
   // Copies data into the buffer, starting `offset` bytes in. Throws Error if it
-  // does not fit.
+  // does not fit. The data may be part of this buffer's own contents.
   void write(std::span<const std::byte> data, std::size_t offset = 0);
 
   // The buffer's contents, including anything the GPU has copied into it. This
