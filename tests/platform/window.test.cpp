@@ -55,3 +55,10 @@ TEST_CASE("SDL can be started again after it was shut down", "[platform]") {
 
   CHECK_FALSE(second.poll_event().has_value());
 }
+
+TEST_CASE("The executable's folder is found and exists", "[platform]") {
+  const std::filesystem::path folder = executable_directory();
+
+  CHECK(folder.is_absolute());
+  CHECK(std::filesystem::is_directory(folder));
+}

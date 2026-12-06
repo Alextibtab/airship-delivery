@@ -117,4 +117,9 @@ private:
   std::unique_ptr<SDL_Window, Deleter> m_window;
 };
 
+// The folder the running program's executable is in. Files that ship with the
+// game, such as compiled shaders, are found relative to this, so it does not
+// matter which folder the game was started from.
+[[nodiscard]] std::filesystem::path executable_directory();
+
 } // namespace airship::platform

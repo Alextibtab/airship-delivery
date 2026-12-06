@@ -8,8 +8,8 @@
 # It starts Xvfb, an X server that draws into memory instead of onto a screen,
 # and runs the game in it. Vulkan is provided by Mesa's software GPU (lavapipe)
 # with the validation layers on. The test passes if
-#   - the centre of the window turns the expected colour within the time limit,
-#   - the debug panel is drawn in the top left corner,
+#   - within the time limit the window shows the sky colour, the triangle in
+#     the middle and the debug panel in the top left corner,
 #   - the game then quits cleanly and promptly when asked to, and
 #   - the validation layers reported nothing, at any point up to the game's exit.
 #
@@ -25,9 +25,21 @@ fi
 game=$1
 screenshot=$2
 
-# The colour the game clears the window to, as sRGB red,green,blue. Keep it in
-# step with `sky` in app/main.cpp until the game draws something more telling.
-expected="108,166,217"
+# What the picture must show. Points are x,y in a 1280 by 720 window, colours
+# are sRGB red,green,blue. Update these when the game draws something else.
+#
+# A point with nothing in front of the background, and the colour the game
+# clears the window to: `sky` in app/main.cpp.
+sky_point="1100,100"
+expected_sky="108,166,217"
+# The middle of the triangle from shaders/triangle.slang. Its corners are pure
+# red, green and blue, and the middle of the window is half way down from the
+# red corner, so the colour there is half red and a quarter each of green and
+# blue: 0.5, 0.25, 0.25, which is 188, 137, 137 once encoded as sRGB. A little
+# slack allows for how different GPUs round.
+triangle_point="640,360"
+expected_triangle="188,137,137"
+triangle_tolerance=3
 # A point inside the debug panel, which sits in the top left corner. It must not
 # be the sky colour. See Overlay::debug_panel in src/ui/ui.cpp.
 panel_point="60,60"
@@ -76,6 +88,24 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# Prints the colour of one pixel of the screenshot as "red,green,blue".
+pixel() {
+  magick "$screenshot" -format \
+    "%[fx:round(255*p{$1}.r)],%[fx:round(255*p{$1}.g)],%[fx:round(255*p{$1}.b)]" info:
+}
+
+# Succeeds if two "red,green,blue" colours differ by no more than the third
+# argument in any of the three.
+close_to() {
+  local actual expected i difference
+  IFS=, read -r -a actual <<<"$1"
+  IFS=, read -r -a expected <<<"$2"
+  for i in 0 1 2; do
+    difference=$((actual[i] - expected[i]))
+    ((difference >= -$3 && difference <= $3)) || return 1
+  done
+}
+
 fail() {
   echo "render smoke test FAILED: $1" >&2
   echo "--- game output ---" >&2
@@ -104,26 +134,29 @@ DISPLAY=$display SDL_VIDEO_DRIVER=x11 ASAN_OPTIONS=detect_leaks=0 \
   "$game" >"$work/game.log" 2>&1 &
 game_pid=$!
 
-# Take screenshots until the window shows the expected colour and the debug
-# panel. Both are checked on the same screenshot, and the panel is waited for like
-# the colour is: ImGui does not show a new window on its very first frame.
-seen="nothing"
+# Take screenshots until the window shows what it should. Everything is checked
+# on the same screenshot, and all of it is waited for: ImGui, for one, does not
+# show a new window on its very first frame.
+sky="nothing"
+triangle="nothing"
 panel="nothing"
 deadline=$((SECONDS + time_limit_seconds))
 while true; do
   kill -0 "$game_pid" 2>/dev/null || fail "the game exited before drawing anything"
   # `timeout` in case the X server itself has stopped answering.
   if DISPLAY=$display timeout 10 magick import -window root "$screenshot" 2>/dev/null; then
-    seen=$(magick "$screenshot" -format \
-      '%[fx:round(255*p{640,360}.r)],%[fx:round(255*p{640,360}.g)],%[fx:round(255*p{640,360}.b)]' \
-      info:)
-    panel=$(magick "$screenshot" -format \
-      "%[fx:round(255*p{$panel_point}.r)],%[fx:round(255*p{$panel_point}.g)],%[fx:round(255*p{$panel_point}.b)]" \
-      info:)
-    [[ "$seen" == "$expected" && "$panel" != "$expected" ]] && break
+    sky=$(pixel "$sky_point")
+    triangle=$(pixel "$triangle_point")
+    panel=$(pixel "$panel_point")
+    if [[ "$sky" == "$expected_sky" && "$panel" != "$expected_sky" ]] &&
+      close_to "$triangle" "$expected_triangle" "$triangle_tolerance"; then
+      break
+    fi
   fi
-  ((SECONDS < deadline)) ||
-    fail "the window centre was $seen (expected $expected) and the debug panel point $panel_point was $panel (expected anything else)"
+  ((SECONDS < deadline)) || fail "the picture is not as expected:
+  sky at $sky_point was $sky, expected $expected_sky
+  triangle at $triangle_point was $triangle, expected $expected_triangle give or take $triangle_tolerance
+  debug panel at $panel_point was $panel, expected anything but the sky colour"
   sleep 0.5
 done
 
@@ -145,4 +178,4 @@ if grep -q '^\[vulkan ' "$work/game.log"; then
 fi
 
 cat "$work/game.log"
-echo "render smoke test passed: window centre is $seen, debug panel is $panel, screenshot in $screenshot"
+echo "render smoke test passed: sky $sky, triangle $triangle, debug panel $panel, screenshot in $screenshot"

@@ -4,6 +4,7 @@ import std;
 import vulkan;
 import airship.core;
 import :device;
+import :pipeline;
 import :swapchain;
 
 export namespace airship::gfx {
@@ -33,11 +34,13 @@ struct Colour {
 // If it throws, the frame is abandoned and the exception leaves draw_frame.
 using DrawOverlay = std::function<void(vk::CommandBuffer commands, vk::Format target_format)>;
 
-// Draws frames to the window. For now a frame is a single colour.
+// Draws frames to the window. For now a frame is one triangle on a plain
+// background.
 class Renderer {
 public:
   // The device must have been created with a surface, and must outlive this.
-  Renderer(const Device &device, core::Extent size);
+  // The compiled shaders are read from shader_directory.
+  Renderer(const Device &device, core::Extent size, const std::filesystem::path &shader_directory);
   // Waits for the GPU to finish before the Vulkan objects are destroyed.
   ~Renderer();
 
@@ -68,6 +71,11 @@ private:
   // A semaphore orders work on the GPU; a fence lets the CPU wait for the GPU.
   vk::raii::Semaphore m_image_available{nullptr};
   vk::raii::Fence m_frame_done{nullptr};
+
+  // The triangle's shader code is kept, because its pipeline is built for one
+  // image format and has to be built again if the swapchain's format changes.
+  std::vector<std::uint32_t> m_triangle_code;
+  std::optional<Pipeline> m_triangle;
 };
 
 } // namespace airship::gfx

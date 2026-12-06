@@ -7,7 +7,7 @@ A shader is a small program that runs on the GPU. Drawing anything needs at leas
 - The **vertex shader** runs once for each corner (vertex) of each triangle and says where on screen that corner is.
 - The **fragment shader** runs once for each pixel a triangle covers and says what colour that pixel is.
 
-Values the vertex shader returns alongside the position, such as a colour, are blended smoothly across the triangle before the fragment shader sees them. `shaders/triangle.slang` is the smallest complete example, with comments.
+Values the vertex shader returns alongside the position, such as a colour, are blended smoothly across the triangle before the fragment shader sees them. `shaders/triangle.slang` is the smallest complete example, with comments, and is what the game currently draws.
 
 ## Slang and SPIR-V
 
@@ -35,7 +35,7 @@ To add a shader, create `shaders/<name>.slang` and add it to the `SOURCES` list.
 
 ## Where the compiled shaders live
 
-In a folder called `shaders` next to the game's executable: `build/<preset>/app/shaders/` in a build, and `shaders/` at the top of a packaged game. The game will look there, relative to its own location, so it does not matter which folder it is started from.
+In a folder called `shaders` next to the game's executable: `build/<preset>/app/shaders/` in a build, and `shaders/` at the top of a packaged game. The game looks there, relative to its own location (`platform::executable_directory`), so it does not matter which folder it is started from.
 
 ## Loading them
 

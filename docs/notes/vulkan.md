@@ -42,13 +42,27 @@ The GPU runs asynchronously: Vulkan calls queue work and return at once. Three k
 
 1. Wait on the fence for the previous frame, because the one command buffer is about to be reused.
 2. Acquire a swapchain image. The image may not be ready yet; a semaphore (`m_image_available`) is signalled when it is.
-3. Record the commands: change the image's layout so it can be drawn to, begin rendering with the "clear" load operation (this is the clear; there is no separate clear command), end rendering, and change the layout again so the image can be shown.
+3. Record the commands: change the image's layout so it can be drawn to, begin rendering with the "clear" load operation (this is the clear; there is no separate clear command), set the viewport, bind the pipeline and draw, let the debug overlay add its own drawing, end rendering, and change the layout again so the image can be shown.
 4. Submit the command buffer. It waits for `m_image_available`, and when it finishes it signals the image's own `drawn` semaphore and the fence.
 5. Present the image. Presentation waits for `drawn`, so a half-drawn image is never shown.
 
 An **image layout** is how the GPU arranges an image's memory for one kind of use; drawing to it and showing it need different layouts, and the change between them is requested with a *barrier*.
 
 **Colour.** The swapchain images use an sRGB format when one is offered. The renderer works with linear colour values, which is what lighting maths needs, and the GPU converts to the sRGB encoding that displays expect as it writes each pixel. `Colour::from_srgb` goes the other way for colours that were picked on screen.
+
+## Pipelines (`src/gfx/pipeline.cpp`)
+
+![The first triangle](../images/triangle.png)
+
+A draw command on its own says almost nothing: "draw three vertices". Everything else comes from the **pipeline** that is bound when it runs. A pipeline is the complete recipe for turning vertices into pixels: which vertex and fragment shader to run, how vertices form triangles, whether triangles are filled, how the result is blended with what is already in the image, and the format of that image.
+
+Older graphics APIs let a program change those settings one at a time while drawing, and the driver had to work out, in the middle of a frame, what GPU code the current combination needed. That caused stutter. Vulkan asks for the whole combination up front, as one object, so the slow part (the driver compiling the shaders for the GPU) happens when the pipeline is built and not while drawing. The price is that two draws that differ in any of those settings need two pipelines.
+
+A few settings can be left out of the pipeline and supplied while drawing: **dynamic state**. Ours leaves out the viewport (which part of the image the shader's -1 to 1 coordinates map onto) and the scissor (a rectangle outside which nothing is drawn). Both depend on the window's size, and baking them in would mean a new pipeline on every resize.
+
+Because we use dynamic rendering, the pipeline is told the format of the image it will draw to, and it only works with images of that format. The swapchain's format can change when it is rebuilt, so `Renderer` checks each frame and builds the pipeline again if it has. The debug overlay does the same with ImGui's pipeline.
+
+`gfx::Pipeline` is deliberately minimal for now: no vertex buffers, no depth test, no blending, nothing passed to the shaders. Each of those arrives with the feature that needs it.
 
 ## Validation layers
 

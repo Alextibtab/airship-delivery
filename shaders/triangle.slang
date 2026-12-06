@@ -1,5 +1,4 @@
-// A single triangle with a colour at each corner. Nothing draws it yet; it is
-// here to prove the shader build.
+// A single triangle with a colour at each corner: the first thing the game draws.
 //
 // A shader is a small program that runs on the GPU. Two kinds are needed to draw
 // anything. The vertex shader runs once per corner of a triangle and says where

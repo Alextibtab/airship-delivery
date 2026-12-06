@@ -35,7 +35,7 @@ airship_add_test(
 airship_add_test(
   gfx_tests
   LOADS_GPU_DRIVER
-  SOURCES gfx/colour.test.cpp gfx/device.test.cpp gfx/shader.test.cpp
+  SOURCES gfx/colour.test.cpp gfx/device.test.cpp gfx/pipeline.test.cpp gfx/shader.test.cpp
   MODULES gfx/gpu.cppm
   LIBRARIES airship::gfx
 )
