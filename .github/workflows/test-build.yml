@@ -1,0 +1,90 @@
+name: Test build
+
+# Started by hand, from any branch, to publish that branch's build as a
+# pre-release called test-<name>: for trying something on another machine or
+# sending a build to a friend. How to use it: docs/RELEASING.md.
+on:
+  workflow_dispatch:
+    inputs:
+      name:
+        description: "Short name, such as wind-tuning. Lower-case letters, digits and dashes."
+        required: true
+        type: string
+
+concurrency:
+  group: test-build-${{ inputs.name }}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  # Stops before anything is built if the name could not be a tag.
+  name:
+    name: Check the name
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          # Passed through the environment so it is never run as script text.
+          NAME: ${{ inputs.name }}
+        run: |
+          if [[ ! "$NAME" =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]]; then
+            echo "::error::The name must be 1 to 40 lower-case letters, digits and dashes, starting with a letter or digit."
+            exit 1
+          fi
+
+  build:
+    name: Build
+    needs: name
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+      packages: write
+    with:
+      package_label: test-${{ inputs.name }}
+
+  publish:
+    name: Publish the test build
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download the Linux package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: airship-delivery-test-${{ inputs.name }}-linux-x64.tar.gz
+          path: packages
+      - name: Download the Windows package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: airship-delivery-test-${{ inputs.name }}-windows-x64.zip
+          path: packages
+          # The package is itself a zip, which this action would otherwise unpack.
+          skip-decompress: true
+      # Running the workflow again with the same name replaces the build.
+      - name: Publish the pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NAME: ${{ inputs.name }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          ls -l packages
+          # The old release and its tag are removed separately, each only if it
+          # is there, so that a real failure stops this step and the new release
+          # cannot end up on a tag that still points at an old commit.
+          if gh release view "test-$NAME" >/dev/null 2>&1; then
+            gh release delete "test-$NAME" --yes
+          fi
+          old_tag=$(gh api "repos/$GH_REPO/git/matching-refs/tags/test-$NAME" \
+            --jq ".[] | select(.ref == \"refs/tags/test-$NAME\") | .ref")
+          if [[ -n "$old_tag" ]]; then
+            gh api --silent -X DELETE "repos/$GH_REPO/git/refs/tags/test-$NAME"
+          fi
+          gh release create "test-$NAME" \
+            "packages/airship-delivery-test-$NAME-linux-x64.tar.gz" \
+            "packages/airship-delivery-test-$NAME-windows-x64.zip" \
+            --prerelease \
+            --target "$GITHUB_SHA" \
+            --title "Test build: $NAME" \
+            --notes "A test build of the branch $BRANCH, commit $GITHUB_SHA. Not a release. Delete it when it has served its purpose."
