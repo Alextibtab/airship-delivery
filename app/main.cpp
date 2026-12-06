@@ -16,6 +16,61 @@ struct Options {
   std::optional<std::uint64_t> max_frames;
 };
 
+// What the player is doing to steer the debug camera, gathered from events as
+// they arrive and handed to the camera once per frame.
+struct FlyControls {
+  bool forward = false;
+  bool back = false;
+  bool left = false;
+  bool right = false;
+  bool up = false;
+  bool down = false;
+  bool fast = false;
+  // True while the right mouse button is held: the mouse then turns the camera.
+  bool looking = false;
+  float mouse_x = 0.0F;
+  float mouse_y = 0.0F;
+
+  // The switch a key controls, or nothing if it is not one of the camera's keys.
+  bool *held(platform::Key key) {
+    switch (key) {
+    case platform::Key::W:
+      return &forward;
+    case platform::Key::S:
+      return &back;
+    case platform::Key::A:
+      return &left;
+    case platform::Key::D:
+      return &right;
+    case platform::Key::E:
+    case platform::Key::Space:
+      return &up;
+    case platform::Key::Q:
+      return &down;
+    case platform::Key::LeftShift:
+      return &fast;
+    default:
+      return nullptr;
+    }
+  }
+
+  // This frame's input. The mouse movement is handed over once and then
+  // forgotten; held keys stay held.
+  scene::FlyInput take() {
+    const auto axis = [](bool positive, bool negative) {
+      return (positive ? 1.0F : 0.0F) - (negative ? 1.0F : 0.0F);
+    };
+    return {
+        .forward = axis(forward, back),
+        .right = axis(right, left),
+        .up = axis(up, down),
+        .mouse_x = std::exchange(mouse_x, 0.0F),
+        .mouse_y = std::exchange(mouse_y, 0.0F),
+        .fast = fast,
+    };
+  }
+};
+
 constexpr std::string_view usage = "usage: airship-delivery [--headless] [--frames <count>]";
 
 // Returns the parsed options, or a message describing what was wrong.
@@ -75,6 +130,16 @@ int run(const Options &options) {
   camera.position = {1.2F, 0.9F, 2.0F};
   camera.look_at({0.0F, 0.0F, 0.0F});
   core::Extent window_size = window.size_in_pixels();
+  // For looking around while developing: hold the right mouse button to turn,
+  // and move with W, A, S, D, with Q and E for down and up.
+  scene::FlyCamera fly{camera};
+  FlyControls controls;
+  const auto stop_looking = [&] {
+    if (controls.looking) {
+      controls.looking = false;
+      static_cast<void>(window.set_mouse_captured(false));
+    }
+  };
 
   // The simulation will advance in fixed steps of one sixtieth of a second, however
   // long each frame takes. Nothing is simulated yet; the steps are only counted.
@@ -91,9 +156,42 @@ int run(const Options &options) {
       std::visit(core::Overloaded{
                      [&](const platform::QuitRequested &) { running = false; },
                      [&](const platform::KeyChanged &key) {
+                       // A key pressed while typing into the debug UI belongs
+                       // to the UI. A release is always taken, so that a key
+                       // cannot be left stuck down.
+                       const bool ours = !key.down || !(overlay && overlay->wants_keyboard());
+                       if (!ours) {
+                         return;
+                       }
                        if (key.key == platform::Key::Escape && key.down) {
                          running = false;
+                       } else if (bool *const held = controls.held(key.key)) {
+                         *held = key.down;
                        }
+                     },
+                     [&](const platform::MouseButtonChanged &button) {
+                       if (button.button != platform::MouseButton::Right) {
+                         return;
+                       }
+                       // A click on a debug panel belongs to the panel.
+                       if (button.down && !(overlay && overlay->wants_mouse())) {
+                         controls.looking = true;
+                         // If the display cannot capture the mouse, looking
+                         // around still works, with the pointer visible.
+                         static_cast<void>(window.set_mouse_captured(true));
+                       } else if (!button.down) {
+                         stop_looking();
+                       }
+                     },
+                     [&](const platform::MouseMoved &moved) {
+                       if (controls.looking) {
+                         controls.mouse_x += moved.dx;
+                         controls.mouse_y += moved.dy;
+                       }
+                     },
+                     [&](const platform::FocusLost &) {
+                       stop_looking();
+                       controls = {};
                      },
                      [&](const platform::WindowResized &resized) {
                        window_size = resized.size;
@@ -112,6 +210,12 @@ int run(const Options &options) {
     const double milliseconds = std::chrono::duration<double, std::milli>{frame_time}.count();
     frame_milliseconds += (milliseconds - frame_milliseconds) * 0.05;
 
+    // The camera moves in real time, not in simulation steps. A very long
+    // frame (the window was being dragged, say) is cut short so that the
+    // camera does not leap.
+    const float seconds = std::min(std::chrono::duration<float>{frame_time}.count(), 0.1F);
+    fly.update(camera, controls.take(), seconds);
+
     if (overlay) {
       overlay->begin_frame();
       overlay->debug_panel({
@@ -121,6 +225,7 @@ int run(const Options &options) {
           .simulation_steps = steps,
           .validation_messages = device->validation_message_count(),
           .gpu_memory = gfx::memory_usage(*device),
+          .camera_position = camera.position,
       });
       overlay->end_frame();
     }
