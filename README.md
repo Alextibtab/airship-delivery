@@ -32,6 +32,6 @@ For now it opens a sky-blue window with one triangle and a debug panel. Close it
 git config core.hooksPath tools/hooks
 ```
 
-To make the archive a player would download, build the `release` preset and then run `cpack --preset release` (`windows-release` on Windows). It is written to `build/<preset>/packages/`, and `tools/check-package.sh <archive>` checks it. CI does this for every pull request and attaches the archives to the run.
+To make the archive a player would download, build the `release` preset and then run `tools/package.sh release` (`windows-release` on Windows). It writes the archive to `build/<preset>/packages/` and checks it by extracting it and starting the game. CI does this for every pull request and attaches the archives to the run. How previews, test builds and releases are published is in [docs/RELEASING.md](docs/RELEASING.md).
 
 Build output goes to `build/<preset>/`. To run a single step, use `cmake --preset dev`, `cmake --build --preset dev` or `ctest --preset dev`.
