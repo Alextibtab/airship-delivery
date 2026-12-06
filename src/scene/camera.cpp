@@ -41,11 +41,25 @@ void Camera::look_at(glm::vec3 target) {
     return;
   }
   const glm::vec3 direction = offset / distance;
-  // "Level" is undefined when looking straight up or down, because every
-  // heading is then equally level. Any fixed choice will do; this keeps what
-  // was world-forward at the top of the view.
-  const bool vertical = std::abs(glm::dot(direction, world_up)) > 0.9999F;
-  orientation = glm::quatLookAtRH(direction, vertical ? world_forward : world_up);
+
+  // "Level" means the camera's right-hand side is horizontal. A horizontal
+  // vector at right angles to the direction is the cross product of the
+  // direction with straight up, which works out to (-z, 0, x): no subtraction
+  // is involved, so it stays accurate however nearly vertical the direction is.
+  glm::vec3 right{-direction.z, 0.0F, direction.x};
+  const float horizontal = glm::length(right);
+  if (horizontal > 1e-6F) {
+    right /= horizontal;
+  } else {
+    // Straight up or straight down: every heading is equally level, so one has
+    // to be picked. This is the one a camera facing world-forward has after
+    // tipping its nose all the way up or down.
+    right = world_right;
+  }
+  // The camera's own axes, written as the columns of a rotation matrix: where
+  // its right, its up and its back (the opposite of forward) point in the world.
+  const glm::vec3 up = glm::cross(right, direction);
+  orientation = glm::normalize(glm::quat_cast(glm::mat3{right, up, -direction}));
 }
 
 glm::mat4 Camera::view() const {
