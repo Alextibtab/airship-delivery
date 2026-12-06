@@ -37,8 +37,8 @@ public:
   void resize(core::Extent size);
 
   // Draws and presents one frame, waiting for the display's refresh. Returns
-  // false if nothing could be drawn: the window has no area, or the swapchain
-  // has to be rebuilt first. The caller should then wait a little itself.
+  // false if nothing could be drawn: the window has no area or is hidden, or the
+  // swapchain has to be rebuilt first. The caller should then wait a little itself.
   bool draw_frame(Colour clear);
 
 private:

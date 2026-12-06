@@ -24,17 +24,42 @@ vk::SurfaceFormatKHR choose_format(const std::vector<vk::SurfaceFormatKHR> &form
 
 // Most windowing systems dictate the size. Wayland instead reports "whatever you
 // choose" as the largest possible number, and then the window's own size is used.
+// A window with no area gives a zero extent, which means "do not draw".
 vk::Extent2D choose_extent(const vk::SurfaceCapabilitiesKHR &limits, core::Extent size) {
   if (limits.currentExtent.width != std::numeric_limits<std::uint32_t>::max()) {
     return limits.currentExtent;
   }
-  const auto width = static_cast<std::uint32_t>(std::max(size.width, 0));
-  const auto height = static_cast<std::uint32_t>(std::max(size.height, 0));
+  if (size.width <= 0 || size.height <= 0) {
+    // Checked before clamping, which would otherwise raise it to the minimum.
+    return {};
+  }
+  const auto width = static_cast<std::uint32_t>(size.width);
+  const auto height = static_cast<std::uint32_t>(size.height);
   return {
       .width = std::clamp(width, limits.minImageExtent.width, limits.maxImageExtent.width),
       .height = std::clamp(height, limits.minImageExtent.height, limits.maxImageExtent.height),
   };
 }
+
+// How the window is blended with what is behind it on screen. Opaque (not at
+// all) is what a game wants. A surface must offer at least one mode but need not
+// offer that one, so the rest are fallbacks, in order of preference.
+vk::CompositeAlphaFlagBitsKHR choose_composite_alpha(vk::CompositeAlphaFlagsKHR supported) {
+  for (const auto mode : {
+           vk::CompositeAlphaFlagBitsKHR::eOpaque,
+           vk::CompositeAlphaFlagBitsKHR::eInherit,
+           vk::CompositeAlphaFlagBitsKHR::ePreMultiplied,
+           vk::CompositeAlphaFlagBitsKHR::ePostMultiplied,
+       }) {
+    if (supported & mode) {
+      return mode;
+    }
+  }
+  return vk::CompositeAlphaFlagBitsKHR::eOpaque;
+}
+
+// How long acquire() waits for an image before giving control back.
+constexpr std::uint64_t acquire_timeout_nanoseconds = 100'000'000;
 
 } // namespace
 
@@ -54,6 +79,11 @@ void Swapchain::recreate(core::Extent size) {
     // The old images may still be in use by a frame the GPU has not finished.
     // They are dropped before anything else, so that a failure further down
     // leaves the swapchain with no images (not drawable) and never half built.
+    //
+    // Waiting for the device covers the drawing, but strictly not the display
+    // system's own use of a frame that was just presented. That is the usual
+    // practice and the only option without an extension; issue #20 tracks doing
+    // it properly with present fences (VK_KHR_swapchain_maintenance1).
     device.waitIdle();
     m_images.clear();
 
@@ -71,7 +101,6 @@ void Swapchain::recreate(core::Extent size) {
       image_count = std::min(image_count, limits.maxImageCount);
     }
     const auto format = choose_format(gpu.getSurfaceFormatsKHR(surface));
-    const bool opaque{limits.supportedCompositeAlpha & vk::CompositeAlphaFlagBitsKHR::eOpaque};
 
     m_swapchain = vk::raii::SwapchainKHR{
         device, vk::SwapchainCreateInfoKHR{
@@ -84,8 +113,7 @@ void Swapchain::recreate(core::Extent size) {
                     .imageUsage = vk::ImageUsageFlagBits::eColorAttachment,
                     .imageSharingMode = vk::SharingMode::eExclusive,
                     .preTransform = limits.currentTransform,
-                    .compositeAlpha = opaque ? vk::CompositeAlphaFlagBitsKHR::eOpaque
-                                             : vk::CompositeAlphaFlagBitsKHR::eInherit,
+                    .compositeAlpha = choose_composite_alpha(limits.supportedCompositeAlpha),
                     // FIFO is vertical sync: frames are shown in order, one per display
                     // refresh. It is the one mode every driver must support.
                     .presentMode = vk::PresentModeKHR::eFifo,
@@ -118,15 +146,19 @@ void Swapchain::recreate(core::Extent size) {
   }
 }
 
-std::optional<std::uint32_t> Swapchain::acquire(vk::Semaphore available) {
+std::expected<std::uint32_t, AcquireFailure> Swapchain::acquire(vk::Semaphore available) {
   try {
+    const auto acquired =
+        m_swapchain.acquireNextImage(acquire_timeout_nanoseconds, available, nullptr);
+    // On a timeout no image was acquired, and the index must not be used.
+    if (acquired.result == vk::Result::eTimeout || acquired.result == vk::Result::eNotReady) {
+      return std::unexpected(AcquireFailure::NotReady);
+    }
     // A "suboptimal" result also arrives here. The image can still be drawn to,
     // and present() will report that a rebuild is due.
-    const auto acquired =
-        m_swapchain.acquireNextImage(std::numeric_limits<std::uint64_t>::max(), available, nullptr);
     return acquired.value;
   } catch (const vk::OutOfDateKHRError &) {
-    return std::nullopt;
+    return std::unexpected(AcquireFailure::OutOfDate);
   } catch (...) {
     rethrow_as_gfx_error("acquiring a swapchain image");
   }

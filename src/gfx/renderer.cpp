@@ -92,7 +92,9 @@ void Renderer::resize(core::Extent size) {
 
 bool Renderer::draw_frame(Colour clear) {
   try {
-    if (m_rebuild) {
+    // Also retried every frame while there are no images: a window that was
+    // minimised does not always report a size change when it comes back.
+    if (m_rebuild || !m_swapchain.drawable()) {
       m_swapchain.recreate(m_size);
       m_rebuild = false;
     }
@@ -107,7 +109,7 @@ bool Renderer::draw_frame(Colour clear) {
 
     const auto index = m_swapchain.acquire(*m_image_available);
     if (!index) {
-      m_rebuild = true;
+      m_rebuild = index.error() == AcquireFailure::OutOfDate;
       return false;
     }
     device.resetFences(*m_frame_done);
@@ -122,7 +124,12 @@ bool Renderer::draw_frame(Colour clear) {
         .stageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
     };
     const vk::CommandBufferSubmitInfo commands{.commandBuffer = *m_commands};
-    const vk::SemaphoreSubmitInfo signal{.semaphore = *target.drawn};
+    // The stage mask says which work the signal waits for. Left out, it would
+    // be "none", and the image could be shown before the commands had finished.
+    const vk::SemaphoreSubmitInfo signal{
+        .semaphore = *target.drawn,
+        .stageMask = vk::PipelineStageFlagBits2::eAllCommands,
+    };
     m_device->queue().submit2(
         vk::SubmitInfo2{
             .waitSemaphoreInfoCount = 1,
