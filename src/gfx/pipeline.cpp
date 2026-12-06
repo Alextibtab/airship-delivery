@@ -1,0 +1,98 @@
+module airship.gfx;
+
+import std;
+import vulkan;
+
+namespace airship::gfx {
+
+Pipeline::Pipeline(const Device &device, const PipelineOptions &options)
+    : m_target_format{options.target_format} {
+  try {
+    const vk::raii::Device &handle = device.handle();
+    const vk::raii::ShaderModule shader = create_shader_module(device, options.code);
+    m_layout = vk::raii::PipelineLayout{handle, vk::PipelineLayoutCreateInfo{}};
+
+    // One compiled file holds both shaders; each stage names its entry point.
+    const std::array stages{
+        vk::PipelineShaderStageCreateInfo{
+            .stage = vk::ShaderStageFlagBits::eVertex,
+            .module = *shader,
+            .pName = options.vertex_entry,
+        },
+        vk::PipelineShaderStageCreateInfo{
+            .stage = vk::ShaderStageFlagBits::eFragment,
+            .module = *shader,
+            .pName = options.fragment_entry,
+        },
+    };
+    // No vertex buffers yet: the shader works its vertices out from their index.
+    const vk::PipelineVertexInputStateCreateInfo vertex_input{};
+    // Every three vertices make one triangle.
+    const vk::PipelineInputAssemblyStateCreateInfo input_assembly{
+        .topology = vk::PrimitiveTopology::eTriangleList,
+    };
+    // One viewport and one scissor rectangle, whose values are given while
+    // drawing (see dynamic_state below).
+    const vk::PipelineViewportStateCreateInfo viewport{.viewportCount = 1, .scissorCount = 1};
+    // Fill triangles, and draw them whichever way they face. Skipping the ones
+    // facing away ("culling") comes with real 3D models.
+    const vk::PipelineRasterizationStateCreateInfo rasterization{
+        .polygonMode = vk::PolygonMode::eFill,
+        .cullMode = vk::CullModeFlagBits::eNone,
+        .frontFace = vk::FrontFace::eCounterClockwise,
+        .lineWidth = 1.0F,
+    };
+    // One sample per pixel, which is to say no multisample anti-aliasing.
+    const vk::PipelineMultisampleStateCreateInfo multisample{
+        .rasterizationSamples = vk::SampleCountFlagBits::e1,
+    };
+    // The shader's colour replaces what is in the image; nothing is blended.
+    const vk::PipelineColorBlendAttachmentState blend_attachment{
+        .blendEnable = vk::False,
+        .colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
+                          vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA,
+    };
+    const vk::PipelineColorBlendStateCreateInfo blend{
+        .attachmentCount = 1,
+        .pAttachments = &blend_attachment,
+    };
+    // Left out of the pipeline, so that resizing the window does not mean
+    // building a new one.
+    const std::array dynamic_states{vk::DynamicState::eViewport, vk::DynamicState::eScissor};
+    const vk::PipelineDynamicStateCreateInfo dynamic_state{
+        .dynamicStateCount = static_cast<std::uint32_t>(dynamic_states.size()),
+        .pDynamicStates = dynamic_states.data(),
+    };
+
+    // With dynamic rendering there is no render pass object to name, so the
+    // format of the image is given in an extra struct chained to the main one.
+    const vk::StructureChain<vk::GraphicsPipelineCreateInfo, vk::PipelineRenderingCreateInfo>
+        create{
+            vk::GraphicsPipelineCreateInfo{
+                .stageCount = static_cast<std::uint32_t>(stages.size()),
+                .pStages = stages.data(),
+                .pVertexInputState = &vertex_input,
+                .pInputAssemblyState = &input_assembly,
+                .pViewportState = &viewport,
+                .pRasterizationState = &rasterization,
+                .pMultisampleState = &multisample,
+                .pColorBlendState = &blend,
+                .pDynamicState = &dynamic_state,
+                .layout = *m_layout,
+            },
+            vk::PipelineRenderingCreateInfo{
+                .colorAttachmentCount = 1,
+                .pColorAttachmentFormats = &m_target_format,
+            },
+    };
+    m_pipeline = vk::raii::Pipeline{handle, nullptr, create.get<vk::GraphicsPipelineCreateInfo>()};
+  } catch (...) {
+    rethrow_as_gfx_error("building a graphics pipeline");
+  }
+}
+
+void Pipeline::bind(const vk::raii::CommandBuffer &commands) const {
+  commands.bindPipeline(vk::PipelineBindPoint::eGraphics, *m_pipeline);
+}
+
+} // namespace airship::gfx

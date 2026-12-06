@@ -146,4 +146,13 @@ void Window::Deleter::operator()(SDL_Window *window) const noexcept {
   SDL_DestroyWindow(window);
 }
 
+std::filesystem::path executable_directory() {
+  // SDL owns the string and keeps it for the life of the program.
+  const char *path = SDL_GetBasePath();
+  if (path == nullptr) {
+    fail("Could not find the folder the game is in");
+  }
+  return std::filesystem::path{path};
+}
+
 } // namespace airship::platform
