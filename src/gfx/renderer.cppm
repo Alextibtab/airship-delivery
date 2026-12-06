@@ -4,6 +4,7 @@ import std;
 import vulkan;
 import airship.core;
 import :device;
+import :mesh;
 import :pipeline;
 import :swapchain;
 
@@ -34,7 +35,7 @@ struct Colour {
 // If it throws, the frame is abandoned and the exception leaves draw_frame.
 using DrawOverlay = std::function<void(vk::CommandBuffer commands, vk::Format target_format)>;
 
-// Draws frames to the window. For now a frame is one triangle on a plain
+// Draws frames to the window. For now a frame is one flat mesh on a plain
 // background.
 class Renderer {
 public:
@@ -72,10 +73,12 @@ private:
   vk::raii::Semaphore m_image_available{nullptr};
   vk::raii::Fence m_frame_done{nullptr};
 
-  // The triangle's shader code is kept, because its pipeline is built for one
-  // image format and has to be built again if the swapchain's format changes.
-  std::vector<std::uint32_t> m_triangle_code;
-  std::optional<Pipeline> m_triangle;
+  // The shader code is kept, because the pipeline is built for one image format
+  // and has to be built again if the swapchain's format changes.
+  std::vector<std::uint32_t> m_shader_code;
+  std::optional<Pipeline> m_pipeline;
+  // The one thing drawn so far: a square with a colour at each corner.
+  Mesh m_mesh;
 };
 
 } // namespace airship::gfx

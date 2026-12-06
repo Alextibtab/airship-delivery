@@ -7,7 +7,7 @@ A shader is a small program that runs on the GPU. Drawing anything needs at leas
 - The **vertex shader** runs once for each corner (vertex) of each triangle and says where on screen that corner is.
 - The **fragment shader** runs once for each pixel a triangle covers and says what colour that pixel is.
 
-Values the vertex shader returns alongside the position, such as a colour, are blended smoothly across the triangle before the fragment shader sees them. `shaders/triangle.slang` is the smallest complete example, with comments, and is what the game currently draws.
+Values the vertex shader returns alongside the position, such as a colour, are blended smoothly across the triangle before the fragment shader sees them. `shaders/mesh.slang` is the smallest complete example, with comments, and is what the game currently draws with.
 
 ## Slang and SPIR-V
 
@@ -25,11 +25,11 @@ The Slang compiler, `slangc`, comes from vcpkg (`shader-slang` in `vcpkg.json`, 
 airship_compile_shaders(
   airship_shaders
   OUTPUT_DIRECTORY "${AIRSHIP_SHADER_DIRECTORY}"
-  SOURCES triangle.slang
+  SOURCES mesh.slang
 )
 ```
 
-Each `name.slang` becomes `name.spv`. One file can hold several shaders ("entry points"); `triangle.spv` holds both `vertex_main` and `fragment_main`. Warnings are errors, as in the C++ build. A shader is recompiled when it changes, and also when a file it imports changes: the compiler writes the list of files it read, and Ninja reads that list back.
+Each `name.slang` becomes `name.spv`. One file can hold several shaders ("entry points"); `mesh.spv` holds both `vertex_main` and `fragment_main`. Warnings are errors, as in the C++ build. A shader is recompiled when it changes, and also when a file it imports changes: the compiler writes the list of files it read, and Ninja reads that list back.
 
 To add a shader, create `shaders/<name>.slang` and add it to the `SOURCES` list.
 

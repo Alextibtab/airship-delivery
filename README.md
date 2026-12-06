@@ -24,7 +24,7 @@ To run the game after building:
 ./build/dev/app/airship-delivery
 ```
 
-For now it opens a sky-blue window with one triangle and a debug panel. Close it with the window's close button or Escape.
+For now it opens a sky-blue window with one coloured square and a debug panel. Close it with the window's close button or Escape.
 
 `tools/format.sh` formats the C++ and CMake sources; it needs `clang-format` 23 and [gersemi](https://github.com/BlankSpruce/gersemi). To have every commit checked, enable the pre-commit hook once per clone:
 

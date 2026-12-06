@@ -22,6 +22,7 @@ struct DebugStats {
   std::uint64_t frames{};
   std::uint64_t simulation_steps{};
   std::uint64_t validation_messages{};
+  gfx::MemoryUsage gpu_memory;
 };
 
 // Dear ImGui drawn over the game. ImGui is an "immediate mode" UI: there are no
