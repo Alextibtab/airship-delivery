@@ -29,6 +29,27 @@ TEST_CASE("A buffer holds what was written to it", "[gfx][memory]") {
   CHECK(device->validation_message_count() == 0);
 }
 
+TEST_CASE("A buffer can be written from its own contents", "[gfx][memory]") {
+  const auto device = open_device({.validation = Validation::Required});
+  Buffer buffer{*device, 8, vertex_usage};
+  const std::array<std::uint8_t, 8> values{1, 2, 3, 4, 5, 6, 7, 8};
+  buffer.write(std::as_bytes(std::span{values}));
+
+  // Shifts the first six bytes along by two. Source and destination overlap.
+  buffer.write(buffer.bytes().first(6), 2);
+
+  const std::array<std::uint8_t, 8> expected{1, 2, 1, 2, 3, 4, 5, 6};
+  CHECK(std::ranges::equal(buffer.bytes(), std::as_bytes(std::span{expected})));
+}
+
+TEST_CASE("Writing nothing to a buffer is allowed", "[gfx][memory]") {
+  const auto device = open_device({.validation = Validation::Required});
+  Buffer buffer{*device, 8, vertex_usage};
+
+  CHECK_NOTHROW(buffer.write(std::span<const std::byte>{}));
+  CHECK_NOTHROW(buffer.write(std::span<const std::byte>{}, 8));
+}
+
 TEST_CASE("Writing past the end of a buffer is an error", "[gfx][memory]") {
   const auto device = open_device({.validation = Validation::Required});
   Buffer buffer{*device, 16, vertex_usage};
