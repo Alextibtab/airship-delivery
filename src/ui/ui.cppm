@@ -1,0 +1,58 @@
+// airship.ui: the debug overlay, and later the in-game interface. This is the
+// only module that includes Dear ImGui.
+export module airship.ui;
+
+import std;
+import airship.gfx;
+import airship.platform;
+
+export namespace airship::ui {
+
+// Thrown when the overlay cannot be set up.
+class Error : public std::runtime_error {
+public:
+  using std::runtime_error::runtime_error;
+};
+
+// The numbers the debug panel shows.
+struct DebugStats {
+  std::string_view gpu_name;
+  double frame_milliseconds{};
+  std::uint64_t frames{};
+  std::uint64_t simulation_steps{};
+  std::uint64_t validation_messages{};
+};
+
+// Dear ImGui drawn over the game. ImGui is an "immediate mode" UI: there are no
+// widget objects to create and keep. Every frame, code simply says what should be
+// on screen ("a window called Debug, containing this text"), and ImGui works out
+// the triangles to draw and what the mouse is doing to them.
+//
+// Each frame goes: begin_frame, then any panels, then end_frame, and finally the
+// renderer is given drawer() so the result is drawn on top of the scene.
+class Overlay {
+public:
+  // All four must outlive the overlay. The device must have been created for
+  // the window, and the renderer for the device.
+  Overlay(platform::Context &context, const platform::Window &window, const gfx::Device &device,
+          const gfx::Renderer &renderer);
+  ~Overlay();
+
+  Overlay(const Overlay &) = delete;
+  Overlay &operator=(const Overlay &) = delete;
+
+  void begin_frame();
+  // A small window with frame timing and the GPU in use.
+  void debug_panel(const DebugStats &stats);
+  void end_frame();
+
+  // Draws what was built between begin_frame and end_frame. Pass it to
+  // gfx::Renderer::draw_frame.
+  [[nodiscard]] gfx::DrawOverlay drawer() const;
+
+private:
+  platform::Context *m_context;
+  const gfx::Device *m_device;
+};
+
+} // namespace airship::ui

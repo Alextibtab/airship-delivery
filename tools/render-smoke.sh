@@ -9,6 +9,7 @@
 # and runs the game in it. Vulkan is provided by Mesa's software GPU (lavapipe)
 # with the validation layers on. The test passes if
 #   - the centre of the window turns the expected colour within the time limit,
+#   - the debug panel is drawn in the top left corner,
 #   - the game then quits cleanly and promptly when asked to, and
 #   - the validation layers reported nothing, at any point up to the game's exit.
 #
@@ -27,6 +28,9 @@ screenshot=$2
 # The colour the game clears the window to, as sRGB red,green,blue. Keep it in
 # step with `sky` in app/main.cpp until the game draws something more telling.
 expected="108,166,217"
+# A point inside the debug panel, which sits in the top left corner. It must not
+# be the sky colour. See Overlay::debug_panel in src/ui/ui.cpp.
+panel_point="60,60"
 time_limit_seconds=30
 quit_limit_seconds=15
 
@@ -108,6 +112,11 @@ while true; do
   sleep 0.5
 done
 
+panel=$(magick "$screenshot" -format \
+  "%[fx:round(255*p{$panel_point}.r)],%[fx:round(255*p{$panel_point}.g)],%[fx:round(255*p{$panel_point}.b)]" \
+  info:)
+[[ "$panel" != "$expected" ]] || fail "the debug panel was not drawn at $panel_point"
+
 # Ask the game to quit the way a desktop would, and collect its verdict.
 kill -TERM "$game_pid"
 exited_within "$game_pid" "$quit_limit_seconds" ||
@@ -126,4 +135,4 @@ if grep -q '^\[vulkan ' "$work/game.log"; then
 fi
 
 cat "$work/game.log"
-echo "render smoke test passed: window centre is $seen, screenshot in $screenshot"
+echo "render smoke test passed: window centre is $seen, debug panel is $panel, screenshot in $screenshot"

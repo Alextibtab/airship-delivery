@@ -73,11 +73,18 @@ Context::~Context() {
 std::optional<Event> Context::poll_event() {
   SDL_Event event;
   while (SDL_PollEvent(&event)) {
+    if (m_raw_event_observer) {
+      m_raw_event_observer(&event);
+    }
     if (auto translated = translate(event)) {
       return translated;
     }
   }
   return std::nullopt;
+}
+
+void Context::set_raw_event_observer(std::function<void(const void *event)> observer) {
+  m_raw_event_observer = std::move(observer);
 }
 
 void Context::request_quit() {
