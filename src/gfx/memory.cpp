@@ -1,0 +1,154 @@
+module;
+
+// Vulkan Memory Allocator (VMA) is a "single header" library: the header holds
+// the declarations and, behind VMA_IMPLEMENTATION, all of the code as well.
+// Exactly one file in a program defines that macro before including it. This is
+// that file, and the only one that includes the header at all.
+//
+// The other two macros stop VMA from calling Vulkan's functions by name, which
+// would need the Vulkan library at link time. It is given the addresses of the
+// two look-up functions the device already loaded and finds the rest itself.
+#define VMA_IMPLEMENTATION
+#define VMA_STATIC_VULKAN_FUNCTIONS 0
+#define VMA_DYNAMIC_VULKAN_FUNCTIONS 1
+#include <vk_mem_alloc.h>
+
+module airship.gfx;
+
+import std;
+import vulkan;
+
+namespace airship::gfx {
+
+namespace {
+
+// VMA is a C-style interface: every call returns a Vulkan result code.
+void check(VkResult result, std::string_view action) {
+  if (result != VK_SUCCESS) {
+    throw Error{std::format("Vulkan failed while {}: {}", action,
+                            vk::to_string(static_cast<vk::Result>(result)))};
+  }
+}
+
+VmaAllocator as_allocator(void *allocator) {
+  return static_cast<VmaAllocator>(allocator);
+}
+
+VmaAllocation as_allocation(void *allocation) {
+  return static_cast<VmaAllocation>(allocation);
+}
+
+} // namespace
+
+void *create_allocator(const vk::raii::Instance &instance, const vk::raii::PhysicalDevice &gpu,
+                       const vk::raii::Device &device, std::uint32_t api_version) {
+  // VMA's structs are plain C ones with no defaults, so each is zeroed with {}
+  // and then has the fields that matter assigned.
+  VmaVulkanFunctions functions{};
+  functions.vkGetInstanceProcAddr = instance.getDispatcher()->vkGetInstanceProcAddr;
+  functions.vkGetDeviceProcAddr = device.getDispatcher()->vkGetDeviceProcAddr;
+  VmaAllocatorCreateInfo create{};
+  create.physicalDevice = static_cast<VkPhysicalDevice>(*gpu);
+  create.device = static_cast<VkDevice>(*device);
+  create.pVulkanFunctions = &functions;
+  create.instance = static_cast<VkInstance>(*instance);
+  create.vulkanApiVersion = api_version;
+  VmaAllocator allocator = nullptr;
+  check(vmaCreateAllocator(&create, &allocator), "setting up GPU memory");
+  return allocator;
+}
+
+void AllocatorDeleter::operator()(void *allocator) const noexcept {
+  vmaDestroyAllocator(as_allocator(allocator));
+}
+
+MemoryUsage memory_usage(const Device &device) {
+  // GPU memory comes in a few "heaps": typically the graphics card's own memory
+  // and a share of the system's. VMA keeps a running total for each.
+  const VmaAllocator allocator = as_allocator(device.allocator());
+  const VkPhysicalDeviceMemoryProperties *properties = nullptr;
+  vmaGetMemoryProperties(allocator, &properties);
+  std::array<VmaBudget, VK_MAX_MEMORY_HEAPS> heaps{};
+  vmaGetHeapBudgets(allocator, heaps.data());
+
+  MemoryUsage usage;
+  for (const VmaBudget &heap : heaps | std::views::take(properties->memoryHeapCount)) {
+    usage.allocations += heap.statistics.allocationCount;
+    usage.bytes_used += heap.statistics.allocationBytes;
+    usage.bytes_reserved += heap.statistics.blockBytes;
+  }
+  return usage;
+}
+
+Buffer::Buffer(const Device &device, std::size_t size, vk::BufferUsageFlags usage)
+    : m_allocator{device.allocator()}, m_size{size} {
+  if (size == 0) {
+    throw Error{"A buffer cannot be empty."};
+  }
+  const vk::BufferCreateInfo buffer{
+      .size = size,
+      .usage = usage,
+      // Used by one queue family only. We have just the one.
+      .sharingMode = vk::SharingMode::eExclusive,
+  };
+  // "Auto" lets VMA pick the kind of memory from what the buffer is for and
+  // from the flags: the CPU will write to it, front to back, and it should stay
+  // mapped (visible at an address in this program) for as long as it exists.
+  VmaAllocationCreateInfo allocation{};
+  allocation.flags =
+      VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+  allocation.usage = VMA_MEMORY_USAGE_AUTO;
+  VkBuffer handle = VK_NULL_HANDLE;
+  VmaAllocation memory = nullptr;
+  VmaAllocationInfo info{};
+  check(vmaCreateBuffer(as_allocator(m_allocator), &static_cast<const VkBufferCreateInfo &>(buffer),
+                        &allocation, &handle, &memory, &info),
+        "creating a buffer");
+  m_buffer = vk::Buffer{handle};
+  m_allocation = memory;
+  m_mapped = static_cast<std::byte *>(info.pMappedData);
+}
+
+Buffer::~Buffer() {
+  release();
+}
+
+Buffer::Buffer(Buffer &&other) noexcept
+    : m_allocator{other.m_allocator}, m_allocation{std::exchange(other.m_allocation, nullptr)},
+      m_buffer{std::exchange(other.m_buffer, nullptr)},
+      m_mapped{std::exchange(other.m_mapped, nullptr)}, m_size{std::exchange(other.m_size, 0)} {}
+
+Buffer &Buffer::operator=(Buffer &&other) noexcept {
+  if (this != &other) {
+    release();
+    m_allocator = other.m_allocator;
+    m_allocation = std::exchange(other.m_allocation, nullptr);
+    m_buffer = std::exchange(other.m_buffer, nullptr);
+    m_mapped = std::exchange(other.m_mapped, nullptr);
+    m_size = std::exchange(other.m_size, 0);
+  }
+  return *this;
+}
+
+void Buffer::release() noexcept {
+  if (m_allocation != nullptr) {
+    vmaDestroyBuffer(as_allocator(m_allocator), static_cast<VkBuffer>(m_buffer),
+                     as_allocation(m_allocation));
+  }
+}
+
+void Buffer::write(std::span<const std::byte> data, std::size_t offset) {
+  // Written this way round so that a huge offset cannot wrap past zero.
+  if (offset > m_size || data.size() > m_size - offset) {
+    throw Error{std::format("Writing {} bytes at offset {} does not fit in a buffer of {} bytes.",
+                            data.size(), offset, m_size)};
+  }
+  std::ranges::copy(data, m_mapped + offset);
+  // Some GPUs only see the new contents once told which part changed. On the
+  // rest this does nothing.
+  check(vmaFlushAllocation(as_allocator(m_allocator), as_allocation(m_allocation), offset,
+                           data.size()),
+        "writing to a buffer");
+}
+
+} // namespace airship::gfx

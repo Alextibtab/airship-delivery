@@ -265,6 +265,8 @@ Device::Device(const DeviceOptions &options) try : m_context{load_vulkan()} {
   };
   m_device = vk::raii::Device{m_physical_device, create.get<vk::DeviceCreateInfo>()};
   m_queue = vk::raii::Queue{m_device, m_queue_family, 0};
+  m_allocator.reset(
+      create_allocator(m_instance, m_physical_device, m_device, required_api_version));
 } catch (const vk::IncompatibleDriverError &) {
   // The Vulkan loader is installed, but no driver is.
   throw Unavailable{"No Vulkan driver is installed. Install a current graphics driver."};
