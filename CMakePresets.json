@@ -39,8 +39,12 @@
     {
       "name": "release",
       "displayName": "Release",
+      "description": "The build that is packaged for players. The C++ standard library is linked into the executable, so players do not need a copy as new as ours.",
       "inherits": "linux-clang",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_EXE_LINKER_FLAGS": "-static-libstdc++ -static-libgcc"
+      }
     },
     {
       "name": "windows-msvc",
@@ -84,6 +88,10 @@
     { "name": "release", "configurePreset": "release", "inherits": "test-base" },
     { "name": "windows-dev", "configurePreset": "windows-dev", "inherits": "test-base" },
     { "name": "windows-release", "configurePreset": "windows-release", "inherits": "test-base" }
+  ],
+  "packagePresets": [
+    { "name": "release", "configurePreset": "release" },
+    { "name": "windows-release", "configurePreset": "windows-release" }
   ],
   "workflowPresets": [
     {

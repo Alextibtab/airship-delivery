@@ -153,6 +153,7 @@ Facts in this section were checked against the tools' own documentation on 2026-
 Applied by `tools/github-settings.sh`, with the ruleset in `.github/rulesets/main.json`, so the settings are reviewed like code and can be reapplied:
 
 - Squash merge only, PR title becomes the commit message, branches deleted on merge.
+- A ruleset on release tags (`v*`): once made they cannot be moved or deleted.
 - A ruleset on `main`: changes only through PRs, required status checks must pass, linear history, no force pushes or deletion. Zero required approvals, since you are the only human; you still do the merging.
 - Dependabot keeps GitHub Actions versions current. Actions are pinned by commit SHA.
 
@@ -160,10 +161,10 @@ Applied by `tools/github-settings.sh`, with the ruleset in `.github/rulesets/mai
 
 | Workflow | Runs on | What it does |
 |---|---|---|
-| `ci.yml` | Every PR, every push to `main` | The jobs listed below. All blocking jobs are required checks. |
-| `preview.yml` | Push to `main` | Replaces a rolling `preview` pre-release with the latest Linux and Windows builds. |
-| `test-build.yml` | Manual, any branch | Publishes a named pre-release from a feature branch, for trying something out or sending a build to a friend. |
-| `release.yml` | Push to `main` | release-please keeps a "release PR" open with the version bump and changelog generated from the Conventional Commit titles. Merging that PR tags `vX.Y.Z`, builds both platforms and attaches them to a GitHub Release. Later it also pushes to itch.io with `butler`. |
+| `ci.yml` | Every PR, and called by the three workflows below | The jobs listed below. All blocking jobs are required checks. The publishing workflows call it as their build step, so a published build has passed the same checks as a PR. |
+| `preview.yml` | Push to `main` | Runs CI on the new commit and replaces the rolling `preview` pre-release with its Linux and Windows packages. This is also the CI run for `main`. |
+| `test-build.yml` | Manual, any branch | Publishes a `test-<name>` pre-release from a feature branch, for trying something out or sending a build to a friend. |
+| `release.yml` | Push to `main` | release-please keeps a "release PR" open with the version bump and changelog generated from the Conventional Commit titles. Merging that PR tags `vX.Y.Z`, builds both platforms and attaches them to a GitHub Release. How to use all three is in `docs/RELEASING.md`. Later it also pushes to itch.io with `butler`. |
 
 **Jobs in `ci.yml`.**
 
@@ -172,8 +173,8 @@ Applied by `tools/github-settings.sh`, with the ruleset in `.github/rulesets/mai
 | `format` | yes | `clang-format` 23 in check mode; `gersemi --check` for CMake files. |
 | `PR title` | yes | Conventional Commits check on the PR title. It lives in its own small workflow, `pr-title.yml`, so that editing a title does not rebuild the project. |
 | `linux-debug` | yes | Build with AddressSanitizer and UBSan, warnings as errors, run all tests. |
-| `linux-release` | yes | Optimised build, tests, uploads a playable archive as a PR artifact. |
-| `Windows (release)` | yes | MSVC + Ninja, tests, uploads a playable zip once there is something to play. |
+| `linux-release` | yes | Optimised build and tests. Then `cpack --preset release` makes the archive a player would download, `tools/check-package.sh` extracts it into an empty folder and starts the game from there, and the archive is uploaded as an artifact. |
+| `Windows (release)` | yes | MSVC + Ninja, tests, then the same packaging and check, producing a zip that includes Microsoft's C++ runtime DLLs. |
 | render smoke test | yes | A step in both Linux jobs, after the tests. `tools/render-smoke.sh` runs the game with a real window inside Xvfb (a display that exists only in memory) on Mesa's software Vulkan driver, with the validation layers on. It fails if the window does not show the expected colour, if the game does not quit cleanly, or if the validation layers report anything. The screenshot is uploaded as an artifact, so a PR's visual result can be seen without building it. |
 | `clang-tidy` | advisory at first | Runs after the build, because clang-tidy needs the compiled module interfaces. Becomes blocking when it is quiet enough to trust. |
 
@@ -316,6 +317,7 @@ Each milestone is a GitHub milestone made of small PRs. Estimates are deliberate
 | Renderer work swallows the project. | M2 comes before M3 on purpose: gameplay is proven in greybox first. |
 | vcpkg's SDL3 build for Linux leaves out some optional parts: client-side window decorations on Wayland (libdecor) and several X11 extensions, including XInput2 and XRandR. | Acceptable for now: Wayland compositors that draw decorations themselves are unaffected, and players can substitute their system's SDL3 at run time with `SDL3_DYNAMIC_API`. If it bites, switch Linux to an overlay port or the system SDL3. |
 | With vertical sync on Wayland, some drivers stop handing out swapchain images while the window is hidden, so the frame loop would block until it is shown again. | Acquiring an image waits a tenth of a second at most, after which the loop carries on without drawing. Not covered: a driver that blocks in the present call instead. Not yet observed; if the game appears to hang while minimised, that is the place to look. |
+| The Linux build needs a C library (glibc) as new as the CI image's, currently 2.43, so it does not start on older distributions such as Ubuntu 24.04. The C++ standard library is linked into the game and is not affected. | Accepted while builds are for us and for testers; the package's readme says so. Before the public 0.1 release the Linux build moves to an older baseline, most likely the Steam Runtime's container. Decision 11. |
 | Asset licences. | Every third-party asset is recorded in `assets/CREDITS.md` with source and licence when it is added. |
 | Scope. | The 0.1 definition in section 1 is the contract; anything else goes to a "later" milestone. |
 
@@ -337,10 +339,12 @@ Each milestone is a GitHub milestone made of small PRs. Estimates are deliberate
 | 8 | Islands hand-placed or procedural | Hand-placed, built from heightmaps | Memorable geography suits a delivery game. |
 | 9 | Where releases go | GitHub Releases now, itch.io at 0.1, Steam later | Each adds process; none is needed before there is a game. |
 | 10 | Is this meant to be sold eventually | Assume yes when choosing assets | It only costs keeping `CREDITS.md` and avoiding non-commercial licences. |
+| 11 | Which Linux systems the builds run on | Recent distributions only until M6, then an older baseline | Building against an old C library means a second toolchain image, and Clang 23 with libstdc++ 16 is not packaged for old distributions. Not worth it before the builds are meant for the public. |
 
 **Only you can do these.**
 
 1. Install the CodeRabbit GitHub app on that repository (coderabbit.ai, sign in with GitHub, "Only select repositories").
 2. Optional, for local CodeRabbit reviews: install its command-line tool and run `coderabbit auth login`. I have not run its installer, since it is a script piped from the internet and needs your account anyway.
+3. Create the personal access token the release workflow needs and store it as the `RELEASE_PLEASE_TOKEN` secret. The steps are in `docs/RELEASING.md`. Previews and test builds work without it.
 
 **What happens next.** M0 is nine small PRs (section 6), each going through the loop in section 5 (the first two with local checks standing in for CI), so the process itself is tested before the first line of game code.

@@ -1,6 +1,12 @@
 cmake_minimum_required(VERSION 4.5)
 
-project(airship-delivery VERSION 0.0.0 LANGUAGES CXX)
+# The version number lives in version.txt, which the release tooling rewrites
+# (docs/RELEASING.md). Reading it here keeps a single copy. The second line makes
+# CMake configure again when the file changes.
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/version.txt" airship_version LIMIT_COUNT 1)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS version.txt)
+
+project(airship-delivery VERSION ${airship_version} LANGUAGES CXX)
 
 # CMake has no C++26 flag for MSVC yet and would reject the request below. Until it
 # gains one, map C++26 to MSVC's newest language mode, which enables the C++26
@@ -40,6 +46,8 @@ add_subdirectory(src/platform)
 add_subdirectory(src/gfx)
 add_subdirectory(src/ui)
 add_subdirectory(app)
+
+include(Packaging)
 
 if(BUILD_TESTING)
   find_package(Catch2 3 CONFIG REQUIRED)
