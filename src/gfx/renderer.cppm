@@ -1,0 +1,61 @@
+export module airship.gfx:renderer;
+
+import std;
+import vulkan;
+import airship.core;
+import :device;
+import :swapchain;
+
+export namespace airship::gfx {
+
+// A colour in linear light, each part from 0 to 1. Lighting maths only works on
+// linear values, so that is what the renderer uses throughout.
+struct Colour {
+  float red{};
+  float green{};
+  float blue{};
+  float alpha = 1.0F;
+
+  // Converts from the 0 to 255 sRGB values that colour pickers and image files
+  // use. sRGB is not linear: 128 is about 22% as bright as 255, not half.
+  [[nodiscard]] static Colour from_srgb(std::uint8_t red, std::uint8_t green, std::uint8_t blue);
+};
+
+// Draws frames to the window. For now a frame is a single colour.
+class Renderer {
+public:
+  // The device must have been created with a surface, and must outlive this.
+  Renderer(const Device &device, core::Extent size);
+  // Waits for the GPU to finish before the Vulkan objects are destroyed.
+  ~Renderer();
+
+  Renderer(const Renderer &) = delete;
+  Renderer &operator=(const Renderer &) = delete;
+
+  // Tells the renderer the window's new size in pixels. The swapchain is rebuilt
+  // at the start of the next frame.
+  void resize(core::Extent size);
+
+  // Draws and presents one frame, waiting for the display's refresh. Returns
+  // false if nothing could be drawn: the window has no area, or the swapchain
+  // has to be rebuilt first. The caller should then wait a little itself.
+  bool draw_frame(Colour clear);
+
+private:
+  void record(const Swapchain::Image &target, Colour clear);
+
+  const Device *m_device;
+  Swapchain m_swapchain;
+  core::Extent m_size;
+  bool m_rebuild = false;
+
+  // Commands are recorded into a buffer and submitted to the GPU as a batch.
+  // Buffers are allocated from a pool, which owns their memory.
+  vk::raii::CommandPool m_pool{nullptr};
+  vk::raii::CommandBuffer m_commands{nullptr};
+  // A semaphore orders work on the GPU; a fence lets the CPU wait for the GPU.
+  vk::raii::Semaphore m_image_available{nullptr};
+  vk::raii::Fence m_frame_done{nullptr};
+};
+
+} // namespace airship::gfx

@@ -27,7 +27,12 @@ airship_add_test(
   LIBRARIES airship::core airship::platform
 )
 
-airship_add_test(gfx_tests LOADS_GPU_DRIVER SOURCES gfx/device.test.cpp LIBRARIES airship::gfx)
+airship_add_test(
+  gfx_tests
+  LOADS_GPU_DRIVER
+  SOURCES gfx/colour.test.cpp gfx/device.test.cpp
+  LIBRARIES airship::gfx
+)
 target_compile_definitions(
   gfx_tests
   PRIVATE AIRSHIP_TESTS_REQUIRE_VULKAN=$<BOOL:${AIRSHIP_TESTS_REQUIRE_VULKAN}>

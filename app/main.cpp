@@ -40,38 +40,26 @@ std::expected<Options, std::string> parse_options(std::span<const char *const> a
   return options;
 }
 
-// Opens the GPU for the window, reports which one was chosen, and closes it
-// again. Returns false if the Vulkan validation layers found a problem.
-//
-// The device must not stay open while SDL paints the window. The first time SDL's
-// software painting is used on a Vulkan window, SDL replaces the native window,
-// which would leave the device holding a surface for a window that no longer
-// exists. Once the renderer replaces SDL's painting, the device stays open.
-bool check_gpu(const platform::Window &window) {
-  const gfx::Device device{gfx::DeviceOptions{
-      .surface = gfx::SurfaceSource{
-          .instance_extensions = window.vulkan_instance_extensions(),
-          .create = [&window](void *instance) { return window.create_vulkan_surface(instance); },
-      }}};
-  const gfx::DeviceInfo &gpu = device.info();
-  std::println("GPU: {} (Vulkan {}), validation layers {}.", gpu.name, gpu.api_version,
-               gpu.validation_enabled ? "on" : "off");
-  if (device.validation_message_count() > 0) {
-    std::println(std::cerr, "error: the Vulkan validation layers reported {} problem(s).",
-                 device.validation_message_count());
-    return false;
-  }
-  return true;
-}
-
 int run(const Options &options) {
   platform::Context context{{.headless = options.headless}};
   platform::Window window{context, {.title = "Airship Delivery"}};
 
-  // Without a display there is no window surface to open the GPU for.
-  if (!options.headless && !check_gpu(window)) {
-    return 1;
+  // Without a display there is nothing to draw to, so a headless run has no
+  // renderer. The device is declared first because the renderer depends on it.
+  std::optional<gfx::Device> device;
+  std::optional<gfx::Renderer> renderer;
+  if (!options.headless) {
+    device.emplace(gfx::DeviceOptions{
+        .surface = gfx::SurfaceSource{
+            .instance_extensions = window.vulkan_instance_extensions(),
+            .create = [&window](void *instance) { return window.create_vulkan_surface(instance); },
+        }});
+    renderer.emplace(*device, window.size_in_pixels());
+    const gfx::DeviceInfo &gpu = device->info();
+    std::println("GPU: {} (Vulkan {}), validation layers {}.", gpu.name, gpu.api_version,
+                 gpu.validation_enabled ? "on" : "off");
   }
+  const gfx::Colour sky = gfx::Colour::from_srgb(0x6c, 0xa6, 0xd9);
 
   // The simulation will advance in fixed steps of one sixtieth of a second, however
   // long each frame takes. Nothing is simulated yet; the steps are only counted.
@@ -90,7 +78,11 @@ int run(const Options &options) {
                          running = false;
                        }
                      },
-                     [](const platform::WindowResized &) {},
+                     [&](const platform::WindowResized &resized) {
+                       if (renderer) {
+                         renderer->resize(resized.size);
+                       }
+                     },
                  },
                  *event);
     }
@@ -99,15 +91,24 @@ int run(const Options &options) {
     steps += static_cast<std::uint64_t>(clock.advance(now - previous));
     previous = now;
 
-    window.fill({.red = 0x6c, .green = 0xa6, .blue = 0xd9});
+    // Drawing waits for the display's refresh, which paces the loop. When nothing
+    // is drawn, wait roughly one frame instead to avoid spinning a processor core.
+    if (!renderer || !renderer->draw_frame(sky)) {
+      std::this_thread::sleep_for(clock.step());
+    }
     ++frames;
-
-    // There is no display sync until the renderer exists, so wait roughly one
-    // frame to avoid spinning a processor core.
-    std::this_thread::sleep_for(clock.step());
   }
 
   std::println("Ran {} frames and {} simulation steps.", frames, steps);
+
+  // Shut the renderer down before counting, so that anything the validation
+  // layers say about how it was shut down is counted too.
+  renderer.reset();
+  if (device && device->validation_message_count() > 0) {
+    std::println(std::cerr, "error: the Vulkan validation layers reported {} problem(s).",
+                 device->validation_message_count());
+    return 1;
+  }
   return 0;
 }
 

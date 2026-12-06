@@ -39,13 +39,6 @@ TEST_CASE("A quit request comes back as an event, once", "[platform]") {
   CHECK_FALSE(drain_and_find_quit(context));
 }
 
-TEST_CASE("A headless window can be painted", "[platform]") {
-  Context context{{.headless = true}};
-  Window window{context, {.title = "test"}};
-
-  CHECK_NOTHROW(window.fill({.red = 10, .green = 20, .blue = 30}));
-}
-
 TEST_CASE("A headless window cannot be connected to Vulkan", "[platform]") {
   Context context{{.headless = true}};
   const Window window{context, {.title = "test"}};
