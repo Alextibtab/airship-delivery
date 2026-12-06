@@ -1,6 +1,7 @@
 export module airship.gfx:renderer;
 
 import std;
+import glm;
 import vulkan;
 import airship.core;
 import :device;
@@ -36,7 +37,7 @@ struct Colour {
 using DrawOverlay = std::function<void(vk::CommandBuffer commands, vk::Format target_format)>;
 
 // Draws frames to the window. For now a frame is one flat mesh on a plain
-// background.
+// background, seen through a camera.
 class Renderer {
 public:
   // The device must have been created with a surface, and must outlive this.
@@ -55,10 +56,14 @@ public:
   // Draws and presents one frame, waiting for the display's refresh. Returns
   // false if nothing could be drawn: the window has no area or is hidden, or the
   // swapchain has to be rebuilt first. The caller should then wait a little itself.
-  bool draw_frame(Colour clear, const DrawOverlay &overlay = {});
+  //
+  // view_projection takes world positions to clip space: a camera's projection
+  // matrix multiplied by its view matrix (see airship.scene).
+  bool draw_frame(Colour clear, const glm::mat4 &view_projection, const DrawOverlay &overlay = {});
 
 private:
-  void record(const Swapchain::Image &target, Colour clear, const DrawOverlay &overlay);
+  void record(const Swapchain::Image &target, Colour clear, const glm::mat4 &view_projection,
+              const DrawOverlay &overlay);
 
   const Device *m_device;
   Swapchain m_swapchain;

@@ -60,7 +60,9 @@ A few settings can be left out of the pipeline and supplied while drawing: **dyn
 
 Because we use dynamic rendering, the pipeline is told the format of the image it will draw to, and it only works with images of that format. The swapchain's format can change when it is rebuilt, so `Renderer` checks each frame and builds the pipeline again if it has. The debug overlay does the same with ImGui's pipeline.
 
-`gfx::Pipeline` is deliberately minimal for now: no vertex buffers, no depth test, no blending, nothing passed to the shaders. Each of those arrives with the feature that needs it.
+**Push constants.** A shader often needs a few values that change from one draw to the next, such as where the thing being drawn is. The cheapest way to supply them is as *push constants*: a small block of bytes (at least 128 are guaranteed) recorded in the command buffer next to the draw command. The pipeline's *layout* declares how many bytes there are and which shader stages read them. Ours is `gfx::DrawConstants`, a single matrix, and `shaders/mesh.slang` declares the same struct. Larger or longer-lived data, such as textures and lights, will use other mechanisms later.
+
+`gfx::Pipeline` is deliberately minimal for now: no depth test, no blending, and one matrix passed to the shaders. Each of those arrives with the feature that needs it.
 
 ## Meshes (`src/gfx/mesh.cpp`)
 
@@ -79,7 +81,7 @@ Three places have to agree on what a vertex looks like, and nothing checks that 
 2. `vertex_attributes()` in `mesh.cpp`, which tells the pipeline where each field is and gives it a numbered *location*.
 3. `VertexInput` in `shaders/mesh.slang`, which declares an input at each location.
 
-There is no camera yet, so positions are used as they are, from -1 to 1 across the window whatever its shape. That is why the square is as wide as the window is.
+Positions in a mesh are in metres, relative to the mesh's own origin. The vertex shader multiplies each by one matrix that takes it all the way to clip space; `docs/notes/maths.md` describes the steps that matrix combines.
 
 ## GPU memory (`src/gfx/memory.cpp`)
 

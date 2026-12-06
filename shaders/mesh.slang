@@ -15,9 +15,18 @@ struct VertexInput {
     [[vk::location(1)]] float3 colour;
 };
 
+// Values that can change with every draw. They are sent along with the draw
+// command ("push constants") and must match gfx::DrawConstants in
+// src/gfx/pipeline.cppm.
+struct DrawConstants {
+    // Takes a position on the mesh all the way to clip space.
+    float4x4 transform;
+};
+[[vk::push_constant]] DrawConstants draw;
+
 struct VertexOutput {
-    // SV_Position marks the value the GPU uses as the corner's position. x and y
-    // run from -1 to 1 across the window, with y pointing down.
+    // SV_Position marks the value the GPU uses as the corner's position, in
+    // clip space (docs/notes/maths.md).
     float4 position : SV_Position;
     float3 colour;
 };
@@ -25,8 +34,10 @@ struct VertexOutput {
 [shader("vertex")]
 VertexOutput vertex_main(VertexInput input) {
     VertexOutput output;
-    // There is no camera yet, so positions are used as they are.
-    output.position = float4(input.position, 1.0);
+    // mul(matrix, vector) is the shader's way of writing matrix * vector. The
+    // 1.0 marks this as a position, which a matrix may move, as opposed to a
+    // direction, which it may only turn.
+    output.position = mul(draw.transform, float4(input.position, 1.0));
     output.colour = input.colour;
     return output;
 }
