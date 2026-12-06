@@ -23,7 +23,10 @@ struct FlyControls {
   bool back = false;
   bool left = false;
   bool right = false;
-  bool up = false;
+  // Two keys go up. Each has its own switch, so that letting go of one while
+  // the other is still held does not stop the camera.
+  bool up_e = false;
+  bool up_space = false;
   bool down = false;
   bool fast = false;
   // True while the right mouse button is held: the mouse then turns the camera.
@@ -43,8 +46,9 @@ struct FlyControls {
     case platform::Key::D:
       return &right;
     case platform::Key::E:
+      return &up_e;
     case platform::Key::Space:
-      return &up;
+      return &up_space;
     case platform::Key::Q:
       return &down;
     case platform::Key::LeftShift:
@@ -63,7 +67,7 @@ struct FlyControls {
     return {
         .forward = axis(forward, back),
         .right = axis(right, left),
-        .up = axis(up, down),
+        .up = axis(up_e || up_space, down),
         .mouse_x = std::exchange(mouse_x, 0.0F),
         .mouse_y = std::exchange(mouse_y, 0.0F),
         .fast = fast,
@@ -151,8 +155,25 @@ int run(const Options &options) {
   // Averaged over recent frames, so the number on screen is readable.
   double frame_milliseconds = 0.0;
   bool running = true;
+  // This frame's input events, kept between frames only to reuse the memory.
+  std::vector<platform::Event> events;
   while (running && frames != options.max_frames) {
-    while (const auto event = context.poll_event()) {
+    // Input is handled in three steps, so that the debug UI gets first refusal.
+    // First, collect everything that has happened since the last frame. The UI
+    // is shown each event as it is collected (see ui::Overlay's constructor).
+    events.clear();
+    while (auto event = context.poll_event()) {
+      events.push_back(std::move(*event));
+    }
+    // Second, begin the UI's frame. That is when it takes those events in, so
+    // from here it knows where the pointer is now and whether a panel is under
+    // it. Asking before this point would get last frame's answer, and a click
+    // made just as the pointer arrived on a panel would go to the game as well.
+    if (overlay) {
+      overlay->begin_frame();
+    }
+    // Third, give the events to the game.
+    for (const platform::Event &event : events) {
       std::visit(core::Overloaded{
                      [&](const platform::QuitRequested &) { running = false; },
                      [&](const platform::KeyChanged &key) {
@@ -200,7 +221,7 @@ int run(const Options &options) {
                        }
                      },
                  },
-                 *event);
+                 event);
     }
 
     const auto now = std::chrono::steady_clock::now();
@@ -217,7 +238,6 @@ int run(const Options &options) {
     fly.update(camera, controls.take(), seconds);
 
     if (overlay) {
-      overlay->begin_frame();
       overlay->debug_panel({
           .gpu_name = device->info().name,
           .frame_milliseconds = frame_milliseconds,

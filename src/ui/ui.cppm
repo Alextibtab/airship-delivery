@@ -32,8 +32,9 @@ struct DebugStats {
 // on screen ("a window called Debug, containing this text"), and ImGui works out
 // the triangles to draw and what the mouse is doing to them.
 //
-// Each frame goes: begin_frame, then any panels, then end_frame, and finally the
-// renderer is given drawer() so the result is drawn on top of the scene.
+// Each frame goes: poll the frame's events, begin_frame, then any panels, then
+// end_frame, and finally the renderer is given drawer() so the result is drawn
+// on top of the scene.
 class Overlay {
 public:
   // All three must outlive the overlay. The device must have been created for
@@ -57,8 +58,9 @@ public:
 
   // Whether the debug UI is using the mouse (the pointer is over a panel, or
   // one is being dragged) or the keyboard (a text box or another control is in
-  // use).
-  // The game should then leave that input alone.
+  // use). The game should then leave that input alone. The answer is worked out
+  // by begin_frame from the events polled before it, so ask after begin_frame
+  // to have it for this frame's input.
   [[nodiscard]] bool wants_mouse() const;
   [[nodiscard]] bool wants_keyboard() const;
 
