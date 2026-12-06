@@ -146,4 +146,21 @@ void Window::Deleter::operator()(SDL_Window *window) const noexcept {
   SDL_DestroyWindow(window);
 }
 
+std::filesystem::path executable_directory() {
+  // SDL owns the string and keeps it for the life of the program.
+  const char *path = SDL_GetBasePath();
+  if (path == nullptr) {
+    fail("Could not find the folder the game is in");
+  }
+  // SDL gives the path as UTF-8 on every system. A path built from plain chars
+  // is read in the system's own encoding, which on Windows is an older one, so a
+  // folder with, say, Chinese characters in its name would come out wrong and
+  // the game would not find its files. char8_t is the type that says "this is
+  // UTF-8", and a path built from it is converted correctly everywhere.
+  const std::string_view bytes{path};
+  std::u8string utf8(bytes.size(), u8'\0');
+  std::ranges::transform(bytes, utf8.begin(), [](char byte) { return static_cast<char8_t>(byte); });
+  return std::filesystem::path{utf8};
+}
+
 } // namespace airship::platform

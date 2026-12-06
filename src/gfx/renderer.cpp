@@ -52,8 +52,10 @@ Colour Colour::from_srgb(std::uint8_t red, std::uint8_t green, std::uint8_t blue
   return {.red = srgb_to_linear(red), .green = srgb_to_linear(green), .blue = srgb_to_linear(blue)};
 }
 
-Renderer::Renderer(const Device &device, core::Extent size)
-    : m_device{&device}, m_swapchain{device, size}, m_size{size} {
+Renderer::Renderer(const Device &device, core::Extent size,
+                   const std::filesystem::path &shader_directory)
+    : m_device{&device}, m_swapchain{device, size}, m_size{size},
+      m_triangle_code{load_spirv(shader_directory / "triangle.spv")} {
   try {
     const vk::raii::Device &handle = device.handle();
     m_pool = vk::raii::CommandPool{
@@ -106,6 +108,15 @@ bool Renderer::draw_frame(Colour clear, const DrawOverlay &overlay) {
     const vk::raii::Device &device = m_device->handle();
     static_cast<void>(
         device.waitForFences(*m_frame_done, vk::True, std::numeric_limits<std::uint64_t>::max()));
+
+    // A pipeline only works with images of the format it was built for. This
+    // builds it for the first frame, and again if a rebuilt swapchain came back
+    // with another format. The previous frame has finished (the wait above), so
+    // nothing is still drawing with the old one.
+    if (!m_triangle || m_triangle->target_format() != m_swapchain.format()) {
+      m_triangle.emplace(*m_device, PipelineOptions{.code = m_triangle_code,
+                                                    .target_format = m_swapchain.format()});
+    }
 
     const auto index = m_swapchain.acquire(*m_image_available);
     if (!index) {
@@ -178,7 +189,22 @@ void Renderer::record(const Swapchain::Image &target, Colour clear, const DrawOv
       .colorAttachmentCount = 1,
       .pColorAttachments = &attachment,
   });
-  // The scene's drawing commands will go here, before the overlay.
+  // The viewport maps the shader's -1 to 1 coordinates onto the image, and the
+  // scissor cuts off anything outside it. Both are set here and not in the
+  // pipeline, so they simply follow the window's size.
+  const vk::Extent2D extent = m_swapchain.extent();
+  m_commands.setViewport(0, vk::Viewport{
+                                .width = static_cast<float>(extent.width),
+                                .height = static_cast<float>(extent.height),
+                                .minDepth = 0.0F,
+                                .maxDepth = 1.0F,
+                            });
+  m_commands.setScissor(0, vk::Rect2D{.extent = extent});
+  m_triangle->bind(m_commands);
+  // Three vertices, one instance. The shader supplies the positions itself.
+  m_commands.draw(3, 1, 0, 0);
+
+  // The overlay is drawn last, on top of the scene.
   if (overlay) {
     overlay(*m_commands, m_swapchain.format());
   }
