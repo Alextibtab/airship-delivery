@@ -24,7 +24,9 @@ Assets are listed one by one in `assets/CMakeLists.txt`, like source files. A fi
 
 Decoding is done by [stb_image](https://github.com/nothings/stb) (public domain). It is a "single-header library": one `.h` file holds the declarations and the code, and the code is only compiled in the one file that defines `STB_IMAGE_IMPLEMENTATION` before including it. For us that is `src/assets/image.cpp`, and nothing else includes the header. It is built for PNG only; the other formats it knows are switched off.
 
-Two things are checked before any pixels are decoded: that the bytes are a PNG at all, and that the size in the header is no more than 16384 pixels each way. A damaged file should produce an error message that names it, not a crash or a request for gigabytes of memory.
+Two things are checked before any pixels are decoded: that the bytes are a PNG at all, and that the size in the header is no more than 8192 pixels each way. A damaged file should produce an error message that names it, not a crash or a request for gigabytes of memory.
+
+A third limit applies while decoding. A PNG's pixels are stored compressed, and nothing in the file says how much they unpack to, so a file of a megabyte can claim to be one pixel and unpack to a gigabyte. The decoder is therefore given a memory limit worked out from the size in the header and the length of the file (`allocation_limit` in `image.cpp`), and a file that goes past it is refused. stb_image takes its memory through three macros; `src/assets/stb_image_allocator.h` points them at functions that enforce the limit, and explains why that one file has to be a header and not a module.
 
 ### The numbers in a PNG are not brightness
 

@@ -24,6 +24,68 @@ std::vector<std::byte> read(const std::filesystem::path &path) {
   return bytes;
 }
 
+// A whole PNG file, two pixels by two: red and green above blue and half-clear
+// white. It is "interlaced": the rows are stored in seven passes, coarse to
+// fine, so that a slow download can show a rough picture early. Written by a
+// few lines of Python with zlib and checked with Pillow.
+constexpr std::array<std::uint8_t, 77> interlaced{
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x02, 0x08, 0x06, 0x00, 0x00, 0x01, 0x05, 0xb1, 0x3d,
+    0xb2, 0x00, 0x00, 0x00, 0x14, 0x49, 0x44, 0x41, 0x54, 0x78, 0xda, 0x63, 0xf8, 0xcf, 0xc0, 0x00,
+    0x46, 0x40, 0x82, 0xe1, 0x3f, 0x08, 0x34, 0x00, 0x00, 0x4b, 0x48, 0x09, 0x78, 0x1c, 0x79, 0x3b,
+    0x24, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+};
+
+// A PNG that says it is one pixel by one and whose compressed data unpacks to
+// one byte and then `runs` runs of 258 more, all zero. One clear pixel takes the
+// first five bytes; the rest is padding no picture of that size has a use for.
+//
+// A PNG is a signature and then "chunks": a length, a four-letter name, the
+// data and a checksum. The checksums here are left as zero, which stb_image
+// does not look at.
+std::vector<std::byte> padded_one_pixel_png(std::size_t runs) {
+  // The compressed data is a stream of bits, filled into each byte from its
+  // lowest bit up. Codes go in highest bit first.
+  std::vector<bool> bits;
+  const auto code = [&bits](unsigned value, int length) {
+    for (int bit = length - 1; bit >= 0; --bit) {
+      bits.push_back(((value >> bit) & 1U) != 0);
+    }
+  };
+  bits.append_range(std::array{true, true, false}); // The last block; fixed codes.
+  code(0b0011'0000, 8);                             // One byte of zero.
+  for (std::size_t run = 0; run < runs; ++run) {
+    code(0b1100'0101, 8); // Repeat 258 bytes...
+    code(0b0'0000, 5);    // ...starting one byte back.
+  }
+  code(0b000'0000, 7); // The end of the block.
+
+  std::vector<std::uint8_t> packed{0x78, 0x01}; // "Compressed with deflate."
+  packed.resize(2 + (bits.size() + 7) / 8);
+  for (std::size_t i = 0; i < bits.size(); ++i) {
+    packed[2 + i / 8] |= static_cast<std::uint8_t>((bits[i] ? 1U : 0U) << (i % 8));
+  }
+
+  std::vector<std::uint8_t> file{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
+  const auto chunk = [&file](std::string_view name, std::span<const std::uint8_t> data) {
+    for (int shift = 24; shift >= 0; shift -= 8) {
+      file.push_back(static_cast<std::uint8_t>(data.size() >> shift));
+    }
+    for (const char letter : name) {
+      file.push_back(static_cast<std::uint8_t>(letter));
+    }
+    file.append_range(data);
+    file.append_range(std::array<std::uint8_t, 4>{});
+  };
+  // Width 1, height 1, eight bits a channel, red green blue and alpha.
+  chunk("IHDR", std::array<std::uint8_t, 13>{0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0});
+  chunk("IDAT", packed);
+  chunk("IEND", {});
+
+  const auto bytes = std::as_bytes(std::span{file});
+  return {bytes.begin(), bytes.end()};
+}
+
 } // namespace
 
 // The expected colours are the ones tools/make-test-texture.py writes.
@@ -51,6 +113,38 @@ TEST_CASE("A file with no alpha comes out fully opaque", "[assets][image]") {
   const bool opaque = std::ranges::all_of(std::views::iota(0, image.size.width),
                                           [&](int x) { return image.pixel(x, x)[3] == 255; });
   CHECK(opaque);
+}
+
+TEST_CASE("An interlaced file decodes", "[assets][image]") {
+  // The seven passes take a little more room than the same rows stored plainly,
+  // which is the one case where the decoder has to enlarge its buffer for an
+  // honest file. The memory limit must leave room for that.
+  const Image image = decode_image(std::as_bytes(std::span{interlaced}), "interlaced.png");
+
+  REQUIRE(image.size == Extent{.width = 2, .height = 2});
+  CHECK(image.pixel(0, 0) == Image::Pixel{255, 0, 0, 255});
+  CHECK(image.pixel(1, 0) == Image::Pixel{0, 255, 0, 255});
+  CHECK(image.pixel(0, 1) == Image::Pixel{0, 0, 255, 255});
+  CHECK(image.pixel(1, 1) == Image::Pixel{255, 255, 255, 128});
+}
+
+TEST_CASE("A file may not unpack to far more than its picture needs", "[assets][image]") {
+  SECTION("a little padding after the pixels is harmless") {
+    const Image image = decode_image(padded_one_pixel_png(4), "padded.png");
+
+    REQUIRE(image.size == Extent{.width = 1, .height = 1});
+    CHECK(image.pixel(0, 0) == Image::Pixel{0, 0, 0, 0});
+  }
+  SECTION("sixteen megabytes of it is refused") {
+    // About 100 KiB of file that unpacks to 16 MiB, for a picture of one pixel.
+    // The same trick can turn a megabyte into a gigabyte.
+    const std::vector<std::byte> bomb = padded_one_pixel_png(65536);
+    REQUIRE(bomb.size() < 128 * 1024);
+
+    CHECK_THROWS_WITH(decode_image(bomb, "bomb.png"),
+                      ContainsSubstring("bomb.png needs more memory to decode"));
+    CHECK_THROWS_AS(decode_image(bomb, "bomb.png"), Error);
+  }
 }
 
 TEST_CASE("Asking for a pixel outside the image throws", "[assets][image]") {
