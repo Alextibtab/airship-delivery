@@ -55,9 +55,12 @@ public:
   // buffer for work it has not finished: it would see a mix of old and new.
   void write(std::span<const std::byte> data, std::size_t offset = 0);
 
-  // The buffer's contents. This memory is set up to be written, and reading it
-  // back can be very slow, so this is for tests and debugging.
-  [[nodiscard]] std::span<const std::byte> bytes() const { return {m_mapped, m_size}; }
+  // The buffer's contents, including anything the GPU has copied into it with
+  // run_commands. (Commands sent any other way must end with a barrier that
+  // hands the GPU's writes to the CPU, as run_commands does.) This memory is
+  // set up to be written, and reading it back can be very slow, so this is for
+  // tests and debugging.
+  [[nodiscard]] std::span<const std::byte> bytes() const;
 
 private:
   void release() noexcept;
@@ -80,6 +83,10 @@ struct ImageOptions {
   vk::ImageUsageFlags usage;
   // Which part of each pixel the image's view shows: its colour or its depth.
   vk::ImageAspectFlags aspect = vk::ImageAspectFlagBits::eColor;
+  // How many copies of the picture to hold, each half the size of the one
+  // before, for viewing it from further away ("mip levels"). 1 is the picture
+  // alone.
+  std::uint32_t mip_levels = 1;
 };
 
 // A 2D picture on the GPU, with its memory, and a "view" of it, which is the
@@ -104,6 +111,7 @@ public:
   [[nodiscard]] vk::ImageView view() const { return *m_view; }
   [[nodiscard]] vk::Extent2D extent() const { return m_extent; }
   [[nodiscard]] vk::Format format() const { return m_format; }
+  [[nodiscard]] std::uint32_t mip_levels() const { return m_mip_levels; }
 
 private:
   void release() noexcept;
@@ -114,6 +122,7 @@ private:
   vk::raii::ImageView m_view{nullptr};
   vk::Extent2D m_extent;
   vk::Format m_format = vk::Format::eUndefined;
+  std::uint32_t m_mip_levels = 1;
 };
 
 } // namespace airship::gfx

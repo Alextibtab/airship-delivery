@@ -137,6 +137,14 @@ void Buffer::release() noexcept {
   }
 }
 
+std::span<const std::byte> Buffer::bytes() const {
+  // The counterpart of the flush in write(): some GPUs need telling before the
+  // CPU can see what they wrote. On the rest this does nothing.
+  check(vmaInvalidateAllocation(as_allocator(m_allocator), as_allocation(m_allocation), 0, m_size),
+        "reading from a buffer");
+  return {m_mapped, m_size};
+}
+
 void Buffer::write(std::span<const std::byte> data, std::size_t offset) {
   // Written this way round so that a huge offset cannot wrap past zero.
   if (offset > m_size || data.size() > m_size - offset) {
@@ -157,17 +165,20 @@ void Buffer::write(std::span<const std::byte> data, std::size_t offset) {
 }
 
 Image::Image(const Device &device, const ImageOptions &options)
-    : m_allocator{device.allocator()}, m_extent{options.extent}, m_format{options.format} {
+    : m_allocator{device.allocator()}, m_extent{options.extent}, m_format{options.format},
+      m_mip_levels{options.mip_levels} {
   if (options.extent.width == 0 || options.extent.height == 0) {
     throw Error{"An image cannot have a width or height of zero."};
+  }
+  if (options.mip_levels == 0) {
+    throw Error{"An image cannot have zero mip levels."};
   }
   const vk::ImageCreateInfo image{
       .imageType = vk::ImageType::e2D,
       .format = options.format,
       .extent = {.width = options.extent.width, .height = options.extent.height, .depth = 1},
-      // One full-size picture: no smaller copies for distant viewing ("mip
-      // levels") and no stack of layers.
-      .mipLevels = 1,
+      // No stack of layers, only the picture and any smaller copies of it.
+      .mipLevels = options.mip_levels,
       .arrayLayers = 1,
       .samples = vk::SampleCountFlagBits::e1,
       // Lets the driver arrange the pixels however is fastest for the GPU.
@@ -189,14 +200,15 @@ Image::Image(const Device &device, const ImageOptions &options)
   m_allocation = memory;
 
   try {
-    m_view = vk::raii::ImageView{
-        device.handle(),
-        vk::ImageViewCreateInfo{
-            .image = m_image,
-            .viewType = vk::ImageViewType::e2D,
-            .format = options.format,
-            .subresourceRange = {.aspectMask = options.aspect, .levelCount = 1, .layerCount = 1},
-        }};
+    m_view = vk::raii::ImageView{device.handle(),
+                                 vk::ImageViewCreateInfo{
+                                     .image = m_image,
+                                     .viewType = vk::ImageViewType::e2D,
+                                     .format = options.format,
+                                     .subresourceRange = {.aspectMask = options.aspect,
+                                                          .levelCount = options.mip_levels,
+                                                          .layerCount = 1},
+                                 }};
   } catch (...) {
     // The destructor does not run for an object whose constructor threw.
     release();
@@ -211,7 +223,7 @@ Image::~Image() {
 Image::Image(Image &&other) noexcept
     : m_allocator{other.m_allocator}, m_allocation{std::exchange(other.m_allocation, nullptr)},
       m_image{std::exchange(other.m_image, nullptr)}, m_view{std::move(other.m_view)},
-      m_extent{other.m_extent}, m_format{other.m_format} {}
+      m_extent{other.m_extent}, m_format{other.m_format}, m_mip_levels{other.m_mip_levels} {}
 
 Image &Image::operator=(Image &&other) noexcept {
   if (this != &other) {
@@ -222,6 +234,7 @@ Image &Image::operator=(Image &&other) noexcept {
     m_view = std::move(other.m_view);
     m_extent = other.m_extent;
     m_format = other.m_format;
+    m_mip_levels = other.m_mip_levels;
   }
   return *this;
 }
