@@ -80,6 +80,10 @@ Blender does not open a window for this. The same Blender writes the same bytes 
 
 The model follows the rules for the game's own models (docs/PLAN.md, section 7): metres, +Y up, nose towards −Z, and the origin at the middle of the model's base. For the airship that is the point straight below the middle of the envelope, at the height of the gondola's underside; the gondola itself sits a metre ahead of it. The parts that will move are separate named nodes with their origins where they turn: `PropellerLeft` and `PropellerRight` at their hubs, `Rudder` at the foot of its hinge. `tests/assets/airship.test.cpp` checks all of this against the file, and is also the test that a file from a real exporter loads.
 
+The game loads it at startup and draws it behind the two test squares (`airship_placement` in `src/gfx/renderer.cpp`). `model_source` in `app/main.cpp` is where the loader's `assets::Model` becomes the renderer's `gfx::ModelSource`: each node's meshes become parts, each material's base colour becomes its mesh's colour, and the normals are left behind until there is a light to use them.
+
+![The placeholder airship behind the test squares](../images/airship.png)
+
 ## The test texture
 
 `assets/textures/uv-checker.png` is a grey checkerboard whose corner cells are red (top left), green (top right), blue (bottom left) and yellow (bottom right). If a texture ever appears mirrored or upside down, the corners show it at once. It is made by `tools/make-test-texture.py`; change the script and run it again instead of editing the picture.

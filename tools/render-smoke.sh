@@ -9,8 +9,8 @@
 # and runs the game in it. Vulkan is provided by Mesa's software GPU (lavapipe)
 # with the validation layers on. The test passes if
 #   - within the time limit the window shows the sky colour, the two squares
-#     in the middle, each in front where it should be, and the debug panel in
-#     the top left corner,
+#     in the middle, each in front where it should be, the airship to their
+#     right, and the debug panel in the top left corner,
 #   - the game then quits cleanly and promptly when asked to, and
 #   - the validation layers reported nothing, at any point up to the game's exit.
 #
@@ -64,6 +64,17 @@ square_points=("698,309" "591,403" "693,458" "519,213" "523,279" "563,267" "545,
 expected_square=("137,188,137" "200,200,200" "137,99,225" "230,60,60" "90,90,90" "200,200,200"
   "60,90,230")
 square_tolerance=3
+# The placeholder airship, assets/models/airship.glb, placed by
+# airship_placement in src/gfx/renderer.cpp. It is not lit yet, so each part is
+# exactly its material's colour from tools/blender/make-airship.py, encoded as
+# sRGB. Three parts, which between them check that the model's parts are where
+# the file puts them and each in its own colour:
+#   - the envelope, at the point on its near side level with its middle
+#     ("Canvas": 0.85, 0.78, 0.62),
+#   - the gondola's side ("Wood": 0.35, 0.20, 0.10), and
+#   - the top tail fin ("Paint": 0.70, 0.12, 0.10).
+airship_points=("987,355" "950,438" "1126,290")
+expected_airship=("237,229,206" "160,124,89" "218,97,89")
 # A point inside the debug panel, which sits in the top left corner. It must not
 # be the sky colour. See Overlay::debug_panel in src/ui/ui.cpp.
 panel_point="60,60"
@@ -163,6 +174,7 @@ game_pid=$!
 # show a new window on its very first frame.
 sky="nothing"
 square=()
+airship=()
 panel="nothing"
 deadline=$((SECONDS + time_limit_seconds))
 while true; do
@@ -177,7 +189,14 @@ while true; do
       square[i]=$(pixel "${square_points[i]}")
       close_to "${square[i]}" "${expected_square[i]}" "$square_tolerance" || square_ok=false
     done
-    if [[ "$sky" == "$expected_sky" && "$panel" != "$expected_sky" && $square_ok == true ]]; then
+    airship=()
+    airship_ok=true
+    for i in "${!airship_points[@]}"; do
+      airship[i]=$(pixel "${airship_points[i]}")
+      close_to "${airship[i]}" "${expected_airship[i]}" "$square_tolerance" || airship_ok=false
+    done
+    if [[ "$sky" == "$expected_sky" && "$panel" != "$expected_sky" && $square_ok == true &&
+      $airship_ok == true ]]; then
       break
     fi
   fi
@@ -185,6 +204,9 @@ while true; do
   sky at $sky_point was $sky, expected $expected_sky
 $(for i in "${!square_points[@]}"; do
     echo "  square at ${square_points[i]} was ${square[i]:-nothing}, expected ${expected_square[i]} give or take $square_tolerance"
+  done)
+$(for i in "${!airship_points[@]}"; do
+    echo "  airship at ${airship_points[i]} was ${airship[i]:-nothing}, expected ${expected_airship[i]} give or take $square_tolerance"
   done)
   debug panel at $panel_point was $panel, expected anything but the sky colour"
   sleep 0.5
@@ -208,4 +230,4 @@ if grep -q '^\[vulkan ' "$work/game.log"; then
 fi
 
 cat "$work/game.log"
-echo "render smoke test passed: sky $sky, square ${square[*]}, debug panel $panel, screenshot in $screenshot"
+echo "render smoke test passed: sky $sky, square ${square[*]}, airship ${airship[*]}, debug panel $panel, screenshot in $screenshot"
