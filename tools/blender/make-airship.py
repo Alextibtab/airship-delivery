@@ -18,10 +18,12 @@ one into the other, so that Blender's (x, y, z) becomes the game's (x, z, -y).
 Everything below is in Blender's terms: the nose points along +Y, which comes
 out as the game's forward, -Z. Right is +X in both. Lengths are metres.
 
-The model's origin is the middle of the underside of the gondola
-(docs/PLAN.md, section 7: "pivots at base centre"). Parts that will move have
-their own origin where they turn: the propellers at their hubs, the rudder on
-its hinge.
+The model's origin is the middle of its base (docs/PLAN.md, section 7:
+"pivots at base centre"): straight below the middle of the envelope, at the
+height of the gondola's underside, which is the lowest part. It is not the
+middle of the gondola, which sits GONDOLA_FORWARD ahead of that point. Parts
+that will move have their own origin where they turn: the propellers at their
+hubs, the rudder on its hinge.
 """
 
 import math
@@ -143,7 +145,8 @@ def envelope(colour):
 
 
 def gondola(colour):
-    """The cabin underneath. Its underside is the model's origin."""
+    """The cabin underneath. Its underside is at the height of the model's
+    origin, and its middle is GONDOLA_FORWARD ahead of it."""
     mesh = bmesh.new()
     half = GONDOLA_SIZE / 2
     box(
