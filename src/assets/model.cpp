@@ -138,8 +138,10 @@ std::span<const std::byte> image_bytes(const Source &source, const fastgltf::Ima
             check_format(view.mimeType);
             return CheckedBytes{name}(source.asset, view.bufferViewIndex);
           },
-          // A picture written into the description itself as text, which
-          // fastgltf has already turned back into bytes.
+          // fastgltf can also hand over a picture's bytes themselves. That
+          // is how a picture written into the description as text arrives,
+          // and a file with one of those is refused before it is parsed
+          // (see decode_model), so these two are not expected here.
           [&](const fastgltf::sources::Array &array) -> std::span<const std::byte> {
             check_format(array.mimeType);
             return {array.bytes.data(), array.bytes.size_bytes()};
@@ -197,8 +199,18 @@ void read_materials(const Source &source, Model &model) {
   }
 }
 
-// glTF calls this a "primitive": a set of triangles with one material.
-ModelMesh read_mesh(const Source &source, const fastgltf::Primitive &primitive) {
+// Takes `count` things of `each` bytes out of `room`, the memory the model's
+// meshes may still use, and refuses the file if there is not that much left.
+void take(std::size_t &room, std::size_t count, std::size_t each, std::string_view name) {
+  if (count > room / each) {
+    refuse(name, "is too large: its meshes would take more memory than a model may");
+  }
+  room -= count * each;
+}
+
+// glTF calls this a "primitive": a set of triangles with one material. What
+// the mesh takes is taken out of `room` before it is set aside.
+ModelMesh read_mesh(const Source &source, const fastgltf::Primitive &primitive, std::size_t &room) {
   const std::string_view name = source.name;
   if (primitive.type != fastgltf::PrimitiveType::Triangles) {
     refuse(name, "has a mesh that is not made of separate triangles");
@@ -235,6 +247,7 @@ ModelMesh read_mesh(const Source &source, const fastgltf::Primitive &primitive) 
     // Materials are read in the file's order, so the index means the same.
     mesh.material = *primitive.materialIndex;
   }
+  take(room, positions->count, sizeof(ModelVertex), name);
   mesh.vertices.resize(positions->count);
   const CheckedBytes bytes{name};
   // fastgltf converts whatever number type the file used into floats.
@@ -272,11 +285,13 @@ ModelMesh read_mesh(const Source &source, const fastgltf::Primitive &primitive) 
         indices.componentType != ComponentType::UnsignedInt) {
       refuse(name, "has indices of the wrong kind");
     }
+    take(room, indices.count, sizeof(std::uint32_t), name);
     mesh.indices.reserve(indices.count);
     fastgltf::iterateAccessor<std::uint32_t>(
         source.asset, indices, [&](std::uint32_t index) { mesh.indices.push_back(index); }, bytes);
   } else {
     // No indices means the vertices are already in drawing order.
+    take(room, mesh.vertices.size(), sizeof(std::uint32_t), name);
     mesh.indices.resize(mesh.vertices.size());
     std::ranges::iota(mesh.indices, 0U);
   }
@@ -390,14 +405,96 @@ void check_what_validation_follows(const Source &source) {
   }
 }
 
+// The description of the model: the JSON text that follows a .glb file's
+// twelve-byte header and the eight-byte header of its first part. Empty if the
+// file is not laid out like that, in which case fastgltf refuses it.
+std::string_view description_of(std::span<const std::byte> file) {
+  constexpr std::size_t start = 20;
+  constexpr std::uint32_t json_part = 0x4E4F534A; // The letters "JSON".
+  if (file.size() < start) {
+    return {};
+  }
+  // Numbers in the file are stored lowest byte first.
+  const auto number_at = [&](std::size_t offset) {
+    std::uint32_t number = 0;
+    for (std::size_t i = 0; i < 4; ++i) {
+      number |= std::to_integer<std::uint32_t>(file[offset + i]) << (8 * i);
+    }
+    return number;
+  };
+  if (number_at(16) != json_part) {
+    return {};
+  }
+  const std::span<const std::byte> text =
+      file.subspan(start, std::min<std::size_t>(number_at(12), file.size() - start));
+  return {reinterpret_cast<const char *>(text.data()), text.size()};
+}
+
+// Whether any quoted text in a piece of JSON begins with `prefix`. JSON lets
+// any character be written as an escape (\u0064 is the letter d), so each text
+// is compared with its escapes undone.
+bool has_text_beginning(std::string_view json, std::string_view prefix) {
+  // What an escape that cannot be part of the prefix is turned into.
+  constexpr unsigned no_match = 0x110000;
+  std::size_t i = 0;
+  while (i < json.size()) {
+    if (json[i++] != '"') {
+      continue;
+    }
+    // Inside a text, up to the next quote that is not escaped.
+    std::size_t matched = 0;
+    bool matches = true;
+    while (i < json.size() && json[i] != '"') {
+      unsigned character = static_cast<unsigned char>(json[i++]);
+      if (character == '\\' && i < json.size()) {
+        character = static_cast<unsigned char>(json[i++]);
+        if (character == 'u') {
+          // Four digits in base sixteen give the character's number.
+          const std::string_view digits = json.substr(i, 4);
+          const char *const end = digits.data() + digits.size();
+          unsigned number = 0;
+          const auto result = std::from_chars(digits.data(), end, number, 16);
+          const bool read = digits.size() == 4 && result.ec == std::errc{} && result.ptr == end;
+          character = read ? number : no_match;
+          i += digits.size();
+        } else if (character != '"' && character != '\\' && character != '/') {
+          // The rest (\n and so on) stand for characters that are not letters.
+          character = no_match;
+        }
+      }
+      if (matches && matched < prefix.size()) {
+        matches = character == static_cast<unsigned char>(prefix[matched]);
+        matched += matches ? 1 : 0;
+      }
+    }
+    if (matches && matched == prefix.size()) {
+      return true;
+    }
+    ++i;
+  }
+  return false;
+}
+
 } // namespace
 
-Model decode_model(std::span<const std::byte> file, std::string_view name) {
+Model decode_model(std::span<const std::byte> file, std::string_view name,
+                   std::size_t mesh_byte_limit) {
   if (file.empty()) {
     refuse(name, "is empty");
   }
   if (file.size() > max_model_file_bytes) {
     refuse(name, std::format("is too large to be a model: {} bytes", file.size()));
+  }
+  // A description may hold data written out as text, in a "data:" URI.
+  // fastgltf decodes those while it parses, before anything here can check
+  // them, and its decoder (0.9.1) trusts the length of the text: one that is
+  // too short makes it write past the end of its own memory. So a file with
+  // one never reaches it. Nothing is lost: a .glb keeps its data in its binary
+  // part. Any text at all that begins "data:" counts, which errs towards
+  // refusing.
+  if (has_text_beginning(description_of(file), "data:")) {
+    refuse(name, "keeps some of its data as text in its description; only a .glb that holds "
+                 "all of it in its binary part is read");
   }
   // fastgltf reports failure through an error code in the value it returns,
   // not by throwing.
@@ -431,12 +528,13 @@ Model decode_model(std::span<const std::byte> file, std::string_view name) {
 
   Model model;
   read_materials(source, model);
+  std::size_t room = mesh_byte_limit;
   // A mesh in the file is a list of primitives; each becomes a ModelMesh.
   std::vector<std::vector<std::size_t>> meshes_of(asset.meshes.size());
   for (std::size_t i = 0; i < asset.meshes.size(); ++i) {
     for (const fastgltf::Primitive &primitive : asset.meshes[i].primitives) {
       meshes_of[i].push_back(model.meshes.size());
-      model.meshes.push_back(read_mesh(source, primitive));
+      model.meshes.push_back(read_mesh(source, primitive, room));
     }
   }
   model.nodes = read_nodes(source, meshes_of);
