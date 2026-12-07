@@ -53,7 +53,7 @@ A glTF model can be a `.gltf` text file with its data in files beside it, or a s
 
 **What comes out.** Every vertex has a position, a normal and a texture coordinate, and every three indices make a triangle.
 
-**Which way round.** glTF's conventions are the game's (docs/PLAN.md, section 7): one unit is one metre, +Y is up, and triangles are anticlockwise seen from the front. The front of a glTF model faces +Z, while the game's camera and "forward" look along −Z, so a model is turned half a turn about the upright axis when it is placed. Texture coordinates start at the picture's top left, as ours do.
+**Which way round.** glTF's conventions are the game's (docs/PLAN.md, section 7): one unit is one metre, +Y is up, and triangles are anticlockwise seen from the front. The one difference is the front. The glTF standard says the front of a model faces +Z; the game's own models are made with the front towards −Z, the way the camera looks, so that nothing has to be turned when they are placed. The loader leaves a model as it finds it, so one from elsewhere that follows the standard needs half a turn about the upright axis when it is placed. Texture coordinates start at the picture's top left, as ours do.
 
 **What is not read yet.** Where the parts go (nodes) and materials and textures are the next steps. Animation, skins, cameras and lights are ignored. A file is refused, with a message naming it, if it has a mesh without normals, a mesh not made of separate triangles, data kept in another file, or a need for one of the format's optional extensions.
 
