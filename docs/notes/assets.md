@@ -28,6 +28,8 @@ Two things are checked before any pixels are decoded: that the bytes are a PNG a
 
 A third limit applies while decoding. A PNG's pixels are stored compressed, and nothing in the file says how much they unpack to, so a file of a megabyte can claim to be one pixel and unpack to a gigabyte. The decoder is therefore given a memory limit worked out from the size in the header and the length of the file (`allocation_limit` in `image.cpp`), and a file that goes past it is refused. stb_image takes its memory through three macros; `src/assets/stb_image_allocator.h` points them at functions that enforce the limit, and explains why that one file has to be a header and not a module.
 
+None of this makes the loader fit for pictures from strangers. The limit is on each block of memory, not on the total, and decoding the largest picture accepted can take about 1.75 GiB for a moment. The checks are there so that a damaged file among the game's own assets gives an error message that names it.
+
 ### The numbers in a PNG are not brightness
 
 A PNG stores colours in **sRGB**: the numbers are spaced the way eyes see, with more of them given to dark shades. 128 is not half as bright as 255; it is about a fifth. Lighting maths needs real brightness ("linear" values).

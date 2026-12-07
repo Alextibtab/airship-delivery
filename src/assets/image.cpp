@@ -43,7 +43,15 @@ std::string too_large(std::string_view name, std::uintmax_t bytes) {
 //    "interlaced" file stores the rows in seven passes and needs a little more
 //    than stb_image's first guess, which makes the buffer double once;
 //  - the finished pixels, which are never larger than the unpacked data.
-// The few kilobytes on top cover small pictures, where rounding matters.
+// The few kilobytes on top cover small pictures, where the decoder's fixed
+// starting sizes are larger than any of these.
+//
+// This limits each block, not their total: two or three can be held at once.
+// And because stb_image takes all its memory the same way, the limit cannot
+// tell the first kind of block from the second. A small picture in a large
+// file may therefore unpack to as much as twice the file's length before it is
+// refused, which is memory of the order the caller has already spent on reading
+// the file.
 std::size_t allocation_limit(int width, int height, std::size_t file_bytes) {
   const auto rows = static_cast<std::size_t>(height);
   const std::size_t unpacked = static_cast<std::size_t>(width) * rows * 8 + rows;
@@ -88,6 +96,12 @@ Image::Pixel Image::pixel(int x, int y) const {
   const std::size_t first = (static_cast<std::size_t>(y) * static_cast<std::size_t>(size.width) +
                              static_cast<std::size_t>(x)) *
                             channels;
+  if (pixels.size() < first + channels) {
+    throw std::out_of_range{std::format(
+        "An image of {} by {} should hold {} bytes, but holds {}.", size.width, size.height,
+        static_cast<std::size_t>(size.width) * static_cast<std::size_t>(size.height) * channels,
+        pixels.size())};
+  }
   Pixel result{};
   for (std::size_t channel = 0; channel < result.size(); ++channel) {
     result[channel] = std::to_integer<std::uint8_t>(pixels[first + channel]);
