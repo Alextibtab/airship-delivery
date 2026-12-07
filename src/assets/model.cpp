@@ -324,6 +324,7 @@ std::vector<ModelNode> read_nodes(const Source &source,
       const std::vector<std::size_t> &meshes = meshes_of[*node.meshIndex];
       take(room, 1, sizeof(ModelNode), source.name);
       take(room, meshes.size(), sizeof(std::size_t), source.name);
+      take(room, node.name.size(), 1, source.name);
       nodes.push_back({
           .name = std::string{node.name},
           .transform = transform,
