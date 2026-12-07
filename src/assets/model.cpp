@@ -78,8 +78,12 @@ struct CheckedBytes {
 };
 
 // The accessor with this index, having checked that it holds values of the
-// expected shape and that all of them are inside its buffer view. `what` names
-// the values in the message.
+// expected shape and that all of them are inside the file. `what` names the
+// values in the message.
+//
+// After this the accessor's count can be believed: that many values really
+// are there, so the count is at most the size of the file. Callers size their
+// vectors by it, and must not do that with a number the file merely claims.
 const fastgltf::Accessor &checked_accessor(const Source &source, std::size_t index,
                                            fastgltf::AccessorType type, std::string_view what) {
   const fastgltf::Asset &asset = source.asset;
@@ -95,20 +99,22 @@ const fastgltf::Accessor &checked_accessor(const Source &source, std::size_t ind
   if (accessor.sparse.has_value() || !accessor.bufferViewIndex.has_value()) {
     refuse(source.name, std::format("stores its {} sparsely, which is not read", what));
   }
-  if (*accessor.bufferViewIndex >= asset.bufferViews.size()) {
-    refuse_damaged(source.name);
-  }
+  // The view's bytes, which CheckedBytes refuses to give unless the whole view
+  // is inside the data the file really has. The view's own length is only what
+  // the file says.
+  const std::span<const std::byte> bytes =
+      CheckedBytes{source.name}(asset, *accessor.bufferViewIndex);
   const fastgltf::BufferView &view = asset.bufferViews[*accessor.bufferViewIndex];
   // Values are `stride` bytes apart and each is `element` bytes long. The
   // arithmetic is arranged so that no number from the file is multiplied or
-  // added before it has been compared with the view's length.
+  // added before it has been compared with the number of bytes.
   const std::size_t element = fastgltf::getElementByteSize(accessor.type, accessor.componentType);
   const std::size_t stride = view.byteStride.has_value() ? *view.byteStride : element;
   if (element == 0 || stride < element || accessor.count == 0 ||
-      accessor.byteOffset > view.byteLength) {
+      accessor.byteOffset > bytes.size()) {
     refuse_damaged(source.name);
   }
-  const std::size_t room = view.byteLength - accessor.byteOffset;
+  const std::size_t room = bytes.size() - accessor.byteOffset;
   if (room < element || accessor.count - 1 > (room - element) / stride) {
     refuse_damaged(source.name);
   }
@@ -256,6 +262,16 @@ ModelMesh read_mesh(const Source &source, const fastgltf::Primitive &primitive) 
   if (primitive.indicesAccessor.has_value()) {
     const fastgltf::Accessor &indices = checked_accessor(source, *primitive.indicesAccessor,
                                                          fastgltf::AccessorType::Scalar, "indices");
+    // The format allows three number types for indices, all whole and never
+    // negative. fastgltf does not check this, and would convert anything else
+    // to an index: a fraction would be cut short without a word, and for a
+    // float too large to fit the conversion is undefined.
+    using fastgltf::ComponentType;
+    if (indices.componentType != ComponentType::UnsignedByte &&
+        indices.componentType != ComponentType::UnsignedShort &&
+        indices.componentType != ComponentType::UnsignedInt) {
+      refuse(name, "has indices of the wrong kind");
+    }
     mesh.indices.reserve(indices.count);
     fastgltf::iterateAccessor<std::uint32_t>(
         source.asset, indices, [&](std::uint32_t index) { mesh.indices.push_back(index); }, bytes);
@@ -344,6 +360,36 @@ std::vector<ModelNode> read_nodes(const Source &source,
   return nodes;
 }
 
+// fastgltf's own check of the file, validate(), follows a few of the file's
+// indexes without first asking whether they are in range (seen in version
+// 0.9.1): the two buffer views of a sparse accessor, and an animation's
+// samplers and their accessors. This checks those, and runs before it. The
+// loader reads none of them itself; the point is only that validate() must
+// not be what reads outside an array.
+void check_what_validation_follows(const Source &source) {
+  const fastgltf::Asset &asset = source.asset;
+  for (const fastgltf::Accessor &accessor : asset.accessors) {
+    if (accessor.sparse.has_value() &&
+        (accessor.sparse->indicesBufferView >= asset.bufferViews.size() ||
+         accessor.sparse->valuesBufferView >= asset.bufferViews.size())) {
+      refuse_damaged(source.name);
+    }
+  }
+  for (const fastgltf::Animation &animation : asset.animations) {
+    for (const fastgltf::AnimationChannel &channel : animation.channels) {
+      if (channel.samplerIndex >= animation.samplers.size()) {
+        refuse_damaged(source.name);
+      }
+    }
+    for (const fastgltf::AnimationSampler &sampler : animation.samplers) {
+      if (sampler.inputAccessor >= asset.accessors.size() ||
+          sampler.outputAccessor >= asset.accessors.size()) {
+        refuse_damaged(source.name);
+      }
+    }
+  }
+}
+
 } // namespace
 
 Model decode_model(std::span<const std::byte> file, std::string_view name) {
@@ -377,11 +423,12 @@ Model decode_model(std::span<const std::byte> file, std::string_view name) {
                              reason(parsed.error())));
   }
   const fastgltf::Asset &asset = parsed.get();
+  const Source source{.asset = asset, .name = name};
+  check_what_validation_follows(source);
   if (const fastgltf::Error error = fastgltf::validate(asset); error != fastgltf::Error::None) {
     refuse(name, std::format("does not follow the glTF format ({})", reason(error)));
   }
 
-  const Source source{.asset = asset, .name = name};
   Model model;
   read_materials(source, model);
   // A mesh in the file is a list of primitives; each becomes a ModelMesh.
