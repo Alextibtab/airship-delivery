@@ -36,6 +36,11 @@ struct TextureOptions {
 //
 // The device must outlive the texture, and the GPU must have finished any work
 // that uses the texture before it is destroyed.
+//
+// Creating a texture and reading one back both send commands to the GPU and
+// wait for them (run_commands). So they stop the program for a moment, and
+// they belong to the one thread that owns the Device: two threads must not
+// create or read back textures on the same device at the same time.
 class Texture {
 public:
   // `pixels` holds four bytes per pixel (red, green, blue, alpha), row after
