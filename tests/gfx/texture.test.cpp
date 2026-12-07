@@ -146,6 +146,10 @@ TEST_CASE("A texture refuses pixels that do not match its size", "[gfx][texture]
   CHECK_THROWS_WITH(
       (Texture{*device, pixels, {.extent = {.width = 1'000'000, .height = 1'000'000}}}),
       ContainsSubstring("bytes of pixels"));
+  // A size whose count of bytes does not fit in 64 bits: 2^31 pixels each way
+  // is 2^64 bytes, which wraps round to none.
+  CHECK_THROWS_WITH((Texture{*device, {}, {.extent = {.width = 1U << 31, .height = 1U << 31}}}),
+                    ContainsSubstring("bytes of pixels"));
   CHECK(memory_usage(*device).allocations == 0);
   CHECK(device->validation_message_count() == 0);
 }

@@ -48,8 +48,21 @@ void run_commands(const Device &device,
     const vk::CommandBufferSubmitInfo submitted{.commandBuffer = *commands};
     device.queue().submit2(
         vk::SubmitInfo2{.commandBufferInfoCount = 1, .pCommandBufferInfos = &submitted}, *done);
-    static_cast<void>(
-        handle.waitForFences(*done, vk::True, std::numeric_limits<std::uint64_t>::max()));
+    try {
+      static_cast<void>(
+          handle.waitForFences(*done, vk::True, std::numeric_limits<std::uint64_t>::max()));
+    } catch (...) {
+      // The work was sent but the wait for it failed, so the GPU may still be
+      // using the command buffer and whatever `record` referred to, all of
+      // which is about to be destroyed as the error travels up. Wait for the
+      // device to fall idle first. If that fails as well, the device is lost
+      // and nothing is running on it.
+      try {
+        handle.waitIdle();
+      } catch (...) { // NOLINT(bugprone-empty-catch): the first error is the one to report.
+      }
+      throw;
+    }
   } catch (...) {
     rethrow_as_gfx_error("running one-off commands");
   }
