@@ -66,6 +66,7 @@ airship_add_test(
     gfx/material.test.cpp
     gfx/memory.test.cpp
     gfx/mesh.test.cpp
+    gfx/model.test.cpp
     gfx/pipeline.test.cpp
     gfx/shader.test.cpp
     gfx/texture.test.cpp

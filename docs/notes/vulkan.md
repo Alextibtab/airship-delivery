@@ -60,9 +60,9 @@ A few settings can be left out of the pipeline and supplied while drawing: **dyn
 
 Because we use dynamic rendering, the pipeline is told the format of the image it will draw to, and it only works with images of that format. The swapchain's format can change when it is rebuilt, so `Renderer` checks each frame and builds the pipeline again if it has. The debug overlay does the same with ImGui's pipeline.
 
-**Push constants.** A shader often needs a few values that change from one draw to the next, such as where the thing being drawn is. The cheapest way to supply them is as *push constants*: a small block of bytes (at least 128 are guaranteed) recorded in the command buffer next to the draw command. The pipeline's *layout* declares how many bytes there are and which shader stages read them. Ours is `gfx::DrawConstants`, a single matrix, and `shaders/mesh.slang` declares the same struct. Larger or longer-lived data, such as textures and lights, will use other mechanisms later.
+**Push constants.** A shader often needs a few values that change from one draw to the next, such as where the thing being drawn is. The cheapest way to supply them is as *push constants*: a small block of bytes (at least 128 are guaranteed) recorded in the command buffer next to the draw command. The pipeline's *layout* declares how many bytes there are and which shader stages read them. Ours is `gfx::DrawConstants`, a matrix and a colour (80 bytes), and `shaders/mesh.slang` declares the same struct. Larger or longer-lived data, such as textures and lights, will use other mechanisms later.
 
-`gfx::Pipeline` is deliberately minimal for now: a depth test, no blending, and one matrix passed to the shaders. Each of those arrives with the feature that needs it.
+`gfx::Pipeline` is deliberately minimal for now: a depth test, no blending, and one matrix and one colour passed to the shaders. Each of those arrives with the feature that needs it.
 
 ## Meshes (`src/gfx/mesh.cpp`)
 
@@ -82,6 +82,15 @@ Three places have to agree on what a vertex looks like, and nothing checks that 
 3. `VertexInput` in `shaders/mesh.slang`, which declares an input at each location.
 
 Positions in a mesh are in metres, relative to the mesh's own origin. The vertex shader multiplies each by one matrix that takes it all the way to clip space; `docs/notes/maths.md` describes the steps that matrix combines.
+
+### Models (`src/gfx/model.cpp`)
+
+A `gfx::Model` is several meshes that belong together, the textures they use, and a list of *parts*: which mesh goes where. Drawing it is a loop over the parts, and each turn of the loop does the three things any draw needs: push the constants (the part's matrix and its mesh's colour), bind the material (the mesh's texture, or a white pixel if it has none), and draw the mesh.
+
+Nothing about a model is new to Vulkan; it is bookkeeping over `Mesh`, `Texture` and `Material`. Two choices are worth knowing:
+
+- **The colour is a push constant, not part of the material.** A glTF material is a colour multiplied by a picture. The picture needs a descriptor set, but the colour is four numbers, so it travels with the matrix. Parts in five flat colours then share one material (the white pixel) and need no textures at all.
+- **`gfx` does not read model files.** `gfx::ModelSource` is plain vectors in the layout the renderer draws, in the same way that `gfx::TextureSource` is plain pixels. The program fills one in from what `assets::load_model` returns, so neither module needs the other.
 
 ## Depth (`src/gfx/renderer.cpp`, `src/gfx/pipeline.cpp`)
 

@@ -29,6 +29,10 @@ struct DrawConstants {
   // Takes a position on the mesh all the way to clip space: the projection, view
   // and model matrices multiplied together.
   glm::mat4 transform{1.0F};
+  // Linear red, green, blue, alpha. Every vertex's colour is multiplied by
+  // this, so one mesh can be drawn in any colour, and white leaves it as it
+  // is. A glTF material's base colour arrives here.
+  glm::vec4 colour{1.0F};
 };
 
 // A graphics pipeline: the complete recipe for turning vertices into pixels.

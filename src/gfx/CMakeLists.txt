@@ -12,6 +12,7 @@ target_sources(
         material.cppm
         memory.cppm
         mesh.cppm
+        model.cppm
         pipeline.cppm
         renderer.cppm
         shader.cppm
@@ -23,6 +24,7 @@ target_sources(
     material.cpp
     memory.cpp
     mesh.cpp
+    model.cpp
     pipeline.cpp
     renderer.cpp
     shader.cpp

@@ -7,6 +7,7 @@ export import :device;
 export import :material;
 export import :memory;
 export import :mesh;
+export import :model;
 export import :pipeline;
 export import :renderer;
 export import :shader;
