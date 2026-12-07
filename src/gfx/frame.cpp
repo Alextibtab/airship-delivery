@@ -13,13 +13,28 @@ constexpr std::uint32_t constants_binding = 0;
 
 } // namespace
 
+FrameConstants FrameConstants::from(const glm::mat4 &view_projection, const Sun &sun) {
+  const float length = glm::length(sun.towards);
+  // Also catches a direction that is not a number at all.
+  if (!(length > 0.0F) || !std::isfinite(length)) {
+    throw Error{"The sun needs a direction: its `towards` has no length."};
+  }
+  return {
+      .view_projection = view_projection,
+      .towards_sun = glm::vec4{sun.towards / length, 0.0F},
+      .sun_colour = glm::vec4{sun.colour, 0.0F},
+      .ambient = glm::vec4{sun.ambient, 0.0F},
+  };
+}
+
 vk::raii::DescriptorSetLayout create_frame_layout(const Device &device) {
   try {
     const vk::DescriptorSetLayoutBinding constants{
         .binding = constants_binding,
         .descriptorType = vk::DescriptorType::eUniformBuffer,
         .descriptorCount = 1,
-        .stageFlags = vk::ShaderStageFlagBits::eVertex,
+        // The vertex shader reads the camera, the fragment shader the sun.
+        .stageFlags = vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment,
     };
     return vk::raii::DescriptorSetLayout{
         device.handle(),

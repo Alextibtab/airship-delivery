@@ -67,8 +67,10 @@ public:
   // swapchain has to be rebuilt first. The caller should then wait a little itself.
   //
   // view_projection takes world positions to clip space: a camera's projection
-  // matrix multiplied by its view matrix (see airship.scene).
-  bool draw_frame(Colour clear, const glm::mat4 &view_projection, const DrawOverlay &overlay = {});
+  // matrix multiplied by its view matrix (see airship.scene). `sun` lights
+  // everything drawn.
+  bool draw_frame(Colour clear, const glm::mat4 &view_projection, const Sun &sun,
+                  const DrawOverlay &overlay = {});
 
 private:
   void record(const Swapchain::Image &target, Colour clear, const DrawOverlay &overlay);

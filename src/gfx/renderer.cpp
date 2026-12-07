@@ -72,7 +72,10 @@ constexpr std::array white_square_vertices{
 };
 // One opaque white pixel: the texture of anything that has none.
 constexpr std::array white_pixel{std::byte{255}, std::byte{255}, std::byte{255}, std::byte{255}};
-constexpr std::array<std::uint32_t, 6> square_indices{0, 1, 2, 2, 3, 0};
+// Each triangle's corners are listed anticlockwise as seen from +Z, the side
+// the squares' normals point to. That is how the GPU tells a triangle's front
+// from its back, and the shader lights the two sides differently.
+constexpr std::array<std::uint32_t, 6> square_indices{0, 3, 2, 2, 1, 0};
 
 // Where the white square is placed in the world (its "model matrix"): enlarged
 // to a metre and a half and turned a quarter turn about the vertical axis, so
@@ -153,7 +156,7 @@ void Renderer::resize(core::Extent size) {
   m_rebuild = true;
 }
 
-bool Renderer::draw_frame(Colour clear, const glm::mat4 &view_projection,
+bool Renderer::draw_frame(Colour clear, const glm::mat4 &view_projection, const Sun &sun,
                           const DrawOverlay &overlay) {
   try {
     // Also retried every frame while there are no images: a window that was
@@ -183,7 +186,7 @@ bool Renderer::draw_frame(Colour clear, const glm::mat4 &view_projection,
     }
     // There is one buffer for the frame's values, and the previous frame read
     // it. That frame has finished, so it is safe to overwrite.
-    m_frame.write({.view_projection = view_projection});
+    m_frame.write(FrameConstants::from(view_projection, sun));
 
     // The depth image has to be the size of the images being drawn to. As with
     // the pipeline, the previous frame has finished, so nothing still uses the

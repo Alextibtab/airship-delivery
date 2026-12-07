@@ -96,12 +96,12 @@ gfx::ModelSource model_source(const assets::Model &model) {
     gfx::ModelSource::Mesh &result = source.meshes.emplace_back();
     result.vertices.reserve(mesh.vertices.size());
     for (const assets::ModelVertex &vertex : mesh.vertices) {
-      // The corners are white, so the colour seen is the material's. The
-      // normal is dropped for now: nothing is lit yet.
+      // The corners are white, so the colour seen is the material's.
       result.vertices.push_back({
           .position = {vertex.position.x, vertex.position.y, vertex.position.z},
           .colour = {1.0F, 1.0F, 1.0F},
           .uv = {vertex.uv.x, vertex.uv.y},
+          .normal = {vertex.normal.x, vertex.normal.y, vertex.normal.z},
       });
     }
     result.indices = mesh.indices;
@@ -180,6 +180,8 @@ int run(const Options &options) {
                  gpu.validation_enabled ? "on" : "off");
   }
   const gfx::Colour sky = gfx::Colour::from_srgb(0x6c, 0xa6, 0xd9);
+  // A mid-morning sun, up and to the right of where the camera starts.
+  const gfx::Sun sun;
 
   // Where the scene is seen from: a little to the right of and above the
   // origin, two metres back, turned to face it. tools/render-smoke.sh relies
@@ -323,7 +325,7 @@ int run(const Options &options) {
                        camera.view()
                  : glm::mat4{1.0F};
     const bool drawn =
-        renderer && renderer->draw_frame(sky, view_projection,
+        renderer && renderer->draw_frame(sky, view_projection, sun,
                                          overlay ? overlay->drawer() : gfx::DrawOverlay{});
     if (!drawn) {
       std::this_thread::sleep_for(clock.step());

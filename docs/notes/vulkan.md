@@ -70,7 +70,7 @@ Because we use dynamic rendering, the pipeline is told the format of the image i
 
 A **mesh** is a shape made of triangles. It lives on the GPU as two buffers:
 
-- The **vertex buffer** holds each distinct corner once, as a `gfx::Vertex`: a position and a colour for now.
+- The **vertex buffer** holds each distinct corner once, as a `gfx::Vertex`: a position, a colour, a place on the texture and a normal (the direction the surface faces there).
 - The **index buffer** holds three numbers per triangle, each naming a corner by its place in the vertex buffer.
 
 The square above is four vertices and six indices (`0 1 2` and `2 3 0`). The two triangles share the corners on one diagonal, and with indices those corners are stored once and run through the vertex shader once. In a real model a corner is typically shared by six triangles, so this saves most of the work.
@@ -166,7 +166,7 @@ A **sampler** is separate from the texture: it is the rules for reading one. Our
 
 ### Values for the whole frame (`src/gfx/frame.cpp`)
 
-Some values are the same for everything drawn in a frame: where the camera is, and soon where the sun is. Sending them again with every draw as push constants would work, but push constants are small (128 bytes guaranteed) and the matrix and colour of the thing being drawn already use 80.
+Some values are the same for everything drawn in a frame: where the camera is and where the sun is. Sending them again with every draw as push constants would work, but push constants are small (128 bytes guaranteed) and the matrix and colour of the thing being drawn already use 80.
 
 Such values go in a **uniform buffer**: an ordinary `gfx::Buffer`, created with the `eUniformBuffer` usage, that a shader reads as a struct. It reaches the shader the same way a texture does, through a descriptor set, so the four pieces in the table above appear again:
 
@@ -179,6 +179,31 @@ A pipeline can have several sets bound at once, each with a number. Ours has two
 With the camera's matrix in the frame's set, the push constant's matrix is only the *model matrix*: where this one thing is in the world. The vertex shader applies the two in turn.
 
 There is one buffer, and the frame before read it. Writing the next frame's values is safe only because the renderer waits for the previous frame to finish first. When several frames are in flight at once (#39) each will need its own.
+
+## Lighting (`shaders/mesh.slang`, `src/gfx/frame.cppm`)
+
+![The airship and the squares lit by the sun](../images/sun.png)
+
+Without light every part of the airship is one flat colour and only its outline can be read. With it, each face is brighter or darker by the way it faces, and the shape appears.
+
+There is one light, `gfx::Sun`: far enough away that its rays are parallel, so it is a direction and a colour and has no position. The fragment shader works out, for each pixel:
+
+```
+colour = surface colour × (ambient + sun colour × max(0, n · l))
+```
+
+- **n** is the *normal*: the direction the surface faces, one unit long. Each vertex carries one; the model file supplies them.
+- **l** is the direction from the surface towards the sun, also one unit long.
+- **n · l** is their dot product, which for unit vectors is the cosine of the angle between them: 1 when the surface faces the sun squarely, 0 when it is edge-on, negative when it faces away. Light spread over a tilted surface is thinner in exactly that proportion. Negative values are cut off at 0, since a surface cannot be lit from behind. This is *diffuse* or *Lambert* shading, the simplest model that looks right for matt surfaces.
+- **ambient** stands in for all the light that does not come straight from the sun: the sky, and light bounced off everything else. It is one constant colour added everywhere. Without it the side away from the sun would be black.
+
+Things worth knowing about how it is done:
+
+- **Linear light.** Adding and multiplying light only gives the right answer on real brightness, not on sRGB numbers (`docs/notes/assets.md`). Textures are converted when they are read and the window's image converts back when it is written, so the shader's arithmetic is all linear without doing anything itself.
+- **Normals are turned with the model.** The vertex shader multiplies each normal by the top left three by three part of the model matrix, which holds its turning and scaling but not its movement. That is correct while a model is scaled the same in every direction. Stretching one would need a different matrix (the inverse transpose); nothing is stretched yet.
+- **Flat or smooth.** The airship's envelope shows its facets because each of its triangles has its own corners, all with the triangle's normal. Shared corners with averaged normals would shade it smoothly. That is decided in the model file, not in the renderer.
+- **Both sides are lit.** Triangles are drawn whichever way they face, and for the back of one the shader turns the normal round (`SV_IsFrontFace`). The GPU decides which side is the front by the order of the corners on screen: anticlockwise is the front. The two test squares had theirs clockwise, which never showed until now.
+- **Nothing brighter than white.** The sun and the ambient light add up to 1 at most, because a result above 1 is simply cut off. Bright light that rolls off gracefully needs HDR and tone mapping, which are planned for M3, as are shadows.
 
 ## GPU memory (`src/gfx/memory.cpp`)
 
