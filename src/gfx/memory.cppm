@@ -55,9 +55,11 @@ public:
   // buffer for work it has not finished: it would see a mix of old and new.
   void write(std::span<const std::byte> data, std::size_t offset = 0);
 
-  // The buffer's contents, including anything the GPU has copied into it. This
-  // memory is set up to be written, and reading it back can be very slow, so
-  // this is for tests and debugging.
+  // The buffer's contents, including anything the GPU has copied into it with
+  // run_commands. (Commands sent any other way must end with a barrier that
+  // hands the GPU's writes to the CPU, as run_commands does.) This memory is
+  // set up to be written, and reading it back can be very slow, so this is for
+  // tests and debugging.
   [[nodiscard]] std::span<const std::byte> bytes() const;
 
 private:

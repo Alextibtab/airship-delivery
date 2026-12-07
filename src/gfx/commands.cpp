@@ -25,6 +25,22 @@ void run_commands(const Device &device,
     commands.begin(
         vk::CommandBufferBeginInfo{.flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit});
     record(commands);
+    // The fence below says when the GPU has finished. It does not say that the
+    // CPU may now read what the GPU wrote: Vulkan treats the two as separate
+    // worlds, and a write only crosses from the GPU's to the CPU's when a
+    // barrier says so. This one covers everything written by the commands
+    // above ("all commands", "any write") and hands it to the CPU ("host").
+    // It names no buffer or image, so it applies to all of them. Without it a
+    // read through Buffer::bytes() works on the GPUs we have tried and is not
+    // promised to work on any.
+    const vk::MemoryBarrier2 to_cpu{
+        .srcStageMask = vk::PipelineStageFlagBits2::eAllCommands,
+        .srcAccessMask = vk::AccessFlagBits2::eMemoryWrite,
+        .dstStageMask = vk::PipelineStageFlagBits2::eHost,
+        .dstAccessMask = vk::AccessFlagBits2::eHostRead,
+    };
+    commands.pipelineBarrier2(
+        vk::DependencyInfo{.memoryBarrierCount = 1, .pMemoryBarriers = &to_cpu});
     commands.end();
 
     // A fence is a flag the GPU raises when the submitted work is finished.
