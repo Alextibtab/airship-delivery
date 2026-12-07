@@ -51,6 +51,41 @@ void text(std::string_view line) {
   ImGui::TextUnformatted(line.data(), line.data() + line.size());
 }
 
+// A control for a colour of light. The three numbers are shown from 0 to 1 and
+// are linear, as the renderer uses them, not the sRGB numbers of a colour
+// picker. The little square beside them shows the colour as it will look,
+// because ImGui's colours reach the window unconverted (see above).
+void light_colour(const char *label, glm::vec3 &colour) {
+  std::array<float, 3> values{colour.r, colour.g, colour.b};
+  if (ImGui::ColorEdit3(label, values.data(), ImGuiColorEditFlags_Float)) {
+    colour = {values[0], values[1], values[2]};
+  }
+}
+
+// Sliders for where the sun is and what its light is like. A widget returns
+// true on the frame its value was changed, and only then is the sun written
+// to: turning angles into a direction and back every frame would let rounding
+// creep in.
+void sun_controls(gfx::Sun &sun) {
+  const gfx::SkyAngles angles = gfx::sky_angles(sun.towards);
+  float bearing = glm::degrees(angles.bearing);
+  float height = glm::degrees(angles.elevation);
+  // Typing a number in (Ctrl and click) could otherwise go outside the range.
+  constexpr ImGuiSliderFlags clamp = ImGuiSliderFlags_AlwaysClamp;
+  bool moved = ImGui::SliderFloat("Bearing", &bearing, 0.0F, 360.0F, "%.0f degrees", clamp);
+  // Stops short of straight overhead, where the bearing means nothing and
+  // would be lost.
+  moved |= ImGui::SliderFloat("Height", &height, 0.0F, 89.0F, "%.0f degrees", clamp);
+  if (moved) {
+    sun.towards = gfx::direction_towards(
+        {.bearing = glm::radians(bearing), .elevation = glm::radians(height)});
+  }
+  light_colour("Sunlight", sun.colour);
+  light_colour("Sky light", sun.ambient);
+  text("Bearing 0 is north (-Z), 90 east (+X).");
+  text("Sunlight plus sky light above 1 turns white.");
+}
+
 // How many sets of vertex buffers ImGui keeps and takes turns with, so that it
 // never writes to one the GPU is still drawing from. Two is ImGui's minimum and
 // is enough for us: the renderer waits for each frame to finish on the GPU
@@ -146,7 +181,7 @@ void Overlay::begin_frame() {
   ImGui::NewFrame();
 }
 
-void Overlay::debug_panel(const DebugStats &stats) {
+void Overlay::debug_panel(const DebugStats &stats, gfx::Sun &sun) {
   ImGui::SetNextWindowPos(ImVec2{12.0F, 12.0F}, ImGuiCond_FirstUseEver);
   if (ImGui::Begin("Debug", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
     const double frames_per_second =
@@ -169,6 +204,10 @@ void Overlay::debug_panel(const DebugStats &stats) {
                      stats.camera_position.y, stats.camera_position.z));
     text("Hold the right mouse button to look around.");
     text("W A S D move, Q and E go down and up, Shift is faster.");
+    // A heading that folds away what is under it, open to begin with.
+    if (ImGui::CollapsingHeader("Sun", ImGuiTreeNodeFlags_DefaultOpen)) {
+      sun_controls(sun);
+    }
   }
   // End is called whether or not Begin returned true; that is ImGui's rule.
   ImGui::End();

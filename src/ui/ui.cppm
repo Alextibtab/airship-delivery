@@ -46,8 +46,9 @@ public:
   Overlay &operator=(const Overlay &) = delete;
 
   void begin_frame();
-  // A small window with frame timing and the GPU in use.
-  void debug_panel(const DebugStats &stats);
+  // A small window with frame timing and the GPU in use, and controls that
+  // change `sun`: where it is in the sky and the colours of its light.
+  void debug_panel(const DebugStats &stats, gfx::Sun &sun);
   void end_frame();
 
   // Draws what was built between begin_frame and end_frame. Pass it to

@@ -180,8 +180,9 @@ int run(const Options &options) {
                  gpu.validation_enabled ? "on" : "off");
   }
   const gfx::Colour sky = gfx::Colour::from_srgb(0x6c, 0xa6, 0xd9);
-  // A mid-morning sun, up and to the right of where the camera starts.
-  const gfx::Sun sun;
+  // A mid-morning sun, up and to the right of where the camera starts. The
+  // debug panel can move it.
+  gfx::Sun sun;
 
   // Where the scene is seen from: a little to the right of and above the
   // origin, two metres back, turned to face it. tools/render-smoke.sh relies
@@ -302,15 +303,17 @@ int run(const Options &options) {
     fly.update(camera, controls.take(), seconds);
 
     if (overlay) {
-      overlay->debug_panel({
-          .gpu_name = device->info().name,
-          .frame_milliseconds = frame_milliseconds,
-          .frames = frames,
-          .simulation_steps = steps,
-          .validation_messages = device->validation_message_count(),
-          .gpu_memory = gfx::memory_usage(*device),
-          .camera_position = camera.position,
-      });
+      overlay->debug_panel(
+          {
+              .gpu_name = device->info().name,
+              .frame_milliseconds = frame_milliseconds,
+              .frames = frames,
+              .simulation_steps = steps,
+              .validation_messages = device->validation_message_count(),
+              .gpu_memory = gfx::memory_usage(*device),
+              .camera_position = camera.position,
+          },
+          sun);
       overlay->end_frame();
     }
 

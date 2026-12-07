@@ -26,6 +26,24 @@ struct Sun {
   glm::vec3 ambient{0.25F, 0.28F, 0.35F};
 };
 
+// A direction in the sky as two angles, in radians, which are easier to set by
+// hand than the three numbers of a vector.
+struct SkyAngles {
+  // The compass bearing: 0 is north (-Z) and a quarter turn is east (+X), so
+  // it grows clockwise as seen from above.
+  float bearing{};
+  // The height above the horizon: 0 is on it and a quarter turn is straight
+  // overhead.
+  float elevation{};
+};
+
+// The direction those angles point in, one unit long: a Sun's `towards`.
+[[nodiscard]] glm::vec3 direction_towards(SkyAngles angles);
+// The angles of a direction of any length but zero, with the bearing from 0
+// up to a whole turn. Straight up and straight down have no bearing; 0 is
+// given. Throws Error if the direction has no length.
+[[nodiscard]] SkyAngles sky_angles(glm::vec3 direction);
+
 // The values that every draw in a frame shares. They are written once per
 // frame into a small buffer that the shaders read (a "uniform buffer"), where
 // push constants are sent again with every draw. The shader declares the same

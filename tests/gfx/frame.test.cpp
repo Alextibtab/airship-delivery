@@ -35,6 +35,54 @@ TEST_CASE("The sun's direction is made one unit long for the shader", "[gfx][fra
   CHECK(constants.ambient == glm::vec4{0.1F, 0.2F, 0.3F, 0.0F});
 }
 
+TEST_CASE("Sky angles are a compass bearing and a height above the horizon", "[gfx][frame]") {
+  const float quarter = glm::half_pi<float>();
+  const auto points = [](SkyAngles angles, glm::vec3 expected) {
+    return glm::distance(direction_towards(angles), expected) < 1e-6F;
+  };
+
+  // North is -Z, the way the camera looks by default, and east is +X.
+  CHECK(points({.bearing = 0.0F, .elevation = 0.0F}, {0.0F, 0.0F, -1.0F}));
+  CHECK(points({.bearing = quarter, .elevation = 0.0F}, {1.0F, 0.0F, 0.0F}));
+  CHECK(points({.bearing = 2.0F * quarter, .elevation = 0.0F}, {0.0F, 0.0F, 1.0F}));
+  CHECK(points({.bearing = 3.0F * quarter, .elevation = 0.0F}, {-1.0F, 0.0F, 0.0F}));
+  // Overhead, whatever the bearing.
+  CHECK(points({.bearing = 1.0F, .elevation = quarter}, {0.0F, 1.0F, 0.0F}));
+  // Half way up in the north-east.
+  const float half = std::sqrt(0.5F);
+  CHECK(points({.bearing = quarter / 2.0F, .elevation = quarter / 2.0F}, {0.5F, half, -0.5F}));
+}
+
+TEST_CASE("A direction's sky angles lead back to it", "[gfx][frame]") {
+  // Of any length: only the direction counts.
+  const SkyAngles west = sky_angles({-3.0F, 0.0F, 0.0F});
+  CHECK(std::abs(west.bearing - 3.0F * glm::half_pi<float>()) < 1e-6F);
+  CHECK(std::abs(west.elevation) < 1e-6F);
+
+  // The sun the game starts with is in the south-east, a little over half
+  // way up.
+  const Sun sun;
+  const SkyAngles angles = sky_angles(sun.towards);
+  CHECK(std::abs(glm::degrees(angles.bearing) - 145.0F) < 0.1F);
+  CHECK(std::abs(glm::degrees(angles.elevation) - 52.7F) < 0.1F);
+  CHECK(glm::distance(direction_towards(angles), glm::normalize(sun.towards)) < 1e-6F);
+
+  for (const glm::vec3 direction : {glm::vec3{0.2F, -0.9F, 0.4F}, glm::vec3{-5.0F, 0.1F, -2.0F},
+                                    glm::vec3{0.0F, 0.0F, -1.0F}}) {
+    const SkyAngles there = sky_angles(direction);
+    CHECK(there.bearing >= 0.0F);
+    CHECK(there.bearing < glm::two_pi<float>());
+    CHECK(glm::distance(direction_towards(there), glm::normalize(direction)) < 1e-6F);
+  }
+
+  // Straight up has no bearing; 0 is given.
+  const SkyAngles overhead = sky_angles({0.0F, 2.0F, 0.0F});
+  CHECK(overhead.bearing == 0.0F);
+  CHECK(std::abs(overhead.elevation - glm::half_pi<float>()) < 1e-6F);
+
+  CHECK_THROWS_WITH(sky_angles({0.0F, 0.0F, 0.0F}), ContainsSubstring("no length"));
+}
+
 TEST_CASE("A sun with no direction is refused", "[gfx][frame]") {
   CHECK_THROWS_WITH(FrameConstants::from(glm::mat4{1.0F}, Sun{.towards = {0.0F, 0.0F, 0.0F}}),
                     ContainsSubstring("needs a direction"));

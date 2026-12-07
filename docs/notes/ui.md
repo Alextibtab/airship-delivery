@@ -27,6 +27,23 @@ ImGui remembers only small things between frames, such as where a window was dra
 3. `end_frame()`: ImGui turns the description into lists of triangles.
 4. `drawer()` is handed to `gfx::Renderer::draw_frame`, which calls it at the right moment while recording the frame, so the triangles are drawn on top of the scene.
 
+## Controls that change things
+
+![The debug panel with its Sun section](../images/sun-panel.png)
+
+The "Sun" section of the debug panel is the first part of the UI that changes the game and does not only report on it. In immediate mode a control is a function call that is handed a pointer to the value it edits:
+
+```cpp
+float height = ...;
+if (ImGui::SliderFloat("Height", &height, 0.0F, 89.0F)) {
+  // The slider was moved this frame, and `height` holds the new value.
+}
+```
+
+The slider draws itself showing the value as it is now, and if the mouse is dragging it, writes the new value back and returns true. There is no "value changed" event to subscribe to and nothing to keep in step: the value lives in the game (here, the `gfx::Sun` in `app/main.cpp`), and the panel is given it afresh each frame.
+
+`sun_controls` in `src/ui/ui.cpp` shows the sun's direction as two angles, though the renderer wants a vector. It converts the vector to angles to show them, and converts back only on a frame when a slider moved. Converting both ways every frame would let rounding errors build up.
+
 ## The two backends
 
 ImGui itself knows nothing about windows or graphics. It ships small "backends" for that, and we use two: one feeds it input from SDL3, the other draws its triangles with Vulkan.

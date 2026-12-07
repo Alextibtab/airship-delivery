@@ -13,6 +13,38 @@ constexpr std::uint32_t constants_binding = 0;
 
 } // namespace
 
+glm::vec3 direction_towards(SkyAngles angles) {
+  // The elevation splits the unit length between "up" and "along the ground",
+  // and the bearing splits the ground part between east (+X) and north (-Z).
+  const float along_ground = std::cos(angles.elevation);
+  return {
+      along_ground * std::sin(angles.bearing),
+      std::sin(angles.elevation),
+      -along_ground * std::cos(angles.bearing),
+  };
+}
+
+SkyAngles sky_angles(glm::vec3 direction) {
+  const float length = glm::length(direction);
+  if (!(length > 0.0F) || !std::isfinite(length)) {
+    throw Error{"A direction with no length has no angles."};
+  }
+  const float up = std::clamp(direction.y / length, -1.0F, 1.0F);
+  // Straight up or down, nothing is left along the ground to take a bearing
+  // from.
+  float bearing = 0.0F;
+  if (direction.x != 0.0F || direction.z != 0.0F) {
+    // atan2 gives the angle of a point from its two coordinates, here "how
+    // far east" and "how far north", from minus half a turn to plus half a
+    // turn.
+    bearing = std::atan2(direction.x, -direction.z);
+    if (bearing < 0.0F) {
+      bearing += glm::two_pi<float>();
+    }
+  }
+  return {.bearing = bearing, .elevation = std::asin(up)};
+}
+
 FrameConstants FrameConstants::from(const glm::mat4 &view_projection, const Sun &sun) {
   const float length = glm::length(sun.towards);
   // Also catches a direction that is not a number at all.
