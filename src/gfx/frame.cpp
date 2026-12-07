@@ -11,6 +11,25 @@ namespace {
 // `[[vk::binding(0, 0)]]` in shaders/mesh.slang: binding 0 of the frame's set.
 constexpr std::uint32_t constants_binding = 0;
 
+// The same direction, one unit long; or nothing, if it has no length to speak
+// of (all zeros) or is not made of real numbers.
+//
+// The length is worked out with doubles. Squaring a very long or a very short
+// float gives infinity or zero, and a direction that is merely long or short
+// would be turned away as if it had no length.
+std::optional<glm::vec3> one_unit_long(glm::vec3 direction) {
+  const double x = static_cast<double>(direction.x);
+  const double y = static_cast<double>(direction.y);
+  const double z = static_cast<double>(direction.z);
+  const double length = std::sqrt(x * x + y * y + z * z);
+  // Written this way round so that "not a number" fails it too.
+  if (!(length > 0.0) || !std::isfinite(length)) {
+    return std::nullopt;
+  }
+  return glm::vec3{static_cast<float>(x / length), static_cast<float>(y / length),
+                   static_cast<float>(z / length)};
+}
+
 } // namespace
 
 glm::vec3 direction_towards(SkyAngles angles) {
@@ -46,14 +65,13 @@ SkyAngles sky_angles(glm::vec3 direction) {
 }
 
 FrameConstants FrameConstants::from(const glm::mat4 &view_projection, const Sun &sun) {
-  const float length = glm::length(sun.towards);
-  // Also catches a direction that is not a number at all.
-  if (!(length > 0.0F) || !std::isfinite(length)) {
+  const std::optional<glm::vec3> towards = one_unit_long(sun.towards);
+  if (!towards) {
     throw Error{"The sun needs a direction: its `towards` has no length."};
   }
   return {
       .view_projection = view_projection,
-      .towards_sun = glm::vec4{sun.towards / length, 0.0F},
+      .towards_sun = glm::vec4{*towards, 0.0F},
       .sun_colour = glm::vec4{sun.colour, 0.0F},
       .ambient = glm::vec4{sun.ambient, 0.0F},
   };
