@@ -24,6 +24,9 @@ struct VertexInput {
 struct DrawConstants {
     // Takes a position on the mesh all the way to clip space.
     float4x4 transform;
+    // Multiplied with every corner's own colour: the colour of the whole
+    // thing being drawn.
+    float4 colour;
 };
 [[vk::push_constant]] DrawConstants draw;
 
@@ -31,7 +34,7 @@ struct VertexOutput {
     // SV_Position marks the value the GPU uses as the corner's position, in
     // clip space (docs/notes/maths.md).
     float4 position : SV_Position;
-    float3 colour;
+    float4 colour;
     float2 uv;
 };
 
@@ -47,7 +50,10 @@ VertexOutput vertex_main(VertexInput input) {
     // 1.0 marks this as a position, which a matrix may move, as opposed to a
     // direction, which it may only turn.
     output.position = mul(draw.transform, float4(input.position, 1.0));
-    output.colour = input.colour;
+    // Done here and not in the fragment shader so that only the vertex shader
+    // needs the push constants. Blending the product across the triangle
+    // gives the same answer as multiplying the blend.
+    output.colour = float4(input.colour, 1.0) * draw.colour;
     output.uv = input.uv;
     return output;
 }
@@ -57,5 +63,5 @@ float4 fragment_main(VertexOutput input) : SV_Target {
     // Sample reads the texture at this pixel's place on it. The GPU has
     // already turned the stored sRGB numbers into real brightness, so this
     // multiplication is of light by light.
-    return float4(input.colour, 1.0) * base_colour.Sample(input.uv);
+    return input.colour * base_colour.Sample(input.uv);
 }
