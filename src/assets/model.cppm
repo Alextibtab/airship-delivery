@@ -71,13 +71,14 @@ inline constexpr std::size_t max_model_file_bytes = 256 * 1024 * 1024;
 
 // The most memory one model may take once decoded: four times the largest
 // file. The size of the file does not limit this by itself. Several meshes may
-// use the same vertices in the file, and each gets its own copy here; and
-// every node that uses a mesh gets its own list of that mesh's parts.
+// use the same vertices in the file, and each gets its own copy here; every
+// node that uses a mesh gets its own list of that mesh's parts; and a picture
+// unpacks to far more than the bytes it has in the file.
 inline constexpr std::size_t max_model_decoded_bytes = 4 * max_model_file_bytes;
 
 // Decodes the contents of a binary glTF file (.glb). `name` is only used in
 // error messages. Throws Error if the bytes are not a model that can be read,
-// or if its meshes and nodes would take more than `decoded_byte_limit` bytes;
+// or if what is decoded from it would take more than `decoded_byte_limit` bytes;
 // docs/notes/assets.md lists what is and is not read.
 [[nodiscard]] Model decode_model(std::span<const std::byte> file, std::string_view name = "model",
                                  std::size_t decoded_byte_limit = max_model_decoded_bytes);

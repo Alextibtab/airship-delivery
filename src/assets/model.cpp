@@ -121,6 +121,15 @@ const fastgltf::Accessor &checked_accessor(const Source &source, std::size_t ind
   return accessor;
 }
 
+// Takes `count` things of `each` bytes out of `room`, the memory the decoded
+// model may still use, and refuses the file if there is not that much left.
+void take(std::size_t &room, std::size_t count, std::size_t each, std::string_view name) {
+  if (count > room / each) {
+    refuse(name, "is too large: decoded, it would take more memory than a model may");
+  }
+  room -= count * each;
+}
+
 // The bytes of one of the file's pictures, still encoded (as a PNG, say).
 std::span<const std::byte> image_bytes(const Source &source, const fastgltf::Image &image) {
   const std::string_view name = source.name;
@@ -159,8 +168,9 @@ std::span<const std::byte> image_bytes(const Source &source, const fastgltf::Ima
 }
 
 // Reads the file's materials. Pictures are decoded the first time a material
-// uses one, so that two materials with the same picture share it.
-void read_materials(const Source &source, Model &model) {
+// uses one, so that two materials with the same picture share it. What they
+// take is taken out of `room`.
+void read_materials(const Source &source, Model &model, std::size_t &room) {
   const fastgltf::Asset &asset = source.asset;
   // For each picture in the file, where it went in model.images.
   std::vector<std::optional<std::size_t>> decoded(asset.images.size());
@@ -190,22 +200,20 @@ void read_materials(const Source &source, Model &model) {
       }
       if (!decoded[*image].has_value()) {
         decoded[*image] = model.images.size();
-        model.images.push_back(decode_image(image_bytes(source, asset.images[*image]),
-                                            std::format("Picture {} in {}", *image, source.name)));
+        Image picture = decode_image(image_bytes(source, asset.images[*image]),
+                                     std::format("Picture {} in {}", *image, source.name));
+        // A PNG can unpack to thousands of times its size in the file, so a
+        // model's pictures count too. This one is counted once it is decoded,
+        // which is when its size is known; decode_image has its own limit on
+        // what a single picture may be.
+        take(room, picture.pixels.size(), 1, source.name);
+        model.images.push_back(std::move(picture));
       }
       result.base_colour_image = decoded[*image];
     }
+    take(room, 1, sizeof(ModelMaterial), source.name);
     model.materials.push_back(std::move(result));
   }
-}
-
-// Takes `count` things of `each` bytes out of `room`, the memory the decoded
-// model may still use, and refuses the file if there is not that much left.
-void take(std::size_t &room, std::size_t count, std::size_t each, std::string_view name) {
-  if (count > room / each) {
-    refuse(name, "is too large: decoded, it would take more memory than a model may");
-  }
-  room -= count * each;
 }
 
 // glTF calls this a "primitive": a set of triangles with one material. What
@@ -576,7 +584,7 @@ Model decode_model(std::span<const std::byte> file, std::string_view name,
 
   Model model;
   std::size_t room = decoded_byte_limit;
-  read_materials(source, model);
+  read_materials(source, model, room);
   // A mesh in the file is a list of primitives; each becomes a ModelMesh.
   std::vector<std::vector<std::size_t>> meshes_of(asset.meshes.size());
   for (std::size_t i = 0; i < asset.meshes.size(); ++i) {
