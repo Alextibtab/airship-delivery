@@ -73,6 +73,27 @@ std::size_t byte_count(vk::Extent2D extent) {
   return static_cast<std::size_t>(extent.width) * extent.height * bytes_per_pixel;
 }
 
+// What to ask for when creating a texture's image. The pixels are checked
+// against the size here, before the image exists, so that a wrong size is
+// refused without first asking the GPU for memory.
+ImageOptions image_options(std::span<const std::byte> pixels, const TextureOptions &options) {
+  if (pixels.size() != byte_count(options.extent)) {
+    throw Error{std::format("A texture of {} by {} needs {} bytes of pixels, but {} were given.",
+                            options.extent.width, options.extent.height, byte_count(options.extent),
+                            pixels.size())};
+  }
+  return {
+      .extent = options.extent,
+      .format = options.colour_space == ColourSpace::Srgb ? vk::Format::eR8G8B8A8Srgb
+                                                          : vk::Format::eR8G8B8A8Unorm,
+      // Read by shaders, copied into, and copied out of: the smaller copies
+      // are made from the larger ones.
+      .usage = vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eTransferDst |
+               vk::ImageUsageFlagBits::eTransferSrc,
+      .mip_levels = options.mipmaps ? full_mip_levels(options.extent) : 1,
+  };
+}
+
 } // namespace
 
 std::uint32_t full_mip_levels(vk::Extent2D extent) {
@@ -84,24 +105,7 @@ std::uint32_t full_mip_levels(vk::Extent2D extent) {
 
 Texture::Texture(const Device &device, std::span<const std::byte> pixels,
                  const TextureOptions &options)
-    : m_device{&device},
-      m_image{device,
-              {
-                  .extent = options.extent,
-                  .format = options.colour_space == ColourSpace::Srgb ? vk::Format::eR8G8B8A8Srgb
-                                                                      : vk::Format::eR8G8B8A8Unorm,
-                  // Read by shaders, copied into, and copied out of: the smaller
-                  // copies are made from the larger ones.
-                  .usage = vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eTransferDst |
-                           vk::ImageUsageFlagBits::eTransferSrc,
-                  .mip_levels = options.mipmaps ? full_mip_levels(options.extent) : 1,
-              }} {
-  if (pixels.size() != byte_count(options.extent)) {
-    throw Error{std::format("A texture of {} by {} needs {} bytes of pixels, but {} were given.",
-                            options.extent.width, options.extent.height, byte_count(options.extent),
-                            pixels.size())};
-  }
-
+    : m_device{&device}, m_image{device, image_options(pixels, options)} {
   // The image's memory is on the graphics card, where the CPU cannot write. So
   // the pixels go into a buffer the CPU can write (a "staging" buffer), and the
   // GPU is told to copy from that into the image.

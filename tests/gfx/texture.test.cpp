@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
 
 import std;
 import vulkan;
@@ -8,6 +9,7 @@ import airship.tests.gpu;
 
 using namespace airship::gfx;
 using airship::tests::open_device;
+using Catch::Matchers::ContainsSubstring;
 
 namespace {
 
@@ -138,6 +140,12 @@ TEST_CASE("A texture refuses pixels that do not match its size", "[gfx][texture]
   CHECK_THROWS_AS((Texture{*device, pixels, {.extent = {.width = 2, .height = 3}}}), Error);
   CHECK_THROWS_AS((Texture{*device, pixels, {.extent = {.width = 0, .height = 2}}}), Error);
   CHECK_THROWS_AS((Texture{*device, {}, {.extent = {.width = 2, .height = 2}}}), Error);
+  // The pixels are checked before the GPU is asked for anything. An image this
+  // large is more than any GPU allows, and asking for it would be reported by
+  // the validation layers, which the last line checks.
+  CHECK_THROWS_WITH(
+      (Texture{*device, pixels, {.extent = {.width = 1'000'000, .height = 1'000'000}}}),
+      ContainsSubstring("bytes of pixels"));
   CHECK(memory_usage(*device).allocations == 0);
   CHECK(device->validation_message_count() == 0);
 }
