@@ -317,6 +317,27 @@ TEST_CASE("A damaged model is refused, not followed out of bounds", "[assets][mo
     CHECK_THROWS_WITH(decode_model(model_file(json), "loop.glb"),
                       ContainsSubstring("is its own ancestor"));
   }
+  SECTION("a loop among nodes that the scene does not use") {
+    // The scene has only the body; the unused node is made its own child.
+    const std::string scene =
+        with(R"("scenes": [{"nodes": [0, 2]}])", R"("scenes": [{"nodes": [0]}])");
+    const std::string json =
+        with(R"({"name": "Empty"})", R"({"name": "Empty", "children": [2]})", scene);
+    CHECK_THROWS_WITH(decode_model(model_file(json), "aside.glb"),
+                      ContainsSubstring("is its own ancestor"));
+  }
+  SECTION("a node with two parents") {
+    // The propeller hangs from the body already.
+    const std::string json = with(R"({"name": "Empty"})", R"({"name": "Empty", "children": [1]})");
+    CHECK_THROWS_WITH(decode_model(model_file(json), "shared.glb"),
+                      ContainsSubstring("has two parents"));
+  }
+  SECTION("a scene that names a node which hangs from another") {
+    const std::string json =
+        with(R"("scenes": [{"nodes": [0, 2]}])", R"("scenes": [{"nodes": [0, 1, 2]}])");
+    CHECK_THROWS_WITH(decode_model(model_file(json), "scene.glb"),
+                      ContainsSubstring("names a node twice, or one that has a parent"));
+  }
   SECTION("a node that uses a mesh that is not there") {
     const std::string json = with(R"("name": "Body", "mesh": 0)", R"("name": "Body", "mesh": 7)");
     CHECK_THROWS_AS(decode_model(model_file(json), "nomesh.glb"), Error);
@@ -376,10 +397,14 @@ TEST_CASE("A model with data written as text in its description is refused unrea
   }
 }
 
-TEST_CASE("A model's meshes may not take more memory than the limit", "[assets][model]") {
+TEST_CASE("A decoded model may not take more memory than the limit", "[assets][model]") {
   // The square has four vertices and six indices, the triangle three of each.
-  // Each mesh is counted, whether or not it shares its data with another.
-  const std::size_t needed = 7 * sizeof(ModelVertex) + 9 * sizeof(std::uint32_t);
+  // Each mesh is counted, whether or not it shares its data with another. Two
+  // nodes have a mesh, and each has a list of one. There are three materials
+  // and one picture, of two pixels by two at four bytes a pixel.
+  const std::size_t needed = 7 * sizeof(ModelVertex) + 9 * sizeof(std::uint32_t) +
+                             2 * sizeof(ModelNode) + 2 * sizeof(std::size_t) +
+                             3 * sizeof(ModelMaterial) + std::size_t{2 * 2 * 4};
   CHECK(decode_model(model_file(), "fits.glb", needed).meshes.size() == 2);
   CHECK_THROWS_WITH(decode_model(model_file(), "large.glb", needed - 1),
                     ContainsSubstring("large.glb is too large"));
