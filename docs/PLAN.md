@@ -176,7 +176,7 @@ Applied by `tools/github-settings.sh`, with the ruleset in `.github/rulesets/mai
 | `linux-release` | yes | Optimised build and tests. Then `cpack --preset release` makes the archive a player would download, `tools/check-package.sh` extracts it into an empty folder and starts the game from there, and the archive is uploaded as an artifact. |
 | `Windows (release)` | yes | MSVC + Ninja, tests, then the same packaging and check, producing a zip that includes Microsoft's C++ runtime DLLs. |
 | render smoke test | yes | A step in both Linux jobs, after the tests. `tools/render-smoke.sh` runs the game with a real window inside Xvfb (a display that exists only in memory) on Mesa's software Vulkan driver, with the validation layers on. It fails if the window does not show the expected colour, if the game does not quit cleanly, or if the validation layers report anything. The screenshot is uploaded as an artifact, so a PR's visual result can be seen without building it. |
-| `clang-tidy` | advisory at first | Runs after the build, because clang-tidy needs the compiled module interfaces. Becomes blocking when it is quiet enough to trust. |
+| `clang-tidy` | advisory at first | A step at the end of the `asan` job: `tools/tidy.sh` runs after the build, because clang-tidy needs the compiled module interfaces. Verified: clang-tidy 23 reads our named modules and `import std` from the build's compile commands. Becomes blocking (`--strict`) when it reports nothing. |
 
 So every PR has downloadable Linux and Windows builds, every merge refreshes the preview build, and a real release is one merge of the release PR.
 

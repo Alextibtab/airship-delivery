@@ -11,8 +11,11 @@ using Catch::Matchers::ContainsSubstring;
 
 namespace {
 
-const std::filesystem::path checker =
-    std::filesystem::path{AIRSHIP_ASSET_DIRECTORY} / "textures/uv-checker.png";
+// A function and not a constant: making a path can fail, and a failure while
+// a constant is being set up, before the tests start, could not be reported.
+std::filesystem::path checker() {
+  return std::filesystem::path{AIRSHIP_ASSET_DIRECTORY} / "textures/uv-checker.png";
+}
 
 std::vector<std::byte> read(const std::filesystem::path &path) {
   std::ifstream file{path, std::ios::binary};
@@ -47,8 +50,8 @@ std::vector<std::byte> padded_one_pixel_png(std::size_t runs) {
   // The compressed data is a stream of bits, filled into each byte from its
   // lowest bit up. Codes go in highest bit first.
   std::vector<bool> bits;
-  const auto code = [&bits](unsigned value, int length) {
-    for (int bit = length - 1; bit >= 0; --bit) {
+  const auto code = [&bits](unsigned value, unsigned length) {
+    for (unsigned bit = length; bit-- > 0;) {
       bits.push_back(((value >> bit) & 1U) != 0);
     }
   };
@@ -68,7 +71,7 @@ std::vector<std::byte> padded_one_pixel_png(std::size_t runs) {
 
   std::vector<std::uint8_t> file{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
   const auto chunk = [&file](std::string_view name, std::span<const std::uint8_t> data) {
-    for (int shift = 24; shift >= 0; shift -= 8) {
+    for (const unsigned shift : {24U, 16U, 8U, 0U}) {
       file.push_back(static_cast<std::uint8_t>(data.size() >> shift));
     }
     for (const char letter : name) {
@@ -90,10 +93,10 @@ std::vector<std::byte> padded_one_pixel_png(std::size_t runs) {
 
 // The expected colours are the ones tools/make-test-texture.py writes.
 TEST_CASE("The test texture loads with its corners the right way round", "[assets][image]") {
-  const Image image = load_image(checker);
+  const Image image = load_image(checker());
 
   REQUIRE(image.size == Extent{.width = 256, .height = 256});
-  REQUIRE(image.pixels.size() == 256U * 256U * 4U);
+  REQUIRE(image.pixels.size() == 256UZ * 256 * 4);
 
   CHECK(image.pixel(0, 0) == Image::Pixel{230, 60, 60, 255});      // top left: red
   CHECK(image.pixel(255, 0) == Image::Pixel{60, 200, 80, 255});    // top right: green
@@ -108,7 +111,7 @@ TEST_CASE("The test texture loads with its corners the right way round", "[asset
 }
 
 TEST_CASE("A file with no alpha comes out fully opaque", "[assets][image]") {
-  const Image image = load_image(checker);
+  const Image image = load_image(checker());
 
   const bool opaque = std::ranges::all_of(std::views::iota(0, image.size.width),
                                           [&](int x) { return image.pixel(x, x)[3] == 255; });
@@ -139,7 +142,7 @@ TEST_CASE("A file may not unpack to far more than its picture needs", "[assets][
     // About 100 KiB of file that unpacks to 16 MiB, for a picture of one pixel.
     // The same trick can turn a megabyte into a gigabyte.
     const std::vector<std::byte> bomb = padded_one_pixel_png(65536);
-    REQUIRE(bomb.size() < 128 * 1024);
+    REQUIRE(bomb.size() < 128UZ * 1024);
 
     CHECK_THROWS_WITH(decode_image(bomb, "bomb.png"),
                       ContainsSubstring("bomb.png needs more memory to decode"));
@@ -148,7 +151,7 @@ TEST_CASE("A file may not unpack to far more than its picture needs", "[assets][
 }
 
 TEST_CASE("Asking for a pixel outside the image throws", "[assets][image]") {
-  const Image image = load_image(checker);
+  const Image image = load_image(checker());
 
   CHECK_THROWS_AS(image.pixel(256, 0), std::out_of_range);
   CHECK_THROWS_AS(image.pixel(0, 256), std::out_of_range);
@@ -186,13 +189,13 @@ TEST_CASE("Files that are not readable PNG images are refused by name", "[assets
     CHECK_THROWS_AS(decode_image(std::as_bytes(std::span{bmp}), "old.bmp"), Error);
   }
   SECTION("a PNG cut off half way") {
-    const std::vector<std::byte> whole = read(checker);
+    const std::vector<std::byte> whole = read(checker());
     const std::span half{whole.data(), whole.size() / 2};
     CHECK_THROWS_WITH(decode_image(half, "half.png"),
                       ContainsSubstring("half.png is a damaged PNG image"));
   }
   SECTION("a PNG whose header claims an enormous size") {
-    std::vector<std::byte> huge = read(checker);
+    std::vector<std::byte> huge = read(checker());
     // The width is the four bytes at offset 16, most significant first. A
     // real file would also have a checksum that now fails; the size is
     // refused before anything looks at that.

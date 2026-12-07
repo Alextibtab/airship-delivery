@@ -68,6 +68,7 @@ Overlay::Overlay(platform::Context &context, const platform::Window &window,
   // Keyboard navigation of the panels is left off on purpose. With it on, ImGui
   // claims the whole keyboard whenever one of its panels has focus, which the
   // debug panel does from the start, and the game would never see a key.
+  // NOLINTNEXTLINE(bugprone-signed-bitwise): ImGui keeps its flags in plain ints.
   io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
   // ImGui would otherwise save panel positions to imgui.ini in whatever folder
   // the game was started from. That waits until the game has a settings folder.

@@ -163,7 +163,7 @@ int run(const Options &options) {
     // is shown each event as it is collected (see ui::Overlay's constructor).
     events.clear();
     while (auto event = context.poll_event()) {
-      events.push_back(std::move(*event));
+      events.push_back(*event);
     }
     // Second, begin the UI's frame. That is when it takes those events in, so
     // from here it knows where the pointer is now and whether a panel is under
@@ -308,7 +308,16 @@ int main(int argc, char **argv) {
     }
     return run(*options);
   } catch (const std::exception &error) {
-    std::println(std::cerr, "error: {}", error.what());
+    // Printing can fail too, if the error stream has been closed. Nothing may
+    // leave main as an exception: the program would be ended with no message
+    // and without the exit status below.
+    try {
+      std::println(std::cerr, "error: {}", error.what());
+    } catch (...) { // NOLINT(bugprone-empty-catch): there is nowhere left to report it.
+    }
+    return 1;
+  } catch (...) {
+    // Nothing of ours throws anything that is not a std::exception.
     return 1;
   }
 }

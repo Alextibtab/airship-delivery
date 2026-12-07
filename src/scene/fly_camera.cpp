@@ -9,7 +9,7 @@ namespace {
 
 // Just short of straight up or down. At exactly vertical, "which way is
 // forward along the ground" stops meaning anything.
-const float pitch_limit = glm::radians(89.0F);
+constexpr float pitch_limit = glm::radians(89.0F);
 
 // A direction with yaw y and pitch p is (-sin y cos p, sin p, -cos y cos p).
 // These two functions are that, solved for each angle.

@@ -89,7 +89,7 @@ TEST_CASE("A texture's smaller copies go down to one pixel", "[gfx][texture]") {
   CHECK(texture.extent(1) == vk::Extent2D{.width = 20, .height = 6});
   CHECK(texture.extent(4) == vk::Extent2D{.width = 2, .height = 1});
   CHECK(texture.extent(5) == vk::Extent2D{.width = 1, .height = 1});
-  CHECK(texture.read_back(1).size() == 20U * 6U * 4U);
+  CHECK(texture.read_back(1).size() == 20UZ * 6 * 4);
   CHECK(texture.read_back(5).size() == 4U);
   CHECK_THROWS_AS(texture.extent(6), Error);
   CHECK_THROWS_AS(texture.read_back(6), Error);

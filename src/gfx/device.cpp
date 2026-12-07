@@ -244,7 +244,12 @@ Device::Device(const DeviceOptions &options) try : m_context{load_vulkan()} {
   // Slang compiler produces relies on. maintenance4 is for the memory allocator:
   // it is told this is Vulkan 1.4, and from 1.3 it may ask what memory a buffer
   // would need before the buffer exists, which is part of that feature.
-  m_queue_family = graphics_queue_family(m_physical_device, m_surface).value();
+  const auto queue_family = graphics_queue_family(m_physical_device, m_surface);
+  if (!queue_family) {
+    // The GPU was chosen for having one, so this would be a fault of ours.
+    throw Error{"The chosen GPU has no queue that can draw."};
+  }
+  m_queue_family = *queue_family;
   const float priority = 1.0F;
   const vk::DeviceQueueCreateInfo queue{
       .queueFamilyIndex = m_queue_family,
