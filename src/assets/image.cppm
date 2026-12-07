@@ -24,8 +24,9 @@ struct Image {
   std::vector<std::byte> pixels;
 
   // The pixel `x` across and `y` down from the top left corner. Throws
-  // std::out_of_range outside the picture, or if `pixels` has been changed and
-  // no longer holds as many bytes as `size` says.
+  // std::out_of_range outside the picture. It also throws if `pixels` has been
+  // changed and no longer reaches as far as the pixel asked for; pixels the
+  // buffer does still hold can be read.
   [[nodiscard]] Pixel pixel(int x, int y) const;
 };
 
@@ -43,8 +44,10 @@ struct Image {
 inline constexpr int max_image_dimension = 8192;
 
 // Decodes the contents of a PNG file. `name` is only used in error messages.
-// Throws Error if the bytes are not a PNG that can be read, or if decoding them
-// would take more memory than a picture of the size they claim can need.
+// Throws Error if the bytes are not a PNG that can be read, or if they unpack
+// to far more than the picture they claim to be. "Far more" is measured against
+// the larger of that picture and the file itself, so this is a guard against
+// damage and not an exact limit on memory: see allocation_limit in image.cpp.
 [[nodiscard]] Image decode_image(std::span<const std::byte> file, std::string_view name = "image");
 
 // Reads and decodes a PNG file. Throws Error if it cannot be opened or read. A
