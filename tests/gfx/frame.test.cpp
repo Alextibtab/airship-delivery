@@ -84,8 +84,12 @@ TEST_CASE("A direction's sky angles lead back to it", "[gfx][frame]") {
   CHECK(std::abs(glm::degrees(angles.elevation) - 52.7F) < 0.1F);
   CHECK(glm::distance(direction_towards(angles), glm::normalize(sun.towards)) < 1e-6F);
 
-  for (const glm::vec3 direction : {glm::vec3{0.2F, -0.9F, 0.4F}, glm::vec3{-5.0F, 0.1F, -2.0F},
-                                    glm::vec3{0.0F, 0.0F, -1.0F}}) {
+  // The last two are a hair off straight up and straight down. Made one unit
+  // long, their height rounds to exactly 1, so the height must not be taken
+  // from that.
+  for (const glm::vec3 direction :
+       {glm::vec3{0.2F, -0.9F, 0.4F}, glm::vec3{-5.0F, 0.1F, -2.0F}, glm::vec3{0.0F, 0.0F, -1.0F},
+        glm::vec3{1.0F, 10000.0F, 0.0F}, glm::vec3{-3.0F, -20000.0F, 4.0F}}) {
     const SkyAngles there = sky_angles(direction);
     CHECK(there.bearing >= 0.0F);
     CHECK(there.bearing < glm::two_pi<float>());
