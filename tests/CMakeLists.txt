@@ -23,7 +23,7 @@ airship_add_test(
 )
 airship_add_test(
   assets_tests
-  SOURCES assets/image.test.cpp assets/model.test.cpp
+  SOURCES assets/airship.test.cpp assets/image.test.cpp assets/model.test.cpp
   LIBRARIES airship::assets
 )
 target_compile_definitions(

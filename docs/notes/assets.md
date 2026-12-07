@@ -66,6 +66,20 @@ A glTF model can be a `.gltf` text file with its data in files beside it, or a s
 
 Reading is done by [fastgltf](https://github.com/spnda/fastgltf) (MIT), included only by `src/assets/model.cpp`. It unpacks the file and checks that it follows the format. It does not check everything a damaged file can get wrong: a description that claims more data than the file holds, or nodes that hang from each other in a loop, passed its checks when tried, it accepts indices stored as fractions, its checker follows a few indexes of its own without looking first (a sparse accessor's buffer views, an animation's samplers), and it decodes data written as text in the description without checking the text's length, which is why a file with any is refused before fastgltf is given it. So `model.cpp` checks every index and every range of bytes itself before following it. As with images, this is to turn a damaged file among the game's own assets into an error message; it is not a memory budget for files from strangers.
 
+## The placeholder airship
+
+`assets/models/airship.glb` is a greybox: an envelope 30 m long and 8 m across, a gondola under it, four tail fins, a rudder, and an engine with a propeller on each side. It is about 500 triangles in five flat colours, with no pictures.
+
+It is written by a script, not drawn by hand:
+
+```sh
+blender --background --factory-startup --python tools/blender/make-airship.py
+```
+
+Blender does not open a window for this. The same Blender writes the same bytes every time, so after changing the script, run it and commit both. (Blender's ready-made ball was the one shape that did not come out the same twice, which is why the script builds the envelope a ring at a time.)
+
+The model follows the rules for the game's own models (docs/PLAN.md, section 7): metres, +Y up, nose towards −Z, and the origin at the middle of the model's base. For the airship that is the point straight below the middle of the envelope, at the height of the gondola's underside; the gondola itself sits a metre ahead of it. The parts that will move are separate named nodes with their origins where they turn: `PropellerLeft` and `PropellerRight` at their hubs, `Rudder` at the foot of its hinge. `tests/assets/airship.test.cpp` checks all of this against the file, and is also the test that a file from a real exporter loads.
+
 ## The test texture
 
 `assets/textures/uv-checker.png` is a grey checkerboard whose corner cells are red (top left), green (top right), blue (bottom left) and yellow (bottom right). If a texture ever appears mirrored or upside down, the corners show it at once. It is made by `tools/make-test-texture.py`; change the script and run it again instead of editing the picture.
