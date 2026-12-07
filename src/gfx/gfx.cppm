@@ -10,3 +10,4 @@ export import :pipeline;
 export import :renderer;
 export import :shader;
 export import :swapchain;
+export import :texture;

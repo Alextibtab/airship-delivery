@@ -101,6 +101,36 @@ In the code:
 
 **Model matrices.** The two squares are the same shape in two places. Where a mesh sits in the world is a matrix of its own, the *model matrix*, and the matrix pushed for each draw is `view_projection * model`.
 
+## Textures (`src/gfx/texture.cpp`)
+
+A `Texture` is a picture on the GPU that shaders can read. Making one takes more steps than a buffer, for two reasons.
+
+**The CPU cannot write to it.** An image's memory is on the graphics card. So the pixels are first written to an ordinary buffer the CPU can reach, called a *staging* buffer, and the GPU is told to copy from that into the image. The staging buffer is thrown away afterwards. This is the first place we send the GPU commands outside a frame: `run_commands` (`src/gfx/commands.cpp`) records a few commands, submits them and waits. That is fine while loading and must never happen while drawing.
+
+**An image has a layout.** The GPU arranges an image's memory differently depending on what is being done with it, and has to be told when that changes. A texture goes through three:
+
+| Layout | Used for |
+| --- | --- |
+| `TransferDstOptimal` | being copied into |
+| `TransferSrcOptimal` | being copied out of |
+| `ShaderReadOnlyOptimal` | being read by shaders, where it stays |
+
+### Mipmaps
+
+A texture seen from far away covers few pixels on screen. Reading the full-size picture then skips most of its pixels, and which ones are skipped changes as the camera moves, so the surface shimmers. The cure is to store smaller copies as well, each half the size of the one before, down to one pixel. These are *mip levels*; level 0 is the full picture. The GPU picks the level that matches the size on screen. All the copies together take a third more memory.
+
+We make them on the GPU when the texture is created. Each level is made from the one above by a *blit*, a copy that can change size and averages as it shrinks:
+
+1. All levels: `TransferDstOptimal`. Copy the staging buffer into level 0.
+2. For each further level: switch the level above to `TransferSrcOptimal` and blit from it.
+3. All levels: `ShaderReadOnlyOptimal`.
+
+### sRGB
+
+Picture files store colours in sRGB, where the numbers are spaced the way eyes see and not by brightness (`docs/notes/assets.md`). A texture holding colour is created with the format `R8G8B8A8Srgb`. The bytes in memory are the same as in the file; the format tells the GPU to convert to real brightness each time a shader reads the texture, and to do the averaging for mipmaps on real brightness too. A texture holding data that is not colour uses `R8G8B8A8Unorm`, which converts nothing.
+
+The tests show the difference with a picture that is half black and half white. Its one-pixel mip level is 128 as plain numbers, and 188 as sRGB: half the light, which sRGB writes as 188.
+
 ## GPU memory (`src/gfx/memory.cpp`)
 
 Vulkan separates a thing from the memory it lives in. Creating a buffer gives a handle with no storage; the program must then ask the driver for memory of a suitable kind and bind the two together. Doing that by hand for every buffer is a poor idea for three reasons:

@@ -63,6 +63,7 @@ airship_add_test(
     gfx/mesh.test.cpp
     gfx/pipeline.test.cpp
     gfx/shader.test.cpp
+    gfx/texture.test.cpp
   LIBRARIES airship::gfx airship::tests_gpu
 )
 target_compile_definitions(gfx_tests PRIVATE AIRSHIP_SHADER_DIRECTORY="${AIRSHIP_SHADER_DIRECTORY}")

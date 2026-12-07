@@ -15,6 +15,7 @@ target_sources(
         renderer.cppm
         shader.cppm
         swapchain.cppm
+        texture.cppm
   PRIVATE
     commands.cpp
     device.cpp
@@ -24,6 +25,7 @@ target_sources(
     renderer.cpp
     shader.cpp
     swapchain.cpp
+    texture.cpp
 )
 # Public because the module's interface imports `vulkan` and `glm`, so anything
 # importing airship.gfx needs those compiled modules too.
