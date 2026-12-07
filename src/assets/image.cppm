@@ -24,15 +24,22 @@ struct Image {
   std::vector<std::byte> pixels;
 
   // The pixel `x` across and `y` down from the top left corner. Throws
-  // std::out_of_range outside the picture.
+  // std::out_of_range outside the picture, or if `pixels` has been changed and
+  // no longer holds as many bytes as `size` says.
   [[nodiscard]] Pixel pixel(int x, int y) const;
 };
 
-// The largest width or height accepted. Far beyond anything the game uses; it
-// stops a damaged or hostile file from asking for gigabytes of memory. A
-// picture of this size is 256 MiB of pixels, and decoding it needs two to four
-// times that for a moment: the data as unpacked from the file, the pixels the
-// decoder makes of it, and the copy returned.
+// The largest width or height accepted. Far beyond anything the game uses.
+//
+// The limits in this file are there so that a damaged file among the game's own
+// assets produces an error message and not a crash. They are not a memory
+// budget for pictures from strangers. A picture of this size is 256 MiB of
+// pixels, and decoding takes more than it returns: the data as unpacked from
+// the file, the pixels the decoder makes of it, and the copy returned are all
+// held at once for a moment. In the worst case (sixteen bits a channel, stored
+// interlaced) that comes to about 1.75 GiB, on top of the file itself. Code
+// that reads pictures the game did not ship needs smaller limits of its own,
+// applied before it calls these functions.
 inline constexpr int max_image_dimension = 8192;
 
 // Decodes the contents of a PNG file. `name` is only used in error messages.
