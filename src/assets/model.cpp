@@ -212,6 +212,7 @@ void read_materials(const Source &source, Model &model, std::size_t &room) {
       result.base_colour_image = decoded[*image];
     }
     take(room, 1, sizeof(ModelMaterial), source.name);
+    take(room, material.name.size(), 1, source.name);
     model.materials.push_back(std::move(result));
   }
 }
@@ -417,6 +418,7 @@ std::vector<ModelNode> read_nodes(const Source &source,
       const std::vector<std::size_t> &meshes = meshes_of[*node.meshIndex];
       take(room, 1, sizeof(ModelNode), source.name);
       take(room, meshes.size(), sizeof(std::size_t), source.name);
+      take(room, node.name.size(), 1, source.name);
       nodes.push_back({
           .name = std::string{node.name},
           .transform = transform,
