@@ -1,5 +1,6 @@
 import std;
 import glm;
+import airship.assets;
 import airship.core;
 import airship.gfx;
 import airship.platform;
@@ -118,8 +119,17 @@ int run(const Options &options) {
             .instance_extensions = window.vulkan_instance_extensions(),
             .create = [&window](void *instance) { return window.create_vulkan_surface(instance); },
         }});
-    renderer.emplace(*device, window.size_in_pixels(),
-                     platform::executable_directory() / "shaders");
+    // Shaders and assets sit in folders next to the executable, in a build
+    // and in a package alike. The renderer copies the pixels to the GPU, so
+    // the image in memory is only needed for this one call.
+    const std::filesystem::path home = platform::executable_directory();
+    const assets::Image checker = assets::load_image(home / "assets/textures/uv-checker.png");
+    renderer.emplace(*device, window.size_in_pixels(), home / "shaders",
+                     gfx::TextureSource{
+                         .extent = {.width = static_cast<std::uint32_t>(checker.size.width),
+                                    .height = static_cast<std::uint32_t>(checker.size.height)},
+                         .pixels = checker.pixels,
+                     });
     overlay.emplace(context, window, *device);
     const gfx::DeviceInfo &gpu = device->info();
     std::println("GPU: {} (Vulkan {}), validation layers {}.", gpu.name, gpu.api_version,

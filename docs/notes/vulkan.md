@@ -131,6 +131,29 @@ Picture files store colours in sRGB, where the numbers are spaced the way eyes s
 
 The tests show the difference with a picture that is half black and half white. Its one-pixel mip level is 128 as plain numbers, and 188 as sRGB: half the light, which sRGB writes as 188.
 
+### Giving a shader a texture (`src/gfx/material.cpp`)
+
+![The test texture on one of the squares](../images/texture.png)
+
+A shader cannot be handed a texture the way it is handed a matrix. Push constants hold a few bytes of numbers; a texture is an object on the GPU. Objects reach shaders through **descriptors**, and there are four pieces to it:
+
+| Piece | What it is | Ours |
+| --- | --- | --- |
+| Descriptor | A reference to one GPU object that a shader can read | A texture together with its sampler |
+| Descriptor set | A group of descriptors bound together with one command | `Material`: everything one surface is drawn with |
+| Descriptor set layout | The shape of a set: what kind of thing is at each numbered binding, and which shader stage reads it | `create_material_layout`: binding 0, a texture and sampler, for the fragment shader |
+| Descriptor pool | Where sets are allocated from | One small pool inside each `Material`, for now |
+
+The pipeline is built knowing the layout, so it knows what its shaders will be given. Then for each draw: bind the material, push the matrix, draw. In the shader the same texture is declared with the same two numbers, binding and set:
+
+```slang
+[[vk::binding(0, 0)]] Sampler2D base_colour;
+```
+
+There is one pipeline, so every draw reads a texture. Something with no picture of its own is drawn with a single white pixel, and the colour at each corner is multiplied by it unchanged.
+
+A **sampler** is separate from the texture: it is the rules for reading one. Ours blends between neighbouring pixels and between mip levels, repeats the picture beyond its edge, and uses *anisotropic filtering*, which takes several samples along the direction of view so that a surface seen at a shallow angle (the ground from a low-flying airship) stays sharp instead of smearing.
+
 ## GPU memory (`src/gfx/memory.cpp`)
 
 Vulkan separates a thing from the memory it lives in. Creating a buffer gives a handle with no storage; the program must then ask the driver for memory of a suitable kind and bind the two together. Doing that by hand for every buffer is a poor idea for three reasons:
@@ -153,11 +176,12 @@ They are installed separately from the driver (`vulkan-validation-layers` on Arc
 
 ## The features we switch on
 
-The first two became a guaranteed part of Vulkan in version 1.3, so any 1.4 driver has them. The third is optional, so a GPU without it is rejected when the device is chosen; in practice every desktop GPU has it.
+Dynamic rendering and synchronization2 became a guaranteed part of Vulkan in version 1.3, so any 1.4 driver has them. The other two are optional, so a GPU without them is rejected when the device is chosen; in practice every desktop GPU has both.
 
 - **Shader draw parameters.** Lets a shader read which vertex and which instance it is being run for, counted from the start of the draw call. The Slang compiler uses it for something as ordinary as a vertex's index, so nearly every vertex shader we write needs it.
 - **Dynamic rendering.** Lets drawing commands name the images they draw into directly. The original design needed "render pass" and "framebuffer" objects set up in advance, which is a lot of ceremony for no benefit on desktop GPUs.
 - **Synchronization2.** A cleaner version of the calls that tell the GPU when one piece of work must wait for another.
+- **Sampler anisotropy.** Lets a sampler use anisotropic filtering (see "Giving a shader a texture"). Optional in Vulkan, present on every desktop GPU, and checked when the device is chosen.
 
 ## Vulkan-Hpp and `vk::raii`
 

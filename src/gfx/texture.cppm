@@ -28,6 +28,13 @@ struct TextureOptions {
   bool mipmaps = true;
 };
 
+// Pixels in memory on their way to becoming a Texture, in the layout the
+// Texture constructor takes.
+struct TextureSource {
+  vk::Extent2D extent;
+  std::span<const std::byte> pixels;
+};
+
 // How many copies ("mip levels") a picture of this size has when halved all
 // the way down to one pixel, counting the full-size one.
 [[nodiscard]] std::uint32_t full_mip_levels(vk::Extent2D extent);
