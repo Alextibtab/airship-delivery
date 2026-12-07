@@ -63,6 +63,7 @@ airship_add_test(
     gfx/colour.test.cpp
     gfx/commands.test.cpp
     gfx/device.test.cpp
+    gfx/frame.test.cpp
     gfx/material.test.cpp
     gfx/memory.test.cpp
     gfx/mesh.test.cpp

@@ -18,11 +18,12 @@ Pipeline::Pipeline(const Device &device, const PipelineOptions &options)
         .offset = 0,
         .size = sizeof(DrawConstants),
     };
-    // It also lists the kinds of descriptor set the shaders read. There is one,
-    // set 0, the material.
+    // It also lists the kinds of descriptor set the shaders read, in the order
+    // of their numbers: frame_set, then material_set.
+    const std::array sets{options.frame_layout, options.material_layout};
     m_layout = vk::raii::PipelineLayout{handle, vk::PipelineLayoutCreateInfo{
-                                                    .setLayoutCount = 1,
-                                                    .pSetLayouts = &options.material_layout,
+                                                    .setLayoutCount = 2,
+                                                    .pSetLayouts = sets.data(),
                                                     .pushConstantRangeCount = 1,
                                                     .pPushConstantRanges = &constants,
                                                 }};
