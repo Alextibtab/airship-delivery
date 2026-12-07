@@ -30,13 +30,17 @@ TEST_CASE("A pipeline built for the material layout accepts the compiled shader"
           "[gfx][material]") {
   const auto device = open_device({.validation = Validation::Required});
   const auto code = load_spirv(std::filesystem::path{AIRSHIP_SHADER_DIRECTORY} / "mesh.spv");
+  const vk::raii::DescriptorSetLayout frame_layout = create_frame_layout(*device);
   const vk::raii::DescriptorSetLayout layout = create_material_layout(*device);
 
-  // The validation layers compare what the shader reads (a texture at binding
-  // 0 of set 0, a third vertex input) with what the pipeline provides.
-  const Pipeline pipeline{
-      *device,
-      {.code = code, .target_format = vk::Format::eB8G8R8A8Srgb, .material_layout = *layout}};
+  // The validation layers compare what the shader reads (a uniform buffer at
+  // binding 0 of set 0, a texture at binding 0 of set 1, a third vertex
+  // input) with what the pipeline provides.
+  const Pipeline pipeline{*device,
+                          {.code = code,
+                           .target_format = vk::Format::eB8G8R8A8Srgb,
+                           .frame_layout = *frame_layout,
+                           .material_layout = *layout}};
 
   CHECK(pipeline.layout() != nullptr);
   CHECK(device->validation_message_count() == 0);

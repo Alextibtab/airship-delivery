@@ -63,11 +63,10 @@ public:
   [[nodiscard]] std::size_t part_count() const { return m_parts.size(); }
 
   // Records the commands that draw every part with `pipeline`, which must be
-  // the pipeline bound at that point. `transform` takes the model's own space
-  // all the way to clip space: the projection, view and model matrices
-  // multiplied together.
+  // the pipeline bound at that point. `placement` is where the model is in the
+  // world: it takes the model's own space to world space.
   void draw(const vk::raii::CommandBuffer &commands, const Pipeline &pipeline,
-            const glm::mat4 &transform) const;
+            const glm::mat4 &placement) const;
 
 private:
   struct Surface {

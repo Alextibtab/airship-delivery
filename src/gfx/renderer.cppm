@@ -5,6 +5,7 @@ import glm;
 import vulkan;
 import airship.core;
 import :device;
+import :frame;
 import :material;
 import :memory;
 import :mesh;
@@ -70,8 +71,7 @@ public:
   bool draw_frame(Colour clear, const glm::mat4 &view_projection, const DrawOverlay &overlay = {});
 
 private:
-  void record(const Swapchain::Image &target, Colour clear, const glm::mat4 &view_projection,
-              const DrawOverlay &overlay);
+  void record(const Swapchain::Image &target, Colour clear, const DrawOverlay &overlay);
 
   const Device *m_device;
   Swapchain m_swapchain;
@@ -90,6 +90,10 @@ private:
   // and has to be built again if the swapchain's format changes.
   std::vector<std::uint32_t> m_shader_code;
   std::optional<Pipeline> m_pipeline;
+  // What every draw of a frame shares: the camera's matrix, written afresh
+  // each frame.
+  vk::raii::DescriptorSetLayout m_frame_layout;
+  FrameUniforms m_frame;
   // The scene so far: a square with a colour at each corner, and a larger one
   // standing across it that shows the test texture.
   Mesh m_coloured_square;

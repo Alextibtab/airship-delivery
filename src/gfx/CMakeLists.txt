@@ -8,6 +8,7 @@ target_sources(
       FILES
         commands.cppm
         device.cppm
+        frame.cppm
         gfx.cppm
         material.cppm
         memory.cppm
@@ -21,6 +22,7 @@ target_sources(
   PRIVATE
     commands.cpp
     device.cpp
+    frame.cpp
     material.cpp
     memory.cpp
     mesh.cpp

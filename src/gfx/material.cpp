@@ -8,7 +8,7 @@ namespace airship::gfx {
 namespace {
 
 // The binding number is how the shader and this code refer to the same thing:
-// `[[vk::binding(0, 0)]]` in shaders/mesh.slang.
+// `[[vk::binding(0, 1)]]` in shaders/mesh.slang.
 constexpr std::uint32_t texture_binding = 0;
 
 // "Combined" because the texture and its sampler travel as one item.
@@ -101,9 +101,9 @@ Material::Material(const Device &device, vk::DescriptorSetLayout layout, const T
 
 void Material::bind(const vk::raii::CommandBuffer &commands,
                     vk::PipelineLayout pipeline_layout) const {
-  // The 0 is the set's number: `[[vk::binding(0, 0)]]` again, second argument.
-  commands.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, pipeline_layout, 0, *m_set,
-                              nullptr);
+  // The set's number is the second argument of `[[vk::binding(0, 1)]]`.
+  commands.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, pipeline_layout, material_set,
+                              *m_set, nullptr);
 }
 
 } // namespace airship::gfx

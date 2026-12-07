@@ -22,8 +22,8 @@ struct VertexInput {
 // command ("push constants") and must match gfx::DrawConstants in
 // src/gfx/pipeline.cppm.
 struct DrawConstants {
-    // Takes a position on the mesh all the way to clip space.
-    float4x4 transform;
+    // Takes a position on the mesh to its place in the world.
+    float4x4 model;
     // Multiplied with every corner's own colour: the colour of the whole
     // thing being drawn.
     float4 colour;
@@ -38,10 +38,21 @@ struct VertexOutput {
     float2 uv;
 };
 
+// Values that are the same for every draw in a frame. They live in a small
+// buffer that is written once per frame (a "uniform buffer"), and must match
+// gfx::FrameConstants in src/gfx/frame.cppm. ConstantBuffer is the shader's
+// name for a uniform buffer. The two numbers are the binding and the set:
+// binding 0 of set 0, the frame's set.
+struct FrameConstants {
+    // Takes a position in the world to clip space.
+    float4x4 view_projection;
+};
+[[vk::binding(0, 0)]] ConstantBuffer<FrameConstants> frame;
+
 // The texture of the material being drawn, together with its sampler (the
-// rules for reading it). The two numbers are the binding and the set, and
-// match gfx::create_material_layout and gfx::Material::bind.
-[[vk::binding(0, 0)]] Sampler2D base_colour;
+// rules for reading it): binding 0 of set 1, the material's set. This matches
+// gfx::create_material_layout and gfx::Material::bind.
+[[vk::binding(0, 1)]] Sampler2D base_colour;
 
 [shader("vertex")]
 VertexOutput vertex_main(VertexInput input) {
@@ -49,7 +60,8 @@ VertexOutput vertex_main(VertexInput input) {
     // mul(matrix, vector) is the shader's way of writing matrix * vector. The
     // 1.0 marks this as a position, which a matrix may move, as opposed to a
     // direction, which it may only turn.
-    output.position = mul(draw.transform, float4(input.position, 1.0));
+    const float4 in_world = mul(draw.model, float4(input.position, 1.0));
+    output.position = mul(frame.view_projection, in_world);
     // Done here and not in the fragment shader so that only the vertex shader
     // needs the push constants. Blending the product across the triangle
     // gives the same answer as multiplying the blend.

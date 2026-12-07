@@ -106,6 +106,7 @@ Renderer::Renderer(const Device &device, core::Extent size,
                    const ModelSource &airship)
     : m_device{&device}, m_swapchain{device, size}, m_size{size},
       m_shader_code{load_spirv(shader_directory / "mesh.spv")},
+      m_frame_layout{create_frame_layout(device)}, m_frame{device, *m_frame_layout},
       m_coloured_square{device, coloured_square_vertices, square_indices},
       m_white_square{device, white_square_vertices, square_indices},
       m_sampler{create_sampler(device)}, m_material_layout{create_material_layout(device)},
@@ -177,8 +178,12 @@ bool Renderer::draw_frame(Colour clear, const glm::mat4 &view_projection,
     if (!m_pipeline || m_pipeline->target_format() != m_swapchain.format()) {
       m_pipeline.emplace(*m_device, PipelineOptions{.code = m_shader_code,
                                                     .target_format = m_swapchain.format(),
+                                                    .frame_layout = *m_frame_layout,
                                                     .material_layout = *m_material_layout});
     }
+    // There is one buffer for the frame's values, and the previous frame read
+    // it. That frame has finished, so it is safe to overwrite.
+    m_frame.write({.view_projection = view_projection});
 
     // The depth image has to be the size of the images being drawn to. As with
     // the pipeline, the previous frame has finished, so nothing still uses the
@@ -200,7 +205,7 @@ bool Renderer::draw_frame(Colour clear, const glm::mat4 &view_projection,
     device.resetFences(*m_frame_done);
 
     const Swapchain::Image &target = m_swapchain.image(*index);
-    record(target, clear, view_projection, overlay);
+    record(target, clear, overlay);
 
     // Submit: start once the image is available, signal `drawn` when the commands
     // have run, and signal the fence so the next frame knows this one is done.
@@ -235,8 +240,7 @@ bool Renderer::draw_frame(Colour clear, const glm::mat4 &view_projection,
   }
 }
 
-void Renderer::record(const Swapchain::Image &target, Colour clear,
-                      const glm::mat4 &view_projection, const DrawOverlay &overlay) {
+void Renderer::record(const Swapchain::Image &target, Colour clear, const DrawOverlay &overlay) {
   m_commands.reset();
   m_commands.begin(
       vk::CommandBufferBeginInfo{.flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit});
@@ -299,19 +303,21 @@ void Renderer::record(const Swapchain::Image &target, Colour clear,
                             });
   m_commands.setScissor(0, vk::Rect2D{.extent = extent});
   m_pipeline->bind(m_commands);
-  // The coloured square sits at the world's origin, so it has no matrix of its
-  // own to multiply in.
-  m_pipeline->push(m_commands, {.transform = view_projection});
+  // Bound once: it stays in place while the materials change after it.
+  m_frame.bind(m_commands, m_pipeline->layout());
+  // The coloured square sits at the world's origin, so its matrix is the one
+  // that changes nothing.
+  m_pipeline->push(m_commands, {});
   m_plain.bind(m_commands, m_pipeline->layout());
   m_coloured_square.draw(m_commands);
   // Drawn second on purpose: without the depth test it would cover the half of
   // the coloured square that is in front of it.
-  m_pipeline->push(m_commands, {.transform = view_projection * white_square_placement()});
+  m_pipeline->push(m_commands, {.model = white_square_placement()});
   m_textured.bind(m_commands, m_pipeline->layout());
   m_white_square.draw(m_commands);
   // The model pushes a matrix and a colour for each of its parts, and binds
   // each part's material.
-  m_airship.draw(m_commands, *m_pipeline, view_projection * airship_placement());
+  m_airship.draw(m_commands, *m_pipeline, airship_placement());
   m_commands.endRendering();
 
   // The overlay is drawn last, on top of the finished scene, in a second round

@@ -151,17 +151,34 @@ A shader cannot be handed a texture the way it is handed a matrix. Push constant
 | Descriptor | A reference to one GPU object that a shader can read | A texture together with its sampler |
 | Descriptor set | A group of descriptors bound together with one command | `Material`: everything one surface is drawn with |
 | Descriptor set layout | The shape of a set: what kind of thing is at each numbered binding, and which shader stage reads it | `create_material_layout`: binding 0, a texture and sampler, for the fragment shader |
+| Set number | Which of the pipeline's sets this is; a pipeline can have several bound at once | 1 (set 0 is the frame's, below) |
 | Descriptor pool | Where sets are allocated from | One small pool inside each `Material`, for now |
 
-The pipeline is built knowing the layout, so it knows what its shaders will be given. Then for each draw: bind the material, push the matrix, draw. In the shader the same texture is declared with the same two numbers, binding and set:
+The pipeline is built knowing the layout, so it knows what its shaders will be given. Then for each draw: bind the material, push the constants, draw. In the shader the same texture is declared with the same two numbers, binding and set:
 
 ```slang
-[[vk::binding(0, 0)]] Sampler2D base_colour;
+[[vk::binding(0, 1)]] Sampler2D base_colour;
 ```
 
 There is one pipeline, so every draw reads a texture. Something with no picture of its own is drawn with a single white pixel, and the colour at each corner is multiplied by it unchanged.
 
 A **sampler** is separate from the texture: it is the rules for reading one. Ours blends between neighbouring pixels and between mip levels, repeats the picture beyond its edge, and uses *anisotropic filtering*, which takes several samples along the direction of view so that a surface seen at a shallow angle (the ground from a low-flying airship) stays sharp instead of smearing.
+
+### Values for the whole frame (`src/gfx/frame.cpp`)
+
+Some values are the same for everything drawn in a frame: where the camera is, and soon where the sun is. Sending them again with every draw as push constants would work, but push constants are small (128 bytes guaranteed) and the matrix and colour of the thing being drawn already use 80.
+
+Such values go in a **uniform buffer**: an ordinary `gfx::Buffer`, created with the `eUniformBuffer` usage, that a shader reads as a struct. It reaches the shader the same way a texture does, through a descriptor set, so the four pieces in the table above appear again:
+
+- `gfx::FrameConstants` is the struct, and `shaders/mesh.slang` declares the same one as a `ConstantBuffer<FrameConstants>`.
+- `create_frame_layout` describes a set with one uniform buffer at binding 0.
+- `gfx::FrameUniforms` owns the buffer and the set that points at it. The set is filled in once. After that, each frame only copies new values into the buffer.
+
+A pipeline can have several sets bound at once, each with a number. Ours has two: **set 0 is the frame's, set 1 the material's.** The order is deliberate. Binding a set leaves the lower-numbered ones in place, so what changes least often takes the lowest number: the frame's set is bound once, and the materials change after it without disturbing it.
+
+With the camera's matrix in the frame's set, the push constant's matrix is only the *model matrix*: where this one thing is in the world. The vertex shader applies the two in turn.
+
+There is one buffer, and the frame before read it. Writing the next frame's values is safe only because the renderer waits for the previous frame to finish first. When several frames are in flight at once (#39) each will need its own.
 
 ## GPU memory (`src/gfx/memory.cpp`)
 

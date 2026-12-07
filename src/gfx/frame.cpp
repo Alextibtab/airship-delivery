@@ -1,0 +1,91 @@
+module airship.gfx;
+
+import std;
+import glm;
+import vulkan;
+
+namespace airship::gfx {
+
+namespace {
+
+// `[[vk::binding(0, 0)]]` in shaders/mesh.slang: binding 0 of the frame's set.
+constexpr std::uint32_t constants_binding = 0;
+
+} // namespace
+
+vk::raii::DescriptorSetLayout create_frame_layout(const Device &device) {
+  try {
+    const vk::DescriptorSetLayoutBinding constants{
+        .binding = constants_binding,
+        .descriptorType = vk::DescriptorType::eUniformBuffer,
+        .descriptorCount = 1,
+        .stageFlags = vk::ShaderStageFlagBits::eVertex,
+    };
+    return vk::raii::DescriptorSetLayout{
+        device.handle(),
+        vk::DescriptorSetLayoutCreateInfo{.bindingCount = 1, .pBindings = &constants}};
+  } catch (...) {
+    rethrow_as_gfx_error("creating the frame layout");
+  }
+}
+
+FrameUniforms::FrameUniforms(const Device &device, vk::DescriptorSetLayout layout)
+    : m_buffer{device, sizeof(FrameConstants), vk::BufferUsageFlagBits::eUniformBuffer} {
+  try {
+    // A shader must never read memory nobody has written.
+    write(FrameConstants{});
+
+    const vk::raii::Device &handle = device.handle();
+    const vk::DescriptorPoolSize size{
+        .type = vk::DescriptorType::eUniformBuffer,
+        .descriptorCount = 1,
+    };
+    m_pool = vk::raii::DescriptorPool{
+        handle, vk::DescriptorPoolCreateInfo{
+                    // Lets a set be freed on its own, which vk::raii does when
+                    // m_set is destroyed.
+                    .flags = vk::DescriptorPoolCreateFlagBits::eFreeDescriptorSet,
+                    .maxSets = 1,
+                    .poolSizeCount = 1,
+                    .pPoolSizes = &size,
+                }};
+    m_set = std::move(vk::raii::DescriptorSets{
+        handle, vk::DescriptorSetAllocateInfo{
+                    .descriptorPool = *m_pool,
+                    .descriptorSetCount = 1,
+                    .pSetLayouts = &layout,
+                }}.front());
+
+    // Point the set's one binding at the whole buffer. This is done once: the
+    // set refers to the buffer, not to what is in it, so writing new values
+    // into the buffer each frame is all that is needed afterwards.
+    const vk::DescriptorBufferInfo buffer{
+        .buffer = m_buffer.handle(),
+        .offset = 0,
+        .range = sizeof(FrameConstants),
+    };
+    handle.updateDescriptorSets(
+        vk::WriteDescriptorSet{
+            .dstSet = *m_set,
+            .dstBinding = constants_binding,
+            .descriptorCount = 1,
+            .descriptorType = vk::DescriptorType::eUniformBuffer,
+            .pBufferInfo = &buffer,
+        },
+        nullptr);
+  } catch (...) {
+    rethrow_as_gfx_error("creating the frame's uniform buffer");
+  }
+}
+
+void FrameUniforms::write(const FrameConstants &constants) {
+  m_buffer.write(std::as_bytes(std::span{&constants, 1}));
+}
+
+void FrameUniforms::bind(const vk::raii::CommandBuffer &commands,
+                         vk::PipelineLayout pipeline_layout) const {
+  commands.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, pipeline_layout, frame_set, *m_set,
+                              nullptr);
+}
+
+} // namespace airship::gfx

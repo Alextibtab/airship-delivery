@@ -45,10 +45,10 @@ Model::Model(const Device &device, const ModelSource &source, const ModelSurroun
 }
 
 void Model::draw(const vk::raii::CommandBuffer &commands, const Pipeline &pipeline,
-                 const glm::mat4 &transform) const {
+                 const glm::mat4 &placement) const {
   for (const ModelSource::Part &part : m_parts) {
     const Surface &surface = m_surfaces[part.mesh];
-    pipeline.push(commands, {.transform = transform * part.transform, .colour = surface.colour});
+    pipeline.push(commands, {.model = placement * part.transform, .colour = surface.colour});
     const Material &material = surface.material ? m_materials[*surface.material] : *m_plain;
     material.bind(commands, pipeline.layout());
     m_meshes[part.mesh].draw(commands);
