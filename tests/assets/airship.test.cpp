@@ -88,12 +88,19 @@ TEST_CASE("The placeholder airship is the right size and way round", "[assets][m
   // The top of the rudder is 11 m up, and its back edge is the rearmost point.
   CHECK(close(whole.high, {5.0F, 11.0F, 16.0F}));
 
+  // The origin is straight below the middle of the envelope.
+  const Bounds envelope = bounds(corners(model, node(model, "Envelope")));
+  const glm::vec3 envelope_middle = (envelope.low + envelope.high) / 2.0F;
+  CHECK(std::abs(envelope_middle.x) < 1e-3F);
+  CHECK(std::abs(envelope_middle.z) < 1e-3F);
+
   // Forward is -Z: the rudder is at the back, so it is on the +Z side, and the
-  // gondola sits a metre ahead of the middle.
+  // gondola sits a metre ahead of the origin, with its underside level with it.
   const Bounds rudder = bounds(corners(model, node(model, "Rudder")));
   CHECK(rudder.low.z > 14.0F);
   const Bounds gondola = bounds(corners(model, node(model, "Gondola")));
   CHECK(close((gondola.low + gondola.high) / 2.0F, {0.0F, 1.1F, -1.0F}));
+  CHECK(std::abs(gondola.low.y) < 1e-3F);
 }
 
 TEST_CASE("The airship's moving parts turn about their own origins", "[assets][model][airship]") {
