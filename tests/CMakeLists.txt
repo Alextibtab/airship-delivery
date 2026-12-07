@@ -21,6 +21,14 @@ airship_add_test(
   SOURCES core/language_mode.test.cpp core/time.test.cpp
   LIBRARIES airship::core
 )
+airship_add_test(assets_tests SOURCES assets/image.test.cpp LIBRARIES airship::assets)
+target_compile_definitions(
+  assets_tests
+  PRIVATE AIRSHIP_ASSET_DIRECTORY="${AIRSHIP_ASSET_DIRECTORY}"
+)
+# The tests load the copies the build puts next to the game.
+add_dependencies(assets_tests airship_assets_files)
+
 airship_add_test(
   scene_tests
   SOURCES scene/camera.test.cpp scene/fly_camera.test.cpp
