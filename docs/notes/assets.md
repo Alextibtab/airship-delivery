@@ -36,6 +36,31 @@ A PNG stores colours in **sRGB**: the numbers are spaced the way eyes see, with 
 
 `load_image` does not convert. It returns the bytes as they are in the file, and the GPU does the conversion when a texture is created with an sRGB format, exactly and for free each time the texture is read. That is the next step (`docs/notes/vulkan.md` will cover it).
 
+## Models
+
+`assets::load_model` reads a 3D model into an `assets::Model`: plain vectors of vertices and triangles, with no GPU involved. The file format is [glTF 2.0](https://www.khronos.org/gltf/), the open standard that Blender and the free asset packs export.
+
+A glTF model can be a `.gltf` text file with its data in files beside it, or a single `.glb` that holds everything. Only `.glb` is read: one file per model is simpler to ship and to credit.
+
+**What a glTF file holds, and what we call it.**
+
+| In the file | Meaning | In `assets::Model` |
+| --- | --- | --- |
+| Buffer, buffer view, accessor | A block of numbers; a range of bytes in it; "so many values of this type starting here" | Read through, not kept |
+| Primitive | A set of triangles drawn with one material | `ModelMesh` |
+| Mesh | A list of primitives | Not kept: its primitives are listed one after another |
+| Node | A named part with a position, turn and size relative to its parent, and perhaps a mesh | Not read yet |
+
+**What comes out.** Every vertex has a position, a normal and a texture coordinate, and every three indices make a triangle.
+
+**Which way round.** glTF's conventions are the game's (docs/PLAN.md, section 7): one unit is one metre, +Y is up, and triangles are anticlockwise seen from the front. The one difference is the front. The glTF standard says the front of a model faces +Z; the game's own models are made with the front towards −Z, the way the camera looks, so that nothing has to be turned when they are placed. The loader leaves a model as it finds it, so one from elsewhere that follows the standard needs half a turn about the upright axis when it is placed. Texture coordinates start at the picture's top left, as ours do.
+
+**What is not read yet.** Where the parts go (nodes) and materials and textures are the next steps. Animation, skins, cameras and lights are ignored. A file is refused, with a message naming it, if it has a mesh without normals, a mesh not made of separate triangles, data kept in another file or written out as text in the description (a `data:` URI), or a need for one of the format's optional extensions.
+
+**How large.** A file may be up to 256 MiB (`max_model_file_bytes`), and its meshes may take up to four times that once decoded (`max_model_mesh_bytes`). The second limit is needed because the first does not bound it: several meshes may use the same vertices in the file, and each gets its own copy when decoded, so a small file could otherwise ask for any amount of memory.
+
+Reading is done by [fastgltf](https://github.com/spnda/fastgltf) (MIT), included only by `src/assets/model.cpp`. It unpacks the file and checks that it follows the format. It does not check everything a damaged file can get wrong: a description that claims more data than the file holds passed its checks when tried, it accepts indices stored as fractions, its checker follows a few indexes of its own without looking first (a sparse accessor's buffer views, an animation's samplers), and it decodes data written as text in the description without checking the text's length, which is why a file with any is refused before fastgltf is given it. So `model.cpp` checks every index and every range of bytes itself before following it. As with images, this is to turn a damaged file among the game's own assets into an error message; it is not a memory budget for files from strangers.
+
 ## The test texture
 
 `assets/textures/uv-checker.png` is a grey checkerboard whose corner cells are red (top left), green (top right), blue (bottom left) and yellow (bottom right). If a texture ever appears mirrored or upside down, the corners show it at once. It is made by `tools/make-test-texture.py`; change the script and run it again instead of editing the picture.

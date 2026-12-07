@@ -20,6 +20,7 @@ module airship.assets;
 
 import std;
 import airship.core;
+import :file;
 
 namespace airship::assets {
 
@@ -62,29 +63,6 @@ std::size_t allocation_limit(int width, int height, std::size_t file_bytes) {
 struct FreeDecoded {
   void operator()(stbi_uc *pixels) const noexcept { stbi_image_free(pixels); }
 };
-
-std::vector<std::byte> read_file(const std::filesystem::path &path) {
-  // std::ios::ate opens the file positioned at its end, which gives its size.
-  std::ifstream file{path, std::ios::binary | std::ios::ate};
-  if (!file) {
-    throw Error{std::format("Could not open the image file {}.", path.string())};
-  }
-  // The size is checked before any memory is set aside for the contents.
-  const std::streamoff size = file.tellg();
-  if (size < 0) {
-    throw Error{std::format("Could not read the image file {}.", path.string())};
-  }
-  if (static_cast<std::uintmax_t>(size) > max_file_bytes) {
-    throw Error{too_large(path.string(), static_cast<std::uintmax_t>(size))};
-  }
-  std::vector<std::byte> bytes(static_cast<std::size_t>(size));
-  file.seekg(0);
-  file.read(reinterpret_cast<char *>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-  if (!file) {
-    throw Error{std::format("Could not read the image file {}.", path.string())};
-  }
-  return bytes;
-}
 
 } // namespace
 
@@ -160,7 +138,7 @@ Image decode_image(std::span<const std::byte> file, std::string_view name) {
 }
 
 Image load_image(const std::filesystem::path &path) {
-  return decode_image(read_file(path), path.string());
+  return decode_image(read_file(path, "image", max_file_bytes), path.string());
 }
 
 } // namespace airship::assets
