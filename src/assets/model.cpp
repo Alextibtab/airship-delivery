@@ -172,6 +172,13 @@ std::span<const std::byte> image_bytes(const Source &source, const fastgltf::Ima
 // take is taken out of `room`.
 void read_materials(const Source &source, Model &model, std::size_t &room) {
   const fastgltf::Asset &asset = source.asset;
+  // Every picture must be a PNG kept inside the file, whether or not a
+  // material uses it, so that a model which breaks the rule is refused
+  // wherever it breaks it. This looks only at where each picture is kept and
+  // what it says it is; nothing is decoded.
+  for (const fastgltf::Image &image : asset.images) {
+    static_cast<void>(image_bytes(source, image));
+  }
   // For each picture in the file, where it went in model.images.
   std::vector<std::optional<std::size_t>> decoded(asset.images.size());
   for (const fastgltf::Material &material : asset.materials) {
@@ -206,6 +213,7 @@ void read_materials(const Source &source, Model &model, std::size_t &room) {
         // model's pictures count too. This one is counted once it is decoded,
         // which is when its size is known; decode_image has its own limit on
         // what a single picture may be.
+        take(room, 1, sizeof(Image), source.name);
         take(room, picture.pixels.size(), 1, source.name);
         model.images.push_back(std::move(picture));
       }
