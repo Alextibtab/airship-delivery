@@ -214,6 +214,41 @@ TEST_CASE("A model that claims far more data than it has is refused before any i
                     ContainsSubstring("refers to data that is not in the file"));
 }
 
+TEST_CASE("A model with data written as text in its description is refused unread",
+          "[assets][model]") {
+  // fastgltf decodes such data while it parses, and writes past the end of
+  // its memory when the text is shorter than a whole group of four letters,
+  // as "AAAAA" is. The file must be refused before fastgltf is given it.
+  SECTION("written plainly") {
+    const std::string json = with(
+        R"("buffers": [)",
+        R"("buffers": [{"uri": "data:application/octet-stream;base64,AAAAA", "byteLength": 3},)");
+    CHECK_THROWS_WITH(decode_model(model_file(json), "text.glb"),
+                      ContainsSubstring("text.glb keeps some of its data as text"));
+  }
+  SECTION("with its first letter written as an escape") {
+    // JSON reads \u0064 as the letter d.
+    const std::string json = with(
+        R"("buffers": [)",
+        R"("buffers": [{"uri": "\u0064ata:application/octet-stream;base64,AAAAA", "byteLength": 3},)");
+    CHECK_THROWS_WITH(decode_model(model_file(json), "escaped.glb"),
+                      ContainsSubstring("keeps some of its data as text"));
+  }
+  SECTION("the word inside a name is no reason to refuse") {
+    const std::string json = with(R"("name": "Empty")", R"("name": "Metadata: none")");
+    CHECK(decode_model(model_file(json), "named.glb").meshes.size() == 2);
+  }
+}
+
+TEST_CASE("A model's meshes may not take more memory than the limit", "[assets][model]") {
+  // The square has four vertices and six indices, the triangle three of each.
+  // Each mesh is counted, whether or not it shares its data with another.
+  const std::size_t needed = 7 * sizeof(ModelVertex) + 9 * sizeof(std::uint32_t);
+  CHECK(decode_model(model_file(), "fits.glb", needed).meshes.size() == 2);
+  CHECK_THROWS_WITH(decode_model(model_file(), "large.glb", needed - 1),
+                    ContainsSubstring("large.glb is too large"));
+}
+
 TEST_CASE("Indexes that the format checker would follow are checked first", "[assets][model]") {
   // fastgltf's validate() looks these up without checking them. None is read
   // by the loader itself. Under the address sanitizer an unchecked lookup
