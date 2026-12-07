@@ -9,6 +9,7 @@ target_sources(
         commands.cppm
         device.cppm
         gfx.cppm
+        material.cppm
         memory.cppm
         mesh.cppm
         pipeline.cppm
@@ -19,6 +20,7 @@ target_sources(
   PRIVATE
     commands.cpp
     device.cpp
+    material.cpp
     memory.cpp
     mesh.cpp
     pipeline.cpp

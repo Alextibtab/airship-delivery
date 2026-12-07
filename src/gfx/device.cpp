@@ -118,6 +118,9 @@ std::optional<std::string> reason_unsuitable(const vk::raii::PhysicalDevice &gpu
   if (!features.get<vk::PhysicalDeviceVulkan11Features>().shaderDrawParameters) {
     return "cannot run the game's shaders (it lacks shader draw parameters)";
   }
+  if (!features.get<vk::PhysicalDeviceFeatures2>().features.samplerAnisotropy) {
+    return "cannot keep textures sharp at an angle (it lacks anisotropic filtering)";
+  }
   const auto depth = gpu.getFormatProperties(depth_format).optimalTilingFeatures;
   if (!(depth & vk::FormatFeatureFlagBits::eDepthStencilAttachment)) {
     return "cannot use 32-bit floating point depth";
@@ -262,8 +265,8 @@ Device::Device(const DeviceOptions &options) try : m_context{load_vulkan()} {
   if (options.surface) {
     device_extensions.push_back(vk::KHRSwapchainExtensionName);
   }
-  const vk::StructureChain<vk::DeviceCreateInfo, vk::PhysicalDeviceVulkan11Features,
-                           vk::PhysicalDeviceVulkan13Features>
+  const vk::StructureChain<vk::DeviceCreateInfo, vk::PhysicalDeviceFeatures2,
+                           vk::PhysicalDeviceVulkan11Features, vk::PhysicalDeviceVulkan13Features>
       create{
           vk::DeviceCreateInfo{
               .queueCreateInfoCount = 1,
@@ -271,6 +274,7 @@ Device::Device(const DeviceOptions &options) try : m_context{load_vulkan()} {
               .enabledExtensionCount = static_cast<std::uint32_t>(device_extensions.size()),
               .ppEnabledExtensionNames = device_extensions.data(),
           },
+          vk::PhysicalDeviceFeatures2{.features = {.samplerAnisotropy = vk::True}},
           vk::PhysicalDeviceVulkan11Features{.shaderDrawParameters = vk::True},
           vk::PhysicalDeviceVulkan13Features{
               .synchronization2 = vk::True, .dynamicRendering = vk::True, .maintenance4 = vk::True},

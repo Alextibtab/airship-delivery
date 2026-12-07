@@ -13,6 +13,9 @@
 struct VertexInput {
     [[vk::location(0)]] float3 position;
     [[vk::location(1)]] float3 colour;
+    // Where on the texture this corner is: (0, 0) is the picture's top left
+    // and (1, 1) its bottom right.
+    [[vk::location(2)]] float2 uv;
 };
 
 // Values that can change with every draw. They are sent along with the draw
@@ -29,7 +32,13 @@ struct VertexOutput {
     // clip space (docs/notes/maths.md).
     float4 position : SV_Position;
     float3 colour;
+    float2 uv;
 };
+
+// The texture of the material being drawn, together with its sampler (the
+// rules for reading it). The two numbers are the binding and the set, and
+// match gfx::create_material_layout and gfx::Material::bind.
+[[vk::binding(0, 0)]] Sampler2D base_colour;
 
 [shader("vertex")]
 VertexOutput vertex_main(VertexInput input) {
@@ -39,10 +48,14 @@ VertexOutput vertex_main(VertexInput input) {
     // direction, which it may only turn.
     output.position = mul(draw.transform, float4(input.position, 1.0));
     output.colour = input.colour;
+    output.uv = input.uv;
     return output;
 }
 
 [shader("fragment")]
 float4 fragment_main(VertexOutput input) : SV_Target {
-    return float4(input.colour, 1.0);
+    // Sample reads the texture at this pixel's place on it. The GPU has
+    // already turned the stored sRGB numbers into real brightness, so this
+    // multiplication is of light by light.
+    return float4(input.colour, 1.0) * base_colour.Sample(input.uv);
 }

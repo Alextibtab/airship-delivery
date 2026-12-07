@@ -12,8 +12,12 @@ export namespace airship::gfx {
 // matching inputs (VertexInput in shaders/mesh.slang).
 struct Vertex {
   std::array<float, 3> position;
-  // Linear red, green, blue.
+  // Linear red, green, blue. Multiplied with the texture's colour, so white
+  // leaves the texture as it is.
   std::array<float, 3> colour;
+  // Where on the texture this corner is: (0, 0) is the picture's top left and
+  // (1, 1) its bottom right.
+  std::array<float, 2> uv{};
 };
 
 // A shape made of triangles, held in two buffers on the GPU. The vertex buffer
@@ -49,6 +53,6 @@ namespace airship::gfx {
 // "Binding" 0 is the one vertex buffer a mesh has: how far apart its vertices are.
 [[nodiscard]] vk::VertexInputBindingDescription vertex_binding();
 // One entry per field of Vertex: where in the vertex it is and what it holds.
-[[nodiscard]] std::array<vk::VertexInputAttributeDescription, 2> vertex_attributes();
+[[nodiscard]] std::array<vk::VertexInputAttributeDescription, 3> vertex_attributes();
 
 } // namespace airship::gfx
