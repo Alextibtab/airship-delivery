@@ -36,7 +36,7 @@ The GPU runs asynchronously: Vulkan calls queue work and return at once. Three k
 
 - A **command buffer** is a recorded list of commands. Nothing happens while recording; the whole list is *submitted* to a queue afterwards.
 - A **semaphore** orders two pieces of GPU work: "do not start B until A has finished". The CPU never waits on one.
-- A **fence** is how the CPU waits for the GPU: "block here until that submission is done".
+- A **fence** is how the CPU waits for the GPU: "block here until that submission is done". It says the work is finished, not that the CPU may read what the GPU wrote; that takes a barrier as well, which `run_commands` in `src/gfx/commands.cpp` adds.
 
 `Renderer::draw_frame` does this:
 
