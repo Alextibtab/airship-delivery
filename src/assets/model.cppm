@@ -24,10 +24,23 @@ struct ModelMesh {
   std::vector<std::uint32_t> indices;
 };
 
+// A named part of a model: where it is, and which meshes are drawn there.
+struct ModelNode {
+  std::string name;
+  // Takes the meshes' positions to the model's space. In the file a node's
+  // place is given relative to its parent's; this is the product of them all,
+  // so the parts are a flat list. Which part hangs from which is not kept,
+  // because nothing moves yet.
+  glm::mat4 transform{1.0F};
+  // Indices into Model::meshes. Two nodes may share a mesh.
+  std::vector<std::size_t> meshes;
+};
+
 // A 3D model as read from a file.
 struct Model {
-  // In the order they appear in the file.
   std::vector<ModelMesh> meshes;
+  // The parts that have something to draw, parents before their children.
+  std::vector<ModelNode> nodes;
 };
 
 // The largest model file read, far beyond anything the game ships. Like the

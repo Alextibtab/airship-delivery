@@ -191,6 +191,76 @@ ModelMesh read_mesh(const Source &source, const fastgltf::Primitive &primitive) 
   return mesh;
 }
 
+// Both libraries store a matrix column by column, so this is a plain copy.
+glm::mat4 to_glm(const fastgltf::math::fmat4x4 &matrix) {
+  glm::mat4 result{};
+  for (int column = 0; column < 4; ++column) {
+    for (int row = 0; row < 4; ++row) {
+      result[column][row] = matrix[static_cast<std::size_t>(column)][static_cast<std::size_t>(row)];
+    }
+  }
+  return result;
+}
+
+// Walks the tree of nodes from the scene's roots, multiplying each node's
+// transform onto its parent's, and records the nodes that have a mesh.
+// `meshes_of[i]` lists the Model::meshes made from the file's mesh i.
+std::vector<ModelNode> read_nodes(const Source &source,
+                                  const std::vector<std::vector<std::size_t>> &meshes_of) {
+  const fastgltf::Asset &asset = source.asset;
+  if (asset.scenes.empty()) {
+    refuse(source.name, "has no scene");
+  }
+  const std::size_t scene = asset.defaultScene.has_value() ? *asset.defaultScene : 0;
+  if (scene >= asset.scenes.size()) {
+    refuse_damaged(source.name);
+  }
+
+  // A list of nodes still to visit takes the place of a function that calls
+  // itself, which a long enough chain of nodes could run out of stack. The
+  // children go on in reverse so that they come off in the file's order.
+  struct Pending {
+    std::size_t node;
+    glm::mat4 parent;
+  };
+  std::vector<Pending> pending;
+  for (const std::size_t root : asset.scenes[scene].nodeIndices | std::views::reverse) {
+    pending.push_back({.node = root, .parent = glm::mat4{1.0F}});
+  }
+  // A node reached twice means the file's tree is not a tree: two parents, or
+  // a loop that would never end.
+  std::vector<bool> seen(asset.nodes.size(), false);
+  std::vector<ModelNode> nodes;
+  while (!pending.empty()) {
+    const Pending next = pending.back();
+    pending.pop_back();
+    if (next.node >= asset.nodes.size()) {
+      refuse_damaged(source.name);
+    }
+    if (seen[next.node]) {
+      refuse(source.name, "is damaged: one of its nodes has two parents or is its own ancestor");
+    }
+    seen[next.node] = true;
+
+    const fastgltf::Node &node = asset.nodes[next.node];
+    const glm::mat4 transform = next.parent * to_glm(fastgltf::getLocalTransformMatrix(node));
+    if (node.meshIndex.has_value()) {
+      if (*node.meshIndex >= meshes_of.size()) {
+        refuse_damaged(source.name);
+      }
+      nodes.push_back({
+          .name = std::string{node.name},
+          .transform = transform,
+          .meshes = meshes_of[*node.meshIndex],
+      });
+    }
+    for (const std::size_t child : node.children | std::views::reverse) {
+      pending.push_back({.node = child, .parent = transform});
+    }
+  }
+  return nodes;
+}
+
 } // namespace
 
 Model decode_model(std::span<const std::byte> file, std::string_view name) {
@@ -231,11 +301,14 @@ Model decode_model(std::span<const std::byte> file, std::string_view name) {
   const Source source{.asset = asset, .name = name};
   Model model;
   // A mesh in the file is a list of primitives; each becomes a ModelMesh.
-  for (const fastgltf::Mesh &mesh : asset.meshes) {
-    for (const fastgltf::Primitive &primitive : mesh.primitives) {
+  std::vector<std::vector<std::size_t>> meshes_of(asset.meshes.size());
+  for (std::size_t i = 0; i < asset.meshes.size(); ++i) {
+    for (const fastgltf::Primitive &primitive : asset.meshes[i].primitives) {
+      meshes_of[i].push_back(model.meshes.size());
       model.meshes.push_back(read_mesh(source, primitive));
     }
   }
+  model.nodes = read_nodes(source, meshes_of);
   return model;
 }
 

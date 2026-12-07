@@ -52,7 +52,8 @@ struct Numbers {
 static_assert(sizeof(Numbers) == 212, "the JSON below gives offsets into this");
 
 // A body with a square, and a propeller hanging from it with a triangle. The
-// nodes say where the parts go, which is not read yet.
+// propeller is moved up one metre, turned a quarter turn about the upright
+// axis and doubled in size. "Empty" has nothing to draw.
 constexpr std::string_view description = R"({
   "asset": {"version": "2.0"},
   "scene": 0,
@@ -102,6 +103,10 @@ std::vector<std::byte> model_file(std::string_view json = description,
   return glb(std::string{json}, std::as_bytes(std::span{&numbers, 1}));
 }
 
+bool close(glm::vec3 a, glm::vec3 b) {
+  return glm::distance(a, b) < 1e-5F;
+}
+
 } // namespace
 
 TEST_CASE("A model's meshes come out as vertices and triangles", "[assets][model]") {
@@ -121,6 +126,34 @@ TEST_CASE("A model's meshes come out as vertices and triangles", "[assets][model
   CHECK(triangle.vertices[1].position == glm::vec3{1, 0, 0});
   CHECK(triangle.vertices[1].uv == glm::vec2{0, 0});
   CHECK(triangle.indices == std::vector<std::uint32_t>{0, 1, 2});
+}
+
+TEST_CASE("A model's nodes carry their place in the whole model", "[assets][model]") {
+  const Model model = decode_model(model_file(), "test.glb");
+
+  // "Empty" has no mesh and is left out.
+  REQUIRE(model.nodes.size() == 2);
+  const ModelNode &body = model.nodes[0];
+  CHECK(body.name == "Body");
+  CHECK(body.meshes == std::vector<std::size_t>{0});
+  CHECK(close(body.transform * glm::vec4{0, 0, 0, 1}, {1, 2, 3}));
+
+  // The point one metre along the propeller's own X axis is doubled to two
+  // metres, swung round to face away (-Z), lifted one metre, and then moved
+  // with the body.
+  const ModelNode &propeller = model.nodes[1];
+  CHECK(propeller.name == "Propeller");
+  CHECK(propeller.meshes == std::vector<std::size_t>{1});
+  CHECK(close(propeller.transform * glm::vec4{1, 0, 0, 1}, {1, 3, 1}));
+}
+
+TEST_CASE("Two nodes can share a mesh", "[assets][model]") {
+  const Model model = decode_model(
+      model_file(with(R"("name": "Propeller", "mesh": 1)", R"("name": "Propeller", "mesh": 0)")),
+      "test.glb");
+
+  REQUIRE(model.nodes.size() == 2);
+  CHECK(model.nodes[0].meshes == model.nodes[1].meshes);
 }
 
 TEST_CASE("Files that are not readable models are refused by name", "[assets][model]") {
@@ -184,5 +217,15 @@ TEST_CASE("A damaged model is refused, not followed out of bounds", "[assets][mo
     // Texture coordinates declared as three numbers each, not two.
     const std::string json = with(R"("count": 4, "type": "VEC2")", R"("count": 4, "type": "VEC3")");
     CHECK_THROWS_AS(decode_model(model_file(json), "kind.glb"), Error);
+  }
+  SECTION("a node that is its own ancestor") {
+    const std::string json =
+        with(R"("scale": [2, 2, 2]})", R"("scale": [2, 2, 2], "children": [0]})");
+    CHECK_THROWS_WITH(decode_model(model_file(json), "loop.glb"),
+                      ContainsSubstring("is its own ancestor"));
+  }
+  SECTION("a node that uses a mesh that is not there") {
+    const std::string json = with(R"("name": "Body", "mesh": 0)", R"("name": "Body", "mesh": 7)");
+    CHECK_THROWS_AS(decode_model(model_file(json), "nomesh.glb"), Error);
   }
 }
