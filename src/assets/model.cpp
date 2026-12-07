@@ -1,0 +1,246 @@
+module;
+
+// fastgltf reads the glTF file format: it unpacks the file and turns its
+// description of the model into C++ structures. What it does not do is promise
+// that the numbers in a damaged file are safe to follow, so every index and
+// every range of bytes is checked here before it is used. This is the only
+// file that includes it.
+#include <fastgltf/core.hpp>
+#include <fastgltf/tools.hpp>
+#include <fastgltf/types.hpp>
+
+module airship.assets;
+
+import std;
+import glm;
+import :file;
+
+namespace airship::assets {
+
+namespace {
+
+// The file being decoded and the name to call it in error messages.
+struct Source {
+  const fastgltf::Asset &asset;
+  std::string_view name;
+};
+
+[[noreturn]] void refuse(std::string_view name, std::string_view problem) {
+  throw Error{std::format("{} {}.", name, problem)};
+}
+
+[[noreturn]] void refuse_damaged(std::string_view name) {
+  refuse(name, "is damaged: it refers to data that is not in the file");
+}
+
+// A glTF file keeps its numbers in "buffers" (for a .glb, one block at the end
+// of the file), divided into "buffer views" (a range of bytes), which are read
+// through "accessors" (so many values of such a type, starting here).
+//
+// fastgltf asks this for a buffer view's bytes each time it reads an accessor.
+// Its own version trusts the file; this one checks that the range is inside
+// the buffer.
+struct CheckedBytes {
+  std::string_view name;
+
+  std::span<const std::byte> operator()(const fastgltf::Asset &asset, std::size_t index) const {
+    if (index >= asset.bufferViews.size()) {
+      refuse_damaged(name);
+    }
+    const fastgltf::BufferView &view = asset.bufferViews[index];
+    if (view.bufferIndex >= asset.buffers.size()) {
+      refuse_damaged(name);
+    }
+    // The data of a buffer can be in several places. In a .glb it is in the
+    // file itself, which fastgltf presents in one of these three ways.
+    const std::span<const std::byte> bytes = std::visit(
+        fastgltf::visitor{
+            [](const fastgltf::sources::Array &array) -> std::span<const std::byte> {
+              return {array.bytes.data(), array.bytes.size_bytes()};
+            },
+            [](const fastgltf::sources::Vector &vector) -> std::span<const std::byte> {
+              return {vector.bytes.data(), vector.bytes.size()};
+            },
+            [](const fastgltf::sources::ByteView &bytes_in_file) -> std::span<const std::byte> {
+              return {bytes_in_file.bytes.data(), bytes_in_file.bytes.size()};
+            },
+            [this](const auto &) -> std::span<const std::byte> {
+              refuse(name, "keeps some of its data in another file; only a .glb that holds "
+                           "everything itself is read");
+            },
+        },
+        asset.buffers[view.bufferIndex].data);
+    if (view.byteOffset > bytes.size() || view.byteLength > bytes.size() - view.byteOffset) {
+      refuse_damaged(name);
+    }
+    return bytes.subspan(view.byteOffset, view.byteLength);
+  }
+};
+
+// The accessor with this index, having checked that it holds values of the
+// expected shape and that all of them are inside its buffer view. `what` names
+// the values in the message.
+const fastgltf::Accessor &checked_accessor(const Source &source, std::size_t index,
+                                           fastgltf::AccessorType type, std::string_view what) {
+  const fastgltf::Asset &asset = source.asset;
+  if (index >= asset.accessors.size()) {
+    refuse_damaged(source.name);
+  }
+  const fastgltf::Accessor &accessor = asset.accessors[index];
+  if (accessor.type != type) {
+    refuse(source.name, std::format("has {} of the wrong kind", what));
+  }
+  // A "sparse" accessor stores only the values that differ from a base. No
+  // exporter we use writes them for meshes.
+  if (accessor.sparse.has_value() || !accessor.bufferViewIndex.has_value()) {
+    refuse(source.name, std::format("stores its {} sparsely, which is not read", what));
+  }
+  if (*accessor.bufferViewIndex >= asset.bufferViews.size()) {
+    refuse_damaged(source.name);
+  }
+  const fastgltf::BufferView &view = asset.bufferViews[*accessor.bufferViewIndex];
+  // Values are `stride` bytes apart and each is `element` bytes long. The
+  // arithmetic is arranged so that no number from the file is multiplied or
+  // added before it has been compared with the view's length.
+  const std::size_t element = fastgltf::getElementByteSize(accessor.type, accessor.componentType);
+  const std::size_t stride = view.byteStride.has_value() ? *view.byteStride : element;
+  if (element == 0 || stride < element || accessor.count == 0 ||
+      accessor.byteOffset > view.byteLength) {
+    refuse_damaged(source.name);
+  }
+  const std::size_t room = view.byteLength - accessor.byteOffset;
+  if (room < element || accessor.count - 1 > (room - element) / stride) {
+    refuse_damaged(source.name);
+  }
+  return accessor;
+}
+
+// glTF calls this a "primitive": a set of triangles with one material.
+ModelMesh read_mesh(const Source &source, const fastgltf::Primitive &primitive) {
+  const std::string_view name = source.name;
+  if (primitive.type != fastgltf::PrimitiveType::Triangles) {
+    refuse(name, "has a mesh that is not made of separate triangles");
+  }
+  // The values each corner has are called "attributes", and are found by name.
+  const auto attribute = [&](std::string_view attribute_name, fastgltf::AccessorType type,
+                             std::string_view what) -> const fastgltf::Accessor * {
+    const auto *const found = primitive.findAttribute(attribute_name);
+    return found == primitive.attributes.end()
+               ? nullptr
+               : &checked_accessor(source, found->accessorIndex, type, what);
+  };
+  const auto *const positions = attribute("POSITION", fastgltf::AccessorType::Vec3, "positions");
+  const auto *const normals = attribute("NORMAL", fastgltf::AccessorType::Vec3, "normals");
+  const auto *const uvs =
+      attribute("TEXCOORD_0", fastgltf::AccessorType::Vec2, "texture coordinates");
+  if (positions == nullptr) {
+    refuse(name, "has a mesh with no positions");
+  }
+  // The format lets a file leave normals out and have the reader work them
+  // out. We do not, yet: every exporter can write them.
+  if (normals == nullptr) {
+    refuse(name, "has a mesh with no normals; export it with normals");
+  }
+  if (normals->count != positions->count || (uvs != nullptr && uvs->count != positions->count)) {
+    refuse(name, "has a mesh whose corners do not all have the same values");
+  }
+
+  ModelMesh mesh;
+  mesh.vertices.resize(positions->count);
+  const CheckedBytes bytes{name};
+  // fastgltf converts whatever number type the file used into floats.
+  using fastgltf::math::fvec2;
+  using fastgltf::math::fvec3;
+  fastgltf::iterateAccessorWithIndex<fvec3>(
+      source.asset, *positions,
+      [&](const fvec3 &value, std::size_t i) {
+        mesh.vertices[i].position = {value.x(), value.y(), value.z()};
+      },
+      bytes);
+  fastgltf::iterateAccessorWithIndex<fvec3>(
+      source.asset, *normals,
+      [&](const fvec3 &value, std::size_t i) {
+        mesh.vertices[i].normal = {value.x(), value.y(), value.z()};
+      },
+      bytes);
+  if (uvs != nullptr) {
+    fastgltf::iterateAccessorWithIndex<fvec2>(
+        source.asset, *uvs,
+        [&](const fvec2 &value, std::size_t i) { mesh.vertices[i].uv = {value.x(), value.y()}; },
+        bytes);
+  }
+
+  if (primitive.indicesAccessor.has_value()) {
+    const fastgltf::Accessor &indices = checked_accessor(source, *primitive.indicesAccessor,
+                                                         fastgltf::AccessorType::Scalar, "indices");
+    mesh.indices.reserve(indices.count);
+    fastgltf::iterateAccessor<std::uint32_t>(
+        source.asset, indices, [&](std::uint32_t index) { mesh.indices.push_back(index); }, bytes);
+  } else {
+    // No indices means the vertices are already in drawing order.
+    mesh.indices.resize(mesh.vertices.size());
+    std::ranges::iota(mesh.indices, 0U);
+  }
+  if (mesh.indices.size() % 3 != 0) {
+    refuse(name, "has a mesh whose indices do not make whole triangles");
+  }
+  if (std::ranges::any_of(mesh.indices,
+                          [&](std::uint32_t index) { return index >= mesh.vertices.size(); })) {
+    refuse(name, "has a mesh with a triangle that uses a vertex that is not there");
+  }
+  return mesh;
+}
+
+} // namespace
+
+Model decode_model(std::span<const std::byte> file, std::string_view name) {
+  if (file.empty()) {
+    refuse(name, "is empty");
+  }
+  if (file.size() > max_model_file_bytes) {
+    refuse(name, std::format("is too large to be a model: {} bytes", file.size()));
+  }
+  // fastgltf reports failure through an error code in the value it returns,
+  // not by throwing.
+  // Its messages end with a full stop, and ours put them in brackets.
+  const auto reason = [](fastgltf::Error error) {
+    std::string_view message = fastgltf::getErrorMessage(error);
+    if (message.ends_with('.')) {
+      message.remove_suffix(1);
+    }
+    return message;
+  };
+  auto data = fastgltf::GltfDataBuffer::FromBytes(file.data(), file.size());
+  if (data.error() != fastgltf::Error::None) {
+    refuse(name, std::format("could not be read ({})", reason(data.error())));
+  }
+  // The empty path is the folder to look in for separate data files, which a
+  // .glb does not have. No optional extensions of the format are switched on,
+  // so a file that needs one is refused here.
+  fastgltf::Parser parser;
+  auto parsed = parser.loadGltfBinary(data.get(), std::filesystem::path{});
+  if (parsed.error() != fastgltf::Error::None) {
+    refuse(name, std::format("is not a binary glTF (.glb) model that can be read ({})",
+                             reason(parsed.error())));
+  }
+  const fastgltf::Asset &asset = parsed.get();
+  if (const fastgltf::Error error = fastgltf::validate(asset); error != fastgltf::Error::None) {
+    refuse(name, std::format("does not follow the glTF format ({})", reason(error)));
+  }
+
+  const Source source{.asset = asset, .name = name};
+  Model model;
+  // A mesh in the file is a list of primitives; each becomes a ModelMesh.
+  for (const fastgltf::Mesh &mesh : asset.meshes) {
+    for (const fastgltf::Primitive &primitive : mesh.primitives) {
+      model.meshes.push_back(read_mesh(source, primitive));
+    }
+  }
+  return model;
+}
+
+Model load_model(const std::filesystem::path &path) {
+  return decode_model(read_file(path, "model", max_model_file_bytes), path.string());
+}
+
+} // namespace airship::assets

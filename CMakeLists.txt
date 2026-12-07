@@ -34,6 +34,7 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(Sanitizers)
 include(Warnings)
 
+find_package(fastgltf CONFIG REQUIRED)
 find_package(SDL3 CONFIG REQUIRED)
 # stb has no CMake package of its own; vcpkg supplies this module, which sets
 # Stb_INCLUDE_DIR.
