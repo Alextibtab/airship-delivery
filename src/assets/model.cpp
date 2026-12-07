@@ -130,6 +130,101 @@ void take(std::size_t &room, std::size_t count, std::size_t each, std::string_vi
   room -= count * each;
 }
 
+// The bytes of one of the file's pictures, still encoded (as a PNG, say).
+std::span<const std::byte> image_bytes(const Source &source, const fastgltf::Image &image) {
+  const std::string_view name = source.name;
+  // glTF knows several picture formats. Ours is PNG; `None` means the file
+  // did not say, and the decoder will find out.
+  const auto check_format = [name](fastgltf::MimeType format) {
+    if (format != fastgltf::MimeType::PNG && format != fastgltf::MimeType::None) {
+      refuse(name, "has a picture that is not a PNG; only PNG pictures are read");
+    }
+  };
+  return std::visit(
+      fastgltf::visitor{
+          // The usual case in a .glb: the picture is a range of the file's data.
+          [&](const fastgltf::sources::BufferView &view) -> std::span<const std::byte> {
+            check_format(view.mimeType);
+            return CheckedBytes{name}(source.asset, view.bufferViewIndex);
+          },
+          // fastgltf can also hand over a picture's bytes themselves. That
+          // is how a picture written into the description as text arrives,
+          // and a file with one of those is refused before it is parsed
+          // (see decode_model), so these two are not expected here.
+          [&](const fastgltf::sources::Array &array) -> std::span<const std::byte> {
+            check_format(array.mimeType);
+            return {array.bytes.data(), array.bytes.size_bytes()};
+          },
+          [&](const fastgltf::sources::Vector &vector) -> std::span<const std::byte> {
+            check_format(vector.mimeType);
+            return {vector.bytes.data(), vector.bytes.size()};
+          },
+          [&](const auto &) -> std::span<const std::byte> {
+            refuse(name, "keeps a picture in another file; only a .glb that holds everything "
+                         "itself is read");
+          },
+      },
+      image.data);
+}
+
+// Reads the file's materials. Pictures are decoded the first time a material
+// uses one, so that two materials with the same picture share it. What they
+// take is taken out of `room`.
+void read_materials(const Source &source, Model &model, std::size_t &room) {
+  const fastgltf::Asset &asset = source.asset;
+  // Every picture must be a PNG kept inside the file, whether or not a
+  // material uses it, so that a model which breaks the rule is refused
+  // wherever it breaks it. This looks only at where each picture is kept and
+  // what it says it is; nothing is decoded.
+  for (const fastgltf::Image &image : asset.images) {
+    static_cast<void>(image_bytes(source, image));
+  }
+  // For each picture in the file, where it went in model.images.
+  std::vector<std::optional<std::size_t>> decoded(asset.images.size());
+  for (const fastgltf::Material &material : asset.materials) {
+    const auto &colour = material.pbrData.baseColorFactor;
+    ModelMaterial result{
+        .name = std::string{material.name},
+        .base_colour = {colour.x(), colour.y(), colour.z(), colour.w()},
+        .base_colour_image = std::nullopt,
+    };
+    // A material names a "texture", which names a picture and the rules for
+    // reading it. The rules are not read: the renderer has one sampler.
+    if (const auto &texture = material.pbrData.baseColorTexture; texture.has_value()) {
+      if (texture->texCoordIndex != 0) {
+        refuse(source.name, "has a material that uses a second set of texture coordinates, "
+                            "which is not read");
+      }
+      if (texture->textureIndex >= asset.textures.size()) {
+        refuse_damaged(source.name);
+      }
+      const auto &image = asset.textures[texture->textureIndex].imageIndex;
+      if (!image.has_value()) {
+        refuse(source.name, "has a texture whose picture is not a PNG");
+      }
+      if (*image >= asset.images.size()) {
+        refuse_damaged(source.name);
+      }
+      if (!decoded[*image].has_value()) {
+        decoded[*image] = model.images.size();
+        Image picture = decode_image(image_bytes(source, asset.images[*image]),
+                                     std::format("Picture {} in {}", *image, source.name));
+        // A PNG can unpack to thousands of times its size in the file, so a
+        // model's pictures count too. This one is counted once it is decoded,
+        // which is when its size is known; decode_image has its own limit on
+        // what a single picture may be.
+        take(room, 1, sizeof(Image), source.name);
+        take(room, picture.pixels.size(), 1, source.name);
+        model.images.push_back(std::move(picture));
+      }
+      result.base_colour_image = decoded[*image];
+    }
+    take(room, 1, sizeof(ModelMaterial), source.name);
+    take(room, material.name.size(), 1, source.name);
+    model.materials.push_back(std::move(result));
+  }
+}
+
 // glTF calls this a "primitive": a set of triangles with one material. What
 // the mesh takes is taken out of `room` before it is set aside.
 ModelMesh read_mesh(const Source &source, const fastgltf::Primitive &primitive, std::size_t &room) {
@@ -162,6 +257,13 @@ ModelMesh read_mesh(const Source &source, const fastgltf::Primitive &primitive, 
   }
 
   ModelMesh mesh;
+  if (primitive.materialIndex.has_value()) {
+    if (*primitive.materialIndex >= source.asset.materials.size()) {
+      refuse_damaged(name);
+    }
+    // Materials are read in the file's order, so the index means the same.
+    mesh.material = *primitive.materialIndex;
+  }
   take(room, positions->count, sizeof(ModelVertex), name);
   mesh.vertices.resize(positions->count);
   const CheckedBytes bytes{name};
@@ -492,6 +594,7 @@ Model decode_model(std::span<const std::byte> file, std::string_view name,
 
   Model model;
   std::size_t room = decoded_byte_limit;
+  read_materials(source, model, room);
   // A mesh in the file is a list of primitives; each becomes a ModelMesh.
   std::vector<std::vector<std::size_t>> meshes_of(asset.meshes.size());
   for (std::size_t i = 0; i < asset.meshes.size(); ++i) {

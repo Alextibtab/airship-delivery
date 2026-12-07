@@ -2,6 +2,7 @@ export module airship.assets:model;
 
 import std;
 import glm;
+import :image;
 
 export namespace airship::assets {
 
@@ -22,6 +23,21 @@ struct ModelVertex {
 struct ModelMesh {
   std::vector<ModelVertex> vertices;
   std::vector<std::uint32_t> indices;
+  // An index into Model::materials, or nothing if the file gives the mesh no
+  // material. Such a mesh is meant to be drawn plain white.
+  std::optional<std::size_t> material;
+};
+
+// What a surface looks like. glTF materials say a good deal more (how metallic,
+// how rough, and so on); this is the part the renderer can draw so far.
+struct ModelMaterial {
+  std::string name;
+  // Red, green, blue and alpha as real brightness (linear, not sRGB), each
+  // from 0 to 1. Multiplied with the texture's colour if there is one.
+  glm::vec4 base_colour{1.0F};
+  // An index into Model::images: the picture wrapped over the surface, placed
+  // by the vertices' texture coordinates.
+  std::optional<std::size_t> base_colour_image;
 };
 
 // A named part of a model: where it is, and which meshes are drawn there.
@@ -41,6 +57,11 @@ struct Model {
   std::vector<ModelMesh> meshes;
   // The parts that have something to draw, parents before their children.
   std::vector<ModelNode> nodes;
+  std::vector<ModelMaterial> materials;
+  // The pictures the materials use, decoded. Their bytes are sRGB, as in a PNG
+  // file (docs/notes/assets.md). Pictures in the file that no material uses as
+  // its base colour are not decoded.
+  std::vector<Image> images;
 };
 
 // The largest model file read, far beyond anything the game ships. Like the
@@ -50,13 +71,14 @@ inline constexpr std::size_t max_model_file_bytes = 256 * 1024 * 1024;
 
 // The most memory one model may take once decoded: four times the largest
 // file. The size of the file does not limit this by itself. Several meshes may
-// use the same vertices in the file, and each gets its own copy here; and
-// every node that uses a mesh gets its own list of that mesh's parts.
+// use the same vertices in the file, and each gets its own copy here; every
+// node that uses a mesh gets its own list of that mesh's parts; and a picture
+// unpacks to far more than the bytes it has in the file.
 inline constexpr std::size_t max_model_decoded_bytes = 4 * max_model_file_bytes;
 
 // Decodes the contents of a binary glTF file (.glb). `name` is only used in
 // error messages. Throws Error if the bytes are not a model that can be read,
-// or if its meshes and nodes would take more than `decoded_byte_limit` bytes;
+// or if what is decoded from it would take more than `decoded_byte_limit` bytes;
 // docs/notes/assets.md lists what is and is not read.
 [[nodiscard]] Model decode_model(std::span<const std::byte> file, std::string_view name = "model",
                                  std::size_t decoded_byte_limit = max_model_decoded_bytes);
