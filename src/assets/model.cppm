@@ -2,6 +2,7 @@ export module airship.assets:model;
 
 import std;
 import glm;
+import :image;
 
 export namespace airship::assets {
 
@@ -22,6 +23,21 @@ struct ModelVertex {
 struct ModelMesh {
   std::vector<ModelVertex> vertices;
   std::vector<std::uint32_t> indices;
+  // An index into Model::materials, or nothing if the file gives the mesh no
+  // material. Such a mesh is meant to be drawn plain white.
+  std::optional<std::size_t> material;
+};
+
+// What a surface looks like. glTF materials say a good deal more (how metallic,
+// how rough, and so on); this is the part the renderer can draw so far.
+struct ModelMaterial {
+  std::string name;
+  // Red, green, blue and alpha as real brightness (linear, not sRGB), each
+  // from 0 to 1. Multiplied with the texture's colour if there is one.
+  glm::vec4 base_colour{1.0F};
+  // An index into Model::images: the picture wrapped over the surface, placed
+  // by the vertices' texture coordinates.
+  std::optional<std::size_t> base_colour_image;
 };
 
 // A named part of a model: where it is, and which meshes are drawn there.
@@ -41,6 +57,11 @@ struct Model {
   std::vector<ModelMesh> meshes;
   // The parts that have something to draw, parents before their children.
   std::vector<ModelNode> nodes;
+  std::vector<ModelMaterial> materials;
+  // The pictures the materials use, decoded. Their bytes are sRGB, as in a PNG
+  // file (docs/notes/assets.md). Pictures in the file that no material uses as
+  // its base colour are not decoded.
+  std::vector<Image> images;
 };
 
 // The largest model file read, far beyond anything the game ships. Like the

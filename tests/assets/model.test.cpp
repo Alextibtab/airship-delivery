@@ -4,6 +4,7 @@
 import std;
 import glm;
 import airship.assets;
+import airship.core;
 
 using namespace airship::assets;
 using Catch::Matchers::ContainsSubstring;
@@ -38,8 +39,8 @@ std::vector<std::byte> glb(std::string json, std::span<const std::byte> numbers)
   return file;
 }
 
-// The block of numbers: a square and then a triangle. Floats are copied as
-// they are in memory, which is the file's byte order on every machine we
+// The block of numbers: a square, a triangle and a picture. Floats are copied
+// as they are in memory, which is the file's byte order on every machine we
 // build for.
 struct Numbers {
   std::array<float, 12> square_positions{0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0};
@@ -48,8 +49,19 @@ struct Numbers {
   std::array<std::uint16_t, 6> square_indices{0, 1, 2, 2, 3, 0};
   std::array<float, 9> triangle_positions{0, 0, 0, 1, 0, 0, 0, 1, 0};
   std::array<float, 9> triangle_normals{0, 0, 1, 0, 0, 1, 0, 0, 1};
+  // A whole PNG file of 75 bytes, and one byte to round the block up to a
+  // multiple of four. Two pixels by two: red and green above blue and white.
+  // Written by a few lines of Python with zlib and checked with Pillow.
+  std::array<std::uint8_t, 76> picture{
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49,
+      0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x02, 0x08, 0x06,
+      0x00, 0x00, 0x00, 0x72, 0xb6, 0x0d, 0x24, 0x00, 0x00, 0x00, 0x12, 0x49, 0x44,
+      0x41, 0x54, 0x78, 0xda, 0x63, 0xf8, 0xcf, 0xc0, 0xf0, 0x1f, 0x0c, 0x81, 0x34,
+      0x18, 0x00, 0x00, 0x49, 0xc8, 0x09, 0xf7, 0x03, 0xd9, 0x64, 0xf1, 0x00, 0x00,
+      0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82, 0x00,
+  };
 };
-static_assert(sizeof(Numbers) == 212, "the JSON below gives offsets into this");
+static_assert(sizeof(Numbers) == 288, "the JSON below gives offsets into this");
 
 // A body with a square, and a propeller hanging from it with a triangle. The
 // propeller is moved up one metre, turned a quarter turn about the upright
@@ -65,9 +77,18 @@ constexpr std::string_view description = R"({
     {"name": "Empty"}
   ],
   "meshes": [
-    {"primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2}, "indices": 3}]},
+    {"primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2}, "indices": 3,
+                     "material": 0}]},
     {"primitives": [{"attributes": {"POSITION": 4, "NORMAL": 5}}]}
   ],
+  "materials": [
+    {"name": "Hull", "pbrMetallicRoughness": {"baseColorFactor": [1, 0.5, 0.25, 1],
+                                              "baseColorTexture": {"index": 0}}},
+    {"name": "Canvas", "pbrMetallicRoughness": {"baseColorTexture": {"index": 1}}},
+    {"name": "Paint", "pbrMetallicRoughness": {"baseColorFactor": [0, 1, 0, 0.5]}}
+  ],
+  "textures": [{"source": 0}, {"source": 0}],
+  "images": [{"bufferView": 6, "mimeType": "image/png"}],
   "accessors": [
     {"bufferView": 0, "componentType": 5126, "count": 4, "type": "VEC3",
      "min": [0, 0, 0], "max": [1, 1, 0]},
@@ -84,9 +105,10 @@ constexpr std::string_view description = R"({
     {"buffer": 0, "byteOffset": 96, "byteLength": 32},
     {"buffer": 0, "byteOffset": 128, "byteLength": 12},
     {"buffer": 0, "byteOffset": 140, "byteLength": 36},
-    {"buffer": 0, "byteOffset": 176, "byteLength": 36}
+    {"buffer": 0, "byteOffset": 176, "byteLength": 36},
+    {"buffer": 0, "byteOffset": 212, "byteLength": 75}
   ],
-  "buffers": [{"byteLength": 212}]
+  "buffers": [{"byteLength": 288}]
 })";
 
 // The description with one piece of text swapped for another, to damage it.
@@ -126,6 +148,77 @@ TEST_CASE("A model's meshes come out as vertices and triangles", "[assets][model
   CHECK(triangle.vertices[1].position == glm::vec3{1, 0, 0});
   CHECK(triangle.vertices[1].uv == glm::vec2{0, 0});
   CHECK(triangle.indices == std::vector<std::uint32_t>{0, 1, 2});
+}
+
+TEST_CASE("A model's materials carry a colour and perhaps a picture", "[assets][model]") {
+  const Model model = decode_model(model_file(), "test.glb");
+
+  // The square is drawn with the first material; the triangle has none.
+  REQUIRE(model.meshes.size() == 2);
+  CHECK(model.meshes[0].material == 0);
+  CHECK(model.meshes[1].material == std::nullopt);
+
+  REQUIRE(model.materials.size() == 3);
+  const ModelMaterial &hull = model.materials[0];
+  CHECK(hull.name == "Hull");
+  CHECK(hull.base_colour == glm::vec4{1.0F, 0.5F, 0.25F, 1.0F});
+  // Two materials use the one picture, which is decoded once.
+  REQUIRE(model.images.size() == 1);
+  CHECK(hull.base_colour_image == 0);
+  CHECK(model.materials[1].base_colour_image == 0);
+  CHECK(model.images[0].size == airship::core::Extent{.width = 2, .height = 2});
+  CHECK(model.images[0].pixel(0, 1) == Image::Pixel{0, 0, 255, 255});
+
+  // A colour that is not given is white, which leaves the picture as it is.
+  CHECK(model.materials[1].base_colour == glm::vec4{1.0F});
+  const ModelMaterial &paint = model.materials[2];
+  CHECK(paint.base_colour == glm::vec4{0.0F, 1.0F, 0.0F, 0.5F});
+  CHECK(paint.base_colour_image == std::nullopt);
+}
+
+TEST_CASE("A picture no material uses is not decoded", "[assets][model]") {
+  // Neither texture is used now, so it does not matter that the picture's
+  // bytes are no longer a PNG.
+  Numbers numbers;
+  numbers.picture.fill(0);
+  const std::string json =
+      with(R"("baseColorTexture": {"index": 1})", R"("baseColorFactor": [1, 1, 1, 1])",
+           with(R"("baseColorTexture": {"index": 0})", R"("metallicFactor": 0)"));
+  const Model model = decode_model(model_file(json, numbers), "test.glb");
+
+  CHECK(model.materials.size() == 3);
+  CHECK(model.images.empty());
+}
+
+TEST_CASE("A model's pictures must be PNGs inside the file", "[assets][model]") {
+  SECTION("a damaged picture is refused, naming the model") {
+    Numbers numbers;
+    numbers.picture[20] = 0xFF;
+    numbers.picture[21] = 0xFF;
+    CHECK_THROWS_WITH(decode_model(model_file(description, numbers), "bad.glb"),
+                      ContainsSubstring("Picture 0 in bad.glb"));
+  }
+  SECTION("a JPEG") {
+    const std::string json = with(R"("mimeType": "image/png")", R"("mimeType": "image/jpeg")");
+    CHECK_THROWS_WITH(decode_model(model_file(json), "photo.glb"),
+                      ContainsSubstring("has a picture that is not a PNG"));
+  }
+  SECTION("a picture in another file") {
+    const std::string json =
+        with(R"({"bufferView": 6, "mimeType": "image/png"})", R"({"uri": "hull.png"})");
+    CHECK_THROWS_WITH(decode_model(model_file(json), "split.glb"),
+                      ContainsSubstring("keeps a picture in another file"));
+  }
+  SECTION("a material that uses a mesh's second set of texture coordinates") {
+    const std::string json = with(R"("baseColorTexture": {"index": 1})",
+                                  R"("baseColorTexture": {"index": 1, "texCoord": 1})");
+    CHECK_THROWS_WITH(decode_model(model_file(json), "second.glb"),
+                      ContainsSubstring("second set of texture coordinates"));
+  }
+  SECTION("a mesh whose material is not there") {
+    const std::string json = with(R"("material": 0)", R"("material": 9)");
+    CHECK_THROWS_AS(decode_model(model_file(json), "missing.glb"), Error);
+  }
 }
 
 TEST_CASE("A model's nodes carry their place in the whole model", "[assets][model]") {
@@ -195,7 +288,7 @@ TEST_CASE("A damaged model is refused, not followed out of bounds", "[assets][mo
     // The description says there is more data than the file holds, and the
     // triangle's normals are said to be in the part that is not there.
     const std::string longer =
-        with(R"("buffers": [{"byteLength": 212}])", R"("buffers": [{"byteLength": 9000}])");
+        with(R"("buffers": [{"byteLength": 288}])", R"("buffers": [{"byteLength": 9000}])");
     const std::string json = with(R"("byteOffset": 176, "byteLength": 36)",
                                   R"("byteOffset": 176, "byteLength": 3600)", longer);
     CHECK_THROWS_WITH(decode_model(model_file(json), "past.glb"),

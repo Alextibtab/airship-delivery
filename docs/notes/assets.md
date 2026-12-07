@@ -51,12 +51,16 @@ A glTF model can be a `.gltf` text file with its data in files beside it, or a s
 | Mesh | A list of primitives | The `meshes` list of a `ModelNode` |
 | Node | A named part with a position, turn and size relative to its parent, and perhaps a mesh | `ModelNode`, if it has a mesh |
 | Scene | The nodes at the top of the tree | Where the walk starts |
+| Material | How a surface looks | `ModelMaterial`: base colour and base-colour picture only |
+| Texture, image | A picture and the rules for reading it; the picture's file | `Model::images`, decoded; the rules are not read |
 
 **What comes out.** Every vertex has a position, a normal and a texture coordinate. Every node that has a mesh is listed with one matrix that already includes its parents' transforms, so the parts are a flat list. The tree itself is not kept; it will be when something has to move, such as a propeller.
 
 **Which way round.** glTF's conventions are the game's (docs/PLAN.md, section 7): one unit is one metre, +Y is up, and triangles are anticlockwise seen from the front. The front of a glTF model faces +Z, while the game's camera and "forward" look along −Z, so a model is turned half a turn about the upright axis when it is placed. Texture coordinates start at the picture's top left, as ours do.
 
-**What is not read yet.** Materials and textures (the next step), animation, skins, cameras and lights are ignored. A file is refused, with a message naming it, if it has a mesh without normals, a mesh not made of separate triangles, data kept in another file, or a need for one of the format's optional extensions.
+**Materials.** A material comes out as a base colour and, if it has one, a picture to wrap over the surface (`ModelMaterial`). The colour is real brightness, not sRGB; the picture is decoded as any PNG is and stays sRGB. glTF materials say much more (how metallic, how rough, a bump map), none of which the renderer can draw yet, so it is not read. Pictures must be PNGs stored inside the `.glb`, and only those a material uses for its base colour are decoded.
+
+**What is not read yet.** Animation, skins, cameras and lights are ignored. A file is refused, with a message naming it, if it has a mesh without normals, a mesh not made of separate triangles, data kept in another file, or a need for one of the format's optional extensions.
 
 Reading is done by [fastgltf](https://github.com/spnda/fastgltf) (MIT), included only by `src/assets/model.cpp`. It unpacks the file and checks that it follows the format. It does not check everything a damaged file can get wrong: a description that claims more data than the file holds, or a node that is its own ancestor, passed its checks when tried. So `model.cpp` checks every index and every range of bytes itself before following it. As with images, this is to turn a damaged file among the game's own assets into an error message; it is not a memory budget for files from strangers.
 
