@@ -85,6 +85,16 @@ glm::mat4 white_square_placement() {
   return glm::scale(turned, glm::vec3{1.5F});
 }
 
+// Where the airship is placed: 44 metres beyond the squares and 20 below
+// them, which from the starting camera is to the right of the squares and
+// about a third of the window wide. It is turned so that it is seen from the
+// front left, with its nose towards the squares. tools/render-smoke.sh checks
+// points on it, so the two must be changed together.
+glm::mat4 airship_placement() {
+  const glm::mat4 moved = glm::translate(glm::mat4{1.0F}, glm::vec3{1.0F, -20.0F, -44.0F});
+  return glm::rotate(moved, glm::radians(140.0F), glm::vec3{0.0F, 1.0F, 0.0F});
+}
+
 } // namespace
 
 Colour Colour::from_srgb(std::uint8_t red, std::uint8_t green, std::uint8_t blue) {
@@ -92,7 +102,8 @@ Colour Colour::from_srgb(std::uint8_t red, std::uint8_t green, std::uint8_t blue
 }
 
 Renderer::Renderer(const Device &device, core::Extent size,
-                   const std::filesystem::path &shader_directory, const TextureSource &test_texture)
+                   const std::filesystem::path &shader_directory, const TextureSource &test_texture,
+                   const ModelSource &airship)
     : m_device{&device}, m_swapchain{device, size}, m_size{size},
       m_shader_code{load_spirv(shader_directory / "mesh.spv")},
       m_coloured_square{device, coloured_square_vertices, square_indices},
@@ -101,7 +112,10 @@ Renderer::Renderer(const Device &device, core::Extent size,
       m_white_texture{device, white_pixel, {.extent = {.width = 1, .height = 1}, .mipmaps = false}},
       m_test_texture{device, test_texture.pixels, {.extent = test_texture.extent}},
       m_plain{device, *m_material_layout, m_white_texture, *m_sampler},
-      m_textured{device, *m_material_layout, m_test_texture, *m_sampler} {
+      m_textured{device, *m_material_layout, m_test_texture, *m_sampler},
+      m_airship{device,
+                airship,
+                {.material_layout = *m_material_layout, .sampler = *m_sampler, .plain = &m_plain}} {
   try {
     const vk::raii::Device &handle = device.handle();
     m_pool = vk::raii::CommandPool{
@@ -295,6 +309,9 @@ void Renderer::record(const Swapchain::Image &target, Colour clear,
   m_pipeline->push(m_commands, {.transform = view_projection * white_square_placement()});
   m_textured.bind(m_commands, m_pipeline->layout());
   m_white_square.draw(m_commands);
+  // The model pushes a matrix and a colour for each of its parts, and binds
+  // each part's material.
+  m_airship.draw(m_commands, *m_pipeline, view_projection * airship_placement());
   m_commands.endRendering();
 
   // The overlay is drawn last, on top of the finished scene, in a second round

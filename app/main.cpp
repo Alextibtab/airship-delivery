@@ -76,6 +76,53 @@ struct FlyControls {
   }
 };
 
+// The renderer does not know about image and model files, nor the loaders
+// about the GPU. These two functions carry what was loaded from one to the
+// other.
+
+// The pixels are not copied: the image must outlive what is returned.
+gfx::TextureSource texture_source(const assets::Image &image) {
+  return {
+      .extent = {.width = static_cast<std::uint32_t>(image.size.width),
+                 .height = static_cast<std::uint32_t>(image.size.height)},
+      .pixels = image.pixels,
+  };
+}
+
+// The model must outlive what is returned, because of its textures.
+gfx::ModelSource model_source(const assets::Model &model) {
+  gfx::ModelSource source;
+  for (const assets::ModelMesh &mesh : model.meshes) {
+    gfx::ModelSource::Mesh &result = source.meshes.emplace_back();
+    result.vertices.reserve(mesh.vertices.size());
+    for (const assets::ModelVertex &vertex : mesh.vertices) {
+      // The corners are white, so the colour seen is the material's. The
+      // normal is dropped for now: nothing is lit yet.
+      result.vertices.push_back({
+          .position = {vertex.position.x, vertex.position.y, vertex.position.z},
+          .colour = {1.0F, 1.0F, 1.0F},
+          .uv = {vertex.uv.x, vertex.uv.y},
+      });
+    }
+    result.indices = mesh.indices;
+    if (mesh.material) {
+      const assets::ModelMaterial &material = model.materials[*mesh.material];
+      result.colour = material.base_colour;
+      result.texture = material.base_colour_image;
+    }
+  }
+  for (const assets::Image &image : model.images) {
+    source.textures.push_back(texture_source(image));
+  }
+  // A node can hold several meshes; each is a part of its own.
+  for (const assets::ModelNode &node : model.nodes) {
+    for (const std::size_t mesh : node.meshes) {
+      source.parts.push_back({.mesh = mesh, .transform = node.transform});
+    }
+  }
+  return source;
+}
+
 constexpr std::string_view usage = "usage: airship-delivery [--headless] [--frames <count>]";
 
 // Returns the parsed options, or a message describing what was wrong.
@@ -124,12 +171,9 @@ int run(const Options &options) {
     // the image in memory is only needed for this one call.
     const std::filesystem::path home = platform::executable_directory();
     const assets::Image checker = assets::load_image(home / "assets/textures/uv-checker.png");
-    renderer.emplace(*device, window.size_in_pixels(), home / "shaders",
-                     gfx::TextureSource{
-                         .extent = {.width = static_cast<std::uint32_t>(checker.size.width),
-                                    .height = static_cast<std::uint32_t>(checker.size.height)},
-                         .pixels = checker.pixels,
-                     });
+    const assets::Model airship = assets::load_model(home / "assets/models/airship.glb");
+    renderer.emplace(*device, window.size_in_pixels(), home / "shaders", texture_source(checker),
+                     model_source(airship));
     overlay.emplace(context, window, *device);
     const gfx::DeviceInfo &gpu = device->info();
     std::println("GPU: {} (Vulkan {}), validation layers {}.", gpu.name, gpu.api_version,
