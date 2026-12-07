@@ -44,11 +44,11 @@ glm::vec3 direction_towards(SkyAngles angles) {
 }
 
 SkyAngles sky_angles(glm::vec3 direction) {
-  const float length = glm::length(direction);
-  if (!(length > 0.0F) || !std::isfinite(length)) {
+  const std::optional<glm::vec3> unit = one_unit_long(direction);
+  if (!unit) {
     throw Error{"A direction with no length has no angles."};
   }
-  const float up = std::clamp(direction.y / length, -1.0F, 1.0F);
+  const float up = std::clamp(unit->y, -1.0F, 1.0F);
   // Straight up or down, nothing is left along the ground to take a bearing
   // from.
   float bearing = 0.0F;

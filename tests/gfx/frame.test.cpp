@@ -92,6 +92,14 @@ TEST_CASE("A direction's sky angles lead back to it", "[gfx][frame]") {
     CHECK(glm::distance(direction_towards(there), glm::normalize(direction)) < 1e-6F);
   }
 
+  // Very long and very short directions are directions like any other.
+  const SkyAngles far_east = sky_angles({1e20F, 0.0F, 0.0F});
+  CHECK(std::abs(far_east.bearing - glm::half_pi<float>()) < 1e-6F);
+  CHECK(std::abs(far_east.elevation) < 1e-6F);
+  const SkyAngles barely_up = sky_angles({0.0F, 1e-30F, -1e-30F});
+  CHECK(std::abs(barely_up.bearing) < 1e-6F);
+  CHECK(std::abs(barely_up.elevation - glm::quarter_pi<float>()) < 1e-6F);
+
   // Straight up has no bearing; 0 is given.
   const SkyAngles overhead = sky_angles({0.0F, 2.0F, 0.0F});
   CHECK(overhead.bearing == 0.0F);
