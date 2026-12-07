@@ -121,6 +121,15 @@ const fastgltf::Accessor &checked_accessor(const Source &source, std::size_t ind
   return accessor;
 }
 
+// Takes `count` things of `each` bytes out of `room`, the memory the decoded
+// model may still use, and refuses the file if there is not that much left.
+void take(std::size_t &room, std::size_t count, std::size_t each, std::string_view name) {
+  if (count > room / each) {
+    refuse(name, "is too large: decoded, it would take more memory than a model may");
+  }
+  room -= count * each;
+}
+
 // The bytes of one of the file's pictures, still encoded (as a PNG, say).
 std::span<const std::byte> image_bytes(const Source &source, const fastgltf::Image &image) {
   const std::string_view name = source.name;
@@ -159,8 +168,9 @@ std::span<const std::byte> image_bytes(const Source &source, const fastgltf::Ima
 }
 
 // Reads the file's materials. Pictures are decoded the first time a material
-// uses one, so that two materials with the same picture share it.
-void read_materials(const Source &source, Model &model) {
+// uses one, so that two materials with the same picture share it. What they
+// take is taken out of `room`.
+void read_materials(const Source &source, Model &model, std::size_t &room) {
   const fastgltf::Asset &asset = source.asset;
   // For each picture in the file, where it went in model.images.
   std::vector<std::optional<std::size_t>> decoded(asset.images.size());
@@ -190,22 +200,20 @@ void read_materials(const Source &source, Model &model) {
       }
       if (!decoded[*image].has_value()) {
         decoded[*image] = model.images.size();
-        model.images.push_back(decode_image(image_bytes(source, asset.images[*image]),
-                                            std::format("Picture {} in {}", *image, source.name)));
+        Image picture = decode_image(image_bytes(source, asset.images[*image]),
+                                     std::format("Picture {} in {}", *image, source.name));
+        // A PNG can unpack to thousands of times its size in the file, so a
+        // model's pictures count too. This one is counted once it is decoded,
+        // which is when its size is known; decode_image has its own limit on
+        // what a single picture may be.
+        take(room, picture.pixels.size(), 1, source.name);
+        model.images.push_back(std::move(picture));
       }
       result.base_colour_image = decoded[*image];
     }
+    take(room, 1, sizeof(ModelMaterial), source.name);
     model.materials.push_back(std::move(result));
   }
-}
-
-// Takes `count` things of `each` bytes out of `room`, the memory the model's
-// meshes may still use, and refuses the file if there is not that much left.
-void take(std::size_t &room, std::size_t count, std::size_t each, std::string_view name) {
-  if (count > room / each) {
-    refuse(name, "is too large: its meshes would take more memory than a model may");
-  }
-  room -= count * each;
 }
 
 // glTF calls this a "primitive": a set of triangles with one material. What
@@ -316,11 +324,52 @@ glm::mat4 to_glm(const fastgltf::math::fmat4x4 &matrix) {
   return result;
 }
 
+// Checks that the file's nodes are trees: no node has two parents and none is
+// its own ancestor. Every node is checked, those outside the scene that is
+// read as well, so that a file which breaks the format's rule is refused
+// wherever it breaks it.
+void check_node_trees(const Source &source) {
+  const auto &nodes = source.asset.nodes;
+  std::vector<bool> has_parent(nodes.size(), false);
+  for (const fastgltf::Node &node : nodes) {
+    for (const std::size_t child : node.children) {
+      if (child >= nodes.size()) {
+        refuse_damaged(source.name);
+      }
+      if (has_parent[child]) {
+        refuse(source.name, "is damaged: one of its nodes has two parents");
+      }
+      has_parent[child] = true;
+    }
+  }
+  // Now that no node has two parents, walking down from the nodes that have
+  // none reaches every node that is part of a tree, once each. A node that is
+  // not reached has a parent and yet hangs from no root: it is on a loop.
+  std::vector<std::size_t> pending;
+  for (std::size_t i = 0; i < nodes.size(); ++i) {
+    if (!has_parent[i]) {
+      pending.push_back(i);
+    }
+  }
+  std::size_t reached = 0;
+  while (!pending.empty()) {
+    const std::size_t next = pending.back();
+    pending.pop_back();
+    ++reached;
+    pending.append_range(nodes[next].children);
+  }
+  if (reached != nodes.size()) {
+    refuse(source.name, "is damaged: one of its nodes is its own ancestor");
+  }
+}
+
 // Walks the tree of nodes from the scene's roots, multiplying each node's
 // transform onto its parent's, and records the nodes that have a mesh.
-// `meshes_of[i]` lists the Model::meshes made from the file's mesh i.
+// `meshes_of[i]` lists the Model::meshes made from the file's mesh i. What the
+// nodes take is taken out of `room`.
 std::vector<ModelNode> read_nodes(const Source &source,
-                                  const std::vector<std::vector<std::size_t>> &meshes_of) {
+                                  const std::vector<std::vector<std::size_t>> &meshes_of,
+                                  std::size_t &room) {
   const fastgltf::Asset &asset = source.asset;
   if (asset.scenes.empty()) {
     refuse(source.name, "has no scene");
@@ -341,8 +390,9 @@ std::vector<ModelNode> read_nodes(const Source &source,
   for (const std::size_t root : asset.scenes[scene].nodeIndices | std::views::reverse) {
     pending.push_back({.node = root, .parent = glm::mat4{1.0F}});
   }
-  // A node reached twice means the file's tree is not a tree: two parents, or
-  // a loop that would never end.
+  // The nodes are known to be trees (check_node_trees), so a node can only be
+  // reached twice if the scene itself is wrong: it names a node twice, or one
+  // that hangs from another.
   std::vector<bool> seen(asset.nodes.size(), false);
   std::vector<ModelNode> nodes;
   while (!pending.empty()) {
@@ -352,7 +402,7 @@ std::vector<ModelNode> read_nodes(const Source &source,
       refuse_damaged(source.name);
     }
     if (seen[next.node]) {
-      refuse(source.name, "is damaged: one of its nodes has two parents or is its own ancestor");
+      refuse(source.name, "is damaged: its scene names a node twice, or one that has a parent");
     }
     seen[next.node] = true;
 
@@ -362,10 +412,15 @@ std::vector<ModelNode> read_nodes(const Source &source,
       if (*node.meshIndex >= meshes_of.size()) {
         refuse_damaged(source.name);
       }
+      // Each node keeps its own copy of the list, so many nodes using one
+      // mesh of many parts would add up to far more than the file's size.
+      const std::vector<std::size_t> &meshes = meshes_of[*node.meshIndex];
+      take(room, 1, sizeof(ModelNode), source.name);
+      take(room, meshes.size(), sizeof(std::size_t), source.name);
       nodes.push_back({
           .name = std::string{node.name},
           .transform = transform,
-          .meshes = meshes_of[*node.meshIndex],
+          .meshes = meshes,
       });
     }
     for (const std::size_t child : node.children | std::views::reverse) {
@@ -478,7 +533,7 @@ bool has_text_beginning(std::string_view json, std::string_view prefix) {
 } // namespace
 
 Model decode_model(std::span<const std::byte> file, std::string_view name,
-                   std::size_t mesh_byte_limit) {
+                   std::size_t decoded_byte_limit) {
   if (file.empty()) {
     refuse(name, "is empty");
   }
@@ -525,10 +580,11 @@ Model decode_model(std::span<const std::byte> file, std::string_view name,
   if (const fastgltf::Error error = fastgltf::validate(asset); error != fastgltf::Error::None) {
     refuse(name, std::format("does not follow the glTF format ({})", reason(error)));
   }
+  check_node_trees(source);
 
   Model model;
-  read_materials(source, model);
-  std::size_t room = mesh_byte_limit;
+  std::size_t room = decoded_byte_limit;
+  read_materials(source, model, room);
   // A mesh in the file is a list of primitives; each becomes a ModelMesh.
   std::vector<std::vector<std::size_t>> meshes_of(asset.meshes.size());
   for (std::size_t i = 0; i < asset.meshes.size(); ++i) {
@@ -537,7 +593,7 @@ Model decode_model(std::span<const std::byte> file, std::string_view name,
       model.meshes.push_back(read_mesh(source, primitive, room));
     }
   }
-  model.nodes = read_nodes(source, meshes_of);
+  model.nodes = read_nodes(source, meshes_of, room);
   return model;
 }
 
