@@ -155,6 +155,17 @@ TEST_CASE("Asking for a pixel outside the image throws", "[assets][image]") {
   CHECK_THROWS_AS(image.pixel(-1, 0), std::out_of_range);
 }
 
+TEST_CASE("Asking for a pixel the image no longer holds throws", "[assets][image]") {
+  // Both members are public, so nothing stops them being changed apart.
+  Image image{.size = {.width = 2, .height = 2}, .pixels = std::vector<std::byte>(16)};
+  CHECK(image.pixel(1, 1) == Image::Pixel{0, 0, 0, 0});
+
+  image.pixels.resize(12);
+
+  CHECK(image.pixel(0, 1) == Image::Pixel{0, 0, 0, 0});
+  CHECK_THROWS_AS(image.pixel(1, 1), std::out_of_range);
+}
+
 TEST_CASE("Files that are not readable PNG images are refused by name", "[assets][image]") {
   SECTION("a file that does not exist") {
     CHECK_THROWS_WITH(load_image("no-such-file.png"), ContainsSubstring("no-such-file.png"));
