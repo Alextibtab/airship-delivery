@@ -35,6 +35,23 @@ TEST_CASE("The sun's direction is made one unit long for the shader", "[gfx][fra
   CHECK(constants.ambient == glm::vec4{0.1F, 0.2F, 0.3F, 0.0F});
 }
 
+TEST_CASE("The sun's direction may be very long or very short", "[gfx][frame]") {
+  // Squared as floats, the first of these is infinite and the second is zero.
+  // Neither is a direction with no length.
+  const float longest = std::numeric_limits<float>::max();
+  const float shortest = std::numeric_limits<float>::denorm_min();
+  const auto towards = [](glm::vec3 direction) {
+    return FrameConstants::from(glm::mat4{1.0F}, Sun{.towards = direction}).towards_sun;
+  };
+
+  CHECK(towards({1e20F, 0.0F, 0.0F}) == glm::vec4{1.0F, 0.0F, 0.0F, 0.0F});
+  CHECK(towards({0.0F, -1e-30F, 0.0F}) == glm::vec4{0.0F, -1.0F, 0.0F, 0.0F});
+  CHECK(towards({0.0F, 0.0F, shortest}) == glm::vec4{0.0F, 0.0F, 1.0F, 0.0F});
+  const float half = std::sqrt(0.5F);
+  CHECK(glm::distance(towards({longest, 0.0F, -longest}), glm::vec4{half, 0.0F, -half, 0.0F}) <
+        1e-6F);
+}
+
 TEST_CASE("A sun with no direction is refused", "[gfx][frame]") {
   CHECK_THROWS_WITH(FrameConstants::from(glm::mat4{1.0F}, Sun{.towards = {0.0F, 0.0F, 0.0F}}),
                     ContainsSubstring("needs a direction"));

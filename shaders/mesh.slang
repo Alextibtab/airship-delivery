@@ -82,7 +82,15 @@ VertexOutput vertex_main(VertexInput input) {
     // A direction is turned by the matrix but not moved, so only its top left
     // three by three part applies. This is right as long as the matrix does
     // not stretch the mesh more one way than another; none of ours does.
-    output.normal = mul(float3x3(draw.model), input.normal);
+    const float3x3 turn = float3x3(draw.model);
+    // A matrix that mirrors the mesh (a negative scale, which a glTF node may
+    // have) also reverses the order of each triangle's corners on screen, so
+    // the GPU takes the outside of the mesh for the back, and the fragment
+    // shader would turn the normal inwards. The determinant is negative for
+    // exactly those matrices. Turning the normal round here, once, lets the
+    // fragment shader's rule stand: seen from the "back", turn it round.
+    const float side = determinant(turn) < 0.0 ? -1.0 : 1.0;
+    output.normal = side * mul(turn, input.normal);
     return output;
 }
 
