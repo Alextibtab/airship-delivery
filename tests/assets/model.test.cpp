@@ -400,14 +400,25 @@ TEST_CASE("A model with data written as text in its description is refused unrea
 TEST_CASE("A decoded model may not take more memory than the limit", "[assets][model]") {
   // The square has four vertices and six indices, the triangle three of each.
   // Each mesh is counted, whether or not it shares its data with another. Two
-  // nodes have a mesh, and each has a list of one. There are three materials
-  // and one picture, of two pixels by two at four bytes a pixel.
+  // nodes have a mesh; each has a list of one, and their names, "Body" and
+  // "Propeller", have thirteen letters between them. There are three
+  // materials, whose names have fifteen letters, and one picture, of two
+  // pixels by two at four bytes a pixel.
   const std::size_t needed = 7 * sizeof(ModelVertex) + 9 * sizeof(std::uint32_t) +
-                             2 * sizeof(ModelNode) + 2 * sizeof(std::size_t) +
-                             3 * sizeof(ModelMaterial) + std::size_t{2 * 2 * 4};
+                             2 * sizeof(ModelNode) + 2 * sizeof(std::size_t) + 13 +
+                             3 * sizeof(ModelMaterial) + 15 + std::size_t{2 * 2 * 4};
   CHECK(decode_model(model_file(), "fits.glb", needed).meshes.size() == 2);
   CHECK_THROWS_WITH(decode_model(model_file(), "large.glb", needed - 1),
                     ContainsSubstring("large.glb is too large"));
+
+  SECTION("a long name counts for its length") {
+    // A thousand letters in place of the four of "Body".
+    const std::string renamed =
+        with(R"("name": "Body")", std::format(R"("name": "{}")", std::string(1000, 'B')));
+    CHECK(decode_model(model_file(renamed), "named.glb", needed + 996).nodes.size() == 2);
+    CHECK_THROWS_WITH(decode_model(model_file(renamed), "named.glb", needed + 995),
+                      ContainsSubstring("named.glb is too large"));
+  }
 }
 
 TEST_CASE("Indexes that the format checker would follow are checked first", "[assets][model]") {
