@@ -185,4 +185,63 @@ TEST_CASE("A damaged model is refused, not followed out of bounds", "[assets][mo
     const std::string json = with(R"("count": 4, "type": "VEC2")", R"("count": 4, "type": "VEC3")");
     CHECK_THROWS_AS(decode_model(model_file(json), "kind.glb"), Error);
   }
+  SECTION("indices that are not whole numbers") {
+    // The twelve bytes of indices declared as three floats (5126), not six
+    // 16-bit whole numbers (5123).
+    const std::string json = with(R"("componentType": 5123, "count": 6, "type": "SCALAR")",
+                                  R"("componentType": 5126, "count": 3, "type": "SCALAR")");
+    CHECK_THROWS_WITH(decode_model(model_file(json), "float.glb"),
+                      ContainsSubstring("indices of the wrong kind"));
+  }
+}
+
+TEST_CASE("A model that claims far more data than it has is refused before any is set aside",
+          "[assets][model]") {
+  // The triangle is said to have a million million corners, and the file to
+  // be long enough to hold them. Believing that count would mean asking for
+  // tens of terabytes of memory before finding that the data is not there.
+  std::string json = with(R"({"bufferView": 4, "componentType": 5126, "count": 3)",
+                          R"({"bufferView": 4, "componentType": 5126, "count": 1000000000000)");
+  json = with(R"({"bufferView": 5, "componentType": 5126, "count": 3)",
+              R"({"bufferView": 5, "componentType": 5126, "count": 1000000000000)", json);
+  json = with(R"("byteOffset": 140, "byteLength": 36)",
+              R"("byteOffset": 140, "byteLength": 12000000000000)", json);
+  json = with(R"("byteOffset": 176, "byteLength": 36)",
+              R"("byteOffset": 176, "byteLength": 12000000000000)", json);
+  json = with(R"("buffers": [{"byteLength": 212}])",
+              R"("buffers": [{"byteLength": 13000000000000}])", json);
+  CHECK_THROWS_WITH(decode_model(model_file(json), "claims.glb"),
+                    ContainsSubstring("refers to data that is not in the file"));
+}
+
+TEST_CASE("Indexes that the format checker would follow are checked first", "[assets][model]") {
+  // fastgltf's validate() looks these up without checking them. None is read
+  // by the loader itself. Under the address sanitizer an unchecked lookup
+  // stops the test run, so these also guard against the check being removed.
+  SECTION("a sparse accessor's buffer views") {
+    const std::string json =
+        with(R"({"bufferView": 5, "componentType": 5126, "count": 3, "type": "VEC3"})",
+             R"({"bufferView": 5, "componentType": 5126, "count": 3, "type": "VEC3",
+                 "sparse": {"count": 1,
+                            "indices": {"bufferView": 999999, "componentType": 5123},
+                            "values": {"bufferView": 999999}}})");
+    CHECK_THROWS_WITH(decode_model(model_file(json), "sparse.glb"),
+                      ContainsSubstring("refers to data that is not in the file"));
+  }
+  SECTION("an animation channel's sampler") {
+    const std::string json = with(R"("scene": 0,)", R"("scene": 0,
+      "animations": [{
+        "channels": [{"sampler": 999999, "target": {"node": 0, "path": "translation"}}],
+        "samplers": [{"input": 0, "output": 0}]}],)");
+    CHECK_THROWS_WITH(decode_model(model_file(json), "channel.glb"),
+                      ContainsSubstring("refers to data that is not in the file"));
+  }
+  SECTION("an animation sampler's accessors") {
+    const std::string json = with(R"("scene": 0,)", R"("scene": 0,
+      "animations": [{
+        "channels": [{"sampler": 0, "target": {"node": 0, "path": "translation"}}],
+        "samplers": [{"input": 999999, "output": 0}]}],)");
+    CHECK_THROWS_WITH(decode_model(model_file(json), "sampler.glb"),
+                      ContainsSubstring("refers to data that is not in the file"));
+  }
 }
