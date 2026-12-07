@@ -41,10 +41,17 @@ expected_sky="108,166,217"
 # field of view; the pixels below are where its view and projection matrices
 # put the points named.
 #
+# Everything is lit by the sun in app/main.cpp, a default gfx::Sun
+# (src/gfx/frame.cppm). A surface's own colour is multiplied by
+#   ambient + sun colour * max(0, cosine of the angle between the direction
+#                                 the surface faces and the direction to the sun)
+# in linear light, and the result is encoded as sRGB. The coloured square faces
+# +Z and the textured one +X, for which the cosines are 0.497 and 0.348, and
+# the light comes to (0.623, 0.638, 0.673) and (0.511, 0.530, 0.576).
+#
 # Three points of the coloured square, which check depth:
 #   - (0.25, 0.25, 0): in front of the textured square. Half green and a
-#     quarter each of red and blue, and 0.25, 0.5 and 0.75 are 137, 188 and 225
-#     once encoded as sRGB.
+#     quarter each of red and blue: 0.25, 0.5, 0.25 before lighting.
 #   - (-0.25, -0.25, 0): behind the textured square, so the pixel is the
 #     texture's: a light grey cell.
 #   - (0.25, -0.375, 0): in front of the textured square, in the triangle that
@@ -56,25 +63,31 @@ expected_sky="108,166,217"
 #
 # Four cells of the texture, each sampled at its centre, which check that the
 # texture is the right way round and its colours survive the trip from sRGB
-# file to linear light and back: the red top left corner, the dark cell below
-# it, the light cell diagonally in from the corner, and the blue bottom left
-# corner. Mirrored or upside down, the corners would be green or yellow.
+# file to linear light and back: the red top left corner (230, 60, 60 in the
+# file), the dark cell below it (90), the light cell diagonally in from the
+# corner (200), and the blue bottom left corner (60, 90, 230). Mirrored or
+# upside down, the corners would be green or yellow.
 # A little slack allows for how different GPUs round.
 square_points=("698,309" "591,403" "693,458" "519,213" "523,279" "563,267" "545,590")
-expected_square=("137,188,137" "200,200,200" "137,99,225" "230,60,60" "90,90,90" "200,200,200"
-  "60,90,230")
+expected_square=("110,153,114" "148,150,156" "110,80,188" "170,43,45" "65,66,69" "148,150,156"
+  "42,66,180")
 square_tolerance=3
 # The placeholder airship, assets/models/airship.glb, placed by
-# airship_placement in src/gfx/renderer.cpp. It is not lit yet, so each part is
-# exactly its material's colour from tools/blender/make-airship.py, encoded as
-# sRGB. Three parts, which between them check that the model's parts are where
-# the file puts them and each in its own colour:
-#   - the envelope, at the point on its near side level with its middle
-#     ("Canvas": 0.85, 0.78, 0.62),
+# airship_placement in src/gfx/renderer.cpp. Each part is its material's colour
+# from tools/blender/make-airship.py, lit as above. Four points, which between
+# them check that the model's parts are where the file puts them, each in its
+# own colour, and that each face is lit by the way it faces:
+#   - the envelope ("Canvas": 0.85, 0.78, 0.62) on its near side, on a face
+#     turned up towards the sun,
+#   - the envelope again lower down, on a face turned towards the ground,
+#     which is darker,
 #   - the gondola's side ("Wood": 0.35, 0.20, 0.10), and
-#   - the top tail fin ("Paint": 0.70, 0.12, 0.10).
-airship_points=("987,355" "950,438" "1126,290")
-expected_airship=("237,229,206" "160,124,89" "218,97,89")
+#   - the top tail fin ("Paint": 0.70, 0.12, 0.10), which faces the same way
+#     as the gondola's side.
+# The expected colours were worked out apart from the renderer, from the model
+# file, the placement and the formula above, and agree with what it draws.
+airship_points=("987,355" "1000,395" "950,438" "1126,290")
+expected_airship=("232,224,202" "185,180,167" "135,105,76" "185,82,76")
 # A point inside the debug panel, which sits in the top left corner. It must not
 # be the sky colour. See Overlay::debug_panel in src/ui/ui.cpp.
 panel_point="60,60"

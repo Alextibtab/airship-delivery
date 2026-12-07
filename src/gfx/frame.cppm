@@ -8,6 +8,24 @@ import :memory;
 
 export namespace airship::gfx {
 
+// The one light there is: a sun, far enough away that its rays are parallel,
+// plus the light that arrives from everywhere else. A surface's colour is
+// multiplied by `ambient`, plus `colour` in proportion to how squarely the
+// surface faces the sun. All three colours are linear red, green and blue.
+//
+// Nothing dims a result brighter than 1 yet (that is tone mapping, in M3), so
+// `colour` and `ambient` should add up to about 1 at most.
+struct Sun {
+  // Points from the scene towards the sun. Any length but zero.
+  glm::vec3 towards{0.35F, 0.80F, 0.50F};
+  // The sun's own light, on a surface that faces it squarely.
+  glm::vec3 colour{0.75F, 0.72F, 0.65F};
+  // Light from the sky and the surroundings, which reaches every surface
+  // whichever way it faces. Without it, anything turned away from the sun
+  // would be black.
+  glm::vec3 ambient{0.25F, 0.28F, 0.35F};
+};
+
 // The values that every draw in a frame shares. They are written once per
 // frame into a small buffer that the shaders read (a "uniform buffer"), where
 // push constants are sent again with every draw. The shader declares the same
@@ -17,10 +35,23 @@ struct FrameConstants {
   // Takes a position in the world to clip space: a camera's projection matrix
   // multiplied by its view matrix.
   glm::mat4 view_projection{1.0F};
+  // The Sun, as the shader wants it. Each is three numbers and one of padding:
+  // in a uniform buffer a group of three is given the room of four, and
+  // writing the fourth out here keeps this struct and the shader's the same
+  // size without relying on that rule.
+  //
+  // One unit long, pointing towards the sun.
+  glm::vec4 towards_sun{0.0F, 1.0F, 0.0F, 0.0F};
+  glm::vec4 sun_colour{1.0F};
+  glm::vec4 ambient{0.0F};
+
+  // The constants for a camera and a sun. Throws Error if the sun has no
+  // direction.
+  [[nodiscard]] static FrameConstants from(const glm::mat4 &view_projection, const Sun &sun);
 };
 
 // Describes what FrameUniforms gives the shaders: one uniform buffer, read by
-// the vertex shader. A pipeline is built against this description.
+// both shaders. A pipeline is built against this description.
 [[nodiscard]] vk::raii::DescriptorSetLayout create_frame_layout(const Device &device);
 
 // The buffer that holds a frame's FrameConstants, and the descriptor set that

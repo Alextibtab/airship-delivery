@@ -18,6 +18,11 @@ struct Vertex {
   // Where on the texture this corner is: (0, 0) is the picture's top left and
   // (1, 1) its bottom right.
   std::array<float, 2> uv{};
+  // The direction the surface faces at this corner, one unit long (its
+  // "normal"). Lighting needs it: a surface is brightest where it faces the
+  // light. The default faces +Z, which suits a flat shape drawn in the XY
+  // plane.
+  std::array<float, 3> normal{0.0F, 0.0F, 1.0F};
 };
 
 // A shape made of triangles, held in two buffers on the GPU. The vertex buffer
@@ -53,6 +58,6 @@ namespace airship::gfx {
 // "Binding" 0 is the one vertex buffer a mesh has: how far apart its vertices are.
 [[nodiscard]] vk::VertexInputBindingDescription vertex_binding();
 // One entry per field of Vertex: where in the vertex it is and what it holds.
-[[nodiscard]] std::array<vk::VertexInputAttributeDescription, 3> vertex_attributes();
+[[nodiscard]] std::array<vk::VertexInputAttributeDescription, 4> vertex_attributes();
 
 } // namespace airship::gfx
