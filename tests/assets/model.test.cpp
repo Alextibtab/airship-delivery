@@ -209,6 +209,23 @@ TEST_CASE("A model's pictures must be PNGs inside the file", "[assets][model]") 
     CHECK_THROWS_WITH(decode_model(model_file(json), "split.glb"),
                       ContainsSubstring("keeps a picture in another file"));
   }
+  // The rule holds for a picture that no material uses, too. Nothing is
+  // decoded to find out: what the file says about the picture is enough.
+  const std::string unused =
+      with(R"("baseColorTexture": {"index": 1})", R"("baseColorFactor": [1, 1, 1, 1])",
+           with(R"("baseColorTexture": {"index": 0})", R"("metallicFactor": 0)"));
+  SECTION("a JPEG that no material uses") {
+    const std::string json =
+        with(R"("mimeType": "image/png")", R"("mimeType": "image/jpeg")", unused);
+    CHECK_THROWS_WITH(decode_model(model_file(json), "spare.glb"),
+                      ContainsSubstring("spare.glb has a picture that is not a PNG"));
+  }
+  SECTION("a picture in another file that no material uses") {
+    const std::string json =
+        with(R"({"bufferView": 6, "mimeType": "image/png"})", R"({"uri": "hull.png"})", unused);
+    CHECK_THROWS_WITH(decode_model(model_file(json), "apart.glb"),
+                      ContainsSubstring("apart.glb keeps a picture in another file"));
+  }
   SECTION("a material that uses a mesh's second set of texture coordinates") {
     const std::string json = with(R"("baseColorTexture": {"index": 1})",
                                   R"("baseColorTexture": {"index": 1, "texCoord": 1})");
@@ -406,7 +423,8 @@ TEST_CASE("A decoded model may not take more memory than the limit", "[assets][m
   // pixels by two at four bytes a pixel.
   const std::size_t needed = 7 * sizeof(ModelVertex) + 9 * sizeof(std::uint32_t) +
                              2 * sizeof(ModelNode) + 2 * sizeof(std::size_t) + 13 +
-                             3 * sizeof(ModelMaterial) + 15 + std::size_t{2 * 2 * 4};
+                             3 * sizeof(ModelMaterial) + 15 + sizeof(Image) +
+                             std::size_t{2 * 2 * 4};
   CHECK(decode_model(model_file(), "fits.glb", needed).meshes.size() == 2);
   CHECK_THROWS_WITH(decode_model(model_file(), "large.glb", needed - 1),
                     ContainsSubstring("large.glb is too large"));
