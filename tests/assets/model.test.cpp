@@ -52,7 +52,8 @@ struct Numbers {
 static_assert(sizeof(Numbers) == 212, "the JSON below gives offsets into this");
 
 // A body with a square, and a propeller hanging from it with a triangle. The
-// nodes say where the parts go, which is not read yet.
+// propeller is moved up one metre, turned a quarter turn about the upright
+// axis and doubled in size. "Empty" has nothing to draw.
 constexpr std::string_view description = R"({
   "asset": {"version": "2.0"},
   "scene": 0,
@@ -102,6 +103,10 @@ std::vector<std::byte> model_file(std::string_view json = description,
   return glb(std::string{json}, std::as_bytes(std::span{&numbers, 1}));
 }
 
+bool close(glm::vec3 a, glm::vec3 b) {
+  return glm::distance(a, b) < 1e-5F;
+}
+
 } // namespace
 
 TEST_CASE("A model's meshes come out as vertices and triangles", "[assets][model]") {
@@ -121,6 +126,34 @@ TEST_CASE("A model's meshes come out as vertices and triangles", "[assets][model
   CHECK(triangle.vertices[1].position == glm::vec3{1, 0, 0});
   CHECK(triangle.vertices[1].uv == glm::vec2{0, 0});
   CHECK(triangle.indices == std::vector<std::uint32_t>{0, 1, 2});
+}
+
+TEST_CASE("A model's nodes carry their place in the whole model", "[assets][model]") {
+  const Model model = decode_model(model_file(), "test.glb");
+
+  // "Empty" has no mesh and is left out.
+  REQUIRE(model.nodes.size() == 2);
+  const ModelNode &body = model.nodes[0];
+  CHECK(body.name == "Body");
+  CHECK(body.meshes == std::vector<std::size_t>{0});
+  CHECK(close(body.transform * glm::vec4{0, 0, 0, 1}, {1, 2, 3}));
+
+  // The point one metre along the propeller's own X axis is doubled to two
+  // metres, swung round to face away (-Z), lifted one metre, and then moved
+  // with the body.
+  const ModelNode &propeller = model.nodes[1];
+  CHECK(propeller.name == "Propeller");
+  CHECK(propeller.meshes == std::vector<std::size_t>{1});
+  CHECK(close(propeller.transform * glm::vec4{1, 0, 0, 1}, {1, 3, 1}));
+}
+
+TEST_CASE("Two nodes can share a mesh", "[assets][model]") {
+  const Model model = decode_model(
+      model_file(with(R"("name": "Propeller", "mesh": 1)", R"("name": "Propeller", "mesh": 0)")),
+      "test.glb");
+
+  REQUIRE(model.nodes.size() == 2);
+  CHECK(model.nodes[0].meshes == model.nodes[1].meshes);
 }
 
 TEST_CASE("Files that are not readable models are refused by name", "[assets][model]") {
@@ -185,6 +218,37 @@ TEST_CASE("A damaged model is refused, not followed out of bounds", "[assets][mo
     const std::string json = with(R"("count": 4, "type": "VEC2")", R"("count": 4, "type": "VEC3")");
     CHECK_THROWS_AS(decode_model(model_file(json), "kind.glb"), Error);
   }
+  SECTION("a node that is its own ancestor") {
+    const std::string json =
+        with(R"("scale": [2, 2, 2]})", R"("scale": [2, 2, 2], "children": [0]})");
+    CHECK_THROWS_WITH(decode_model(model_file(json), "loop.glb"),
+                      ContainsSubstring("is its own ancestor"));
+  }
+  SECTION("a loop among nodes that the scene does not use") {
+    // The scene has only the body; the unused node is made its own child.
+    const std::string scene =
+        with(R"("scenes": [{"nodes": [0, 2]}])", R"("scenes": [{"nodes": [0]}])");
+    const std::string json =
+        with(R"({"name": "Empty"})", R"({"name": "Empty", "children": [2]})", scene);
+    CHECK_THROWS_WITH(decode_model(model_file(json), "aside.glb"),
+                      ContainsSubstring("is its own ancestor"));
+  }
+  SECTION("a node with two parents") {
+    // The propeller hangs from the body already.
+    const std::string json = with(R"({"name": "Empty"})", R"({"name": "Empty", "children": [1]})");
+    CHECK_THROWS_WITH(decode_model(model_file(json), "shared.glb"),
+                      ContainsSubstring("has two parents"));
+  }
+  SECTION("a scene that names a node which hangs from another") {
+    const std::string json =
+        with(R"("scenes": [{"nodes": [0, 2]}])", R"("scenes": [{"nodes": [0, 1, 2]}])");
+    CHECK_THROWS_WITH(decode_model(model_file(json), "scene.glb"),
+                      ContainsSubstring("names a node twice, or one that has a parent"));
+  }
+  SECTION("a node that uses a mesh that is not there") {
+    const std::string json = with(R"("name": "Body", "mesh": 0)", R"("name": "Body", "mesh": 7)");
+    CHECK_THROWS_AS(decode_model(model_file(json), "nomesh.glb"), Error);
+  }
   SECTION("indices that are not whole numbers") {
     // The twelve bytes of indices declared as three floats (5126), not six
     // 16-bit whole numbers (5123).
@@ -240,13 +304,25 @@ TEST_CASE("A model with data written as text in its description is refused unrea
   }
 }
 
-TEST_CASE("A model's meshes may not take more memory than the limit", "[assets][model]") {
+TEST_CASE("A decoded model may not take more memory than the limit", "[assets][model]") {
   // The square has four vertices and six indices, the triangle three of each.
-  // Each mesh is counted, whether or not it shares its data with another.
-  const std::size_t needed = 7 * sizeof(ModelVertex) + 9 * sizeof(std::uint32_t);
+  // Each mesh is counted, whether or not it shares its data with another. Two
+  // nodes have a mesh; each has a list of one, and their names, "Body" and
+  // "Propeller", have thirteen letters between them.
+  const std::size_t needed = 7 * sizeof(ModelVertex) + 9 * sizeof(std::uint32_t) +
+                             2 * sizeof(ModelNode) + 2 * sizeof(std::size_t) + 13;
   CHECK(decode_model(model_file(), "fits.glb", needed).meshes.size() == 2);
   CHECK_THROWS_WITH(decode_model(model_file(), "large.glb", needed - 1),
                     ContainsSubstring("large.glb is too large"));
+
+  SECTION("a long name counts for its length") {
+    // A thousand letters in place of the four of "Body".
+    const std::string renamed =
+        with(R"("name": "Body")", std::format(R"("name": "{}")", std::string(1000, 'B')));
+    CHECK(decode_model(model_file(renamed), "named.glb", needed + 996).nodes.size() == 2);
+    CHECK_THROWS_WITH(decode_model(model_file(renamed), "named.glb", needed + 995),
+                      ContainsSubstring("named.glb is too large"));
+  }
 }
 
 TEST_CASE("Indexes that the format checker would follow are checked first", "[assets][model]") {

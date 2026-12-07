@@ -121,11 +121,11 @@ const fastgltf::Accessor &checked_accessor(const Source &source, std::size_t ind
   return accessor;
 }
 
-// Takes `count` things of `each` bytes out of `room`, the memory the model's
-// meshes may still use, and refuses the file if there is not that much left.
+// Takes `count` things of `each` bytes out of `room`, the memory the decoded
+// model may still use, and refuses the file if there is not that much left.
 void take(std::size_t &room, std::size_t count, std::size_t each, std::string_view name) {
   if (count > room / each) {
-    refuse(name, "is too large: its meshes would take more memory than a model may");
+    refuse(name, "is too large: decoded, it would take more memory than a model may");
   }
   room -= count * each;
 }
@@ -218,6 +218,124 @@ ModelMesh read_mesh(const Source &source, const fastgltf::Primitive &primitive, 
     refuse(name, "has a mesh with a triangle that uses a vertex that is not there");
   }
   return mesh;
+}
+
+// Both libraries store a matrix column by column, so this is a plain copy.
+glm::mat4 to_glm(const fastgltf::math::fmat4x4 &matrix) {
+  glm::mat4 result{};
+  for (int column = 0; column < 4; ++column) {
+    for (int row = 0; row < 4; ++row) {
+      result[column][row] = matrix[static_cast<std::size_t>(column)][static_cast<std::size_t>(row)];
+    }
+  }
+  return result;
+}
+
+// Checks that the file's nodes are trees: no node has two parents and none is
+// its own ancestor. Every node is checked, those outside the scene that is
+// read as well, so that a file which breaks the format's rule is refused
+// wherever it breaks it.
+void check_node_trees(const Source &source) {
+  const auto &nodes = source.asset.nodes;
+  std::vector<bool> has_parent(nodes.size(), false);
+  for (const fastgltf::Node &node : nodes) {
+    for (const std::size_t child : node.children) {
+      if (child >= nodes.size()) {
+        refuse_damaged(source.name);
+      }
+      if (has_parent[child]) {
+        refuse(source.name, "is damaged: one of its nodes has two parents");
+      }
+      has_parent[child] = true;
+    }
+  }
+  // Now that no node has two parents, walking down from the nodes that have
+  // none reaches every node that is part of a tree, once each. A node that is
+  // not reached has a parent and yet hangs from no root: it is on a loop.
+  std::vector<std::size_t> pending;
+  for (std::size_t i = 0; i < nodes.size(); ++i) {
+    if (!has_parent[i]) {
+      pending.push_back(i);
+    }
+  }
+  std::size_t reached = 0;
+  while (!pending.empty()) {
+    const std::size_t next = pending.back();
+    pending.pop_back();
+    ++reached;
+    pending.append_range(nodes[next].children);
+  }
+  if (reached != nodes.size()) {
+    refuse(source.name, "is damaged: one of its nodes is its own ancestor");
+  }
+}
+
+// Walks the tree of nodes from the scene's roots, multiplying each node's
+// transform onto its parent's, and records the nodes that have a mesh.
+// `meshes_of[i]` lists the Model::meshes made from the file's mesh i. What the
+// nodes take is taken out of `room`.
+std::vector<ModelNode> read_nodes(const Source &source,
+                                  const std::vector<std::vector<std::size_t>> &meshes_of,
+                                  std::size_t &room) {
+  const fastgltf::Asset &asset = source.asset;
+  if (asset.scenes.empty()) {
+    refuse(source.name, "has no scene");
+  }
+  const std::size_t scene = asset.defaultScene.has_value() ? *asset.defaultScene : 0;
+  if (scene >= asset.scenes.size()) {
+    refuse_damaged(source.name);
+  }
+
+  // A list of nodes still to visit takes the place of a function that calls
+  // itself, which a long enough chain of nodes could run out of stack. The
+  // children go on in reverse so that they come off in the file's order.
+  struct Pending {
+    std::size_t node;
+    glm::mat4 parent;
+  };
+  std::vector<Pending> pending;
+  for (const std::size_t root : asset.scenes[scene].nodeIndices | std::views::reverse) {
+    pending.push_back({.node = root, .parent = glm::mat4{1.0F}});
+  }
+  // The nodes are known to be trees (check_node_trees), so a node can only be
+  // reached twice if the scene itself is wrong: it names a node twice, or one
+  // that hangs from another.
+  std::vector<bool> seen(asset.nodes.size(), false);
+  std::vector<ModelNode> nodes;
+  while (!pending.empty()) {
+    const Pending next = pending.back();
+    pending.pop_back();
+    if (next.node >= asset.nodes.size()) {
+      refuse_damaged(source.name);
+    }
+    if (seen[next.node]) {
+      refuse(source.name, "is damaged: its scene names a node twice, or one that has a parent");
+    }
+    seen[next.node] = true;
+
+    const fastgltf::Node &node = asset.nodes[next.node];
+    const glm::mat4 transform = next.parent * to_glm(fastgltf::getLocalTransformMatrix(node));
+    if (node.meshIndex.has_value()) {
+      if (*node.meshIndex >= meshes_of.size()) {
+        refuse_damaged(source.name);
+      }
+      // Each node keeps its own copy of the list, so many nodes using one
+      // mesh of many parts would add up to far more than the file's size.
+      const std::vector<std::size_t> &meshes = meshes_of[*node.meshIndex];
+      take(room, 1, sizeof(ModelNode), source.name);
+      take(room, meshes.size(), sizeof(std::size_t), source.name);
+      take(room, node.name.size(), 1, source.name);
+      nodes.push_back({
+          .name = std::string{node.name},
+          .transform = transform,
+          .meshes = meshes,
+      });
+    }
+    for (const std::size_t child : node.children | std::views::reverse) {
+      pending.push_back({.node = child, .parent = transform});
+    }
+  }
+  return nodes;
 }
 
 // fastgltf's own check of the file, validate(), follows a few of the file's
@@ -323,7 +441,7 @@ bool has_text_beginning(std::string_view json, std::string_view prefix) {
 } // namespace
 
 Model decode_model(std::span<const std::byte> file, std::string_view name,
-                   std::size_t mesh_byte_limit) {
+                   std::size_t decoded_byte_limit) {
   if (file.empty()) {
     refuse(name, "is empty");
   }
@@ -370,15 +488,19 @@ Model decode_model(std::span<const std::byte> file, std::string_view name,
   if (const fastgltf::Error error = fastgltf::validate(asset); error != fastgltf::Error::None) {
     refuse(name, std::format("does not follow the glTF format ({})", reason(error)));
   }
+  check_node_trees(source);
 
   Model model;
-  std::size_t room = mesh_byte_limit;
+  std::size_t room = decoded_byte_limit;
   // A mesh in the file is a list of primitives; each becomes a ModelMesh.
-  for (const fastgltf::Mesh &mesh : asset.meshes) {
-    for (const fastgltf::Primitive &primitive : mesh.primitives) {
+  std::vector<std::vector<std::size_t>> meshes_of(asset.meshes.size());
+  for (std::size_t i = 0; i < asset.meshes.size(); ++i) {
+    for (const fastgltf::Primitive &primitive : asset.meshes[i].primitives) {
+      meshes_of[i].push_back(model.meshes.size());
       model.meshes.push_back(read_mesh(source, primitive, room));
     }
   }
+  model.nodes = read_nodes(source, meshes_of, room);
   return model;
 }
 
