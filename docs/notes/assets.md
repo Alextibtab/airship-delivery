@@ -62,7 +62,7 @@ A glTF model can be a `.gltf` text file with its data in files beside it, or a s
 
 **What is not read yet.** Animation, skins, cameras and lights are ignored. A file is refused, with a message naming it, if it has a mesh without normals, a mesh not made of separate triangles, data kept in another file, or a need for one of the format's optional extensions.
 
-Reading is done by [fastgltf](https://github.com/spnda/fastgltf) (MIT), included only by `src/assets/model.cpp`. It unpacks the file and checks that it follows the format. It does not check everything a damaged file can get wrong: a description that claims more data than the file holds, or a node that is its own ancestor, passed its checks when tried. So `model.cpp` checks every index and every range of bytes itself before following it. As with images, this is to turn a damaged file among the game's own assets into an error message; it is not a memory budget for files from strangers.
+Reading is done by [fastgltf](https://github.com/spnda/fastgltf) (MIT), included only by `src/assets/model.cpp`. It unpacks the file and checks that it follows the format. It does not check everything a damaged file can get wrong: a description that claims more data than the file holds, or a node that is its own ancestor, passed its checks when tried, it accepts indices stored as fractions, and its checker follows a few indexes of its own without looking first (a sparse accessor's buffer views, an animation's samplers). So `model.cpp` checks every index and every range of bytes itself before following it. As with images, this is to turn a damaged file among the game's own assets into an error message; it is not a memory budget for files from strangers.
 
 ## The test texture
 
