@@ -77,10 +77,16 @@ std::size_t byte_count(vk::Extent2D extent) {
 // against the size here, before the image exists, so that a wrong size is
 // refused without first asking the GPU for memory.
 ImageOptions image_options(std::span<const std::byte> pixels, const TextureOptions &options) {
-  if (pixels.size() != byte_count(options.extent)) {
-    throw Error{std::format("A texture of {} by {} needs {} bytes of pixels, but {} were given.",
-                            options.extent.width, options.extent.height, byte_count(options.extent),
-                            pixels.size())};
+  // Counted in pixels and not in bytes: width times height always fits in 64
+  // bits, and four times that might not. A size too absurd to count in bytes
+  // would otherwise come out as a small number, which a short span could match.
+  const std::uint64_t pixel_count =
+      static_cast<std::uint64_t>(options.extent.width) * options.extent.height;
+  if (pixels.size() % bytes_per_pixel != 0 || pixels.size() / bytes_per_pixel != pixel_count) {
+    throw Error{std::format("A texture of {} by {} has {} pixels of {} bytes each, but {} bytes "
+                            "of pixels were given.",
+                            options.extent.width, options.extent.height, pixel_count,
+                            bytes_per_pixel, pixels.size())};
   }
   return {
       .extent = options.extent,
