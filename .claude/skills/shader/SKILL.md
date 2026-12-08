@@ -1,6 +1,6 @@
 ---
 name: shader
-description: Add or change a Slang shader and check it: compile it the way the build does, read the compiler's diagnostics, validate the SPIR-V for Vulkan, and see which GPU features it needs. Use when writing or editing a file under shaders/, or when a shader fails to compile or a test rejects one.
+description: "Add or change a Slang shader and check it: compile it the way the build does, read the compiler's diagnostics, validate the SPIR-V for Vulkan, and see which GPU features it needs. Use when writing or editing a file under shaders/, or when a shader fails to compile or a test rejects one."
 ---
 
 # Working on a shader
