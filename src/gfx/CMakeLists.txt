@@ -5,11 +5,40 @@ target_sources(
   airship_gfx
   PUBLIC
     FILE_SET CXX_MODULES
-      FILES device.cppm gfx.cppm pipeline.cppm renderer.cppm shader.cppm swapchain.cppm
-  PRIVATE device.cpp pipeline.cpp renderer.cpp shader.cpp swapchain.cpp
+      FILES
+        commands.cppm
+        device.cppm
+        frame.cppm
+        gfx.cppm
+        material.cppm
+        memory.cppm
+        mesh.cppm
+        model.cppm
+        pipeline.cppm
+        renderer.cppm
+        shader.cppm
+        swapchain.cppm
+        texture.cppm
+  PRIVATE
+    commands.cpp
+    device.cpp
+    frame.cpp
+    material.cpp
+    memory.cpp
+    mesh.cpp
+    model.cpp
+    pipeline.cpp
+    renderer.cpp
+    shader.cpp
+    swapchain.cpp
+    texture.cpp
 )
-# Public because the module's interface imports `vulkan`, so anything importing
-# airship.gfx needs the compiled Vulkan module too.
-target_link_libraries(airship_gfx PUBLIC airship::core Vulkan::HppModule)
+# Public because the module's interface imports `vulkan` and `glm`, so anything
+# importing airship.gfx needs those compiled modules too.
+target_link_libraries(
+  airship_gfx
+  PUBLIC airship::core glm::module Vulkan::HppModule
+  PRIVATE GPUOpen::VulkanMemoryAllocator
+)
 
 airship_target_warnings(airship_gfx)

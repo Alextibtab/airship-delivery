@@ -8,8 +8,9 @@
 # It starts Xvfb, an X server that draws into memory instead of onto a screen,
 # and runs the game in it. Vulkan is provided by Mesa's software GPU (lavapipe)
 # with the validation layers on. The test passes if
-#   - within the time limit the window shows the sky colour, the triangle in
-#     the middle and the debug panel in the top left corner,
+#   - within the time limit the window shows the sky colour, the two squares
+#     in the middle, each in front where it should be, the airship to their
+#     right, and the debug panel in the top left corner,
 #   - the game then quits cleanly and promptly when asked to, and
 #   - the validation layers reported nothing, at any point up to the game's exit.
 #
@@ -32,14 +33,61 @@ screenshot=$2
 # clears the window to: `sky` in app/main.cpp.
 sky_point="1100,100"
 expected_sky="108,166,217"
-# The middle of the triangle from shaders/triangle.slang. Its corners are pure
-# red, green and blue, and the middle of the window is half way down from the
-# red corner, so the colour there is half red and a quarter each of green and
-# blue: 0.5, 0.25, 0.25, which is 188, 137, 137 once encoded as sRGB. A little
-# slack allows for how different GPUs round.
-triangle_point="640,360"
-expected_triangle="188,137,137"
-triangle_tolerance=3
+# The scene from src/gfx/renderer.cpp: a one-metre square at the world's origin
+# with red, green, blue and yellow corners (clockwise from the top left), and a
+# larger square standing across it that shows assets/textures/uv-checker.png,
+# so that half of each is in front of half of the other. The camera in
+# app/main.cpp is at (1.2, 0.9, 2.0), looking at the origin with a 60 degree
+# field of view; the pixels below are where its view and projection matrices
+# put the points named.
+#
+# Everything is lit by the sun in app/main.cpp, a default gfx::Sun
+# (src/gfx/frame.cppm). A surface's own colour is multiplied by
+#   ambient + sun colour * max(0, cosine of the angle between the direction
+#                                 the surface faces and the direction to the sun)
+# in linear light, and the result is encoded as sRGB. The coloured square faces
+# +Z and the textured one +X, for which the cosines are 0.497 and 0.348, and
+# the light comes to (0.623, 0.638, 0.673) and (0.511, 0.530, 0.576).
+#
+# Three points of the coloured square, which check depth:
+#   - (0.25, 0.25, 0): in front of the textured square. Half green and a
+#     quarter each of red and blue: 0.25, 0.5, 0.25 before lighting.
+#   - (-0.25, -0.25, 0): behind the textured square, so the pixel is the
+#     texture's: a light grey cell.
+#   - (0.25, -0.375, 0): in front of the textured square, in the triangle that
+#     uses the fourth vertex. Three quarters blue and an eighth each of red and
+#     yellow, which is 0.25, 0.125, 0.75.
+# The textured square is drawn second. Without a depth test the first point
+# would be grey; with the squares drawn in the other order the second would be
+# coloured. Only testing depth at every pixel gets both right.
+#
+# Four cells of the texture, each sampled at its centre, which check that the
+# texture is the right way round and its colours survive the trip from sRGB
+# file to linear light and back: the red top left corner (230, 60, 60 in the
+# file), the dark cell below it (90), the light cell diagonally in from the
+# corner (200), and the blue bottom left corner (60, 90, 230). Mirrored or
+# upside down, the corners would be green or yellow.
+# A little slack allows for how different GPUs round.
+square_points=("698,309" "591,403" "693,458" "519,213" "523,279" "563,267" "545,590")
+expected_square=("110,153,114" "148,150,156" "110,80,188" "170,43,45" "65,66,69" "148,150,156"
+  "42,66,180")
+square_tolerance=3
+# The placeholder airship, assets/models/airship.glb, placed by
+# airship_placement in src/gfx/renderer.cpp. Each part is its material's colour
+# from tools/blender/make-airship.py, lit as above. Four points, which between
+# them check that the model's parts are where the file puts them, each in its
+# own colour, and that each face is lit by the way it faces:
+#   - the envelope ("Canvas": 0.85, 0.78, 0.62) on its near side, on a face
+#     turned up towards the sun,
+#   - the envelope again lower down, on a face turned towards the ground,
+#     which is darker,
+#   - the gondola's side ("Wood": 0.35, 0.20, 0.10), and
+#   - the top tail fin ("Paint": 0.70, 0.12, 0.10), which faces the same way
+#     as the gondola's side.
+# The expected colours were worked out apart from the renderer, from the model
+# file, the placement and the formula above, and agree with what it draws.
+airship_points=("987,355" "1000,395" "950,438" "1126,290")
+expected_airship=("232,224,202" "185,180,167" "135,105,76" "185,82,76")
 # A point inside the debug panel, which sits in the top left corner. It must not
 # be the sky colour. See Overlay::debug_panel in src/ui/ui.cpp.
 panel_point="60,60"
@@ -138,7 +186,8 @@ game_pid=$!
 # on the same screenshot, and all of it is waited for: ImGui, for one, does not
 # show a new window on its very first frame.
 sky="nothing"
-triangle="nothing"
+square=()
+airship=()
 panel="nothing"
 deadline=$((SECONDS + time_limit_seconds))
 while true; do
@@ -146,16 +195,32 @@ while true; do
   # `timeout` in case the X server itself has stopped answering.
   if DISPLAY=$display timeout 10 magick import -window root "$screenshot" 2>/dev/null; then
     sky=$(pixel "$sky_point")
-    triangle=$(pixel "$triangle_point")
     panel=$(pixel "$panel_point")
-    if [[ "$sky" == "$expected_sky" && "$panel" != "$expected_sky" ]] &&
-      close_to "$triangle" "$expected_triangle" "$triangle_tolerance"; then
+    square=()
+    square_ok=true
+    for i in "${!square_points[@]}"; do
+      square[i]=$(pixel "${square_points[i]}")
+      close_to "${square[i]}" "${expected_square[i]}" "$square_tolerance" || square_ok=false
+    done
+    airship=()
+    airship_ok=true
+    for i in "${!airship_points[@]}"; do
+      airship[i]=$(pixel "${airship_points[i]}")
+      close_to "${airship[i]}" "${expected_airship[i]}" "$square_tolerance" || airship_ok=false
+    done
+    if [[ "$sky" == "$expected_sky" && "$panel" != "$expected_sky" && $square_ok == true &&
+      $airship_ok == true ]]; then
       break
     fi
   fi
   ((SECONDS < deadline)) || fail "the picture is not as expected:
   sky at $sky_point was $sky, expected $expected_sky
-  triangle at $triangle_point was $triangle, expected $expected_triangle give or take $triangle_tolerance
+$(for i in "${!square_points[@]}"; do
+    echo "  square at ${square_points[i]} was ${square[i]:-nothing}, expected ${expected_square[i]} give or take $square_tolerance"
+  done)
+$(for i in "${!airship_points[@]}"; do
+    echo "  airship at ${airship_points[i]} was ${airship[i]:-nothing}, expected ${expected_airship[i]} give or take $square_tolerance"
+  done)
   debug panel at $panel_point was $panel, expected anything but the sky colour"
   sleep 0.5
 done
@@ -178,4 +243,4 @@ if grep -q '^\[vulkan ' "$work/game.log"; then
 fi
 
 cat "$work/game.log"
-echo "render smoke test passed: sky $sky, triangle $triangle, debug panel $panel, screenshot in $screenshot"
+echo "render smoke test passed: sky $sky, square ${square[*]}, airship ${airship[*]}, debug panel $panel, screenshot in $screenshot"

@@ -6,5 +6,5 @@ set(AIRSHIP_SHADER_DIRECTORY "${CMAKE_BINARY_DIR}/app/shaders" CACHE INTERNAL ""
 airship_compile_shaders(
   airship_shaders
   OUTPUT_DIRECTORY "${AIRSHIP_SHADER_DIRECTORY}"
-  SOURCES triangle.slang
+  SOURCES mesh.slang
 )

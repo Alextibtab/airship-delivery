@@ -211,6 +211,24 @@ jobs:
           archive: false
           if-no-files-found: error
           retention-days: 14
+      # clang-tidy reads the code the way the compiler does, so it runs after
+      # the build, which leaves behind the compiled module interfaces it needs.
+      # One build is enough, and it comes last so that it holds nothing else up.
+      # For now its findings are advice: each is marked on the line it is about
+      # and listed in the run's summary, and the step still passes. The step
+      # fails only if clang-tidy cannot read a file at all. Add --strict once it
+      # reports nothing, and findings then fail the run.
+      #
+      # Not when another workflow names the commit to build, which is how a
+      # release is built. That commit was checked as a pull request and again
+      # on main. It can also be older than this file, with no tools/tidy.sh in
+      # it, and a release must not be held up by that.
+      - name: clang-tidy (advisory)
+        if: ${{ matrix.preset == 'asan' && !inputs.ref }}
+        timeout-minutes: 15
+        env:
+          PRESET: ${{ matrix.preset }}
+        run: tools/tidy.sh "build/$PRESET"
 
   # Windows builds with MSVC and Ninja, the only combination CMake supports for
   # `import std` on Windows. It runs directly on the runner, not in the CI image.

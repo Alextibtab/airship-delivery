@@ -1,7 +1,10 @@
 import std;
+import glm;
+import airship.assets;
 import airship.core;
 import airship.gfx;
 import airship.platform;
+import airship.scene;
 import airship.ui;
 
 namespace {
@@ -13,6 +16,112 @@ struct Options {
   // Stop after this many frames. Unset means run until the user quits.
   std::optional<std::uint64_t> max_frames;
 };
+
+// What the player is doing to steer the debug camera, gathered from events as
+// they arrive and handed to the camera once per frame.
+struct FlyControls {
+  bool forward = false;
+  bool back = false;
+  bool left = false;
+  bool right = false;
+  // Two keys go up. Each has its own switch, so that letting go of one while
+  // the other is still held does not stop the camera.
+  bool up_e = false;
+  bool up_space = false;
+  bool down = false;
+  bool fast = false;
+  // True while the right mouse button is held: the mouse then turns the camera.
+  bool looking = false;
+  float mouse_x = 0.0F;
+  float mouse_y = 0.0F;
+
+  // The switch a key controls, or nothing if it is not one of the camera's keys.
+  bool *held(platform::Key key) {
+    switch (key) {
+    case platform::Key::W:
+      return &forward;
+    case platform::Key::S:
+      return &back;
+    case platform::Key::A:
+      return &left;
+    case platform::Key::D:
+      return &right;
+    case platform::Key::E:
+      return &up_e;
+    case platform::Key::Space:
+      return &up_space;
+    case platform::Key::Q:
+      return &down;
+    case platform::Key::LeftShift:
+      return &fast;
+    default:
+      return nullptr;
+    }
+  }
+
+  // This frame's input. The mouse movement is handed over once and then
+  // forgotten; held keys stay held.
+  scene::FlyInput take() {
+    const auto axis = [](bool positive, bool negative) {
+      return (positive ? 1.0F : 0.0F) - (negative ? 1.0F : 0.0F);
+    };
+    return {
+        .forward = axis(forward, back),
+        .right = axis(right, left),
+        .up = axis(up_e || up_space, down),
+        .mouse_x = std::exchange(mouse_x, 0.0F),
+        .mouse_y = std::exchange(mouse_y, 0.0F),
+        .fast = fast,
+    };
+  }
+};
+
+// The renderer does not know about image and model files, nor the loaders
+// about the GPU. These two functions carry what was loaded from one to the
+// other.
+
+// The pixels are not copied: the image must outlive what is returned.
+gfx::TextureSource texture_source(const assets::Image &image) {
+  return {
+      .extent = {.width = static_cast<std::uint32_t>(image.size.width),
+                 .height = static_cast<std::uint32_t>(image.size.height)},
+      .pixels = image.pixels,
+  };
+}
+
+// The model must outlive what is returned, because of its textures.
+gfx::ModelSource model_source(const assets::Model &model) {
+  gfx::ModelSource source;
+  for (const assets::ModelMesh &mesh : model.meshes) {
+    gfx::ModelSource::Mesh &result = source.meshes.emplace_back();
+    result.vertices.reserve(mesh.vertices.size());
+    for (const assets::ModelVertex &vertex : mesh.vertices) {
+      // The corners are white, so the colour seen is the material's.
+      result.vertices.push_back({
+          .position = {vertex.position.x, vertex.position.y, vertex.position.z},
+          .colour = {1.0F, 1.0F, 1.0F},
+          .uv = {vertex.uv.x, vertex.uv.y},
+          .normal = {vertex.normal.x, vertex.normal.y, vertex.normal.z},
+      });
+    }
+    result.indices = mesh.indices;
+    if (const std::optional<std::size_t> index = mesh.material) {
+      const assets::ModelMaterial &material = model.materials[*index];
+      result.colour = material.base_colour;
+      result.texture = material.base_colour_image;
+    }
+  }
+  for (const assets::Image &image : model.images) {
+    source.textures.push_back(texture_source(image));
+  }
+  // A node can hold several meshes; each is a part of its own.
+  for (const assets::ModelNode &node : model.nodes) {
+    for (const std::size_t mesh : node.meshes) {
+      source.parts.push_back({.mesh = mesh, .transform = node.transform});
+    }
+  }
+  return source;
+}
 
 constexpr std::string_view usage = "usage: airship-delivery [--headless] [--frames <count>]";
 
@@ -57,14 +166,41 @@ int run(const Options &options) {
             .instance_extensions = window.vulkan_instance_extensions(),
             .create = [&window](void *instance) { return window.create_vulkan_surface(instance); },
         }});
-    renderer.emplace(*device, window.size_in_pixels(),
-                     platform::executable_directory() / "shaders");
+    // Shaders and assets sit in folders next to the executable, in a build
+    // and in a package alike. The renderer copies the pixels to the GPU, so
+    // the image in memory is only needed for this one call.
+    const std::filesystem::path home = platform::executable_directory();
+    const assets::Image checker = assets::load_image(home / "assets/textures/uv-checker.png");
+    const assets::Model airship = assets::load_model(home / "assets/models/airship.glb");
+    renderer.emplace(*device, window.size_in_pixels(), home / "shaders", texture_source(checker),
+                     model_source(airship));
     overlay.emplace(context, window, *device);
     const gfx::DeviceInfo &gpu = device->info();
     std::println("GPU: {} (Vulkan {}), validation layers {}.", gpu.name, gpu.api_version,
                  gpu.validation_enabled ? "on" : "off");
   }
   const gfx::Colour sky = gfx::Colour::from_srgb(0x6c, 0xa6, 0xd9);
+  // A mid-morning sun, up and to the right of where the camera starts. The
+  // debug panel can move it.
+  gfx::Sun sun;
+
+  // Where the scene is seen from: a little to the right of and above the
+  // origin, two metres back, turned to face it. tools/render-smoke.sh relies
+  // on this view.
+  scene::Camera camera;
+  camera.position = {1.2F, 0.9F, 2.0F};
+  camera.look_at({0.0F, 0.0F, 0.0F});
+  core::Extent window_size = window.size_in_pixels();
+  // For looking around while developing: hold the right mouse button to turn,
+  // and move with W, A, S, D, with Q and E for down and up.
+  scene::FlyCamera fly{camera};
+  FlyControls controls;
+  const auto stop_looking = [&] {
+    if (controls.looking) {
+      controls.looking = false;
+      static_cast<void>(window.set_mouse_captured(false));
+    }
+  };
 
   // The simulation will advance in fixed steps of one sixtieth of a second, however
   // long each frame takes. Nothing is simulated yet; the steps are only counted.
@@ -76,22 +212,81 @@ int run(const Options &options) {
   // Averaged over recent frames, so the number on screen is readable.
   double frame_milliseconds = 0.0;
   bool running = true;
+  // This frame's input events, kept between frames only to reuse the memory.
+  std::vector<platform::Event> events;
   while (running && frames != options.max_frames) {
-    while (const auto event = context.poll_event()) {
+    // Input is handled in three steps, so that the debug UI gets first refusal.
+    // First, collect everything that has happened since the last frame. The UI
+    // is shown each event as it is collected (see ui::Overlay's constructor).
+    events.clear();
+    while (auto event = context.poll_event()) {
+      events.push_back(*event);
+    }
+    // Second, begin the UI's frame. That is when it takes those events in, so
+    // from here it knows where the pointer is now and whether a panel is under
+    // it. Asking before this point would get last frame's answer, and a click
+    // made just as the pointer arrived on a panel would go to the game as well.
+    //
+    // The answer is one per frame, not one per event. ImGui takes in at most one
+    // change of each button per frame and holds the rest of a burst back for the
+    // next, so if a button is pressed, released and pressed again within a single
+    // frame, the answer can be about the first press while the game handles the
+    // second. Nobody clicks that fast unless a frame has stalled, and the worst
+    // outcome is the debug camera turning until the button is let go, so the
+    // game does not keep its own record of which panel each click landed on.
+    if (overlay) {
+      overlay->begin_frame();
+    }
+    // Third, give the events to the game.
+    for (const platform::Event &event : events) {
       std::visit(core::Overloaded{
                      [&](const platform::QuitRequested &) { running = false; },
                      [&](const platform::KeyChanged &key) {
+                       // A key pressed while typing into the debug UI belongs
+                       // to the UI. A release is always taken, so that a key
+                       // cannot be left stuck down.
+                       const bool ours = !key.down || !(overlay && overlay->wants_keyboard());
+                       if (!ours) {
+                         return;
+                       }
                        if (key.key == platform::Key::Escape && key.down) {
                          running = false;
+                       } else if (bool *const held = controls.held(key.key)) {
+                         *held = key.down;
                        }
                      },
+                     [&](const platform::MouseButtonChanged &button) {
+                       if (button.button != platform::MouseButton::Right) {
+                         return;
+                       }
+                       // A click on a debug panel belongs to the panel.
+                       if (button.down && !(overlay && overlay->wants_mouse())) {
+                         controls.looking = true;
+                         // If the display cannot capture the mouse, looking
+                         // around still works, with the pointer visible.
+                         static_cast<void>(window.set_mouse_captured(true));
+                       } else if (!button.down) {
+                         stop_looking();
+                       }
+                     },
+                     [&](const platform::MouseMoved &moved) {
+                       if (controls.looking) {
+                         controls.mouse_x += moved.dx;
+                         controls.mouse_y += moved.dy;
+                       }
+                     },
+                     [&](const platform::FocusLost &) {
+                       stop_looking();
+                       controls = {};
+                     },
                      [&](const platform::WindowResized &resized) {
+                       window_size = resized.size;
                        if (renderer) {
                          renderer->resize(resized.size);
                        }
                      },
                  },
-                 *event);
+                 event);
     }
 
     const auto now = std::chrono::steady_clock::now();
@@ -101,27 +296,52 @@ int run(const Options &options) {
     const double milliseconds = std::chrono::duration<double, std::milli>{frame_time}.count();
     frame_milliseconds += (milliseconds - frame_milliseconds) * 0.05;
 
-    if (overlay) {
-      overlay->begin_frame();
-      overlay->debug_panel({
-          .gpu_name = device->info().name,
-          .frame_milliseconds = frame_milliseconds,
-          .frames = frames,
-          .simulation_steps = steps,
-          .validation_messages = device->validation_message_count(),
-      });
+    // The camera moves in real time, not in simulation steps. A very long
+    // frame (the window was being dragged, say) is cut short so that the
+    // camera does not leap.
+    const float seconds = std::min(std::chrono::duration<float>{frame_time}.count(), 0.1F);
+    fly.update(camera, controls.take(), seconds);
+
+    // The device is asked for as well as the overlay, though one is never made
+    // without the other: the panel reads from the device.
+    if (overlay && device) {
+      overlay->debug_panel(
+          {
+              .gpu_name = device->info().name,
+              .frame_milliseconds = frame_milliseconds,
+              .frames = frames,
+              .simulation_steps = steps,
+              .validation_messages = device->validation_message_count(),
+              .gpu_memory = gfx::memory_usage(*device),
+              .camera_position = camera.position,
+          },
+          sun);
       overlay->end_frame();
     }
 
     // Drawing waits for the display's refresh, which paces the loop. When nothing
     // is drawn, wait roughly one frame instead to avoid spinning a processor core.
+    // The projection depends on the window's shape, so it is worked out again
+    // every frame. A minimised window has no shape, and nothing is drawn to it.
+    const bool has_area = window_size.width > 0 && window_size.height > 0;
+    const glm::mat4 view_projection =
+        has_area ? camera.projection(static_cast<float>(window_size.width) /
+                                     static_cast<float>(window_size.height)) *
+                       camera.view()
+                 : glm::mat4{1.0F};
     const bool drawn =
-        renderer && renderer->draw_frame(sky, overlay ? overlay->drawer() : gfx::DrawOverlay{});
+        renderer && renderer->draw_frame(sky, view_projection, sun,
+                                         overlay ? overlay->drawer() : gfx::DrawOverlay{});
     if (!drawn) {
       std::this_thread::sleep_for(clock.step());
     }
     ++frames;
   }
+
+  // Give the pointer back if the loop ended while the camera was being turned:
+  // Escape with the button still held, or a press that arrived in the same batch
+  // of events as the request to quit.
+  stop_looking();
 
   std::println("Ran {} frames and {} simulation steps.", frames, steps);
 
@@ -149,7 +369,16 @@ int main(int argc, char **argv) {
     }
     return run(*options);
   } catch (const std::exception &error) {
-    std::println(std::cerr, "error: {}", error.what());
+    // Printing can fail too, if the error stream has been closed. Nothing may
+    // leave main as an exception: the program would be ended with no message
+    // and without the exit status below.
+    try {
+      std::println(std::cerr, "error: {}", error.what());
+    } catch (...) { // NOLINT(bugprone-empty-catch): there is nowhere left to report it.
+    }
+    return 1;
+  } catch (...) {
+    // Nothing of ours throws anything that is not a std::exception.
     return 1;
   }
 }

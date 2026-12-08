@@ -1,0 +1,44 @@
+export module airship.gfx:material;
+
+import std;
+import vulkan;
+import :device;
+import :texture;
+
+export namespace airship::gfx {
+
+// A sampler is the set of rules for reading a texture: what to return between
+// two pixels, between two mip levels, and beyond the picture's edge. This one
+// blends smoothly in all three senses, repeats the picture beyond its edge, and
+// keeps textures sharp when seen at a shallow angle (anisotropic filtering).
+// One sampler serves any number of textures.
+[[nodiscard]] vk::raii::Sampler create_sampler(const Device &device);
+
+// Describes what a Material gives the shaders: one texture with its sampler,
+// read by the fragment shader. A pipeline is built against this description,
+// and every material drawn with that pipeline is made from the same one.
+// docs/notes/vulkan.md ("Giving a shader a texture") explains the parts.
+[[nodiscard]] vk::raii::DescriptorSetLayout create_material_layout(const Device &device);
+
+// What a surface is drawn with. For now that is one texture.
+//
+// The device, texture and sampler must outlive the material, and the GPU must
+// have finished any work that uses it before it is destroyed.
+class Material {
+public:
+  // `layout` comes from create_material_layout.
+  Material(const Device &device, vk::DescriptorSetLayout layout, const Texture &texture,
+           vk::Sampler sampler);
+
+  // Makes this the material that the draw commands recorded after it use.
+  // `pipeline_layout` is that of the pipeline they are drawn with.
+  void bind(const vk::raii::CommandBuffer &commands, vk::PipelineLayout pipeline_layout) const;
+
+private:
+  // Descriptor sets are allocated from a pool, as command buffers are. A pool
+  // per material is wasteful and will not last, but there are two materials.
+  vk::raii::DescriptorPool m_pool{nullptr};
+  vk::raii::DescriptorSet m_set{nullptr};
+};
+
+} // namespace airship::gfx

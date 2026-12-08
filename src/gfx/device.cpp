@@ -101,9 +101,10 @@ bool has_swapchain_extension(const vk::raii::PhysicalDevice &gpu) {
 }
 
 // Why a GPU cannot run the game, or nothing if it can. Checking the version
-// covers two of the features the renderer needs: every Vulkan 1.3 or later
-// driver must provide dynamic rendering and synchronization2. The third, shader
-// draw parameters, is optional in every version and is asked about.
+// covers three of the features switched on below: every Vulkan 1.3 or later
+// driver must provide dynamic rendering, synchronization2 and maintenance4.
+// Shader draw parameters and the depth format are optional in every version and
+// are asked about.
 std::optional<std::string> reason_unsuitable(const vk::raii::PhysicalDevice &gpu,
                                              const vk::raii::SurfaceKHR &surface) {
   const auto properties = gpu.getProperties();
@@ -116,6 +117,13 @@ std::optional<std::string> reason_unsuitable(const vk::raii::PhysicalDevice &gpu
       gpu.getFeatures2<vk::PhysicalDeviceFeatures2, vk::PhysicalDeviceVulkan11Features>();
   if (!features.get<vk::PhysicalDeviceVulkan11Features>().shaderDrawParameters) {
     return "cannot run the game's shaders (it lacks shader draw parameters)";
+  }
+  if (!features.get<vk::PhysicalDeviceFeatures2>().features.samplerAnisotropy) {
+    return "cannot keep textures sharp at an angle (it lacks anisotropic filtering)";
+  }
+  const auto depth = gpu.getFormatProperties(depth_format).optimalTilingFeatures;
+  if (!(depth & vk::FormatFeatureFlagBits::eDepthStencilAttachment)) {
+    return "cannot use 32-bit floating point depth";
   }
   const bool windowed = *surface != nullptr;
   if (windowed && !has_swapchain_extension(gpu)) {
@@ -236,8 +244,15 @@ Device::Device(const DeviceOptions &options) try : m_context{load_vulkan()} {
   // Open the GPU with one graphics queue and the features the renderer is built
   // on: dynamic rendering (drawing without render pass objects), the simpler
   // synchronisation interface, and shader draw parameters, which the code the
-  // Slang compiler produces relies on.
-  m_queue_family = graphics_queue_family(m_physical_device, m_surface).value();
+  // Slang compiler produces relies on. maintenance4 is for the memory allocator:
+  // it is told this is Vulkan 1.4, and from 1.3 it may ask what memory a buffer
+  // would need before the buffer exists, which is part of that feature.
+  const auto queue_family = graphics_queue_family(m_physical_device, m_surface);
+  if (!queue_family) {
+    // The GPU was chosen for having one, so this would be a fault of ours.
+    throw Error{"The chosen GPU has no queue that can draw."};
+  }
+  m_queue_family = *queue_family;
   const float priority = 1.0F;
   const vk::DeviceQueueCreateInfo queue{
       .queueFamilyIndex = m_queue_family,
@@ -250,8 +265,8 @@ Device::Device(const DeviceOptions &options) try : m_context{load_vulkan()} {
   if (options.surface) {
     device_extensions.push_back(vk::KHRSwapchainExtensionName);
   }
-  const vk::StructureChain<vk::DeviceCreateInfo, vk::PhysicalDeviceVulkan11Features,
-                           vk::PhysicalDeviceVulkan13Features>
+  const vk::StructureChain<vk::DeviceCreateInfo, vk::PhysicalDeviceFeatures2,
+                           vk::PhysicalDeviceVulkan11Features, vk::PhysicalDeviceVulkan13Features>
       create{
           vk::DeviceCreateInfo{
               .queueCreateInfoCount = 1,
@@ -259,12 +274,15 @@ Device::Device(const DeviceOptions &options) try : m_context{load_vulkan()} {
               .enabledExtensionCount = static_cast<std::uint32_t>(device_extensions.size()),
               .ppEnabledExtensionNames = device_extensions.data(),
           },
+          vk::PhysicalDeviceFeatures2{.features = {.samplerAnisotropy = vk::True}},
           vk::PhysicalDeviceVulkan11Features{.shaderDrawParameters = vk::True},
-          vk::PhysicalDeviceVulkan13Features{.synchronization2 = vk::True,
-                                             .dynamicRendering = vk::True},
+          vk::PhysicalDeviceVulkan13Features{
+              .synchronization2 = vk::True, .dynamicRendering = vk::True, .maintenance4 = vk::True},
   };
   m_device = vk::raii::Device{m_physical_device, create.get<vk::DeviceCreateInfo>()};
   m_queue = vk::raii::Queue{m_device, m_queue_family, 0};
+  m_allocator.reset(
+      create_allocator(m_instance, m_physical_device, m_device, required_api_version));
 } catch (const vk::IncompatibleDriverError &) {
   // The Vulkan loader is installed, but no driver is.
   throw Unavailable{"No Vulkan driver is installed. Install a current graphics driver."};
