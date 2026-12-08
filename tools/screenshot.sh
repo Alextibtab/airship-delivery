@@ -8,7 +8,13 @@
 #
 # The working tree is used as it is, including uncommitted changes, and nothing
 # is written into it: the build lives in a Docker volume, so the second run only
-# rebuilds what changed. `docker volume rm airship-delivery-build` discards it.
+# rebuilds what changed. Each checkout of the repository has a volume of its
+# own, named after its path. Two checkouts sharing one would be seen by the
+# build as one set of files at one place, and it decides what to rebuild by
+# the files' dates alone: a file that differs in the second checkout but is
+# older than what the first one built would be passed over, and the picture
+# would be of the wrong code. `docker volume ls --filter name=airship-delivery-build`
+# lists the volumes and `docker volume rm <name>` discards one.
 #
 # The exit status is that of tools/render-smoke.sh. When that check fails, for
 # instance because the picture has changed on purpose, the last screenshot taken
@@ -28,6 +34,7 @@ if [[ $# -ne 1 ]]; then
 fi
 
 repo=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
+build_volume="airship-delivery-build-$(printf '%s' "$repo" | sha256sum | cut -c1-16)"
 mkdir -p "$(dirname "$1")"
 out_dir=$(realpath "$(dirname "$1")")
 out_name=$(basename "$1")
@@ -45,7 +52,7 @@ fi
 # the volume.
 docker run --rm --network=host \
   --volume "$repo":/src:ro \
-  --volume airship-delivery-build:/build \
+  --volume "$build_volume":/build \
   --volume "$out_dir":/out \
   --env PRESET="$preset" --env OUT_NAME="$out_name" --env OWNER="$(id -u):$(id -g)" \
   "$image" bash -euo pipefail -c '

@@ -62,7 +62,17 @@ In what follows `<area>` is the module's short name, for example `sim`.
 
    Add `LOADS_GPU_DRIVER` only if the tests create a `gfx::Device`.
 
-6. Run `tools/format.sh`, which also decides how the CMake calls above are wrapped, then `cmake --workflow --preset dev`. A new module means a fresh configure, which the workflow does. Then `tools/tidy.sh build/dev`: CI runs clang-tidy over every file, and it should have nothing to say about a new one.
+6. Format, build and check:
+
+   ```sh
+   git add -A . && tools/format.sh && git add -A .
+   cmake --workflow --preset dev
+   tools/tidy.sh build/dev
+   ```
+
+   `tools/format.sh` only looks at files Git knows about, so new files have to be added first or they are skipped, and added again afterwards because formatting changes them. It also decides how the CMake calls above are wrapped. A new module means a fresh configure, which the workflow does. CI runs clang-tidy over every file, and it should have nothing to say about a new one.
+
+   On Windows the preset is `windows-dev`; `dev` is for Linux only. `tools/tidy.sh` is not run there: it reads a Clang build, and CI's Linux job covers it.
 
 7. Update the module table in `docs/PLAN.md` section 3 if the module is not already in it, and the CodeRabbit path instructions in `.coderabbit.yaml` if the module has rules of its own.
 
