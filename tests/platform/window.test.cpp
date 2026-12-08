@@ -23,7 +23,7 @@ bool drain_and_find_quit(Context &context) {
 } // namespace
 
 TEST_CASE("A headless window has the size it was created with", "[platform]") {
-  Context context{{.headless = true}};
+  const Context context{{.headless = true}};
   const Window window{context, {.title = "test", .width = 320, .height = 200}};
 
   CHECK(window.size_in_pixels() == Extent{.width = 320, .height = 200});
@@ -40,7 +40,7 @@ TEST_CASE("A quit request comes back as an event, once", "[platform]") {
 }
 
 TEST_CASE("A headless window cannot be connected to Vulkan", "[platform]") {
-  Context context{{.headless = true}};
+  const Context context{{.headless = true}};
   const Window window{context, {.title = "test"}};
 
   CHECK_THROWS_AS(window.vulkan_instance_extensions(), Error);
@@ -61,4 +61,14 @@ TEST_CASE("The executable's folder is found and exists", "[platform]") {
 
   CHECK(folder.is_absolute());
   CHECK(std::filesystem::is_directory(folder));
+}
+
+TEST_CASE("Mouse capture that the display cannot provide is reported, not thrown", "[platform]") {
+  const Context context{{.headless = true}};
+  Window window{context, {.title = "capture"}};
+
+  // The headless display may or may not support it; either answer is fine, and
+  // neither is an exception.
+  CHECK_NOTHROW(static_cast<void>(window.set_mouse_captured(true)));
+  CHECK_NOTHROW(static_cast<void>(window.set_mouse_captured(false)));
 }

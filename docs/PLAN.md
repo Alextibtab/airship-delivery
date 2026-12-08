@@ -46,9 +46,9 @@ Everything in the "verified" column was built and run on your machine today (Arc
 | Packages | vcpkg manifest mode, pinned baseline | Same as your existing projects. |
 | Window, input, gamepad | SDL3 | Decided. Your earlier projects use GLFW; SDL3 adds gamepad mapping, rumble, audio devices and better Wayland and Steam Deck behaviour, which a flying game wants. |
 | Graphics API | Vulkan 1.4 via the Vulkan-Hpp module (`import vulkan;`, `vk::raii`) | Verified: builds from vcpkg's `vulkan-headers` 1.4.363 and enumerates the GPU. The module is still marked experimental upstream. |
-| GPU memory | Vulkan Memory Allocator | |
+| GPU memory | Vulkan Memory Allocator | From vcpkg. One allocator per device; `docs/notes/vulkan.md` ("GPU memory") explains it. |
 | Shaders | Slang, compiled to SPIR-V at build time | Matches the current Khronos tutorial your `cxx-vulkan-template` follows. `slangc` is not installed system-wide (Arch's `slang` package is an unrelated library), so it comes from vcpkg's `shader-slang`, as a host tool. The package is large (about 500 MB in vcpkg's cache, most of it debug symbols for the compiler). `docs/notes/shaders.md` explains the build step. |
-| Math | GLM | Ships its own module interface. |
+| Math | GLM | Ships its own module interface, built by `cmake/GlmModule.cmake`. The coordinate and depth conventions are in `docs/notes/maths.md`. |
 | Tools and debug UI | Dear ImGui 1.93, docking branch, SDL3 + Vulkan backends | Also the first HUD; a proper game UI comes later. Built from a pinned download (`cmake/ImGui.cmake`), not vcpkg, whose port would make the game link the Vulkan loader. |
 | Entities | EnTT | Small entity counts, so this is for structure rather than speed. |
 | Physics | Custom flight model; Jolt for collision from M4 | Jolt is not needed until ships can hit islands and cargo can shift. |
@@ -176,7 +176,7 @@ Applied by `tools/github-settings.sh`, with the ruleset in `.github/rulesets/mai
 | `linux-release` | yes | Optimised build and tests. Then `cpack --preset release` makes the archive a player would download, `tools/check-package.sh` extracts it into an empty folder and starts the game from there, and the archive is uploaded as an artifact. |
 | `Windows (release)` | yes | MSVC + Ninja, tests, then the same packaging and check, producing a zip that includes Microsoft's C++ runtime DLLs. |
 | render smoke test | yes | A step in both Linux jobs, after the tests. `tools/render-smoke.sh` runs the game with a real window inside Xvfb (a display that exists only in memory) on Mesa's software Vulkan driver, with the validation layers on. It fails if the window does not show the expected colour, if the game does not quit cleanly, or if the validation layers report anything. The screenshot is uploaded as an artifact, so a PR's visual result can be seen without building it. |
-| `clang-tidy` | advisory at first | Runs after the build, because clang-tidy needs the compiled module interfaces. Becomes blocking when it is quiet enough to trust. |
+| `clang-tidy` | advisory at first | A step at the end of the `asan` job: `tools/tidy.sh` runs after the build, because clang-tidy needs the compiled module interfaces. Verified: clang-tidy 23 reads our named modules and `import std` from the build's compile commands. Becomes blocking (`--strict`) when it reports nothing. |
 
 So every PR has downloadable Linux and Windows builds, every merge refreshes the preview build, and a real release is one merge of the release PR.
 

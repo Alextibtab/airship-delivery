@@ -3,6 +3,7 @@
 export module airship.ui;
 
 import std;
+import glm;
 import vulkan;
 import airship.gfx;
 import airship.platform;
@@ -22,6 +23,8 @@ struct DebugStats {
   std::uint64_t frames{};
   std::uint64_t simulation_steps{};
   std::uint64_t validation_messages{};
+  gfx::MemoryUsage gpu_memory;
+  glm::vec3 camera_position{0.0F};
 };
 
 // Dear ImGui drawn over the game. ImGui is an "immediate mode" UI: there are no
@@ -29,8 +32,9 @@ struct DebugStats {
 // on screen ("a window called Debug, containing this text"), and ImGui works out
 // the triangles to draw and what the mouse is doing to them.
 //
-// Each frame goes: begin_frame, then any panels, then end_frame, and finally the
-// renderer is given drawer() so the result is drawn on top of the scene.
+// Each frame goes: poll the frame's events, begin_frame, then any panels, then
+// end_frame, and finally the renderer is given drawer() so the result is drawn
+// on top of the scene.
 class Overlay {
 public:
   // All three must outlive the overlay. The device must have been created for
@@ -42,8 +46,9 @@ public:
   Overlay &operator=(const Overlay &) = delete;
 
   void begin_frame();
-  // A small window with frame timing and the GPU in use.
-  void debug_panel(const DebugStats &stats);
+  // A small window with frame timing and the GPU in use, and controls that
+  // change `sun`: where it is in the sky and the colours of its light.
+  void debug_panel(const DebugStats &stats, gfx::Sun &sun);
   void end_frame();
 
   // Draws what was built between begin_frame and end_frame. Pass it to
@@ -51,6 +56,14 @@ public:
   // The function throws Error if ImGui's Vulkan code fails, which in practice
   // means the GPU has run out of memory.
   [[nodiscard]] gfx::DrawOverlay drawer();
+
+  // Whether the debug UI is using the mouse (the pointer is over a panel, or
+  // one is being dragged) or the keyboard (a text box or another control is in
+  // use). The game should then leave that input alone. The answer is worked out
+  // by begin_frame from the events polled before it, so ask after begin_frame
+  // to have it for this frame's input.
+  [[nodiscard]] bool wants_mouse() const;
+  [[nodiscard]] bool wants_keyboard() const;
 
 private:
   // Builds ImGui's pipeline for images of this format, replacing any earlier one.

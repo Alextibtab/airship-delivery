@@ -36,13 +36,13 @@ The GPU runs asynchronously: Vulkan calls queue work and return at once. Three k
 
 - A **command buffer** is a recorded list of commands. Nothing happens while recording; the whole list is *submitted* to a queue afterwards.
 - A **semaphore** orders two pieces of GPU work: "do not start B until A has finished". The CPU never waits on one.
-- A **fence** is how the CPU waits for the GPU: "block here until that submission is done".
+- A **fence** is how the CPU waits for the GPU: "block here until that submission is done". It says the work is finished, not that the CPU may read what the GPU wrote; that takes a barrier as well, which `run_commands` in `src/gfx/commands.cpp` adds.
 
 `Renderer::draw_frame` does this:
 
 1. Wait on the fence for the previous frame, because the one command buffer is about to be reused.
 2. Acquire a swapchain image. The image may not be ready yet; a semaphore (`m_image_available`) is signalled when it is.
-3. Record the commands: change the image's layout so it can be drawn to, begin rendering with the "clear" load operation (this is the clear; there is no separate clear command), set the viewport, bind the pipeline and draw, let the debug overlay add its own drawing, end rendering, and change the layout again so the image can be shown.
+3. Record the commands: change the image's layout so it can be drawn to, begin rendering with the "clear" load operation (this is the clear; there is no separate clear command), set the viewport, bind the pipeline and draw the meshes, end rendering, begin it again for the debug overlay to add its own drawing, end rendering, and change the layout again so the image can be shown.
 4. Submit the command buffer. It waits for `m_image_available`, and when it finishes it signals the image's own `drawn` semaphore and the fence.
 5. Present the image. Presentation waits for `drawn`, so a half-drawn image is never shown.
 
@@ -52,9 +52,7 @@ An **image layout** is how the GPU arranges an image's memory for one kind of us
 
 ## Pipelines (`src/gfx/pipeline.cpp`)
 
-![The first triangle](../images/triangle.png)
-
-A draw command on its own says almost nothing: "draw three vertices". Everything else comes from the **pipeline** that is bound when it runs. A pipeline is the complete recipe for turning vertices into pixels: which vertex and fragment shader to run, how vertices form triangles, whether triangles are filled, how the result is blended with what is already in the image, and the format of that image.
+A draw command on its own says almost nothing: "draw six indices". Everything else comes from the **pipeline** that is bound when it runs. A pipeline is the complete recipe for turning vertices into pixels: which vertex and fragment shader to run, how vertices form triangles, whether triangles are filled, how the result is blended with what is already in the image, and the format of that image.
 
 Older graphics APIs let a program change those settings one at a time while drawing, and the driver had to work out, in the middle of a frame, what GPU code the current combination needed. That caused stutter. Vulkan asks for the whole combination up front, as one object, so the slow part (the driver compiling the shaders for the GPU) happens when the pipeline is built and not while drawing. The price is that two draws that differ in any of those settings need two pipelines.
 
@@ -62,7 +60,165 @@ A few settings can be left out of the pipeline and supplied while drawing: **dyn
 
 Because we use dynamic rendering, the pipeline is told the format of the image it will draw to, and it only works with images of that format. The swapchain's format can change when it is rebuilt, so `Renderer` checks each frame and builds the pipeline again if it has. The debug overlay does the same with ImGui's pipeline.
 
-`gfx::Pipeline` is deliberately minimal for now: no vertex buffers, no depth test, no blending, nothing passed to the shaders. Each of those arrives with the feature that needs it.
+**Push constants.** A shader often needs a few values that change from one draw to the next, such as where the thing being drawn is. The cheapest way to supply them is as *push constants*: a small block of bytes (at least 128 are guaranteed) recorded in the command buffer next to the draw command. The pipeline's *layout* declares how many bytes there are and which shader stages read them. Ours is `gfx::DrawConstants`, a matrix and a colour (80 bytes), and `shaders/mesh.slang` declares the same struct. Larger or longer-lived data, such as textures and lights, will use other mechanisms later.
+
+`gfx::Pipeline` is deliberately minimal for now: a depth test, no blending, and one matrix and one colour passed to the shaders. Each of those arrives with the feature that needs it.
+
+## Meshes (`src/gfx/mesh.cpp`)
+
+![A square drawn from a vertex and an index buffer](../images/mesh.png)
+
+A **mesh** is a shape made of triangles. It lives on the GPU as two buffers:
+
+- The **vertex buffer** holds each distinct corner once, as a `gfx::Vertex`: a position, a colour, a place on the texture and a normal (the direction the surface faces there).
+- The **index buffer** holds three numbers per triangle, each naming a corner by its place in the vertex buffer.
+
+The square above is four vertices and six indices (`0 1 2` and `2 3 0`). The two triangles share the corners on one diagonal, and with indices those corners are stored once and run through the vertex shader once. In a real model a corner is typically shared by six triangles, so this saves most of the work.
+
+Three places have to agree on what a vertex looks like, and nothing checks that they do except the picture:
+
+1. `struct Vertex` in `mesh.cppm`, which is how the bytes are laid out in the buffer.
+2. `vertex_attributes()` in `mesh.cpp`, which tells the pipeline where each field is and gives it a numbered *location*.
+3. `VertexInput` in `shaders/mesh.slang`, which declares an input at each location.
+
+Positions in a mesh are in metres, relative to the mesh's own origin. The vertex shader multiplies each by one matrix that takes it all the way to clip space; `docs/notes/maths.md` describes the steps that matrix combines.
+
+### Models (`src/gfx/model.cpp`)
+
+A `gfx::Model` is several meshes that belong together, the textures they use, and a list of *parts*: which mesh goes where. Drawing it is a loop over the parts, and each turn of the loop does the three things any draw needs: push the constants (the part's matrix and its mesh's colour), bind the material (the mesh's texture, or a white pixel if it has none), and draw the mesh.
+
+Nothing about a model is new to Vulkan; it is bookkeeping over `Mesh`, `Texture` and `Material`. Two choices are worth knowing:
+
+- **The colour is a push constant, not part of the material.** A glTF material is a colour multiplied by a picture. The picture needs a descriptor set, but the colour is four numbers, so it travels with the matrix. Parts in five flat colours then share one material (the white pixel) and need no textures at all.
+- **`gfx` does not read model files.** `gfx::ModelSource` is plain vectors in the layout the renderer draws, in the same way that `gfx::TextureSource` is plain pixels. The program fills one in from what `assets::load_model` returns, so neither module needs the other.
+
+## Depth (`src/gfx/renderer.cpp`, `src/gfx/pipeline.cpp`)
+
+![Two squares passing through each other](../images/depth.png)
+
+Triangles are drawn in the order the program sends them, and by default a later one simply paints over an earlier one. That is wrong whenever something drawn later is further away, and no drawing order can fix two shapes that pass through each other, like the two squares above.
+
+The fix is a second image the size of the window, the **depth buffer**, holding for each pixel how far away the nearest thing drawn there so far is. Before a pixel is written its depth is compared with the stored one: if it is nearer, it is drawn and its depth stored; if not, it is thrown away. This is the **depth test**, and it is a setting of the pipeline.
+
+Our depth is reversed (see `docs/notes/maths.md`): 1 is the near plane and 0 is infinitely far. So the depth image is cleared to 0 at the start of every frame, the test passes when the new depth is **greater**, and the image stores 32-bit floats. A GPU that cannot draw to that format is rejected when the device is chosen.
+
+In the code:
+
+- `gfx::Image` (in `memory.cpp`) is an image with its memory and a *view*, the handle drawing commands take. `Renderer` keeps one as the depth image and makes a new one whenever the swapchain's size changes.
+- Each frame the depth image gets a layout change like the colour image does, and is handed to `beginRendering` next to it.
+- The debug overlay is drawn in a second, separate round of rendering without the depth image. A pipeline must match the images it draws to, and ImGui's pipeline has no notion of depth; a second round is simpler than teaching it one. Vulkan does not order two rounds of rendering by itself, even when one is recorded straight after the other, so a barrier between them says the scene's colours must be finished before the overlay reads them back and draws on top.
+
+**Model matrices.** The two squares are the same shape in two places. Where a mesh sits in the world is a matrix of its own, the *model matrix*, and the matrix pushed for each draw is `view_projection * model`.
+
+## Textures (`src/gfx/texture.cpp`)
+
+A `Texture` is a picture on the GPU that shaders can read. Making one takes more steps than a buffer, for two reasons.
+
+**The CPU cannot write to it.** An image's memory is on the graphics card. So the pixels are first written to an ordinary buffer the CPU can reach, called a *staging* buffer, and the GPU is told to copy from that into the image. The staging buffer is thrown away afterwards. This is the first place we send the GPU commands outside a frame: `run_commands` (`src/gfx/commands.cpp`) records a few commands, submits them and waits. That is fine while loading and must never happen while drawing.
+
+**An image has a layout.** The GPU arranges an image's memory differently depending on what is being done with it, and has to be told when that changes. A texture goes through three:
+
+| Layout | Used for |
+| --- | --- |
+| `TransferDstOptimal` | being copied into |
+| `TransferSrcOptimal` | being copied out of |
+| `ShaderReadOnlyOptimal` | being read by shaders, where it stays |
+
+### Mipmaps
+
+A texture seen from far away covers few pixels on screen. Reading the full-size picture then skips most of its pixels, and which ones are skipped changes as the camera moves, so the surface shimmers. The cure is to store smaller copies as well, each half the size of the one before, down to one pixel. These are *mip levels*; level 0 is the full picture. The GPU picks the level that matches the size on screen. All the copies together take a third more memory.
+
+We make them on the GPU when the texture is created. Each level is made from the one above by a *blit*, a copy that can change size and averages as it shrinks:
+
+1. All levels: `TransferDstOptimal`. Copy the staging buffer into level 0.
+2. For each further level: switch the level above to `TransferSrcOptimal` and blit from it.
+3. All levels: `ShaderReadOnlyOptimal`.
+
+### sRGB
+
+Picture files store colours in sRGB, where the numbers are spaced the way eyes see and not by brightness (`docs/notes/assets.md`). A texture holding colour is created with the format `R8G8B8A8Srgb`. The bytes in memory are the same as in the file; the format tells the GPU to convert to real brightness each time a shader reads the texture, and to do the averaging for mipmaps on real brightness too. A texture holding data that is not colour uses `R8G8B8A8Unorm`, which converts nothing.
+
+The tests show the difference with a picture that is half black and half white. Its one-pixel mip level is 128 as plain numbers, and 188 as sRGB: half the light, which sRGB writes as 188.
+
+### Giving a shader a texture (`src/gfx/material.cpp`)
+
+![The test texture on one of the squares](../images/texture.png)
+
+A shader cannot be handed a texture the way it is handed a matrix. Push constants hold a few bytes of numbers; a texture is an object on the GPU. Objects reach shaders through **descriptors**, and there are four pieces to it:
+
+| Piece | What it is | Ours |
+| --- | --- | --- |
+| Descriptor | A reference to one GPU object that a shader can read | A texture together with its sampler |
+| Descriptor set | A group of descriptors bound together with one command | `Material`: everything one surface is drawn with |
+| Descriptor set layout | The shape of a set: what kind of thing is at each numbered binding, and which shader stage reads it | `create_material_layout`: binding 0, a texture and sampler, for the fragment shader |
+| Set number | Which of the pipeline's sets this is; a pipeline can have several bound at once | 1 (set 0 is the frame's, below) |
+| Descriptor pool | Where sets are allocated from | One small pool inside each `Material`, for now |
+
+The pipeline is built knowing the layout, so it knows what its shaders will be given. Then for each draw: bind the material, push the constants, draw. In the shader the same texture is declared with the same two numbers, binding and set:
+
+```slang
+[[vk::binding(0, 1)]] Sampler2D base_colour;
+```
+
+There is one pipeline, so every draw reads a texture. Something with no picture of its own is drawn with a single white pixel, and the colour at each corner is multiplied by it unchanged.
+
+A **sampler** is separate from the texture: it is the rules for reading one. Ours blends between neighbouring pixels and between mip levels, repeats the picture beyond its edge, and uses *anisotropic filtering*, which takes several samples along the direction of view so that a surface seen at a shallow angle (the ground from a low-flying airship) stays sharp instead of smearing.
+
+### Values for the whole frame (`src/gfx/frame.cpp`)
+
+Some values are the same for everything drawn in a frame: where the camera is and where the sun is. Sending them again with every draw as push constants would work, but push constants are small (128 bytes guaranteed) and the matrix and colour of the thing being drawn already use 80.
+
+Such values go in a **uniform buffer**: an ordinary `gfx::Buffer`, created with the `eUniformBuffer` usage, that a shader reads as a struct. It reaches the shader the same way a texture does, through a descriptor set, so the four pieces in the table above appear again:
+
+- `gfx::FrameConstants` is the struct, and `shaders/mesh.slang` declares the same one as a `ConstantBuffer<FrameConstants>`.
+- `create_frame_layout` describes a set with one uniform buffer at binding 0.
+- `gfx::FrameUniforms` owns the buffer and the set that points at it. The set is filled in once. After that, each frame only copies new values into the buffer.
+
+A pipeline can have several sets bound at once, each with a number. Ours has two: **set 0 is the frame's, set 1 the material's.** The order is deliberate. Binding a set leaves the lower-numbered ones in place, so what changes least often takes the lowest number: the frame's set is bound once, and the materials change after it without disturbing it.
+
+With the camera's matrix in the frame's set, the push constant's matrix is only the *model matrix*: where this one thing is in the world. The vertex shader applies the two in turn.
+
+There is one buffer, and the frame before read it. Writing the next frame's values is safe only because the renderer waits for the previous frame to finish first. When several frames are in flight at once (#39) each will need its own.
+
+## Lighting (`shaders/mesh.slang`, `src/gfx/frame.cppm`)
+
+![The airship and the squares lit by the sun](../images/sun.png)
+
+Without light every part of the airship is one flat colour and only its outline can be read. With it, each face is brighter or darker by the way it faces, and the shape appears.
+
+There is one light, `gfx::Sun`: far enough away that its rays are parallel, so it is a direction and a colour and has no position. The fragment shader works out, for each pixel:
+
+```
+colour = surface colour × (ambient + sun colour × max(0, n · l))
+```
+
+- **n** is the *normal*: the direction the surface faces, one unit long. Each vertex carries one; the model file supplies them.
+- **l** is the direction from the surface towards the sun, also one unit long.
+- **n · l** is their dot product, which for unit vectors is the cosine of the angle between them: 1 when the surface faces the sun squarely, 0 when it is edge-on, negative when it faces away. Light spread over a tilted surface is thinner in exactly that proportion. Negative values are cut off at 0, since a surface cannot be lit from behind. This is *diffuse* or *Lambert* shading, the simplest model that looks right for matt surfaces.
+- **ambient** stands in for all the light that does not come straight from the sun: the sky, and light bounced off everything else. It is one constant colour added everywhere. Without it the side away from the sun would be black.
+
+Things worth knowing about how it is done:
+
+- **Linear light.** Adding and multiplying light only gives the right answer on real brightness, not on sRGB numbers (`docs/notes/assets.md`). Textures are converted when they are read and the window's image converts back when it is written, so the shader's arithmetic is all linear without doing anything itself.
+- **Normals are turned with the model.** The vertex shader multiplies each normal by the top left three by three part of the model matrix, which holds its turning and scaling but not its movement. That is correct while a model is scaled the same in every direction. Stretching one would need a different matrix (the inverse transpose); nothing is stretched yet. A model that is mirrored (a negative scale) is allowed for: mirroring swaps which side of each triangle the GPU calls the front, so the vertex shader turns the normal round when the matrix's determinant is negative, and the rule in the next point still gives the side that is seen.
+- **Flat or smooth.** The airship's envelope shows its facets because each of its triangles has its own corners, all with the triangle's normal. Shared corners with averaged normals would shade it smoothly. That is decided in the model file, not in the renderer.
+- **Both sides are lit.** Triangles are drawn whichever way they face, and for the back of one the shader turns the normal round (`SV_IsFrontFace`). The GPU decides which side is the front by the order of the corners on screen: anticlockwise is the front. The two test squares had theirs clockwise, which never showed until now.
+- **The sun can be moved.** The debug panel has a "Sun" section: its compass bearing, its height above the horizon, and the colours of the sunlight and the sky light. The two angles are easier to set than a vector's three numbers; `gfx::sky_angles` and `gfx::direction_towards` convert between them (the compass is in `docs/notes/maths.md`).
+- **Nothing brighter than white.** The sun and the ambient light add up to 1 at most, because a result above 1 is simply cut off. Bright light that rolls off gracefully needs HDR and tone mapping, which are planned for M3, as are shadows.
+
+## GPU memory (`src/gfx/memory.cpp`)
+
+Vulkan separates a thing from the memory it lives in. Creating a buffer gives a handle with no storage; the program must then ask the driver for memory of a suitable kind and bind the two together. Doing that by hand for every buffer is a poor idea for three reasons:
+
+- Drivers limit the number of separate allocations, often to about 4000. A game has far more buffers and images than that.
+- Each allocation is slow, a request to the operating system.
+- A GPU offers several *memory types* (on the graphics card, in system memory, visible to the CPU or not, cached or not), and picking the right one for each use takes a page of code.
+
+So programs ask for a few large blocks and cut them up themselves. **Vulkan Memory Allocator** (VMA), a library from AMD that almost every Vulkan program uses, does exactly that. `Device` creates one allocator when it opens the GPU. VMA is a "single header" C library: `memory.cpp` is the only file that includes it, and the rest of the module sees an untyped pointer.
+
+`gfx::Buffer` is a buffer together with its memory. Destroying it gives the memory back. `gfx::memory_usage(device)` reports the totals, in two sizes: the bytes buffers occupy, and the bytes of the blocks VMA has taken from the driver to hold them. The second is much larger at first, because the first block is sized for what is to come.
+
+**Where buffers live, for now.** Every buffer is created in memory the CPU can write to directly ("host-visible") and is kept *mapped*, which means the memory has an address in our program and writing to the buffer is a plain copy. On a computer with a separate graphics card that memory is usually in system RAM, and the card reads it across the connection between them each time it draws, which is slower than reading its own memory. For a handful of small meshes this cannot be measured. The usual fix is to copy the data once into memory on the card through a temporary "staging" buffer; that arrives with the first data large enough to need it, the glTF models.
 
 ## Validation layers
 
@@ -72,11 +228,12 @@ They are installed separately from the driver (`vulkan-validation-layers` on Arc
 
 ## The features we switch on
 
-The first two became a guaranteed part of Vulkan in version 1.3, so any 1.4 driver has them. The third is optional, so a GPU without it is rejected when the device is chosen; in practice every desktop GPU has it.
+Dynamic rendering and synchronization2 became a guaranteed part of Vulkan in version 1.3, so any 1.4 driver has them. The other two are optional, so a GPU without them is rejected when the device is chosen; in practice every desktop GPU has both.
 
 - **Shader draw parameters.** Lets a shader read which vertex and which instance it is being run for, counted from the start of the draw call. The Slang compiler uses it for something as ordinary as a vertex's index, so nearly every vertex shader we write needs it.
 - **Dynamic rendering.** Lets drawing commands name the images they draw into directly. The original design needed "render pass" and "framebuffer" objects set up in advance, which is a lot of ceremony for no benefit on desktop GPUs.
 - **Synchronization2.** A cleaner version of the calls that tell the GPU when one piece of work must wait for another.
+- **Sampler anisotropy.** Lets a sampler use anisotropic filtering (see "Giving a shader a texture"). Optional in Vulkan, present on every desktop GPU, and checked when the device is chosen.
 
 ## Vulkan-Hpp and `vk::raii`
 

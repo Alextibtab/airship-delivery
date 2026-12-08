@@ -50,9 +50,9 @@ private:
   std::filesystem::path m_path;
 };
 
-// The shader the build compiles from shaders/triangle.slang.
-std::filesystem::path triangle_shader() {
-  return std::filesystem::path{AIRSHIP_SHADER_DIRECTORY} / "triangle.spv";
+// The shader the build compiles from shaders/mesh.slang.
+std::filesystem::path mesh_shader() {
+  return std::filesystem::path{AIRSHIP_SHADER_DIRECTORY} / "mesh.spv";
 }
 
 constexpr std::uint32_t spirv_magic = 0x07230203;
@@ -60,7 +60,7 @@ constexpr std::uint32_t spirv_magic = 0x07230203;
 } // namespace
 
 TEST_CASE("The shader compiled by the build is SPIR-V", "[gfx][shader]") {
-  const auto words = load_spirv(triangle_shader());
+  const auto words = load_spirv(mesh_shader());
 
   REQUIRE(words.size() > 5);
   CHECK(words.front() == spirv_magic);
@@ -96,7 +96,7 @@ TEST_CASE("A file that is plainly not SPIR-V is rejected", "[gfx][shader]") {
 
 TEST_CASE("The GPU driver accepts the compiled shader", "[gfx][shader]") {
   const auto device = open_device({.validation = Validation::Required});
-  const auto words = load_spirv(triangle_shader());
+  const auto words = load_spirv(mesh_shader());
 
   const auto shader = create_shader_module(*device, words);
 

@@ -2,8 +2,15 @@
 // imports Vulkan.
 export module airship.gfx;
 
+export import :commands;
 export import :device;
+export import :frame;
+export import :material;
+export import :memory;
+export import :mesh;
+export import :model;
 export import :pipeline;
 export import :renderer;
 export import :shader;
 export import :swapchain;
+export import :texture;

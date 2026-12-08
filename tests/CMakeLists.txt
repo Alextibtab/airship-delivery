@@ -22,6 +22,23 @@ airship_add_test(
   LIBRARIES airship::core
 )
 airship_add_test(
+  assets_tests
+  SOURCES assets/airship.test.cpp assets/image.test.cpp assets/model.test.cpp
+  LIBRARIES airship::assets
+)
+target_compile_definitions(
+  assets_tests
+  PRIVATE AIRSHIP_ASSET_DIRECTORY="${AIRSHIP_ASSET_DIRECTORY}"
+)
+# The tests load the copies the build puts next to the game.
+add_dependencies(assets_tests airship_assets_files)
+
+airship_add_test(
+  scene_tests
+  SOURCES scene/camera.test.cpp scene/fly_camera.test.cpp
+  LIBRARIES airship::scene
+)
+airship_add_test(
   platform_tests
   SOURCES platform/window.test.cpp
   LIBRARIES airship::core airship::platform
@@ -42,7 +59,18 @@ airship_target_warnings(airship_tests_gpu)
 airship_add_test(
   gfx_tests
   LOADS_GPU_DRIVER
-  SOURCES gfx/colour.test.cpp gfx/device.test.cpp gfx/pipeline.test.cpp gfx/shader.test.cpp
+  SOURCES
+    gfx/colour.test.cpp
+    gfx/commands.test.cpp
+    gfx/device.test.cpp
+    gfx/frame.test.cpp
+    gfx/material.test.cpp
+    gfx/memory.test.cpp
+    gfx/mesh.test.cpp
+    gfx/model.test.cpp
+    gfx/pipeline.test.cpp
+    gfx/shader.test.cpp
+    gfx/texture.test.cpp
   LIBRARIES airship::gfx airship::tests_gpu
 )
 target_compile_definitions(gfx_tests PRIVATE AIRSHIP_SHADER_DIRECTORY="${AIRSHIP_SHADER_DIRECTORY}")
