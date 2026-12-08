@@ -5,7 +5,7 @@ description: Add or change a Slang shader and check it: compile it the way the b
 
 # Working on a shader
 
-Read `docs/notes/shaders.md` first if the build step is unfamiliar. `shaders/triangle.slang` is the model for layout and comments.
+Read `docs/notes/shaders.md` first if the build step is unfamiliar. `shaders/mesh.slang` is the model for layout and comments.
 
 ## 1. Write it
 
@@ -13,6 +13,17 @@ Read `docs/notes/shaders.md` first if the build step is unfamiliar. `shaders/tri
 - Mark each entry point with its stage and name it `<stage>_main`: `[shader("vertex")] ... vertex_main(...)`, `[shader("fragment")] ... fragment_main(...)`. `gfx::PipelineOptions` defaults to those two names.
 - The owner reads these files. Comment anything that is appearing for the first time, such as a semantic (`SV_Position`), a binding, or a coordinate convention, in plain words.
 - Warnings are errors. Fix the cause; do not add flags to silence one.
+
+A shader and the program have to agree on everything that passes between them, and nothing checks that until the pipeline is built. When one side changes, change the other in the same commit:
+
+| In the shader | In the program |
+| --- | --- |
+| The vertex inputs and their `[[vk::location(n)]]` numbers | `gfx::Vertex` and `vertex_attributes` in `src/gfx/mesh.cppm` |
+| The `[[vk::push_constant]]` struct | `gfx::DrawConstants` in `src/gfx/pipeline.cppm`: same fields, same order |
+| `[[vk::binding(b, 0)]]`, the frame's set | `gfx::FrameConstants` in `src/gfx/frame.cppm`, and `frame_set` in `src/gfx/pipeline.cppm` |
+| `[[vk::binding(b, 1)]]`, the material's set | `gfx::create_material_layout`, and `material_set` in `src/gfx/pipeline.cppm` |
+
+The pipeline tests (`tests/gfx/pipeline.test.cpp`) build the pipeline with the validation layers on, which is what reports a mismatch.
 
 ## 2. Add it to the build
 
@@ -27,15 +38,15 @@ tools/check-shader.sh <name>.slang            # several names are allowed
 This asks the build for that one file, so the flags are the build's own (`cmake/CompileShaders.cmake`), then runs `spirv-val` with Vulkan 1.4's rules and prints what the file contains:
 
 ```
-triangle: ok (build/dev/app/shaders/triangle.spv, 1456 bytes)
+mesh: ok (build/dev/app/shaders/mesh.spv, 3928 bytes)
   entry points:
     vertex_main (Vertex)
     fragment_main (Fragment)
-  capabilities: DrawParameters Shader
+  capabilities: Shader
   extensions: none
 ```
 
-Read the last two lines every time. A **capability** is a part of SPIR-V the shader uses, and most of them only work if the matching Vulkan feature was switched on when the device was created. `Shader` is always there. `DrawParameters` is switched on in `src/gfx/device.cpp`. Anything else, or any extension, is a decision:
+Read the last two lines every time. A **capability** is a part of SPIR-V the shader uses, and most of them only work if the matching Vulkan feature was switched on when the device was created. `Shader` is always there. `DrawParameters`, which a shader that reads the vertex's number (`SV_VertexID`) brings in, is switched on in `src/gfx/device.cpp`. Anything else, or any extension, is a decision:
 
 - usually the shader is doing something it does not need to (a `double`, for instance, brings in `Float64`), and the fix is in the shader;
 - if the feature is really wanted, it has to be checked for in `reason_unsuitable` and enabled in the `Device` constructor, as `shaderDrawParameters` is, and explained in `docs/notes/vulkan.md`. That shrinks the set of GPUs the game runs on, so say so in the pull request.
@@ -56,4 +67,4 @@ The test "The GPU driver accepts every compiled shader" (`tests/gfx/shader.test.
 
 ## 5. See it
 
-A shader is only proven by a picture. Use the `run` skill: `tools/screenshot.sh` builds and runs the game where no window appears on the desktop. If the shader changes what the smoke test measures, update the expected values at the top of `tools/render-smoke.sh` and say how they were derived.
+A shader is only proven by a picture. `tools/render-smoke.sh` runs the game where no window appears on anyone's desktop (an in-memory display and a software GPU, as in the CI image), saves a screenshot, and compares chosen pixels with the colours they should be. CI runs it in both Linux jobs. If the shader changes what it measures, update the expected values at the top of that script and say in the pull request how they were derived: worked out from the scene and the formula, not copied from what the renderer drew.
