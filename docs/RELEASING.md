@@ -50,10 +50,16 @@ Run this once in the clone. It tells Git that this one tag is allowed to move; t
 git config --add remote.origin.fetch '+refs/tags/preview:refs/tags/preview'
 ```
 
-`origin` there is the name of the remote that has the tag, which in an ordinary clone of this repository it is. If you work from a fork, your `origin` is the fork and the tag comes from the remote that points here, often called `upstream`: put that name in its place. On a remote that has no `preview` tag the setting does harm, because every fetch from it then fails with "couldn't find remote ref refs/tags/preview". To take it out again:
+`origin` there is the name of the remote that has the tag, which in an ordinary clone of this repository it is. If you work from a fork, your `origin` is the fork and the tag comes from the remote that points here, often called `upstream`: put that name in its place. On a remote that has no `preview` tag the setting does harm, because every fetch from it then fails with "couldn't find remote ref refs/tags/preview". To take it out again, with the same remote name as when it was added:
 
 ```sh
 git config --unset --fixed-value remote.origin.fetch '+refs/tags/preview:refs/tags/preview'
+```
+
+A fork may also have a `preview` tag of its own, copied when the fork was made and never moved since. Fetching from the fork then fails in the same way, whatever is set for `upstream`. The fork has no use for the tag, so delete it there:
+
+```sh
+git push origin --delete refs/tags/preview
 ```
 
 A test build that is run again under the same name moves its `test-<name>` tag in the same way. If that gets in the way, add `'+refs/tags/test-*:refs/tags/test-*'` too.
