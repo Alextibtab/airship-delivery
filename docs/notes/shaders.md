@@ -1,0 +1,48 @@
+# Shader notes
+
+## What a shader is
+
+A shader is a small program that runs on the GPU. Drawing anything needs at least two:
+
+- The **vertex shader** runs once for each corner (vertex) of each triangle and says where on screen that corner is.
+- The **fragment shader** runs once for each pixel a triangle covers and says what colour that pixel is.
+
+Values the vertex shader returns alongside the position, such as a colour, are blended smoothly across the triangle before the fragment shader sees them. `shaders/mesh.slang` is the smallest complete example, with comments, and is what the game currently draws with.
+
+## Slang and SPIR-V
+
+We write shaders in [Slang](https://shader-slang.org/), a shading language close to HLSL (the language of Direct3D) with modules and generics added. It is the language the current Khronos Vulkan tutorial uses.
+
+Vulkan drivers do not read shader source. They take **SPIR-V**, a compact binary format, which keeps a whole compiler out of every graphics driver and means a shader that compiles here behaves the same on every GPU. So shaders are compiled twice over: from Slang to SPIR-V when the game is built, and from SPIR-V to the GPU's own machine code by the driver when a pipeline is created.
+
+## How the build compiles them
+
+The Slang compiler, `slangc`, comes from vcpkg (`shader-slang` in `vcpkg.json`, marked as a host tool because it runs on the build machine and is not part of the game).
+
+`cmake/CompileShaders.cmake` provides one function, used in `shaders/CMakeLists.txt`:
+
+```cmake
+airship_compile_shaders(
+  airship_shaders
+  OUTPUT_DIRECTORY "${AIRSHIP_SHADER_DIRECTORY}"
+  SOURCES mesh.slang
+)
+```
+
+Each `name.slang` becomes `name.spv`. One file can hold several shaders ("entry points"); `mesh.spv` holds both `vertex_main` and `fragment_main`. Warnings are errors, as in the C++ build. A shader is recompiled when it changes, and also when a file it imports changes: the compiler writes the list of files it read, and Ninja reads that list back.
+
+To add a shader, create `shaders/<name>.slang` and add it to the `SOURCES` list. Then check it on its own, without building the game:
+
+```sh
+tools/check-shader.sh <name>.slang
+```
+
+That compiles the one file through the build, validates the result against Vulkan 1.4's rules with `spirv-val`, and lists its entry points and the SPIR-V *capabilities* it uses. A capability is a part of SPIR-V that a shader may rely on, and most need a GPU feature to be switched on; the list is how to spot a shader that asks for more than the device provides before a test does.
+
+## Where the compiled shaders live
+
+In a folder called `shaders` next to the game's executable: `build/<preset>/app/shaders/` in a build, and `shaders/` at the top of a packaged game. The game looks there, relative to its own location (`platform::executable_directory`), so it does not matter which folder it is started from.
+
+## Loading them
+
+`gfx::load_spirv(path)` reads a `.spv` file into 32-bit words. It rejects a file that is plainly something else: one whose size cannot be a SPIR-V file's, or that does not start with the SPIR-V marker. It does not check the rest, so it will not notice a shader file that was cut short or damaged. `gfx::create_shader_module(device, words)` hands the words to the driver, which is entitled to assume they are valid SPIR-V; the only files we give it are the ones the build compiled. The tests in `tests/gfx/shader.test.cpp` do exactly this with every compiled shader in the folder, with the validation layers on, so a shader that uses something the device has not switched on fails a test. That is how we found that Slang's output needs the "shader draw parameters" feature (see `vulkan.md`).

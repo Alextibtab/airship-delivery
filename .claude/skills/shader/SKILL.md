@@ -1,0 +1,70 @@
+---
+name: shader
+description: "Add or change a Slang shader and check it: compile it the way the build does, read the compiler's diagnostics, validate the SPIR-V for Vulkan, and see which GPU features it needs. Use when writing or editing a file under shaders/, or when a shader fails to compile or a test rejects one."
+---
+
+# Working on a shader
+
+Read `docs/notes/shaders.md` first if the build step is unfamiliar. `shaders/mesh.slang` is the model for layout and comments.
+
+## 1. Write it
+
+- One file per pipeline, `shaders/<name>.slang`, holding every stage that pipeline uses.
+- Mark each entry point with its stage and name it `<stage>_main`: `[shader("vertex")] ... vertex_main(...)`, `[shader("fragment")] ... fragment_main(...)`. `gfx::PipelineOptions` defaults to those two names.
+- The owner reads these files. Comment anything that is appearing for the first time, such as a semantic (`SV_Position`), a binding, or a coordinate convention, in plain words.
+- Warnings are errors. Fix the cause; do not add flags to silence one.
+
+A shader and the program have to agree on everything that passes between them, and nothing checks that until the pipeline is built. When one side changes, change the other in the same commit:
+
+| In the shader | In the program |
+| --- | --- |
+| The vertex inputs and their `[[vk::location(n)]]` numbers | `gfx::Vertex` and `vertex_attributes` in `src/gfx/mesh.cppm` |
+| The `[[vk::push_constant]]` struct | `gfx::DrawConstants` in `src/gfx/pipeline.cppm`: same fields, same order |
+| `[[vk::binding(b, 0)]]`, the frame's set | `gfx::FrameConstants` in `src/gfx/frame.cppm`, and `frame_set` in `src/gfx/pipeline.cppm` |
+| `[[vk::binding(b, 1)]]`, the material's set | `gfx::create_material_layout`, and `material_set` in `src/gfx/pipeline.cppm` |
+
+The pipeline tests (`tests/gfx/pipeline.test.cpp`) build the pipeline with the validation layers on, which is what reports a mismatch.
+
+## 2. Add it to the build
+
+Add the file to `SOURCES` in `shaders/CMakeLists.txt`. Nothing else is needed: `<name>.spv` is written to the `shaders` folder next to the executable, installed into packages, and picked up by the test in step 4.
+
+## 3. Compile and validate it
+
+```sh
+tools/check-shader.sh <name>.slang            # several names are allowed
+```
+
+This asks the build for that one file, so the flags are the build's own (`cmake/CompileShaders.cmake`), then runs `spirv-val` with Vulkan 1.4's rules and prints what the file contains:
+
+```
+mesh: ok (build/dev/app/shaders/mesh.spv, 3928 bytes)
+  entry points:
+    vertex_main (Vertex)
+    fragment_main (Fragment)
+  capabilities: Shader
+  extensions: none
+```
+
+Read the last two lines every time. A **capability** is a part of SPIR-V the shader uses, and most of them only work if the matching Vulkan feature was switched on when the device was created. `Shader` is always there. `DrawParameters`, which a shader that reads the vertex's number (`SV_VertexID`) brings in, is switched on in `src/gfx/device.cpp`. Anything else, or any extension, is a decision:
+
+- usually the shader is doing something it does not need to (a `double`, for instance, brings in `Float64`), and the fix is in the shader;
+- if the feature is really wanted, it has to be checked for in `reason_unsuitable` and enabled in the `Device` constructor, as `shaderDrawParameters` is, and explained in `docs/notes/vulkan.md`. That shrinks the set of GPUs the game runs on, so say so in the pull request.
+
+Common failures:
+
+- *"not in the build"*: step 2 was skipped.
+- *A Slang error with a line number*: the message is the compiler's; the script strips only Ninja's noise around it.
+- *"compiled, but is not valid SPIR-V for Vulkan 1.4"*: rare, and usually means a Slang feature that has no Vulkan equivalent. `spirv-val`'s message names the rule.
+
+## 4. Let the driver have it
+
+```sh
+cmake --workflow --preset dev
+```
+
+The test "The GPU driver accepts every compiled shader" (`tests/gfx/shader.test.cpp`) hands each `.spv` file to the real driver with the validation layers on. A capability the device has not enabled fails here, with the file's name and the missing feature in the message. It reads the whole folder, so after deleting or renaming a shader, delete the old `.spv` from `build/<preset>/app/shaders/` too.
+
+## 5. See it
+
+A shader is only proven by a picture. `tools/render-smoke.sh` runs the game where no window appears on anyone's desktop (an in-memory display and a software GPU, as in the CI image), saves a screenshot, and compares chosen pixels with the colours they should be. CI runs it in both Linux jobs. If the shader changes what it measures, update the expected values at the top of that script and say in the pull request how they were derived: worked out from the scene and the formula, not copied from what the renderer drew.

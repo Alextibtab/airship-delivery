@@ -1,0 +1,137 @@
+module airship.gfx;
+
+import std;
+import glm;
+import vulkan;
+
+namespace airship::gfx {
+
+Pipeline::Pipeline(const Device &device, const PipelineOptions &options)
+    : m_target_format{options.target_format} {
+  try {
+    const vk::raii::Device &handle = device.handle();
+    const vk::raii::ShaderModule shader = create_shader_module(device, options.code);
+    // The layout says how many bytes of push constants there are and which
+    // shader stages read them.
+    const vk::PushConstantRange constants{
+        .stageFlags = vk::ShaderStageFlagBits::eVertex,
+        .offset = 0,
+        .size = sizeof(DrawConstants),
+    };
+    // It also lists the kinds of descriptor set the shaders read, in the order
+    // of their numbers: frame_set, then material_set.
+    const std::array sets{options.frame_layout, options.material_layout};
+    m_layout = vk::raii::PipelineLayout{handle, vk::PipelineLayoutCreateInfo{
+                                                    .setLayoutCount = 2,
+                                                    .pSetLayouts = sets.data(),
+                                                    .pushConstantRangeCount = 1,
+                                                    .pPushConstantRanges = &constants,
+                                                }};
+
+    // One compiled file holds both shaders; each stage names its entry point.
+    const std::array stages{
+        vk::PipelineShaderStageCreateInfo{
+            .stage = vk::ShaderStageFlagBits::eVertex,
+            .module = *shader,
+            .pName = options.vertex_entry,
+        },
+        vk::PipelineShaderStageCreateInfo{
+            .stage = vk::ShaderStageFlagBits::eFragment,
+            .module = *shader,
+            .pName = options.fragment_entry,
+        },
+    };
+    // What the vertex buffer holds, so the GPU can hand each vertex's fields to
+    // the vertex shader's inputs.
+    const auto binding = vertex_binding();
+    const auto attributes = vertex_attributes();
+    const vk::PipelineVertexInputStateCreateInfo vertex_input{
+        .vertexBindingDescriptionCount = 1,
+        .pVertexBindingDescriptions = &binding,
+        .vertexAttributeDescriptionCount = static_cast<std::uint32_t>(attributes.size()),
+        .pVertexAttributeDescriptions = attributes.data(),
+    };
+    // Every three vertices make one triangle.
+    const vk::PipelineInputAssemblyStateCreateInfo input_assembly{
+        .topology = vk::PrimitiveTopology::eTriangleList,
+    };
+    // One viewport and one scissor rectangle, whose values are given while
+    // drawing (see dynamic_state below).
+    const vk::PipelineViewportStateCreateInfo viewport{.viewportCount = 1, .scissorCount = 1};
+    // Fill triangles, and draw them whichever way they face. Skipping the ones
+    // facing away ("culling") comes with real 3D models.
+    const vk::PipelineRasterizationStateCreateInfo rasterization{
+        .polygonMode = vk::PolygonMode::eFill,
+        .cullMode = vk::CullModeFlagBits::eNone,
+        .frontFace = vk::FrontFace::eCounterClockwise,
+        .lineWidth = 1.0F,
+    };
+    // One sample per pixel, which is to say no multisample anti-aliasing.
+    const vk::PipelineMultisampleStateCreateInfo multisample{
+        .rasterizationSamples = vk::SampleCountFlagBits::e1,
+    };
+    // The depth test: keep a pixel only if it is nearer than whatever has been
+    // drawn there already, and record its depth for the pixels that follow.
+    // "Nearer" is a greater depth, because depth is reversed
+    // (docs/notes/maths.md).
+    const vk::PipelineDepthStencilStateCreateInfo depth{
+        .depthTestEnable = vk::True,
+        .depthWriteEnable = vk::True,
+        .depthCompareOp = vk::CompareOp::eGreater,
+    };
+    // The shader's colour replaces what is in the image; nothing is blended.
+    const vk::PipelineColorBlendAttachmentState blend_attachment{
+        .blendEnable = vk::False,
+        .colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
+                          vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA,
+    };
+    const vk::PipelineColorBlendStateCreateInfo blend{
+        .attachmentCount = 1,
+        .pAttachments = &blend_attachment,
+    };
+    // Left out of the pipeline, so that resizing the window does not mean
+    // building a new one.
+    const std::array dynamic_states{vk::DynamicState::eViewport, vk::DynamicState::eScissor};
+    const vk::PipelineDynamicStateCreateInfo dynamic_state{
+        .dynamicStateCount = static_cast<std::uint32_t>(dynamic_states.size()),
+        .pDynamicStates = dynamic_states.data(),
+    };
+
+    // With dynamic rendering there is no render pass object to name, so the
+    // formats of the images are given in an extra struct chained to the main one.
+    const vk::StructureChain<vk::GraphicsPipelineCreateInfo, vk::PipelineRenderingCreateInfo>
+        create{
+            vk::GraphicsPipelineCreateInfo{
+                .stageCount = static_cast<std::uint32_t>(stages.size()),
+                .pStages = stages.data(),
+                .pVertexInputState = &vertex_input,
+                .pInputAssemblyState = &input_assembly,
+                .pViewportState = &viewport,
+                .pRasterizationState = &rasterization,
+                .pMultisampleState = &multisample,
+                .pDepthStencilState = &depth,
+                .pColorBlendState = &blend,
+                .pDynamicState = &dynamic_state,
+                .layout = *m_layout,
+            },
+            vk::PipelineRenderingCreateInfo{
+                .colorAttachmentCount = 1,
+                .pColorAttachmentFormats = &m_target_format,
+                .depthAttachmentFormat = depth_format,
+            },
+    };
+    m_pipeline = vk::raii::Pipeline{handle, nullptr, create.get<vk::GraphicsPipelineCreateInfo>()};
+  } catch (...) {
+    rethrow_as_gfx_error("building a graphics pipeline");
+  }
+}
+
+void Pipeline::bind(const vk::raii::CommandBuffer &commands) const {
+  commands.bindPipeline(vk::PipelineBindPoint::eGraphics, *m_pipeline);
+}
+
+void Pipeline::push(const vk::raii::CommandBuffer &commands, const DrawConstants &constants) const {
+  commands.pushConstants<DrawConstants>(*m_layout, vk::ShaderStageFlagBits::eVertex, 0, constants);
+}
+
+} // namespace airship::gfx

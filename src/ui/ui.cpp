@@ -51,6 +51,41 @@ void text(std::string_view line) {
   ImGui::TextUnformatted(line.data(), line.data() + line.size());
 }
 
+// A control for a colour of light. The three numbers are shown from 0 to 1 and
+// are linear, as the renderer uses them, not the sRGB numbers of a colour
+// picker. The little square beside them shows the colour as it will look,
+// because ImGui's colours reach the window unconverted (see above).
+void light_colour(const char *label, glm::vec3 &colour) {
+  std::array<float, 3> values{colour.r, colour.g, colour.b};
+  if (ImGui::ColorEdit3(label, values.data(), ImGuiColorEditFlags_Float)) {
+    colour = {values[0], values[1], values[2]};
+  }
+}
+
+// Sliders for where the sun is and what its light is like. A widget returns
+// true on the frame its value was changed, and only then is the sun written
+// to: turning angles into a direction and back every frame would let rounding
+// creep in.
+void sun_controls(gfx::Sun &sun) {
+  const gfx::SkyAngles angles = gfx::sky_angles(sun.towards);
+  float bearing = glm::degrees(angles.bearing);
+  float height = glm::degrees(angles.elevation);
+  // Typing a number in (Ctrl and click) could otherwise go outside the range.
+  constexpr ImGuiSliderFlags clamp = ImGuiSliderFlags_AlwaysClamp;
+  bool moved = ImGui::SliderFloat("Bearing", &bearing, 0.0F, 360.0F, "%.0f degrees", clamp);
+  // Stops short of straight overhead, where the bearing means nothing and
+  // would be lost.
+  moved |= ImGui::SliderFloat("Height", &height, 0.0F, 89.0F, "%.0f degrees", clamp);
+  if (moved) {
+    sun.towards = gfx::direction_towards(
+        {.bearing = glm::radians(bearing), .elevation = glm::radians(height)});
+  }
+  light_colour("Sunlight", sun.colour);
+  light_colour("Sky light", sun.ambient);
+  text("Bearing 0 is north (-Z), 90 east (+X).");
+  text("Sunlight plus sky light above 1 turns white.");
+}
+
 // How many sets of vertex buffers ImGui keeps and takes turns with, so that it
 // never writes to one the GPU is still drawing from. Two is ImGui's minimum and
 // is enough for us: the renderer waits for each frame to finish on the GPU
@@ -65,7 +100,11 @@ Overlay::Overlay(platform::Context &context, const platform::Window &window,
   IMGUI_CHECKVERSION();
   ImGui::CreateContext();
   ImGuiIO &io = ImGui::GetIO();
-  io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_DockingEnable;
+  // Keyboard navigation of the panels is left off on purpose. With it on, ImGui
+  // claims the whole keyboard whenever one of its panels has focus, which the
+  // debug panel does from the start, and the game would never see a key.
+  // NOLINTNEXTLINE(bugprone-signed-bitwise): ImGui keeps its flags in plain ints.
+  io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
   // ImGui would otherwise save panel positions to imgui.ini in whatever folder
   // the game was started from. That waits until the game has a settings folder.
   io.IniFilename = nullptr;
@@ -143,7 +182,7 @@ void Overlay::begin_frame() {
   ImGui::NewFrame();
 }
 
-void Overlay::debug_panel(const DebugStats &stats) {
+void Overlay::debug_panel(const DebugStats &stats, gfx::Sun &sun) {
   ImGui::SetNextWindowPos(ImVec2{12.0F, 12.0F}, ImGuiCond_FirstUseEver);
   if (ImGui::Begin("Debug", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
     const double frames_per_second =
@@ -154,6 +193,22 @@ void Overlay::debug_panel(const DebugStats &stats) {
     ImGui::Separator();
     text(std::format("GPU: {}", stats.gpu_name));
     text(std::format("Validation messages: {}", stats.validation_messages));
+    // Our own buffers only; ImGui's are not counted. "Reserved" is what the
+    // allocator has taken from the driver to cut them from.
+    constexpr double megabyte = 1024.0 * 1024.0;
+    text(std::format("GPU memory: {} allocations, {:.2f} MB ({:.0f} MB reserved)",
+                     stats.gpu_memory.allocations,
+                     static_cast<double>(stats.gpu_memory.bytes_used) / megabyte,
+                     static_cast<double>(stats.gpu_memory.bytes_reserved) / megabyte));
+    ImGui::Separator();
+    text(std::format("Camera: {:.2f}, {:.2f}, {:.2f}", stats.camera_position.x,
+                     stats.camera_position.y, stats.camera_position.z));
+    text("Hold the right mouse button to look around.");
+    text("W A S D move, Q and E go down and up, Shift is faster.");
+    // A heading that folds away what is under it, open to begin with.
+    if (ImGui::CollapsingHeader("Sun", ImGuiTreeNodeFlags_DefaultOpen)) {
+      sun_controls(sun);
+    }
   }
   // End is called whether or not Begin returned true; that is ImGui's rule.
   ImGui::End();
@@ -189,6 +244,14 @@ void Overlay::throw_if_backend_failed(std::string_view action) {
   const vk::Result failure = std::exchange(m_backend_failure, vk::Result::eSuccess);
   throw Error{std::format("The debug UI failed while {}: Vulkan reported {}.", action,
                           vk::to_string(failure))};
+}
+
+bool Overlay::wants_mouse() const {
+  return ImGui::GetIO().WantCaptureMouse;
+}
+
+bool Overlay::wants_keyboard() const {
+  return ImGui::GetIO().WantCaptureKeyboard;
 }
 
 gfx::DrawOverlay Overlay::drawer() {

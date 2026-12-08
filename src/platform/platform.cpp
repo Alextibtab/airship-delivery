@@ -21,12 +21,42 @@ namespace {
   throw Error{std::format("{}: {}", action, SDL_GetError())};
 }
 
-Key translate_key(SDL_Keycode key) {
+// A scancode names a key by its position on the keyboard, whatever the layout.
+Key translate_key(SDL_Scancode key) {
   switch (key) {
-  case SDLK_ESCAPE:
+  case SDL_SCANCODE_ESCAPE:
     return Key::Escape;
+  case SDL_SCANCODE_W:
+    return Key::W;
+  case SDL_SCANCODE_A:
+    return Key::A;
+  case SDL_SCANCODE_S:
+    return Key::S;
+  case SDL_SCANCODE_D:
+    return Key::D;
+  case SDL_SCANCODE_Q:
+    return Key::Q;
+  case SDL_SCANCODE_E:
+    return Key::E;
+  case SDL_SCANCODE_SPACE:
+    return Key::Space;
+  case SDL_SCANCODE_LSHIFT:
+    return Key::LeftShift;
   default:
     return Key::Unknown;
+  }
+}
+
+MouseButton translate_button(Uint8 button) {
+  switch (button) {
+  case SDL_BUTTON_LEFT:
+    return MouseButton::Left;
+  case SDL_BUTTON_MIDDLE:
+    return MouseButton::Middle;
+  case SDL_BUTTON_RIGHT:
+    return MouseButton::Right;
+  default:
+    return MouseButton::Other;
   }
 }
 
@@ -41,7 +71,18 @@ std::optional<Event> translate(const SDL_Event &event) {
   case SDL_EVENT_KEY_DOWN:
   case SDL_EVENT_KEY_UP:
     return KeyChanged{
-        .key = translate_key(event.key.key), .down = event.key.down, .repeat = event.key.repeat};
+        .key = translate_key(event.key.scancode),
+        .down = event.key.down,
+        .repeat = event.key.repeat,
+    };
+  case SDL_EVENT_MOUSE_MOTION:
+    return MouseMoved{.dx = event.motion.xrel, .dy = event.motion.yrel};
+  case SDL_EVENT_MOUSE_BUTTON_DOWN:
+  case SDL_EVENT_MOUSE_BUTTON_UP:
+    return MouseButtonChanged{.button = translate_button(event.button.button),
+                              .down = event.button.down};
+  case SDL_EVENT_WINDOW_FOCUS_LOST:
+    return FocusLost{};
   default:
     return std::nullopt;
   }
@@ -53,13 +94,12 @@ Context::Context(ContextOptions options) : m_headless{options.headless} {
   // We provide main() ourselves instead of letting SDL wrap it, so SDL needs
   // telling that the program has started normally.
   SDL_SetMainReady();
-  if (options.headless) {
-    // SDL's "dummy" video driver implements windows without a display. Override
-    // priority makes this win over an SDL_VIDEO_DRIVER environment variable, which
-    // players on Linux often set and which would otherwise select a real display.
-    if (!SDL_SetHintWithPriority(SDL_HINT_VIDEO_DRIVER, "dummy", SDL_HINT_OVERRIDE)) {
-      fail("Could not select the headless video driver");
-    }
+  // SDL's "dummy" video driver implements windows without a display. Override
+  // priority makes this win over an SDL_VIDEO_DRIVER environment variable, which
+  // players on Linux often set and which would otherwise select a real display.
+  if (options.headless &&
+      !SDL_SetHintWithPriority(SDL_HINT_VIDEO_DRIVER, "dummy", SDL_HINT_OVERRIDE)) {
+    fail("Could not select the headless video driver");
   }
   if (!SDL_Init(SDL_INIT_VIDEO)) {
     fail("Could not start SDL");
@@ -119,6 +159,10 @@ core::Extent Window::size_in_pixels() const {
   return size;
 }
 
+bool Window::set_mouse_captured(bool captured) {
+  return SDL_SetWindowRelativeMouseMode(m_window.get(), captured);
+}
+
 std::vector<std::string> Window::vulkan_instance_extensions() const {
   // SDL crashes if asked for the extensions under a video driver that has no
   // Vulkan support, such as the headless one, so that is ruled out first.
@@ -144,6 +188,23 @@ void *Window::create_vulkan_surface(void *instance) const {
 
 void Window::Deleter::operator()(SDL_Window *window) const noexcept {
   SDL_DestroyWindow(window);
+}
+
+std::filesystem::path executable_directory() {
+  // SDL owns the string and keeps it for the life of the program.
+  const char *path = SDL_GetBasePath();
+  if (path == nullptr) {
+    fail("Could not find the folder the game is in");
+  }
+  // SDL gives the path as UTF-8 on every system. A path built from plain chars
+  // is read in the system's own encoding, which on Windows is an older one, so a
+  // folder with, say, Chinese characters in its name would come out wrong and
+  // the game would not find its files. char8_t is the type that says "this is
+  // UTF-8", and a path built from it is converted correctly everywhere.
+  const std::string_view bytes{path};
+  std::u8string utf8(bytes.size(), u8'\0');
+  std::ranges::transform(bytes, utf8.begin(), [](char byte) { return static_cast<char8_t>(byte); });
+  return std::filesystem::path{utf8};
 }
 
 } // namespace airship::platform

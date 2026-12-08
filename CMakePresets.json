@@ -21,6 +21,7 @@
       "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" },
       "cacheVariables": {
         "CMAKE_CXX_COMPILER": "clang++",
+        "VCPKG_HOST_TRIPLET": "x64-linux",
         "AIRSHIP_TESTS_REQUIRE_VULKAN": "ON"
       }
     },
@@ -53,6 +54,7 @@
       "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" },
       "cacheVariables": {
         "CMAKE_CXX_COMPILER": "cl",
+        "VCPKG_HOST_TRIPLET": "x64-windows",
         "VCPKG_TARGET_TRIPLET": "x64-windows-static-md"
       }
     },

@@ -1,4 +1,14 @@
-# Advisory until it has proven quiet on module code; see docs/PLAN.md section 5.
+# Run with tools/tidy.sh after a build. CI runs it on every pull request and
+# reports what it finds without failing; see docs/PLAN.md section 5.
+#
+# Whole groups of checks are switched on, and single checks switched off (the
+# lines starting with a minus) where they cost more than they find here:
+#
+# - bugprone-easily-swappable-parameters: objects to any two neighbouring
+#   parameters of the same type, such as a width and a height.
+# - modernize-use-trailing-return-type: a matter of style, and not ours.
+# - performance-enum-size: wants every small enum stored in one byte. None of
+#   ours is kept in numbers large enough for three bytes each to matter.
 Checks: >
   -*,
   bugprone-*,
@@ -10,6 +20,7 @@ Checks: >
   modernize-*,
   -modernize-use-trailing-return-type,
   performance-*,
+  -performance-enum-size,
   readability-identifier-naming,
   readability-redundant-*,
   readability-container-size-empty
@@ -17,6 +28,13 @@ WarningsAsErrors: ''
 HeaderFilterRegex: '^(src|app|tests|tools)/'
 FormatStyle: file
 CheckOptions:
+  # `1U << 31` shifts an unsigned number by a plain 31, and a plain number is
+  # signed. Nothing can go wrong with a positive literal.
+  bugprone-signed-bitwise.IgnorePositiveIntegerLiterals: true
+  # A string_view's data() need not end in a zero, so handing it to something
+  # that expects a C string is a mistake. from_chars is handed where the text
+  # ends as well and never looks for a zero.
+  bugprone-suspicious-stringview-data-usage.AllowedCallees: 'std::from_chars'
   readability-identifier-naming.NamespaceCase: lower_case
   readability-identifier-naming.ClassCase: CamelCase
   readability-identifier-naming.StructCase: CamelCase

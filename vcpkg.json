@@ -4,6 +4,8 @@
   "builtin-baseline": "bf19794383e8fb95eba5aa553235bc8ec2271688",
   "dependencies": [
     "catch2",
+    "fastgltf",
+    "glm",
     {
       "name": "sdl3",
       "default-features": false,
@@ -13,6 +15,12 @@
         { "name": "x11", "platform": "linux" }
       ]
     },
-    "vulkan-headers"
+    {
+      "name": "shader-slang",
+      "host": true
+    },
+    "stb",
+    "vulkan-headers",
+    "vulkan-memory-allocator"
   ]
 }
