@@ -20,7 +20,13 @@
 #
 # The exit status is that of tools/render-smoke.sh. When that check fails, for
 # instance because the picture has changed on purpose, the last screenshot taken
-# is still written.
+# is still written. When no picture was taken at all, say because the build
+# failed, the script says so and leaves alone whatever is already at that path.
+#
+# This is a convenience and not a sandbox. The container builds and runs the
+# working tree's code as root and on the host's network, which Docker on some
+# machines needs to download anything. Use it on code you would build and run
+# on this machine anyway.
 #
 # Needs Docker. The first run builds the image, which takes several minutes.
 set -euo pipefail
@@ -38,8 +44,14 @@ fi
 repo=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 build_volume="airship-delivery-build-$(printf '%s' "$repo" | sha256sum | cut -c1-16)"
 mkdir -p "$(dirname "$1")"
-out_dir=$(realpath "$(dirname "$1")")
-out_name=$(basename "$1")
+
+# The container is given a folder made for this run to put the picture in, and
+# the picture is moved to where it was asked for afterwards. Mounting the
+# folder it is to end up in would hand the container everything else in that
+# folder to write to: the whole checkout, if the picture is wanted there. It
+# also means that a picture delivered is one this run took.
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
 
 # Named after the Dockerfile's contents, as in CI, so a changed Dockerfile gets
 # a new image and an unchanged one is reused.
@@ -52,11 +64,12 @@ fi
 # The source is mounted read-only. The preset's two folders that would land in
 # the source tree, the build and vcpkg's installed packages, are redirected into
 # the volume.
+status=0
 docker run --rm --network=host \
   --volume "$repo":/src:ro \
   --volume "$build_volume":/build \
-  --volume "$out_dir":/out \
-  --env PRESET="$preset" --env OUT_NAME="$out_name" --env OWNER="$(id -u):$(id -g)" \
+  --volume "$stage":/out \
+  --env PRESET="$preset" --env OWNER="$(id -u):$(id -g)" \
   "$image" bash -euo pipefail -c '
     cd /src
     cmake --preset "$PRESET" -B "/build/$PRESET" \
@@ -65,8 +78,16 @@ docker run --rm --network=host \
     cmake --build "/build/$PRESET" >/build/build.log 2>&1 ||
       { tail -n 60 /build/build.log >&2; exit 1; }
     status=0
-    tools/render-smoke.sh "/build/$PRESET/app/airship-delivery" "/out/$OUT_NAME" || status=$?
+    tools/render-smoke.sh "/build/$PRESET/app/airship-delivery" /out/screenshot.png || status=$?
     # The container runs as root; hand the picture to whoever started it.
-    [[ ! -e "/out/$OUT_NAME" ]] || chown "$OWNER" "/out/$OUT_NAME"
+    [[ ! -e /out/screenshot.png ]] || chown "$OWNER" /out/screenshot.png
     exit $status
-  '
+  ' || status=$?
+
+if [[ -e "$stage/screenshot.png" ]]; then
+  mv -f "$stage/screenshot.png" "$1"
+else
+  echo "No screenshot was taken." >&2
+  [[ ! -e "$1" ]] || echo "$1 is from an earlier run and has been left alone." >&2
+fi
+exit "$status"
