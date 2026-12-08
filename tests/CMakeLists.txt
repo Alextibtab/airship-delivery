@@ -21,7 +21,11 @@ airship_add_test(
   SOURCES core/language_mode.test.cpp core/time.test.cpp
   LIBRARIES airship::core
 )
-airship_add_test(assets_tests SOURCES assets/image.test.cpp LIBRARIES airship::assets)
+airship_add_test(
+  assets_tests
+  SOURCES assets/airship.test.cpp assets/image.test.cpp assets/model.test.cpp
+  LIBRARIES airship::assets
+)
 target_compile_definitions(
   assets_tests
   PRIVATE AIRSHIP_ASSET_DIRECTORY="${AIRSHIP_ASSET_DIRECTORY}"
@@ -59,9 +63,11 @@ airship_add_test(
     gfx/colour.test.cpp
     gfx/commands.test.cpp
     gfx/device.test.cpp
+    gfx/frame.test.cpp
     gfx/material.test.cpp
     gfx/memory.test.cpp
     gfx/mesh.test.cpp
+    gfx/model.test.cpp
     gfx/pipeline.test.cpp
     gfx/shader.test.cpp
     gfx/texture.test.cpp

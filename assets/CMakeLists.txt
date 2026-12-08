@@ -5,5 +5,5 @@ set(AIRSHIP_ASSET_DIRECTORY "${CMAKE_BINARY_DIR}/app/assets" CACHE INTERNAL "")
 airship_copy_assets(
   airship_assets_files
   OUTPUT_DIRECTORY "${AIRSHIP_ASSET_DIRECTORY}"
-  FILES CREDITS.md textures/uv-checker.png
+  FILES CREDITS.md models/airship.glb textures/uv-checker.png
 )

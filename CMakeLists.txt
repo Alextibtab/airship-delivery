@@ -15,6 +15,15 @@ project(airship-delivery VERSION ${airship_version} LANGUAGES CXX)
 if(MSVC AND NOT DEFINED CMAKE_CXX26_STANDARD_COMPILE_OPTION)
   set(CMAKE_CXX26_STANDARD_COMPILE_OPTION "-std:c++latest")
   set(CMAKE_CXX26_EXTENSION_COMPILE_OPTION "-std:c++latest")
+  # Some packages test the compiler with a small build of their own while they
+  # are being found (simdjson looks for the threads library this way). CMake
+  # runs such a test as a separate project, which is told to use C++26 but
+  # knows nothing of the two settings above unless they are named here.
+  list(
+    APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES
+    CMAKE_CXX26_STANDARD_COMPILE_OPTION
+    CMAKE_CXX26_EXTENSION_COMPILE_OPTION
+  )
 endif()
 set(CMAKE_CXX_STANDARD 26)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -34,6 +43,7 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(Sanitizers)
 include(Warnings)
 
+find_package(fastgltf CONFIG REQUIRED)
 find_package(SDL3 CONFIG REQUIRED)
 # stb has no CMake package of its own; vcpkg supplies this module, which sets
 # Stb_INCLUDE_DIR.

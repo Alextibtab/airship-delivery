@@ -60,9 +60,9 @@ A few settings can be left out of the pipeline and supplied while drawing: **dyn
 
 Because we use dynamic rendering, the pipeline is told the format of the image it will draw to, and it only works with images of that format. The swapchain's format can change when it is rebuilt, so `Renderer` checks each frame and builds the pipeline again if it has. The debug overlay does the same with ImGui's pipeline.
 
-**Push constants.** A shader often needs a few values that change from one draw to the next, such as where the thing being drawn is. The cheapest way to supply them is as *push constants*: a small block of bytes (at least 128 are guaranteed) recorded in the command buffer next to the draw command. The pipeline's *layout* declares how many bytes there are and which shader stages read them. Ours is `gfx::DrawConstants`, a single matrix, and `shaders/mesh.slang` declares the same struct. Larger or longer-lived data, such as textures and lights, will use other mechanisms later.
+**Push constants.** A shader often needs a few values that change from one draw to the next, such as where the thing being drawn is. The cheapest way to supply them is as *push constants*: a small block of bytes (at least 128 are guaranteed) recorded in the command buffer next to the draw command. The pipeline's *layout* declares how many bytes there are and which shader stages read them. Ours is `gfx::DrawConstants`, a matrix and a colour (80 bytes), and `shaders/mesh.slang` declares the same struct. Larger or longer-lived data, such as textures and lights, will use other mechanisms later.
 
-`gfx::Pipeline` is deliberately minimal for now: a depth test, no blending, and one matrix passed to the shaders. Each of those arrives with the feature that needs it.
+`gfx::Pipeline` is deliberately minimal for now: a depth test, no blending, and one matrix and one colour passed to the shaders. Each of those arrives with the feature that needs it.
 
 ## Meshes (`src/gfx/mesh.cpp`)
 
@@ -70,7 +70,7 @@ Because we use dynamic rendering, the pipeline is told the format of the image i
 
 A **mesh** is a shape made of triangles. It lives on the GPU as two buffers:
 
-- The **vertex buffer** holds each distinct corner once, as a `gfx::Vertex`: a position and a colour for now.
+- The **vertex buffer** holds each distinct corner once, as a `gfx::Vertex`: a position, a colour, a place on the texture and a normal (the direction the surface faces there).
 - The **index buffer** holds three numbers per triangle, each naming a corner by its place in the vertex buffer.
 
 The square above is four vertices and six indices (`0 1 2` and `2 3 0`). The two triangles share the corners on one diagonal, and with indices those corners are stored once and run through the vertex shader once. In a real model a corner is typically shared by six triangles, so this saves most of the work.
@@ -82,6 +82,15 @@ Three places have to agree on what a vertex looks like, and nothing checks that 
 3. `VertexInput` in `shaders/mesh.slang`, which declares an input at each location.
 
 Positions in a mesh are in metres, relative to the mesh's own origin. The vertex shader multiplies each by one matrix that takes it all the way to clip space; `docs/notes/maths.md` describes the steps that matrix combines.
+
+### Models (`src/gfx/model.cpp`)
+
+A `gfx::Model` is several meshes that belong together, the textures they use, and a list of *parts*: which mesh goes where. Drawing it is a loop over the parts, and each turn of the loop does the three things any draw needs: push the constants (the part's matrix and its mesh's colour), bind the material (the mesh's texture, or a white pixel if it has none), and draw the mesh.
+
+Nothing about a model is new to Vulkan; it is bookkeeping over `Mesh`, `Texture` and `Material`. Two choices are worth knowing:
+
+- **The colour is a push constant, not part of the material.** A glTF material is a colour multiplied by a picture. The picture needs a descriptor set, but the colour is four numbers, so it travels with the matrix. Parts in five flat colours then share one material (the white pixel) and need no textures at all.
+- **`gfx` does not read model files.** `gfx::ModelSource` is plain vectors in the layout the renderer draws, in the same way that `gfx::TextureSource` is plain pixels. The program fills one in from what `assets::load_model` returns, so neither module needs the other.
 
 ## Depth (`src/gfx/renderer.cpp`, `src/gfx/pipeline.cpp`)
 
@@ -142,17 +151,60 @@ A shader cannot be handed a texture the way it is handed a matrix. Push constant
 | Descriptor | A reference to one GPU object that a shader can read | A texture together with its sampler |
 | Descriptor set | A group of descriptors bound together with one command | `Material`: everything one surface is drawn with |
 | Descriptor set layout | The shape of a set: what kind of thing is at each numbered binding, and which shader stage reads it | `create_material_layout`: binding 0, a texture and sampler, for the fragment shader |
+| Set number | Which of the pipeline's sets this is; a pipeline can have several bound at once | 1 (set 0 is the frame's, below) |
 | Descriptor pool | Where sets are allocated from | One small pool inside each `Material`, for now |
 
-The pipeline is built knowing the layout, so it knows what its shaders will be given. Then for each draw: bind the material, push the matrix, draw. In the shader the same texture is declared with the same two numbers, binding and set:
+The pipeline is built knowing the layout, so it knows what its shaders will be given. Then for each draw: bind the material, push the constants, draw. In the shader the same texture is declared with the same two numbers, binding and set:
 
 ```slang
-[[vk::binding(0, 0)]] Sampler2D base_colour;
+[[vk::binding(0, 1)]] Sampler2D base_colour;
 ```
 
 There is one pipeline, so every draw reads a texture. Something with no picture of its own is drawn with a single white pixel, and the colour at each corner is multiplied by it unchanged.
 
 A **sampler** is separate from the texture: it is the rules for reading one. Ours blends between neighbouring pixels and between mip levels, repeats the picture beyond its edge, and uses *anisotropic filtering*, which takes several samples along the direction of view so that a surface seen at a shallow angle (the ground from a low-flying airship) stays sharp instead of smearing.
+
+### Values for the whole frame (`src/gfx/frame.cpp`)
+
+Some values are the same for everything drawn in a frame: where the camera is and where the sun is. Sending them again with every draw as push constants would work, but push constants are small (128 bytes guaranteed) and the matrix and colour of the thing being drawn already use 80.
+
+Such values go in a **uniform buffer**: an ordinary `gfx::Buffer`, created with the `eUniformBuffer` usage, that a shader reads as a struct. It reaches the shader the same way a texture does, through a descriptor set, so the four pieces in the table above appear again:
+
+- `gfx::FrameConstants` is the struct, and `shaders/mesh.slang` declares the same one as a `ConstantBuffer<FrameConstants>`.
+- `create_frame_layout` describes a set with one uniform buffer at binding 0.
+- `gfx::FrameUniforms` owns the buffer and the set that points at it. The set is filled in once. After that, each frame only copies new values into the buffer.
+
+A pipeline can have several sets bound at once, each with a number. Ours has two: **set 0 is the frame's, set 1 the material's.** The order is deliberate. Binding a set leaves the lower-numbered ones in place, so what changes least often takes the lowest number: the frame's set is bound once, and the materials change after it without disturbing it.
+
+With the camera's matrix in the frame's set, the push constant's matrix is only the *model matrix*: where this one thing is in the world. The vertex shader applies the two in turn.
+
+There is one buffer, and the frame before read it. Writing the next frame's values is safe only because the renderer waits for the previous frame to finish first. When several frames are in flight at once (#39) each will need its own.
+
+## Lighting (`shaders/mesh.slang`, `src/gfx/frame.cppm`)
+
+![The airship and the squares lit by the sun](../images/sun.png)
+
+Without light every part of the airship is one flat colour and only its outline can be read. With it, each face is brighter or darker by the way it faces, and the shape appears.
+
+There is one light, `gfx::Sun`: far enough away that its rays are parallel, so it is a direction and a colour and has no position. The fragment shader works out, for each pixel:
+
+```
+colour = surface colour × (ambient + sun colour × max(0, n · l))
+```
+
+- **n** is the *normal*: the direction the surface faces, one unit long. Each vertex carries one; the model file supplies them.
+- **l** is the direction from the surface towards the sun, also one unit long.
+- **n · l** is their dot product, which for unit vectors is the cosine of the angle between them: 1 when the surface faces the sun squarely, 0 when it is edge-on, negative when it faces away. Light spread over a tilted surface is thinner in exactly that proportion. Negative values are cut off at 0, since a surface cannot be lit from behind. This is *diffuse* or *Lambert* shading, the simplest model that looks right for matt surfaces.
+- **ambient** stands in for all the light that does not come straight from the sun: the sky, and light bounced off everything else. It is one constant colour added everywhere. Without it the side away from the sun would be black.
+
+Things worth knowing about how it is done:
+
+- **Linear light.** Adding and multiplying light only gives the right answer on real brightness, not on sRGB numbers (`docs/notes/assets.md`). Textures are converted when they are read and the window's image converts back when it is written, so the shader's arithmetic is all linear without doing anything itself.
+- **Normals are turned with the model.** The vertex shader multiplies each normal by the top left three by three part of the model matrix, which holds its turning and scaling but not its movement. That is correct while a model is scaled the same in every direction. Stretching one would need a different matrix (the inverse transpose); nothing is stretched yet. A model that is mirrored (a negative scale) is allowed for: mirroring swaps which side of each triangle the GPU calls the front, so the vertex shader turns the normal round when the matrix's determinant is negative, and the rule in the next point still gives the side that is seen.
+- **Flat or smooth.** The airship's envelope shows its facets because each of its triangles has its own corners, all with the triangle's normal. Shared corners with averaged normals would shade it smoothly. That is decided in the model file, not in the renderer.
+- **Both sides are lit.** Triangles are drawn whichever way they face, and for the back of one the shader turns the normal round (`SV_IsFrontFace`). The GPU decides which side is the front by the order of the corners on screen: anticlockwise is the front. The two test squares had theirs clockwise, which never showed until now.
+- **The sun can be moved.** The debug panel has a "Sun" section: its compass bearing, its height above the horizon, and the colours of the sunlight and the sky light. The two angles are easier to set than a vector's three numbers; `gfx::sky_angles` and `gfx::direction_towards` convert between them (the compass is in `docs/notes/maths.md`).
+- **Nothing brighter than white.** The sun and the ambient light add up to 1 at most, because a result above 1 is simply cut off. Bright light that rolls off gracefully needs HDR and tone mapping, which are planned for M3, as are shadows.
 
 ## GPU memory (`src/gfx/memory.cpp`)
 

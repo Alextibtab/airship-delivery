@@ -46,9 +46,10 @@ if [[ -f "$game.exe" ]]; then
 fi
 [[ -f "$game" ]] || fail "the game executable is missing"
 
-for file in README.txt licenses/glm.txt licenses/imgui.txt licenses/sdl3.txt licenses/stb.txt \
-  licenses/vulkan-headers.txt licenses/vulkan-memory-allocator.txt \
-  assets/CREDITS.md assets/textures/uv-checker.png; do
+for file in README.txt licenses/fastgltf.txt licenses/glm.txt licenses/imgui.txt licenses/sdl3.txt \
+  licenses/simdjson.txt licenses/stb.txt licenses/vulkan-headers.txt \
+  licenses/vulkan-memory-allocator.txt \
+  assets/CREDITS.md assets/models/airship.glb assets/textures/uv-checker.png; do
   [[ -s "$root/$file" ]] || fail "$file is missing or empty"
 done
 

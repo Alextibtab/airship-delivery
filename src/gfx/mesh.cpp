@@ -71,7 +71,7 @@ vk::VertexInputBindingDescription vertex_binding() {
   };
 }
 
-std::array<vk::VertexInputAttributeDescription, 3> vertex_attributes() {
+std::array<vk::VertexInputAttributeDescription, 4> vertex_attributes() {
   // The format names are borrowed from colours: R32G32B32Sfloat is simply
   // "three 32-bit floats".
   return {{
@@ -87,6 +87,10 @@ std::array<vk::VertexInputAttributeDescription, 3> vertex_attributes() {
        .binding = 0,
        .format = vk::Format::eR32G32Sfloat,
        .offset = offset_in_vertex(&Vertex::uv)},
+      {.location = 3,
+       .binding = 0,
+       .format = vk::Format::eR32G32B32Sfloat,
+       .offset = offset_in_vertex(&Vertex::normal)},
   }};
 }
 

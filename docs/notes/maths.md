@@ -14,6 +14,7 @@ These are fixed for the whole game. Models, physics and the camera all have to a
 | Axes | +X is right, +Y is up, −Z is forward. |
 | Handedness | Right-handed: with X to the right and Y up, Z points towards you. |
 | Rotations | Counter-clockwise when looking down the axis towards the origin. |
+| Compass | North is −Z and east is +X. A bearing is measured from north, clockwise as seen from above. |
 
 These are also the axes of glTF, the model format we load, so a model's positions need no conversion. One thing does differ: glTF says the front of a model faces +Z, which is the opposite of our forward. A model that should face the way it is travelling is therefore turned half a turn about the up axis when it is placed. The constants `world_right`, `world_up` and `world_forward` in `airship.scene` name the axes.
 

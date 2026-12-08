@@ -1,0 +1,143 @@
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
+
+import std;
+import glm;
+import vulkan;
+import airship.gfx;
+import airship.tests.gpu;
+
+using namespace airship::gfx;
+using airship::tests::open_device;
+using Catch::Matchers::ContainsSubstring;
+
+TEST_CASE("The frame constants are a matrix and three groups of four floats", "[gfx][frame]") {
+  // The shader declares the same struct and reads these bytes as they are.
+  STATIC_CHECK(sizeof(FrameConstants) == (16 + 3 * 4) * sizeof(float));
+  STATIC_CHECK(offsetof(FrameConstants, towards_sun) == 16 * sizeof(float));
+  STATIC_CHECK(offsetof(FrameConstants, sun_colour) == 20 * sizeof(float));
+  STATIC_CHECK(offsetof(FrameConstants, ambient) == 24 * sizeof(float));
+  STATIC_CHECK(std::is_trivially_copyable_v<FrameConstants>);
+}
+
+TEST_CASE("The sun's direction is made one unit long for the shader", "[gfx][frame]") {
+  const Sun sun{
+      .towards = {0.0F, 3.0F, 4.0F},
+      .colour = {0.5F, 0.6F, 0.7F},
+      .ambient = {0.1F, 0.2F, 0.3F},
+  };
+
+  const FrameConstants constants = FrameConstants::from(glm::mat4{2.0F}, sun);
+
+  CHECK(constants.view_projection == glm::mat4{2.0F});
+  CHECK(glm::distance(constants.towards_sun, glm::vec4{0.0F, 0.6F, 0.8F, 0.0F}) < 1e-6F);
+  CHECK(constants.sun_colour == glm::vec4{0.5F, 0.6F, 0.7F, 0.0F});
+  CHECK(constants.ambient == glm::vec4{0.1F, 0.2F, 0.3F, 0.0F});
+}
+
+TEST_CASE("The sun's direction may be very long or very short", "[gfx][frame]") {
+  // Squared as floats, the first of these is infinite and the second is zero.
+  // Neither is a direction with no length.
+  const float longest = std::numeric_limits<float>::max();
+  const float shortest = std::numeric_limits<float>::denorm_min();
+  const auto towards = [](glm::vec3 direction) {
+    return FrameConstants::from(glm::mat4{1.0F}, Sun{.towards = direction}).towards_sun;
+  };
+
+  CHECK(towards({1e20F, 0.0F, 0.0F}) == glm::vec4{1.0F, 0.0F, 0.0F, 0.0F});
+  CHECK(towards({0.0F, -1e-30F, 0.0F}) == glm::vec4{0.0F, -1.0F, 0.0F, 0.0F});
+  CHECK(towards({0.0F, 0.0F, shortest}) == glm::vec4{0.0F, 0.0F, 1.0F, 0.0F});
+  const float half = std::sqrt(0.5F);
+  CHECK(glm::distance(towards({longest, 0.0F, -longest}), glm::vec4{half, 0.0F, -half, 0.0F}) <
+        1e-6F);
+}
+
+TEST_CASE("Sky angles are a compass bearing and a height above the horizon", "[gfx][frame]") {
+  const float quarter = glm::half_pi<float>();
+  const auto points = [](SkyAngles angles, glm::vec3 expected) {
+    return glm::distance(direction_towards(angles), expected) < 1e-6F;
+  };
+
+  // North is -Z, the way the camera looks by default, and east is +X.
+  CHECK(points({.bearing = 0.0F, .elevation = 0.0F}, {0.0F, 0.0F, -1.0F}));
+  CHECK(points({.bearing = quarter, .elevation = 0.0F}, {1.0F, 0.0F, 0.0F}));
+  CHECK(points({.bearing = 2.0F * quarter, .elevation = 0.0F}, {0.0F, 0.0F, 1.0F}));
+  CHECK(points({.bearing = 3.0F * quarter, .elevation = 0.0F}, {-1.0F, 0.0F, 0.0F}));
+  // Overhead, whatever the bearing.
+  CHECK(points({.bearing = 1.0F, .elevation = quarter}, {0.0F, 1.0F, 0.0F}));
+  // Half way up in the north-east.
+  const float half = std::sqrt(0.5F);
+  CHECK(points({.bearing = quarter / 2.0F, .elevation = quarter / 2.0F}, {0.5F, half, -0.5F}));
+}
+
+TEST_CASE("A direction's sky angles lead back to it", "[gfx][frame]") {
+  // Of any length: only the direction counts.
+  const SkyAngles west = sky_angles({-3.0F, 0.0F, 0.0F});
+  CHECK(std::abs(west.bearing - 3.0F * glm::half_pi<float>()) < 1e-6F);
+  CHECK(std::abs(west.elevation) < 1e-6F);
+
+  // The sun the game starts with is in the south-east, a little over half
+  // way up.
+  const Sun sun;
+  const SkyAngles angles = sky_angles(sun.towards);
+  CHECK(std::abs(glm::degrees(angles.bearing) - 145.0F) < 0.1F);
+  CHECK(std::abs(glm::degrees(angles.elevation) - 52.7F) < 0.1F);
+  CHECK(glm::distance(direction_towards(angles), glm::normalize(sun.towards)) < 1e-6F);
+
+  // The last two are a hair off straight up and straight down. Made one unit
+  // long, their height rounds to exactly 1, so the height must not be taken
+  // from that.
+  for (const glm::vec3 direction :
+       {glm::vec3{0.2F, -0.9F, 0.4F}, glm::vec3{-5.0F, 0.1F, -2.0F}, glm::vec3{0.0F, 0.0F, -1.0F},
+        glm::vec3{1.0F, 10000.0F, 0.0F}, glm::vec3{-3.0F, -20000.0F, 4.0F}}) {
+    const SkyAngles there = sky_angles(direction);
+    CHECK(there.bearing >= 0.0F);
+    CHECK(there.bearing < glm::two_pi<float>());
+    CHECK(glm::distance(direction_towards(there), glm::normalize(direction)) < 1e-6F);
+  }
+
+  // Very long and very short directions are directions like any other.
+  const SkyAngles far_east = sky_angles({1e20F, 0.0F, 0.0F});
+  CHECK(std::abs(far_east.bearing - glm::half_pi<float>()) < 1e-6F);
+  CHECK(std::abs(far_east.elevation) < 1e-6F);
+  const SkyAngles barely_up = sky_angles({0.0F, 1e-30F, -1e-30F});
+  CHECK(std::abs(barely_up.bearing) < 1e-6F);
+  CHECK(std::abs(barely_up.elevation - glm::quarter_pi<float>()) < 1e-6F);
+
+  // Straight up has no bearing; 0 is given.
+  const SkyAngles overhead = sky_angles({0.0F, 2.0F, 0.0F});
+  CHECK(overhead.bearing == 0.0F);
+  CHECK(std::abs(overhead.elevation - glm::half_pi<float>()) < 1e-6F);
+
+  CHECK_THROWS_WITH(sky_angles({0.0F, 0.0F, 0.0F}), ContainsSubstring("no length"));
+}
+
+TEST_CASE("A sun with no direction is refused", "[gfx][frame]") {
+  CHECK_THROWS_WITH(FrameConstants::from(glm::mat4{1.0F}, Sun{.towards = {0.0F, 0.0F, 0.0F}}),
+                    ContainsSubstring("needs a direction"));
+  const float not_a_number = std::numeric_limits<float>::quiet_NaN();
+  CHECK_THROWS_AS(FrameConstants::from(glm::mat4{1.0F}, Sun{.towards = {not_a_number, 1.0F, 0.0F}}),
+                  Error);
+  const float endless = std::numeric_limits<float>::infinity();
+  CHECK_THROWS_AS(FrameConstants::from(glm::mat4{1.0F}, Sun{.towards = {0.0F, endless, 0.0F}}),
+                  Error);
+}
+
+TEST_CASE("The frame's values live in one small buffer", "[gfx][frame]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const vk::raii::DescriptorSetLayout layout = create_frame_layout(*device);
+  const auto before = memory_usage(*device).allocations;
+
+  {
+    FrameUniforms frame{*device, *layout};
+    CHECK(memory_usage(*device).allocations == before + 1);
+
+    // Written every frame, with nothing made or freed.
+    frame.write({.view_projection = glm::mat4{2.0F}});
+    frame.write({.view_projection = glm::mat4{3.0F}});
+    CHECK(memory_usage(*device).allocations == before + 1);
+  }
+
+  CHECK(memory_usage(*device).allocations == before);
+  CHECK(device->validation_message_count() == 0);
+}

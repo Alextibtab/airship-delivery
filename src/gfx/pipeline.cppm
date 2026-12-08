@@ -15,8 +15,10 @@ struct PipelineOptions {
   const char *fragment_entry = "fragment_main";
   // The pixel format of the image that will be drawn to.
   vk::Format target_format = vk::Format::eUndefined;
-  // What the materials drawn with this pipeline hold (create_material_layout).
-  // It must outlive the pipeline.
+  // What the shaders are given for the whole frame (create_frame_layout) and
+  // what the materials drawn with this pipeline hold (create_material_layout).
+  // Both must outlive the pipeline.
+  vk::DescriptorSetLayout frame_layout;
   vk::DescriptorSetLayout material_layout;
 };
 
@@ -26,9 +28,14 @@ struct PipelineOptions {
 // The shader declares the same struct (DrawConstants in shaders/mesh.slang), and
 // the two must be changed together.
 struct DrawConstants {
-  // Takes a position on the mesh all the way to clip space: the projection, view
-  // and model matrices multiplied together.
-  glm::mat4 transform{1.0F};
+  // Takes a position on the mesh to its place in the world (the "model
+  // matrix"). The shader then applies the frame's view and projection
+  // (FrameConstants), which are the same for every draw.
+  glm::mat4 model{1.0F};
+  // Linear red, green, blue, alpha. Every vertex's colour is multiplied by
+  // this, so one mesh can be drawn in any colour, and white leaves it as it
+  // is. A glTF material's base colour arrives here.
+  glm::vec4 colour{1.0F};
 };
 
 // A graphics pipeline: the complete recipe for turning vertices into pixels.
@@ -58,11 +65,22 @@ public:
   void push(const vk::raii::CommandBuffer &commands, const DrawConstants &constants) const;
 
 private:
-  // Describes the data a pipeline's shaders read from outside. So far that is
-  // only the push constants; textures and per-frame values come later.
+  // Describes the data a pipeline's shaders read from outside: the push
+  // constants and the two descriptor sets.
   vk::raii::PipelineLayout m_layout{nullptr};
   vk::raii::Pipeline m_pipeline{nullptr};
   vk::Format m_target_format;
 };
+
+} // namespace airship::gfx
+
+// Not exported: the numbers of the two descriptor sets, for the classes that
+// bind them. A set's number is the second argument of `[[vk::binding(b, s)]]`
+// in shaders/mesh.slang. What changes least often goes first: binding a set
+// leaves the lower-numbered ones in place.
+namespace airship::gfx {
+
+inline constexpr std::uint32_t frame_set = 0;
+inline constexpr std::uint32_t material_set = 1;
 
 } // namespace airship::gfx

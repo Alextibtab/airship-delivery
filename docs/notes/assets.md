@@ -36,6 +36,54 @@ A PNG stores colours in **sRGB**: the numbers are spaced the way eyes see, with 
 
 `load_image` does not convert. It returns the bytes as they are in the file, and the GPU does the conversion when a texture is created with an sRGB format, exactly and for free each time the texture is read. That is the next step (`docs/notes/vulkan.md` will cover it).
 
+## Models
+
+`assets::load_model` reads a 3D model into an `assets::Model`: plain vectors of vertices and triangles, with no GPU involved. The file format is [glTF 2.0](https://www.khronos.org/gltf/), the open standard that Blender and the free asset packs export.
+
+A glTF model can be a `.gltf` text file with its data in files beside it, or a single `.glb` that holds everything. Only `.glb` is read: one file per model is simpler to ship and to credit.
+
+**What a glTF file holds, and what we call it.**
+
+| In the file | Meaning | In `assets::Model` |
+| --- | --- | --- |
+| Buffer, buffer view, accessor | A block of numbers; a range of bytes in it; "so many values of this type starting here" | Read through, not kept |
+| Primitive | A set of triangles drawn with one material | `ModelMesh` |
+| Mesh | A list of primitives | The `meshes` list of a `ModelNode` |
+| Node | A named part with a position, turn and size relative to its parent, and perhaps a mesh | `ModelNode`, if it has a mesh |
+| Scene | The nodes at the top of the tree | Where the walk starts |
+| Material | How a surface looks | `ModelMaterial`: base colour and base-colour picture only |
+| Texture, image | A picture and the rules for reading it; the picture's file | `Model::images`, decoded; the rules are not read |
+
+**What comes out.** Every vertex has a position, a normal and a texture coordinate. Every node that has a mesh is listed with one matrix that already includes its parents' transforms, so the parts are a flat list. The tree itself is not kept; it will be when something has to move, such as a propeller.
+
+**Which way round.** glTF's conventions are the game's (docs/PLAN.md, section 7): one unit is one metre, +Y is up, and triangles are anticlockwise seen from the front. The one difference is the front. The glTF standard says the front of a model faces +Z; the game's own models are made with the front towards −Z, the way the camera looks, so that nothing has to be turned when they are placed. The loader leaves a model as it finds it, so one from elsewhere that follows the standard needs half a turn about the upright axis when it is placed. Texture coordinates start at the picture's top left, as ours do.
+
+**Materials.** A material comes out as a base colour and, if it has one, a picture to wrap over the surface (`ModelMaterial`). The colour is real brightness, not sRGB; the picture is decoded as any PNG is and stays sRGB. glTF materials say much more (how metallic, how rough, a bump map), none of which the renderer can draw yet, so it is not read. Every picture in the file must be a PNG stored inside the `.glb`, whether a material uses it or not; only those a material uses for its base colour are decoded.
+
+**What is not read yet.** Animation, skins, cameras and lights are ignored. A file is refused, with a message naming it, if it has a mesh without normals, a mesh not made of separate triangles, data kept in another file or written out as text in the description (a `data:` URI), or a need for one of the format's optional extensions.
+
+**How large.** A file may be up to 256 MiB (`max_model_file_bytes`), and what is decoded from it may take up to four times that (`max_model_decoded_bytes`). The second limit is needed because the first does not bound it: several meshes may use the same vertices in the file and each gets its own copy when decoded, every node that uses a mesh gets its own list of that mesh's parts, and a picture unpacks to far more than the bytes it has in the file, so a small file could otherwise ask for any amount of memory. A picture is counted once it has been decoded, which is when its size is known; the limits on a single picture (above) apply before that.
+
+Reading is done by [fastgltf](https://github.com/spnda/fastgltf) (MIT), included only by `src/assets/model.cpp`. It unpacks the file and checks that it follows the format. It does not check everything a damaged file can get wrong: a description that claims more data than the file holds, or nodes that hang from each other in a loop, passed its checks when tried, it accepts indices stored as fractions, its checker follows a few indexes of its own without looking first (a sparse accessor's buffer views, an animation's samplers), and it decodes data written as text in the description without checking the text's length, which is why a file with any is refused before fastgltf is given it. So `model.cpp` checks every index and every range of bytes itself before following it. As with images, this is to turn a damaged file among the game's own assets into an error message; it is not a memory budget for files from strangers.
+
+## The placeholder airship
+
+`assets/models/airship.glb` is a greybox: an envelope 30 m long and 8 m across, a gondola under it, four tail fins, a rudder, and an engine with a propeller on each side. It is about 500 triangles in five flat colours, with no pictures.
+
+It is written by a script, not drawn by hand:
+
+```sh
+blender --background --factory-startup --python tools/blender/make-airship.py
+```
+
+Blender does not open a window for this. The same Blender writes the same bytes every time, so after changing the script, run it and commit both. (Blender's ready-made ball was the one shape that did not come out the same twice, which is why the script builds the envelope a ring at a time.)
+
+The model follows the rules for the game's own models (docs/PLAN.md, section 7): metres, +Y up, nose towards −Z, and the origin at the middle of the model's base. For the airship that is the point straight below the middle of the envelope, at the height of the gondola's underside; the gondola itself sits a metre ahead of it. The parts that will move are separate named nodes with their origins where they turn: `PropellerLeft` and `PropellerRight` at their hubs, `Rudder` at the foot of its hinge. `tests/assets/airship.test.cpp` checks all of this against the file, and is also the test that a file from a real exporter loads.
+
+The game loads it at startup and draws it behind the two test squares (`airship_placement` in `src/gfx/renderer.cpp`). `model_source` in `app/main.cpp` is where the loader's `assets::Model` becomes the renderer's `gfx::ModelSource`: each node's meshes become parts, and each material's base colour becomes its mesh's colour.
+
+![The placeholder airship behind the test squares](../images/airship.png)
+
 ## The test texture
 
 `assets/textures/uv-checker.png` is a grey checkerboard whose corner cells are red (top left), green (top right), blue (bottom left) and yellow (bottom right). If a texture ever appears mirrored or upside down, the corners show it at once. It is made by `tools/make-test-texture.py`; change the script and run it again instead of editing the picture.

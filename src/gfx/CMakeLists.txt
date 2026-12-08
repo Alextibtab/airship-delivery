@@ -8,10 +8,12 @@ target_sources(
       FILES
         commands.cppm
         device.cppm
+        frame.cppm
         gfx.cppm
         material.cppm
         memory.cppm
         mesh.cppm
+        model.cppm
         pipeline.cppm
         renderer.cppm
         shader.cppm
@@ -20,9 +22,11 @@ target_sources(
   PRIVATE
     commands.cpp
     device.cpp
+    frame.cpp
     material.cpp
     memory.cpp
     mesh.cpp
+    model.cpp
     pipeline.cpp
     renderer.cpp
     shader.cpp

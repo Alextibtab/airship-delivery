@@ -5,9 +5,11 @@ import glm;
 import vulkan;
 import airship.core;
 import :device;
+import :frame;
 import :material;
 import :memory;
 import :mesh;
+import :model;
 import :pipeline;
 import :swapchain;
 import :texture;
@@ -40,15 +42,16 @@ struct Colour {
 using DrawOverlay = std::function<void(vk::CommandBuffer commands, vk::Format target_format)>;
 
 // Draws frames to the window. For now a frame is two flat squares that pass
-// through each other, on a plain background, seen through a camera.
+// through each other and a model in the distance behind them, on a plain
+// background, seen through a camera.
 class Renderer {
 public:
   // The device must have been created with a surface, and must outlive this.
   // The compiled shaders are read from shader_directory. `test_texture` is the
-  // picture drawn on one of the squares; its pixels are copied to the GPU and
-  // are not needed afterwards.
+  // picture drawn on one of the squares and `airship` the model drawn behind
+  // them. Both are copied to the GPU and are not needed afterwards.
   Renderer(const Device &device, core::Extent size, const std::filesystem::path &shader_directory,
-           const TextureSource &test_texture);
+           const TextureSource &test_texture, const ModelSource &airship);
   // Waits for the GPU to finish before the Vulkan objects are destroyed.
   ~Renderer();
 
@@ -64,12 +67,13 @@ public:
   // swapchain has to be rebuilt first. The caller should then wait a little itself.
   //
   // view_projection takes world positions to clip space: a camera's projection
-  // matrix multiplied by its view matrix (see airship.scene).
-  bool draw_frame(Colour clear, const glm::mat4 &view_projection, const DrawOverlay &overlay = {});
+  // matrix multiplied by its view matrix (see airship.scene). `sun` lights
+  // everything drawn.
+  bool draw_frame(Colour clear, const glm::mat4 &view_projection, const Sun &sun,
+                  const DrawOverlay &overlay = {});
 
 private:
-  void record(const Swapchain::Image &target, Colour clear, const glm::mat4 &view_projection,
-              const DrawOverlay &overlay);
+  void record(const Swapchain::Image &target, Colour clear, const DrawOverlay &overlay);
 
   const Device *m_device;
   Swapchain m_swapchain;
@@ -88,6 +92,10 @@ private:
   // and has to be built again if the swapchain's format changes.
   std::vector<std::uint32_t> m_shader_code;
   std::optional<Pipeline> m_pipeline;
+  // What every draw of a frame shares: the camera's matrix, written afresh
+  // each frame.
+  vk::raii::DescriptorSetLayout m_frame_layout;
+  FrameUniforms m_frame;
   // The scene so far: a square with a colour at each corner, and a larger one
   // standing across it that shows the test texture.
   Mesh m_coloured_square;
@@ -101,6 +109,8 @@ private:
   Texture m_test_texture;
   Material m_plain;
   Material m_textured;
+  // The placeholder airship, some way off behind the squares.
+  Model m_airship;
   // One depth per pixel of the window: how far away the nearest thing drawn
   // there so far is. Made to match the swapchain's size, and made again when
   // that changes.

@@ -4,9 +4,11 @@ export module airship.gfx;
 
 export import :commands;
 export import :device;
+export import :frame;
 export import :material;
 export import :memory;
 export import :mesh;
+export import :model;
 export import :pipeline;
 export import :renderer;
 export import :shader;

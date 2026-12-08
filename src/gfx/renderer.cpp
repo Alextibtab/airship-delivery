@@ -72,7 +72,10 @@ constexpr std::array white_square_vertices{
 };
 // One opaque white pixel: the texture of anything that has none.
 constexpr std::array white_pixel{std::byte{255}, std::byte{255}, std::byte{255}, std::byte{255}};
-constexpr std::array<std::uint32_t, 6> square_indices{0, 1, 2, 2, 3, 0};
+// Each triangle's corners are listed anticlockwise as seen from +Z, the side
+// the squares' normals point to. That is how the GPU tells a triangle's front
+// from its back, and the shader lights the two sides differently.
+constexpr std::array<std::uint32_t, 6> square_indices{0, 3, 2, 2, 1, 0};
 
 // Where the white square is placed in the world (its "model matrix"): enlarged
 // to a metre and a half and turned a quarter turn about the vertical axis, so
@@ -85,6 +88,16 @@ glm::mat4 white_square_placement() {
   return glm::scale(turned, glm::vec3{1.5F});
 }
 
+// Where the airship is placed: 44 metres beyond the squares and 20 below
+// them, which from the starting camera is to the right of the squares and
+// about a third of the window wide. It is turned so that it is seen from the
+// front left, with its nose towards the squares. tools/render-smoke.sh checks
+// points on it, so the two must be changed together.
+glm::mat4 airship_placement() {
+  const glm::mat4 moved = glm::translate(glm::mat4{1.0F}, glm::vec3{1.0F, -20.0F, -44.0F});
+  return glm::rotate(moved, glm::radians(140.0F), glm::vec3{0.0F, 1.0F, 0.0F});
+}
+
 } // namespace
 
 Colour Colour::from_srgb(std::uint8_t red, std::uint8_t green, std::uint8_t blue) {
@@ -92,16 +105,21 @@ Colour Colour::from_srgb(std::uint8_t red, std::uint8_t green, std::uint8_t blue
 }
 
 Renderer::Renderer(const Device &device, core::Extent size,
-                   const std::filesystem::path &shader_directory, const TextureSource &test_texture)
+                   const std::filesystem::path &shader_directory, const TextureSource &test_texture,
+                   const ModelSource &airship)
     : m_device{&device}, m_swapchain{device, size}, m_size{size},
       m_shader_code{load_spirv(shader_directory / "mesh.spv")},
+      m_frame_layout{create_frame_layout(device)}, m_frame{device, *m_frame_layout},
       m_coloured_square{device, coloured_square_vertices, square_indices},
       m_white_square{device, white_square_vertices, square_indices},
       m_sampler{create_sampler(device)}, m_material_layout{create_material_layout(device)},
       m_white_texture{device, white_pixel, {.extent = {.width = 1, .height = 1}, .mipmaps = false}},
       m_test_texture{device, test_texture.pixels, {.extent = test_texture.extent}},
       m_plain{device, *m_material_layout, m_white_texture, *m_sampler},
-      m_textured{device, *m_material_layout, m_test_texture, *m_sampler} {
+      m_textured{device, *m_material_layout, m_test_texture, *m_sampler},
+      m_airship{device,
+                airship,
+                {.material_layout = *m_material_layout, .sampler = *m_sampler, .plain = &m_plain}} {
   try {
     const vk::raii::Device &handle = device.handle();
     m_pool = vk::raii::CommandPool{
@@ -138,7 +156,7 @@ void Renderer::resize(core::Extent size) {
   m_rebuild = true;
 }
 
-bool Renderer::draw_frame(Colour clear, const glm::mat4 &view_projection,
+bool Renderer::draw_frame(Colour clear, const glm::mat4 &view_projection, const Sun &sun,
                           const DrawOverlay &overlay) {
   try {
     // Also retried every frame while there are no images: a window that was
@@ -163,8 +181,12 @@ bool Renderer::draw_frame(Colour clear, const glm::mat4 &view_projection,
     if (!m_pipeline || m_pipeline->target_format() != m_swapchain.format()) {
       m_pipeline.emplace(*m_device, PipelineOptions{.code = m_shader_code,
                                                     .target_format = m_swapchain.format(),
+                                                    .frame_layout = *m_frame_layout,
                                                     .material_layout = *m_material_layout});
     }
+    // There is one buffer for the frame's values, and the previous frame read
+    // it. That frame has finished, so it is safe to overwrite.
+    m_frame.write(FrameConstants::from(view_projection, sun));
 
     // The depth image has to be the size of the images being drawn to. As with
     // the pipeline, the previous frame has finished, so nothing still uses the
@@ -186,7 +208,7 @@ bool Renderer::draw_frame(Colour clear, const glm::mat4 &view_projection,
     device.resetFences(*m_frame_done);
 
     const Swapchain::Image &target = m_swapchain.image(*index);
-    record(target, clear, view_projection, overlay);
+    record(target, clear, overlay);
 
     // Submit: start once the image is available, signal `drawn` when the commands
     // have run, and signal the fence so the next frame knows this one is done.
@@ -221,8 +243,7 @@ bool Renderer::draw_frame(Colour clear, const glm::mat4 &view_projection,
   }
 }
 
-void Renderer::record(const Swapchain::Image &target, Colour clear,
-                      const glm::mat4 &view_projection, const DrawOverlay &overlay) {
+void Renderer::record(const Swapchain::Image &target, Colour clear, const DrawOverlay &overlay) {
   m_commands.reset();
   m_commands.begin(
       vk::CommandBufferBeginInfo{.flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit});
@@ -285,16 +306,21 @@ void Renderer::record(const Swapchain::Image &target, Colour clear,
                             });
   m_commands.setScissor(0, vk::Rect2D{.extent = extent});
   m_pipeline->bind(m_commands);
-  // The coloured square sits at the world's origin, so it has no matrix of its
-  // own to multiply in.
-  m_pipeline->push(m_commands, {.transform = view_projection});
+  // Bound once: it stays in place while the materials change after it.
+  m_frame.bind(m_commands, m_pipeline->layout());
+  // The coloured square sits at the world's origin, so its matrix is the one
+  // that changes nothing.
+  m_pipeline->push(m_commands, {});
   m_plain.bind(m_commands, m_pipeline->layout());
   m_coloured_square.draw(m_commands);
   // Drawn second on purpose: without the depth test it would cover the half of
   // the coloured square that is in front of it.
-  m_pipeline->push(m_commands, {.transform = view_projection * white_square_placement()});
+  m_pipeline->push(m_commands, {.model = white_square_placement()});
   m_textured.bind(m_commands, m_pipeline->layout());
   m_white_square.draw(m_commands);
+  // The model pushes a matrix and a colour for each of its parts, and binds
+  // each part's material.
+  m_airship.draw(m_commands, *m_pipeline, airship_placement());
   m_commands.endRendering();
 
   // The overlay is drawn last, on top of the finished scene, in a second round
