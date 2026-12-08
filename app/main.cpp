@@ -105,8 +105,8 @@ gfx::ModelSource model_source(const assets::Model &model) {
       });
     }
     result.indices = mesh.indices;
-    if (mesh.material) {
-      const assets::ModelMaterial &material = model.materials[*mesh.material];
+    if (const std::optional<std::size_t> index = mesh.material) {
+      const assets::ModelMaterial &material = model.materials[*index];
       result.colour = material.base_colour;
       result.texture = material.base_colour_image;
     }

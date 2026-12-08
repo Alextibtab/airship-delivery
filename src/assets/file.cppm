@@ -24,7 +24,7 @@ std::vector<std::byte> read_file(const std::filesystem::path &path, std::string_
   if (size < 0) {
     throw Error{std::format("Could not read the {} file {}.", kind, path.string())};
   }
-  if (static_cast<std::uintmax_t>(size) > max_bytes) {
+  if (std::cmp_greater(size, max_bytes)) {
     throw Error{std::format("The {} file {} is too large: {} bytes, and the most read is {}.", kind,
                             path.string(), size, max_bytes)};
   }

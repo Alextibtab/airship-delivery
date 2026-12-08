@@ -53,7 +53,7 @@ TEST_CASE("The sun's direction may be very long or very short", "[gfx][frame]") 
 }
 
 TEST_CASE("Sky angles are a compass bearing and a height above the horizon", "[gfx][frame]") {
-  const float quarter = glm::half_pi<float>();
+  const auto quarter = glm::half_pi<float>();
   const auto points = [](SkyAngles angles, glm::vec3 expected) {
     return glm::distance(direction_towards(angles), expected) < 1e-6F;
   };

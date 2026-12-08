@@ -18,7 +18,7 @@ namespace {
 
 void append(std::vector<std::byte> &to, std::uint32_t number) {
   // Numbers in the file are stored lowest byte first.
-  for (int shift = 0; shift < 32; shift += 8) {
+  for (unsigned shift = 0; shift < 32; shift += 8) {
     to.push_back(static_cast<std::byte>((number >> shift) & 0xFFU));
   }
 }
@@ -424,7 +424,7 @@ TEST_CASE("A decoded model may not take more memory than the limit", "[assets][m
   const std::size_t needed = 7 * sizeof(ModelVertex) + 9 * sizeof(std::uint32_t) +
                              2 * sizeof(ModelNode) + 2 * sizeof(std::size_t) + 13 +
                              3 * sizeof(ModelMaterial) + 15 + sizeof(Image) +
-                             std::size_t{2 * 2 * 4};
+                             std::size_t{2} * 2 * 4;
   CHECK(decode_model(model_file(), "fits.glb", needed).meshes.size() == 2);
   CHECK_THROWS_WITH(decode_model(model_file(), "large.glb", needed - 1),
                     ContainsSubstring("large.glb is too large"));

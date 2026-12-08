@@ -31,6 +31,10 @@ CheckOptions:
   # `1U << 31` shifts an unsigned number by a plain 31, and a plain number is
   # signed. Nothing can go wrong with a positive literal.
   bugprone-signed-bitwise.IgnorePositiveIntegerLiterals: true
+  # A string_view's data() need not end in a zero, so handing it to something
+  # that expects a C string is a mistake. from_chars is handed where the text
+  # ends as well and never looks for a zero.
+  bugprone-suspicious-stringview-data-usage.AllowedCallees: 'std::from_chars'
   readability-identifier-naming.NamespaceCase: lower_case
   readability-identifier-naming.ClassCase: CamelCase
   readability-identifier-naming.StructCase: CamelCase

@@ -18,9 +18,9 @@ constexpr std::uint32_t constants_binding = 0;
 // float gives infinity or zero, and a direction that is merely long or short
 // would be turned away as if it had no length.
 std::optional<glm::vec3> one_unit_long(glm::vec3 direction) {
-  const double x = static_cast<double>(direction.x);
-  const double y = static_cast<double>(direction.y);
-  const double z = static_cast<double>(direction.z);
+  const auto x = static_cast<double>(direction.x);
+  const auto y = static_cast<double>(direction.y);
+  const auto z = static_cast<double>(direction.z);
   const double length = std::sqrt(x * x + y * y + z * z);
   // Written this way round so that "not a number" fails it too.
   if (!(length > 0.0) || !std::isfinite(length)) {

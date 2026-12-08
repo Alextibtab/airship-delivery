@@ -56,7 +56,7 @@ std::string too_large(std::string_view name, std::uintmax_t bytes) {
 std::size_t allocation_limit(int width, int height, std::size_t file_bytes) {
   const auto rows = static_cast<std::size_t>(height);
   const std::size_t unpacked = static_cast<std::size_t>(width) * rows * 8 + rows;
-  return 2 * std::max(unpacked, file_bytes) + 64 * 1024;
+  return 2 * std::max(unpacked, file_bytes) + std::size_t{64} * 1024;
 }
 
 // stb_image allocates the decoded pixels and they must be given back to it.
