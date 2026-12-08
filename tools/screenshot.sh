@@ -15,6 +15,8 @@
 # older than what the first one built would be passed over, and the picture
 # would be of the wrong code. `docker volume ls --filter name=airship-delivery-build`
 # lists the volumes and `docker volume rm <name>` discards one.
+# The price is that the first run in each checkout builds the dependencies
+# again, and that a checkout which is deleted leaves its volume behind.
 #
 # The exit status is that of tools/render-smoke.sh. When that check fails, for
 # instance because the picture has changed on purpose, the last screenshot taken
