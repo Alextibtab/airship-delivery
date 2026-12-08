@@ -62,7 +62,7 @@ In what follows `<area>` is the module's short name, for example `sim`.
 
    Add `LOADS_GPU_DRIVER` only if the tests create a `gfx::Device`.
 
-6. Run `tools/format.sh`, which also decides how the CMake calls above are wrapped, then `cmake --workflow --preset dev`. A new module means a fresh configure, which the workflow does.
+6. Run `tools/format.sh`, which also decides how the CMake calls above are wrapped, then `cmake --workflow --preset dev`. A new module means a fresh configure, which the workflow does. Then `tools/tidy.sh build/dev`: CI runs clang-tidy over every file, and it should have nothing to say about a new one.
 
 7. Update the module table in `docs/PLAN.md` section 3 if the module is not already in it, and the CodeRabbit path instructions in `.coderabbit.yaml` if the module has rules of its own.
 
@@ -78,5 +78,6 @@ In what follows `<area>` is the module's short name, for example `sim`.
 - `airship.sim` and `airship.game` must not import `airship.gfx`, `airship.platform` or `airship.ui`, directly or through another module. They have to run headless.
 - A third-party header is included in exactly one module's global module fragment (the part between `module;` and `export module ...;`), and that module re-exports what the rest of the code needs. If the new module wraps a library, add the library to `vcpkg.json`, `find_package` it in the top-level `CMakeLists.txt`, link it `PRIVATE`, and record it in `docs/PLAN.md` section 2.
 - The standard library is only ever `import std;`.
+- Vectors and matrices are GLM's, through `import glm;`. Link `glm::module`, and link it `PUBLIC` if a `.cppm` file imports it, as `src/scene/CMakeLists.txt` does.
 - The code has to build with MSVC as well as Clang. The `Windows (release)` job is the judge; do not add compiler-specific branches.
 - New simulation or game logic comes with tests.
