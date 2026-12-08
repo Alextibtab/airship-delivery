@@ -71,7 +71,7 @@ In what follows `<area>` is the module's short name, for example `sim`.
    tools/tidy.sh build/dev
    ```
 
-   `tools/format.sh` only looks at files Git knows about, so new files are skipped until Git is told of them. `git add -N` does that and no more: it records that the files exist without staging their contents, so what goes into the commit is still decided when committing. The formatter also decides how the CMake calls above are wrapped. A new module means a fresh configure, which the workflow does. CI runs clang-tidy over every file, and it should have nothing to say about a new one.
+   `tools/format.sh` only looks at files Git knows about, so new files are skipped until Git is told of them. `git add -N` does that and no more: it records that the files exist without staging their contents, so what goes into the commit is still decided when committing. Git refuses to stash while files are in that state; `git add` them, or `git reset` them, first. The formatter also decides how the CMake calls above are wrapped. A new module means a fresh configure, which the workflow does. CI runs clang-tidy over every file, and it should have nothing to say about a new one.
 
    On Windows the preset is `windows-dev`; `dev` is for Linux only. The scripts under `tools/` are Bash, so they need one there (Git for Windows comes with one); `tools/format.sh` has not been tried on Windows, and CI's Format job judges the formatting either way. `tools/tidy.sh` is not run there: it reads a Clang build, and CI's Linux job covers it.
 

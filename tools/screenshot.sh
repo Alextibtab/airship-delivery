@@ -49,7 +49,9 @@ mkdir -p "$(dirname "$1")"
 # the picture is moved to where it was asked for afterwards. Mounting the
 # folder it is to end up in would hand the container everything else in that
 # folder to write to: the whole checkout, if the picture is wanted there. It
-# also means that a picture delivered is one this run took.
+# also means that a picture delivered is one this run took. It is copied and
+# not moved: the container runs as root, so the file it wrote is root's, and
+# the copy is made by, and so belongs to, whoever ran this script.
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 
@@ -69,7 +71,7 @@ docker run --rm --network=host \
   --volume "$repo":/src:ro \
   --volume "$build_volume":/build \
   --volume "$stage":/out \
-  --env PRESET="$preset" --env OWNER="$(id -u):$(id -g)" \
+  --env PRESET="$preset" \
   "$image" bash -euo pipefail -c '
     cd /src
     cmake --preset "$PRESET" -B "/build/$PRESET" \
@@ -77,15 +79,11 @@ docker run --rm --network=host \
       { cat /build/configure.log >&2; exit 1; }
     cmake --build "/build/$PRESET" >/build/build.log 2>&1 ||
       { tail -n 60 /build/build.log >&2; exit 1; }
-    status=0
-    tools/render-smoke.sh "/build/$PRESET/app/airship-delivery" /out/screenshot.png || status=$?
-    # The container runs as root; hand the picture to whoever started it.
-    [[ ! -e /out/screenshot.png ]] || chown "$OWNER" /out/screenshot.png
-    exit $status
+    tools/render-smoke.sh "/build/$PRESET/app/airship-delivery" /out/screenshot.png
   ' || status=$?
 
 if [[ -e "$stage/screenshot.png" ]]; then
-  mv -f "$stage/screenshot.png" "$1"
+  cp -f "$stage/screenshot.png" "$1"
 else
   echo "No screenshot was taken." >&2
   [[ ! -e "$1" ]] || echo "$1 is from an earlier run and has been left alone." >&2
