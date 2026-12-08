@@ -105,8 +105,8 @@ gfx::ModelSource model_source(const assets::Model &model) {
       });
     }
     result.indices = mesh.indices;
-    if (mesh.material) {
-      const assets::ModelMaterial &material = model.materials[*mesh.material];
+    if (const std::optional<std::size_t> index = mesh.material) {
+      const assets::ModelMaterial &material = model.materials[*index];
       result.colour = material.base_colour;
       result.texture = material.base_colour_image;
     }
@@ -220,7 +220,7 @@ int run(const Options &options) {
     // is shown each event as it is collected (see ui::Overlay's constructor).
     events.clear();
     while (auto event = context.poll_event()) {
-      events.push_back(std::move(*event));
+      events.push_back(*event);
     }
     // Second, begin the UI's frame. That is when it takes those events in, so
     // from here it knows where the pointer is now and whether a panel is under
@@ -302,7 +302,9 @@ int run(const Options &options) {
     const float seconds = std::min(std::chrono::duration<float>{frame_time}.count(), 0.1F);
     fly.update(camera, controls.take(), seconds);
 
-    if (overlay) {
+    // The device is asked for as well as the overlay, though one is never made
+    // without the other: the panel reads from the device.
+    if (overlay && device) {
       overlay->debug_panel(
           {
               .gpu_name = device->info().name,
@@ -367,7 +369,16 @@ int main(int argc, char **argv) {
     }
     return run(*options);
   } catch (const std::exception &error) {
-    std::println(std::cerr, "error: {}", error.what());
+    // Printing can fail too, if the error stream has been closed. Nothing may
+    // leave main as an exception: the program would be ended with no message
+    // and without the exit status below.
+    try {
+      std::println(std::cerr, "error: {}", error.what());
+    } catch (...) { // NOLINT(bugprone-empty-catch): there is nowhere left to report it.
+    }
+    return 1;
+  } catch (...) {
+    // Nothing of ours throws anything that is not a std::exception.
     return 1;
   }
 }

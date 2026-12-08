@@ -94,13 +94,12 @@ Context::Context(ContextOptions options) : m_headless{options.headless} {
   // We provide main() ourselves instead of letting SDL wrap it, so SDL needs
   // telling that the program has started normally.
   SDL_SetMainReady();
-  if (options.headless) {
-    // SDL's "dummy" video driver implements windows without a display. Override
-    // priority makes this win over an SDL_VIDEO_DRIVER environment variable, which
-    // players on Linux often set and which would otherwise select a real display.
-    if (!SDL_SetHintWithPriority(SDL_HINT_VIDEO_DRIVER, "dummy", SDL_HINT_OVERRIDE)) {
-      fail("Could not select the headless video driver");
-    }
+  // SDL's "dummy" video driver implements windows without a display. Override
+  // priority makes this win over an SDL_VIDEO_DRIVER environment variable, which
+  // players on Linux often set and which would otherwise select a real display.
+  if (options.headless &&
+      !SDL_SetHintWithPriority(SDL_HINT_VIDEO_DRIVER, "dummy", SDL_HINT_OVERRIDE)) {
+    fail("Could not select the headless video driver");
   }
   if (!SDL_Init(SDL_INIT_VIDEO)) {
     fail("Could not start SDL");

@@ -137,7 +137,7 @@ TEST_CASE("An image has the size and format it was asked for, and a view", "[gfx
     CHECK(image.handle() != nullptr);
     CHECK(image.view() != nullptr);
     CHECK(memory_usage(*device).allocations == 1);
-    CHECK(memory_usage(*device).bytes_used >= 64 * 32 * 4);
+    CHECK(memory_usage(*device).bytes_used >= std::uint64_t{64} * 32 * 4);
   }
 
   CHECK(memory_usage(*device).allocations == 0);

@@ -10,7 +10,7 @@ export namespace airship::gfx {
 // What a Pipeline is built from.
 struct PipelineOptions {
   // Compiled shader code holding both entry points (see load_spirv).
-  std::span<const std::uint32_t> code = {};
+  std::span<const std::uint32_t> code;
   const char *vertex_entry = "vertex_main";
   const char *fragment_entry = "fragment_main";
   // The pixel format of the image that will be drawn to.

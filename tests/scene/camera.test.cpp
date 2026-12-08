@@ -30,7 +30,7 @@ glm::vec3 on_screen(const glm::mat4 &projection, glm::vec3 view_position) {
   return glm::vec3{clip} / clip.w;
 }
 
-const float fov = glm::radians(60.0F);
+constexpr float fov = glm::radians(60.0F);
 constexpr float near_plane = 0.5F;
 
 } // namespace

@@ -65,8 +65,9 @@ vk::ImageSubresourceLayers level_of(std::uint32_t level) {
 
 // The far corner of a mip level, which with the origin marks out all of it.
 std::array<vk::Offset3D, 2> whole(vk::Extent2D extent) {
-  return {vk::Offset3D{}, vk::Offset3D{static_cast<std::int32_t>(extent.width),
-                                       static_cast<std::int32_t>(extent.height), 1}};
+  return {vk::Offset3D{}, vk::Offset3D{.x = static_cast<std::int32_t>(extent.width),
+                                       .y = static_cast<std::int32_t>(extent.height),
+                                       .z = 1}};
 }
 
 std::size_t byte_count(vk::Extent2D extent) {

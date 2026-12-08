@@ -44,8 +44,10 @@ Buffer filled_buffer(const Device &device, std::span<const std::byte> data,
 template <typename Field>
 std::uint32_t offset_in_vertex(Field Vertex::*field) {
   const Vertex sample{};
-  const auto *start = reinterpret_cast<const std::byte *>(&sample);
-  const auto *member = reinterpret_cast<const std::byte *>(&(sample.*field));
+  // The two addresses are compared as plain numbers. Subtracting the pointers
+  // themselves is only defined for two elements of one array.
+  const auto start = std::bit_cast<std::uintptr_t>(&sample);
+  const auto member = std::bit_cast<std::uintptr_t>(&(sample.*field));
   return static_cast<std::uint32_t>(member - start);
 }
 

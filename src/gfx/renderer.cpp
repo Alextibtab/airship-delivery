@@ -208,7 +208,7 @@ bool Renderer::draw_frame(Colour clear, const glm::mat4 &view_projection, const 
     device.resetFences(*m_frame_done);
 
     const Swapchain::Image &target = m_swapchain.image(*index);
-    record(target, clear, overlay);
+    record(target, *m_pipeline, *m_depth, clear, overlay);
 
     // Submit: start once the image is available, signal `drawn` when the commands
     // have run, and signal the fence so the next frame knows this one is done.
@@ -243,7 +243,8 @@ bool Renderer::draw_frame(Colour clear, const glm::mat4 &view_projection, const 
   }
 }
 
-void Renderer::record(const Swapchain::Image &target, Colour clear, const DrawOverlay &overlay) {
+void Renderer::record(const Swapchain::Image &target, const Pipeline &pipeline, const Image &depth,
+                      Colour clear, const DrawOverlay &overlay) {
   m_commands.reset();
   m_commands.begin(
       vk::CommandBufferBeginInfo{.flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit});
@@ -259,7 +260,7 @@ void Renderer::record(const Swapchain::Image &target, Colour clear, const DrawOv
   // thrown away too.
   const auto depth_stages = vk::PipelineStageFlagBits2::eEarlyFragmentTests |
                             vk::PipelineStageFlagBits2::eLateFragmentTests;
-  change_layout(m_commands, m_depth->handle(),
+  change_layout(m_commands, depth.handle(),
                 {.from = vk::ImageLayout::eUndefined,
                  .to = vk::ImageLayout::eDepthAttachmentOptimal,
                  .access_before = vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
@@ -281,7 +282,7 @@ void Renderer::record(const Swapchain::Image &target, Colour clear, const DrawOv
   // anything drawn is nearer. The depths are only needed while the scene is
   // being drawn, so they are not kept afterwards.
   const vk::RenderingAttachmentInfo depth_attachment{
-      .imageView = m_depth->view(),
+      .imageView = depth.view(),
       .imageLayout = vk::ImageLayout::eDepthAttachmentOptimal,
       .loadOp = vk::AttachmentLoadOp::eClear,
       .storeOp = vk::AttachmentStoreOp::eDontCare,
@@ -305,22 +306,22 @@ void Renderer::record(const Swapchain::Image &target, Colour clear, const DrawOv
                                 .maxDepth = 1.0F,
                             });
   m_commands.setScissor(0, vk::Rect2D{.extent = extent});
-  m_pipeline->bind(m_commands);
+  pipeline.bind(m_commands);
   // Bound once: it stays in place while the materials change after it.
-  m_frame.bind(m_commands, m_pipeline->layout());
+  m_frame.bind(m_commands, pipeline.layout());
   // The coloured square sits at the world's origin, so its matrix is the one
   // that changes nothing.
-  m_pipeline->push(m_commands, {});
-  m_plain.bind(m_commands, m_pipeline->layout());
+  pipeline.push(m_commands, {});
+  m_plain.bind(m_commands, pipeline.layout());
   m_coloured_square.draw(m_commands);
   // Drawn second on purpose: without the depth test it would cover the half of
   // the coloured square that is in front of it.
-  m_pipeline->push(m_commands, {.model = white_square_placement()});
-  m_textured.bind(m_commands, m_pipeline->layout());
+  pipeline.push(m_commands, {.model = white_square_placement()});
+  m_textured.bind(m_commands, pipeline.layout());
   m_white_square.draw(m_commands);
   // The model pushes a matrix and a colour for each of its parts, and binds
   // each part's material.
-  m_airship.draw(m_commands, *m_pipeline, airship_placement());
+  m_airship.draw(m_commands, pipeline, airship_placement());
   m_commands.endRendering();
 
   // The overlay is drawn last, on top of the finished scene, in a second round

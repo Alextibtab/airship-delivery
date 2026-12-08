@@ -13,8 +13,11 @@ using namespace airship::assets;
 
 namespace {
 
-const std::filesystem::path airship_file =
-    std::filesystem::path{AIRSHIP_ASSET_DIRECTORY} / "models/airship.glb";
+// A function and not a constant: making a path can fail, and nothing could
+// report a failure that happened before the tests had started.
+std::filesystem::path airship_file() {
+  return std::filesystem::path{AIRSHIP_ASSET_DIRECTORY} / "models/airship.glb";
+}
 
 const ModelNode &node(const Model &model, std::string_view name) {
   const auto found = std::ranges::find(model.nodes, name, &ModelNode::name);
@@ -59,9 +62,10 @@ bool close(glm::vec3 a, glm::vec3 b) {
 } // namespace
 
 TEST_CASE("The placeholder airship has its named parts", "[assets][model][airship]") {
-  const Model model = load_model(airship_file);
+  const Model model = load_model(airship_file());
 
   std::vector<std::string> names;
+  names.reserve(model.nodes.size());
   for (const ModelNode &part : model.nodes) {
     names.push_back(part.name);
   }
@@ -74,7 +78,7 @@ TEST_CASE("The placeholder airship has its named parts", "[assets][model][airshi
 }
 
 TEST_CASE("The placeholder airship is the right size and way round", "[assets][model][airship]") {
-  const Model model = load_model(airship_file);
+  const Model model = load_model(airship_file());
 
   std::vector<glm::vec3> all;
   for (const ModelNode &part : model.nodes) {
@@ -104,7 +108,7 @@ TEST_CASE("The placeholder airship is the right size and way round", "[assets][m
 }
 
 TEST_CASE("The airship's moving parts turn about their own origins", "[assets][model][airship]") {
-  const Model model = load_model(airship_file);
+  const Model model = load_model(airship_file());
 
   // Left is -X. A propeller hangs from its engine, which hangs from the
   // gondola, so its place is the three transforms multiplied together.
@@ -125,7 +129,7 @@ TEST_CASE("The airship's moving parts turn about their own origins", "[assets][m
 }
 
 TEST_CASE("The airship's faces point outwards", "[assets][model][airship]") {
-  const Model model = load_model(airship_file);
+  const Model model = load_model(airship_file());
 
   for (const ModelMesh &mesh : model.meshes) {
     for (const ModelVertex &vertex : mesh.vertices) {
@@ -149,7 +153,7 @@ TEST_CASE("The airship's faces point outwards", "[assets][model][airship]") {
 }
 
 TEST_CASE("The airship's parts are flat colours", "[assets][model][airship]") {
-  const Model model = load_model(airship_file);
+  const Model model = load_model(airship_file());
 
   CHECK(model.images.empty());
   CHECK(model.materials.size() == 5);

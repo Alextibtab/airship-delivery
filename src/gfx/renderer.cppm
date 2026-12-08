@@ -73,7 +73,11 @@ public:
                   const DrawOverlay &overlay = {});
 
 private:
-  void record(const Swapchain::Image &target, Colour clear, const DrawOverlay &overlay);
+  // The pipeline and the depth image are handed over, not read from the
+  // members: draw_frame has just made sure both exist, and a reference says so
+  // where an optional member would have to be taken on trust.
+  void record(const Swapchain::Image &target, const Pipeline &pipeline, const Image &depth,
+              Colour clear, const DrawOverlay &overlay);
 
   const Device *m_device;
   Swapchain m_swapchain;

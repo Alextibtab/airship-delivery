@@ -67,7 +67,7 @@ struct Model {
 // The largest model file read, far beyond anything the game ships. Like the
 // limits on images, this is there so that a damaged file gives an error message
 // and not a crash; it is not a memory budget for files from strangers.
-inline constexpr std::size_t max_model_file_bytes = 256 * 1024 * 1024;
+inline constexpr std::size_t max_model_file_bytes = std::size_t{256} * 1024 * 1024;
 
 // The most memory one model may take once decoded: four times the largest
 // file. The size of the file does not limit this by itself. Several meshes may
