@@ -139,7 +139,8 @@ CLAUDE.md       conventions for me to follow in every session
 - Installed today from the official marketplace: `clangd-lsp` (go-to-definition and diagnostics in C++) and `coderabbit` (local CodeRabbit review before a PR). The clangd plugin's file-type list covers `.cpp` and `.hpp` but not `.cppm`, so in M0 I add a small project-level setting to cover module interface files and confirm it works.
 - Looked for and found nothing trustworthy: there are no official skills for CMake, Vulkan or shaders, and the community ones could not be vetted, so I am not installing any. Blender has an official MCP connector if you later want me to drive Blender interactively; the headless scripts in section 7 do not need it.
 - Already built in and used here: `/code-review`, `/security-review`, `/simplify`, `/ship` and `/steward` (the last two are yours to type; they push, open the PR and watch CI and review comments).
-- Written in M0 as project skills under `.claude/skills/`: `run` (build, launch, capture a screenshot so I can see my own changes), `new-module` (scaffold a module plus test target), and `shader` (compile and validate one Slang file).
+- Project skills under `.claude/skills/`: `run` (build, run, and capture a screenshot so I can see my own changes, without opening a window on your desktop), `new-module` (scaffold a module plus test target) and `shader` (compile and validate one Slang file, and see which GPU features it needs).
+- `tools/screenshot.sh` is what the `run` skill uses to see the game: it builds the working tree in the CI image and runs the render smoke test there, in a display that exists only in memory.
 - `CLAUDE.md` records the conventions in this plan so they hold across sessions.
 
 ---

@@ -17,7 +17,7 @@ A 3D airship cargo-delivery game in C++26 and Vulkan. The full plan, including m
 
 ## Build
 
-See `README.md` for the commands. The compiler and package toolchain are chosen in `CMakePresets.json`, never in `CMakeLists.txt`.
+See `README.md` for the commands. To run the game or see what it draws, follow the `run` skill: never open a game window on the owner's desktop; `tools/screenshot.sh` runs it out of sight and saves a picture. The compiler and package toolchain are chosen in `CMakePresets.json`, never in `CMakeLists.txt`.
 
 ## Code conventions
 
