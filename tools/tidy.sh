@@ -47,14 +47,32 @@ trap 'rm -f "$log"' EXIT
 # run-clang-tidy comes with clang-tidy. It runs one clang-tidy per file, as
 # many at once as there are processors. The last argument picks the files, by
 # their full paths: ours, and not the libraries' or the generated ones.
+#
+# That argument is a regular expression, and run-clang-tidy is a Python
+# script, so Python is asked to write the folder's name the way its regular
+# expressions need it: a folder called "game[1]" would otherwise match nothing.
+ours=$(python3 -c 'import re, sys; print("^" + re.escape(sys.argv[1]) + "/(src|app|tests)/")' "$root")
+# Matching nothing is not the same as finding nothing. If the pattern picks no
+# file, run-clang-tidy checks none and succeeds, so the files are counted first.
+selected=$(python3 -c '
+import json, re, sys
+entries = json.load(open(sys.argv[1]))
+print(sum(1 for entry in entries if re.search(sys.argv[2], entry["file"])))
+' "$build/compile_commands.json" "$ours")
+if [[ "$selected" -eq 0 ]]; then
+  echo "None of the files built in $build is under $root/src, app or tests, so nothing would be checked." >&2
+  exit 1
+fi
 status=0
-run-clang-tidy -p "$build" -quiet "^$root/(src|app|tests)/" >"$log" 2>&1 || status=$?
+run-clang-tidy -p "$build" -quiet "$ours" >"$log" 2>&1 || status=$?
 
 # A finding looks like
 #   /path/to/file.cpp:12:5: warning: what is wrong [name-of-the-check]
 # A file imported by several others is reported once for each, hence the sort.
-findings=$(grep -E '^[^ :]+:[0-9]+:[0-9]+: (warning|error): .* \[[^] ]+\]$' "$log" |
-  sed "s|^$root/||" | sort -u || true)
+# The path may have spaces in it; the line and column numbers mark its end.
+# The folder's name is taken off the front as plain text, not as a pattern.
+findings=$(grep -E '^[^:]+:[0-9]+:[0-9]+: (warning|error): .* \[[^] ]+\]$' "$log" |
+  while IFS= read -r line; do printf '%s\n' "${line#"$root"/}"; done | sort -u || true)
 count=0
 if [[ -n "$findings" ]]; then
   count=$(wc -l <<<"$findings")
@@ -77,7 +95,10 @@ echo "clang-tidy: $count findings, by check:"
 sed -E 's/.*\[([^] ]+)\]$/\1/' <<<"$findings" | sort | uniq -c | sort -rn
 
 # On GitHub, mark each finding on the line it is about, and put the list on
-# the run's summary page.
+# the run's summary page. GitHub shows at most ten such marks from one step,
+# so with more findings than that the summary page is the complete list.
+# Trouble writing the summary is reported and otherwise let pass: the checking
+# itself has been done, and its result is above.
 if [[ -n "${GITHUB_ACTIONS:-}" ]]; then
   while IFS= read -r finding; do
     if [[ "$finding" =~ ^([^:]+):([0-9]+):([0-9]+):\ [a-z]+:\ (.*)\ \[([^] ]+)\]$ ]]; then
@@ -91,7 +112,7 @@ if [[ -n "${GITHUB_ACTIONS:-}" ]]; then
       echo '```'
       echo "$findings"
       echo '```'
-    } >>"$GITHUB_STEP_SUMMARY"
+    } >>"$GITHUB_STEP_SUMMARY" || echo "Could not write the findings to the run's summary page." >&2
   fi
 fi
 

@@ -302,7 +302,9 @@ int run(const Options &options) {
     const float seconds = std::min(std::chrono::duration<float>{frame_time}.count(), 0.1F);
     fly.update(camera, controls.take(), seconds);
 
-    if (overlay) {
+    // The device is asked for as well as the overlay, though one is never made
+    // without the other: the panel reads from the device.
+    if (overlay && device) {
       overlay->debug_panel(
           {
               .gpu_name = device->info().name,
