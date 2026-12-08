@@ -32,6 +32,45 @@ std::optional<glm::vec3> one_unit_long(glm::vec3 direction) {
 
 } // namespace
 
+glm::vec3 direction_towards(SkyAngles angles) {
+  // The elevation splits the unit length between "up" and "along the ground",
+  // and the bearing splits the ground part between east (+X) and north (-Z).
+  const float along_ground = std::cos(angles.elevation);
+  return {
+      along_ground * std::sin(angles.bearing),
+      std::sin(angles.elevation),
+      -along_ground * std::cos(angles.bearing),
+  };
+}
+
+SkyAngles sky_angles(glm::vec3 direction) {
+  if (!one_unit_long(direction).has_value()) {
+    throw Error{"A direction with no length has no angles."};
+  }
+  // Straight up or down, nothing is left along the ground to take a bearing
+  // from.
+  float bearing = 0.0F;
+  if (direction.x != 0.0F || direction.z != 0.0F) {
+    // atan2 gives the angle of a point from its two coordinates, here "how
+    // far east" and "how far north", from minus half a turn to plus half a
+    // turn.
+    bearing = std::atan2(direction.x, -direction.z);
+    if (bearing < 0.0F) {
+      bearing += glm::two_pi<float>();
+    }
+  }
+  // The height is the angle between "how far up" and "how far along the
+  // ground" (hypot gives the length of the ground part). The textbook way,
+  // the arcsine of the height of the direction made one unit long, loses its
+  // grip near straight up: there the unit height rounds to exactly 1 and what
+  // was left along the ground is gone. Doubles keep a very long or very short
+  // direction from overflowing or vanishing on the way.
+  const double along_ground =
+      std::hypot(static_cast<double>(direction.x), static_cast<double>(direction.z));
+  const double elevation = std::atan2(static_cast<double>(direction.y), along_ground);
+  return {.bearing = bearing, .elevation = static_cast<float>(elevation)};
+}
+
 FrameConstants FrameConstants::from(const glm::mat4 &view_projection, const Sun &sun) {
   const std::optional<glm::vec3> towards = one_unit_long(sun.towards);
   if (!towards) {
