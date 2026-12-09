@@ -98,6 +98,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN }}
         run: |
+          # A request that fails must not stop the run either. A step's
+          # script stops at the first command that fails; "trap ... ERR" runs
+          # this first, and its "exit 0" ends the step as passed.
+          trap 'echo "::warning::Could not ask GitHub who may create v* tags (a request failed), so that was not checked in this run."; exit 0' ERR
+
           # The ruleset that covers every v* tag and has the "creation" rule.
           found=""
           ids="$(gh api --paginate "repos/$GITHUB_REPOSITORY/rulesets" \
@@ -171,9 +176,10 @@ jobs:
             echo "::error::release-please reported $TAG as released, but there is no such tag. To make it: git tag $TAG $SHA && git push origin $TAG, then \"Re-run failed jobs\" on this run. See \"If a release is not tagged\" in docs/RELEASING.md."
             exit 1
           fi
-          # "commits/tags/NAME" gives the commit a tag leads to, whichever of
-          # Git's two kinds of tag it is.
-          at="$(gh api "repos/$GH_REPO/commits/tags/$TAG" --jq .sha)"
+          # "commits/refs/tags/NAME" gives the commit a tag leads to, whichever
+          # of Git's two kinds of tag it is. (The shorter "commits/tags/NAME"
+          # fails for the kind made with "git tag -a".)
+          at="$(gh api "repos/$GH_REPO/commits/refs/tags/$TAG" --jq .sha)"
           if [[ "$at" != "$SHA" ]]; then
             echo "::error::$TAG is on $at, but the release was made from $SHA. Something other than release-please made the tag. Nothing was built or published. See \"If a release is not tagged\" in docs/RELEASING.md."
             exit 1
