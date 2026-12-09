@@ -24,7 +24,7 @@ Release-As: 0.1.0
 
 **A published release cannot be changed.** Two things see to that. A ruleset stops tags beginning with `v` from being moved or deleted from the moment they are made. And the repository has GitHub's "immutable releases" setting on (`tools/github-settings.sh`): once any release is published, its files cannot be replaced or removed and its tag cannot be moved, by anyone, you included. So a published version always means the same commit and the same two files. A bad release is followed by a new one, not repaired.
 
-What can still be done to a published release: its title and notes can be edited, and it can be deleted, after which its tag can be deleted too. The name of that tag can never be used again, even so. A release made before the setting was turned on (`v0.0.1` and `v0.0.2`) is not covered by it.
+What can still be done to a published release: its title and notes can be edited, and it can be deleted. Whether its tag can then be deleted depends on the tag: a preview's or a test build's can, and a `v` tag cannot, because the ruleset forbids it. Either way the name of the tag can never be used again. A release made before the setting was turned on (`v0.0.1` and `v0.0.2`) is not covered by it.
 
 **When a release build fails.** The tag `vX.Y.Z` already exists by then, and the release is still a draft that players cannot see. What to do depends on why it failed:
 
