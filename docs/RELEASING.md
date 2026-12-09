@@ -33,7 +33,7 @@ Release-As: 0.1.0
 
 Nothing to do: the `Preview` workflow runs on every merge. It is also what builds and tests `main`, so a red `Preview` run means `main` is broken.
 
-Each merge is published as a pre-release of its own, `preview-<number>`. The number is the run's number in the `Preview` workflow, so it only goes up. The newest five are kept; older ones are deleted, tag included. The newest preview is the first pre-release on the [Releases page](https://github.com/Alextibtab/airship-delivery/releases). There is no download link that stays the same from one preview to the next.
+Each merge is published as a pre-release of its own, `preview-<number>`. The number is the run's number in the `Preview` workflow, so it only goes up. The newest five are kept; older ones are deleted, tag included. The newest preview is the one with the highest number on the [Releases page](https://github.com/Alextibtab/airship-delivery/releases), where each is titled "Preview build" and its number. It is not always the first pre-release listed: a test build is a pre-release too, and a newer one comes before it. There is no download link that stays the same from one preview to the next.
 
 A preview is never changed once it is out. It is made as a draft, which only people who can push to the repository can see; the two files are attached to the draft; then it is published. So if the last job of a run ("Publish the preview") fails part way, nothing half-made is visible: open the run and choose "Re-run failed jobs", or merge the next pull request. Starting an old run again does not publish an older build as the newest.
 
