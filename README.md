@@ -42,7 +42,7 @@ Build output goes to `build/<preset>/`. To run a single step, use `cmake --prese
 
 ## Claude Code
 
-The official `clangd-lsp` plugin gives Claude Code go-to-definition, hover and diagnostics in `.cpp` files, but it does not list `.cppm`, the extension of our module interface files. The repository carries a small plugin that fills that gap. Install it once per clone:
+The official `clangd-lsp` plugin gives Claude Code go-to-definition, hover and diagnostics in `.cpp` files, but it does not list `.cppm`, the extension of our module interface files. The repository carries a small plugin that fills that gap. It needs `clangd` 23 on the `PATH`: the same version as the compiler, because clangd reads the compiled module files that Clang writes and refuses those of another version. The build itself does not need clangd. Install the plugin once per clone:
 
 ```sh
 claude plugin marketplace add ./tools/claude-plugins --scope local
@@ -50,3 +50,5 @@ claude plugin install clangd-modules@airship-delivery --scope local
 ```
 
 `--scope local` records it in `.claude/settings.local.json`, which is not committed. clangd reads the compile commands and the compiled module files of the `dev` preset (see `.clangd`), so build that preset first, and again after changing a module's interface.
+
+This works on Linux only. The Windows build is MSVC's, whose compiled module files clangd cannot read, and `.clangd` points at `build/dev`, which the Windows presets do not write.
