@@ -39,7 +39,7 @@ A preview is never changed once it is out. It is made as a draft, which only peo
 
 Previews work this way so that GitHub's "immutable releases" setting can be on: with it, the files of a published release cannot be replaced and its tag cannot be moved, by anyone.
 
-**If your clone has a `preview` tag.** Until December 2026 there was a single `preview` release, updated on every merge, whose tag moved each time. Both are gone. A clone that fetched that tag still has it. And a clone that was given the setting this page used to recommend for it now fails every fetch with "couldn't find remote ref refs/tags/preview". Remove both, with the remote's name in place of `origin` if yours is called something else:
+**If your clone has a `preview` tag.** Until December 2026 there was a single `preview` release, updated on every merge, whose tag moved each time. Both are gone. A clone that fetched that tag still has it. And a clone that was given the setting this page used to recommend for it now fails every fetch with "couldn't find remote ref refs/tags/preview". Remove both. Run the first command once for every remote that was given the setting, with that remote's name in place of `origin` (`git config --get-regexp 'remote\..*\.fetch'` lists them), and the second once:
 
 ```sh
 git config --unset --fixed-value remote.origin.fetch '+refs/tags/preview:refs/tags/preview'
