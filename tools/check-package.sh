@@ -6,8 +6,8 @@
 #
 # It fails unless:
 #   - the archive holds exactly one folder,
-#   - the game, the readme, the third-party licences and the compiled shaders
-#     are in it,
+#   - the game, the readme, our licence, the third-party licences and the
+#     compiled shaders are in it,
 #   - on Linux, the game needs no shared library beyond the C library itself,
 #   - on Windows, the Microsoft C++ runtime DLLs are next to the game,
 #   - the extracted game starts and exits cleanly. It is started headless, so
@@ -46,7 +46,7 @@ if [[ -f "$game.exe" ]]; then
 fi
 [[ -f "$game" ]] || fail "the game executable is missing"
 
-for file in README.txt licenses/fastgltf.txt licenses/glm.txt licenses/imgui.txt licenses/sdl3.txt \
+for file in README.txt LICENSE.txt licenses/fastgltf.txt licenses/glm.txt licenses/imgui.txt licenses/sdl3.txt \
   licenses/simdjson.txt licenses/stb.txt licenses/vulkan-headers.txt \
   licenses/vulkan-memory-allocator.txt \
   assets/CREDITS.md assets/models/airship.glb assets/textures/uv-checker.png; do

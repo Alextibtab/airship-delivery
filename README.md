@@ -52,3 +52,9 @@ claude plugin install clangd-modules@airship-delivery --scope local
 `--scope local` records it in `.claude/settings.local.json`, which is not committed. clangd reads the compile commands and the compiled module files of the `dev` preset (see `.clangd`), so build that preset first, and again after changing a module's interface.
 
 This works on Linux only. The Windows build is MSVC's, whose compiled module files clangd cannot read, and `.clangd` points at `build/dev`, which the Windows presets do not write.
+
+## Licence
+
+The code, and the models and pictures this project made itself, are under the [MIT licence](LICENSE): anyone may use, copy, change and share them, as long as the copyright notice and the licence text stay with the copies. The downloadable packages carry the same text as `LICENSE.txt`.
+
+Assets made by others keep their own licences. Each is listed in [`assets/CREDITS.md`](assets/CREDITS.md), and the libraries the game is built with are listed, with their licences, in the `licenses` folder of every package.
