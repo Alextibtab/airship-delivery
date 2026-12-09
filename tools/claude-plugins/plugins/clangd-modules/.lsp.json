@@ -1,0 +1,7 @@
+{
+  "clangd-modules": {
+    "command": "clangd",
+    "args": ["--background-index"],
+    "extensionToLanguage": { ".cppm": "cpp" }
+  }
+}

@@ -39,3 +39,16 @@ git config core.hooksPath tools/hooks
 To make the archive a player would download, build the `release` preset and then run `tools/package.sh release` (`windows-release` on Windows). It writes the archive to `build/<preset>/packages/` and checks it by extracting it and starting the game. CI does this for every pull request and attaches the archives to the run. How previews, test builds and releases are published is in [docs/RELEASING.md](docs/RELEASING.md).
 
 Build output goes to `build/<preset>/`. To run a single step, use `cmake --preset dev`, `cmake --build --preset dev` or `ctest --preset dev`.
+
+## Claude Code
+
+The official `clangd-lsp` plugin gives Claude Code go-to-definition, hover and diagnostics in `.cpp` files, but it does not list `.cppm`, the extension of our module interface files. The repository carries a small plugin that fills that gap. It needs `clangd` on the `PATH`, and the one that was built together with the compiler. A distribution's packages of one Clang release are built together; on some of them clangd is a package of its own and has to be installed as well. clangd reads the compiled module files that Clang writes and refuses those of any other build, even one with the same version number. The build itself does not need clangd. Install the plugin once per clone:
+
+```sh
+claude plugin marketplace add ./tools/claude-plugins --scope local
+claude plugin install clangd-modules@airship-delivery --scope local
+```
+
+`--scope local` records it in `.claude/settings.local.json`, which is not committed. clangd reads the compile commands and the compiled module files of the `dev` preset (see `.clangd`), so build that preset first, and again after changing a module's interface.
+
+This works on Linux only. The Windows build is MSVC's, whose compiled module files clangd cannot read, and `.clangd` points at `build/dev`, which the Windows presets do not write.
