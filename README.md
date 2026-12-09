@@ -42,7 +42,7 @@ Build output goes to `build/<preset>/`. To run a single step, use `cmake --prese
 
 ## Claude Code
 
-The official `clangd-lsp` plugin gives Claude Code go-to-definition, hover and diagnostics in `.cpp` files, but it does not list `.cppm`, the extension of our module interface files. The repository carries a small plugin that fills that gap. It needs `clangd` 23 on the `PATH`: the same version as the compiler, because clangd reads the compiled module files that Clang writes and refuses those of another version. The build itself does not need clangd. Install the plugin once per clone:
+The official `clangd-lsp` plugin gives Claude Code go-to-definition, hover and diagnostics in `.cpp` files, but it does not list `.cppm`, the extension of our module interface files. The repository carries a small plugin that fills that gap. It needs `clangd` on the `PATH`, and the one that was built together with the compiler, which is what a distribution's Clang 23 package provides. clangd reads the compiled module files that Clang writes and refuses those of any other build, even one with the same version number. The build itself does not need clangd. Install the plugin once per clone:
 
 ```sh
 claude plugin marketplace add ./tools/claude-plugins --scope local
