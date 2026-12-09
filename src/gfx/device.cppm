@@ -3,6 +3,18 @@ export module airship.gfx:device;
 import std;
 import vulkan;
 
+// Not exported: visible to the other files of this module only.
+namespace airship::gfx {
+
+// Destroys the device's GPU memory allocator. The allocator's real type belongs
+// to a third-party library that only memory.cpp includes, so here it is an
+// untyped pointer, and this is how the Device still cleans it up on time.
+struct AllocatorDeleter {
+  void operator()(void *allocator) const noexcept;
+};
+
+} // namespace airship::gfx
+
 export namespace airship::gfx {
 
 // Thrown when Vulkan refuses a request.
@@ -88,6 +100,8 @@ public:
   [[nodiscard]] const vk::raii::Instance &instance() const { return m_instance; }
   // The Vulkan version the instance was created for, in Vulkan's packed form.
   [[nodiscard]] std::uint32_t api_version() const;
+  // The GPU memory allocator, for memory.cpp, which knows its real type.
+  [[nodiscard]] void *allocator() const { return m_allocator.get(); }
 
 private:
   // The validation callback writes to this counter, and Vulkan can call it while
@@ -109,6 +123,9 @@ private:
   vk::raii::Device m_device{nullptr};
   vk::raii::Queue m_queue{nullptr};
   std::uint32_t m_queue_family = 0;
+  // Hands out GPU memory for buffers (see memory.cppm). Declared after the
+  // device because it must be destroyed before it.
+  std::unique_ptr<void, AllocatorDeleter> m_allocator;
 
   DeviceInfo m_info;
 };
@@ -123,5 +140,15 @@ namespace airship::gfx {
 // code outside this module never needs to know Vulkan's. `action` completes the
 // sentence "Vulkan failed while ...".
 [[noreturn]] void rethrow_as_gfx_error(std::string_view action);
+
+// The format of the depth image: one 32-bit float per pixel. Depth is reversed
+// (docs/notes/maths.md), and it is floats that make that worthwhile. A GPU that
+// cannot draw to this format is rejected when the device is chosen.
+inline constexpr vk::Format depth_format = vk::Format::eD32Sfloat;
+
+// Sets up the GPU memory allocator for a device. Defined in memory.cpp.
+[[nodiscard]] void *create_allocator(const vk::raii::Instance &instance,
+                                     const vk::raii::PhysicalDevice &gpu,
+                                     const vk::raii::Device &device, std::uint32_t api_version);
 
 } // namespace airship::gfx

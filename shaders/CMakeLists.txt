@@ -1,0 +1,10 @@
+# The compiled shaders go next to the game's executable, in a folder called
+# "shaders", both here in the build tree and in a package. That is where the
+# game looks for them.
+set(AIRSHIP_SHADER_DIRECTORY "${CMAKE_BINARY_DIR}/app/shaders" CACHE INTERNAL "")
+
+airship_compile_shaders(
+  airship_shaders
+  OUTPUT_DIRECTORY "${AIRSHIP_SHADER_DIRECTORY}"
+  SOURCES mesh.slang
+)

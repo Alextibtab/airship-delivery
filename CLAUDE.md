@@ -17,14 +17,14 @@ A 3D airship cargo-delivery game in C++26 and Vulkan. The full plan, including m
 
 ## Build
 
-See `README.md` for the commands. The compiler and package toolchain are chosen in `CMakePresets.json`, never in `CMakeLists.txt`.
+See `README.md` for the commands. To run the game or see what it draws, follow the `run` skill: never open a game window on the owner's desktop; `tools/screenshot.sh` runs it out of sight and saves a picture. The compiler and package toolchain are chosen in `CMakePresets.json`, never in `CMakeLists.txt`.
 
 ## Code conventions
 
 - C++26, Clang with libstdc++ on Linux, MSVC on Windows. Do not use contracts or static reflection; Clang does not support them yet.
 - Code must build with both compilers. MSVC implements less of C++26 than Clang; if the `Windows (release)` job rejects a feature, do without it and do not add compiler-specific branches.
 - Everything is a named module. The standard library is only ever `import std;`.
-- A third-party header is included in exactly one module's global module fragment and re-exported through a thin wrapper. No other file includes it. Catch2 in test files is the one exception, and there the includes go before any import.
+- A third-party header is included in exactly one module's global module fragment and re-exported through a thin wrapper. No other file includes it. Catch2 in test files is the one exception, and there the includes go before any import. If a third-party header has to be handed functions of ours before it is read (stb_image's memory functions), they go in one private header next to the module, included only by that file, just before the third-party header.
 - Module names are `airship.<area>`, partitions are `airship.<area>:<part>`, and the namespace mirrors the module: `airship::<area>`.
 - One CMake library target per module, with explicit file lists in `FILE_SET CXX_MODULES`. No globbing.
 - `airship.sim` and `airship.game` never import `airship.gfx`, `airship.platform` or `airship.ui`. They must run headless.

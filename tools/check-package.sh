@@ -6,7 +6,8 @@
 #
 # It fails unless:
 #   - the archive holds exactly one folder,
-#   - the game, the readme and the third-party licences are in it,
+#   - the game, the readme, the third-party licences and the compiled shaders
+#     are in it,
 #   - on Linux, the game needs no shared library beyond the C library itself,
 #   - on Windows, the Microsoft C++ runtime DLLs are next to the game,
 #   - the extracted game starts and exits cleanly. It is started headless, so
@@ -45,9 +46,17 @@ if [[ -f "$game.exe" ]]; then
 fi
 [[ -f "$game" ]] || fail "the game executable is missing"
 
-for file in README.txt licenses/imgui.txt licenses/sdl3.txt licenses/vulkan-headers.txt; do
+for file in README.txt licenses/fastgltf.txt licenses/glm.txt licenses/imgui.txt licenses/sdl3.txt \
+  licenses/simdjson.txt licenses/stb.txt licenses/vulkan-headers.txt \
+  licenses/vulkan-memory-allocator.txt \
+  assets/CREDITS.md assets/models/airship.glb assets/textures/uv-checker.png; do
   [[ -s "$root/$file" ]] || fail "$file is missing or empty"
 done
+
+# The compiled shaders, which the game loads from a folder next to itself. The
+# headless run below does not draw, so it would not notice them missing.
+shaders=("$root"/shaders/*.spv)
+[[ -s "${shaders[0]}" ]] || fail "there are no compiled shaders in shaders/"
 
 if $windows; then
   for dll in vcruntime140.dll msvcp140.dll; do

@@ -18,8 +18,12 @@ public:
   using std::runtime_error::runtime_error;
 };
 
-// Keys the game reacts to. This grows as input handling does.
-enum class Key { Unknown, Escape };
+// Keys the game reacts to. This grows as input handling does. They are named
+// by where the key is on a US keyboard, not by the letter printed on it, so
+// that "W, A, S, D" is the same hand position on every layout.
+enum class Key { Unknown, Escape, W, A, S, D, Q, E, Space, LeftShift };
+
+enum class MouseButton { Left, Middle, Right, Other };
 
 // The user asked to close the game: the window's close button, or the system's
 // quit shortcut.
@@ -38,7 +42,24 @@ struct KeyChanged {
   bool repeat{};
 };
 
-using Event = std::variant<QuitRequested, WindowResized, KeyChanged>;
+// The mouse moved by this many pixels since its last event: right and down are
+// positive.
+struct MouseMoved {
+  float dx{};
+  float dy{};
+};
+
+struct MouseButtonChanged {
+  MouseButton button{};
+  bool down{};
+};
+
+// The window stopped being the one the user is typing into. Keys held at that
+// moment will never be reported as released, so treat them all as released.
+struct FocusLost {};
+
+using Event = std::variant<QuitRequested, WindowResized, KeyChanged, MouseMoved, MouseButtonChanged,
+                           FocusLost>;
 
 struct ContextOptions {
   // Run without a display, for tests and CI. Windows can still be created, but
@@ -91,6 +112,13 @@ public:
 
   [[nodiscard]] core::Extent size_in_pixels() const;
 
+  // While captured, the pointer is hidden and held inside the window, and the
+  // mouse can be moved without limit: what mouse-look needs. Not every display
+  // can do this (a remote or virtual one may not). Returns false if it could
+  // not; MouseMoved events are reported either way, so looking around still
+  // works, only with the pointer visible and stopping at the screen's edge.
+  bool set_mouse_captured(bool captured);
+
   // The SDL_Window behind this window, as an untyped pointer. For the same kind
   // of code as Context::set_raw_event_observer.
   [[nodiscard]] void *native_handle() const { return m_window.get(); }
@@ -116,5 +144,10 @@ private:
 
   std::unique_ptr<SDL_Window, Deleter> m_window;
 };
+
+// The folder the running program's executable is in. Files that ship with the
+// game, such as compiled shaders, are found relative to this, so it does not
+// matter which folder the game was started from.
+[[nodiscard]] std::filesystem::path executable_directory();
 
 } // namespace airship::platform

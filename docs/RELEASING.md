@@ -38,6 +38,28 @@ https://github.com/Alextibtab/airship-delivery/releases/download/preview/airship
 https://github.com/Alextibtab/airship-delivery/releases/download/preview/airship-delivery-preview-windows-x64.zip
 ```
 
+**If `git fetch` or `git pull` starts failing with "would clobber existing tag".** The preview is attached to a Git tag called `preview`, and that tag moves to the newest commit on every merge. Git normally leaves a tag it already has alone, so most clones never notice. A clone set up to fetch every tag (`fetch.pruneTags` in your Git settings, or `git fetch --tags`) tries to update it, refuses because tags are not supposed to move, and reports the whole fetch as failed:
+
+```text
+ ! [rejected]        preview    -> preview  (would clobber existing tag)
+```
+
+Run this once in the clone. It tells Git that this one tag is allowed to move; the release tags (`v0.1.0` and so on) are still treated as permanent:
+
+```sh
+git config --add remote.origin.fetch '+refs/tags/preview:refs/tags/preview'
+```
+
+`origin` there is the name of the remote that has the tag, as it is in an ordinary clone of this repository. To take the setting out again:
+
+```sh
+git config --unset --fixed-value remote.origin.fetch '+refs/tags/preview:refs/tags/preview'
+```
+
+If you work from a fork you have two remotes, and one rule covers them: the setting goes on every remote that has a `preview` tag and on none that has not, with that remote's name in place of `origin` in both commands above. The remote that points here (often called `upstream`) has the tag. A fork has it if the tags were copied when it was made, or if it publishes previews of its own; `git ls-remote --tags origin preview` prints a line if so. On a remote without the tag the setting does harm: every fetch from it fails with "couldn't find remote ref refs/tags/preview". When both remotes have the tag, your own `preview` is whichever was fetched last.
+
+A test build that is run again under the same name moves its `test-<name>` tag in the same way. If that gets in the way, add `'+refs/tags/test-*:refs/tags/test-*'` too.
+
 ## Test builds
 
 On GitHub: Actions, `Test build`, "Run workflow", pick the branch and type a short name. Or from a terminal:
