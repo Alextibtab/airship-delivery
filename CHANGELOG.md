@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.0.2](https://github.com/Alextibtab/airship-delivery/compare/v0.0.1...v0.0.2) (2026-12-09)
+
+
+### Features
+
+* **assets:** add a placeholder airship made by a Blender script ([#74](https://github.com/Alextibtab/airship-delivery/issues/74)) ([2c68128](https://github.com/Alextibtab/airship-delivery/commit/2c68128dcef4767be54dd77b1011baf6af9221fe))
+* **assets:** load a glTF model's materials and base-colour pictures ([#72](https://github.com/Alextibtab/airship-delivery/issues/72)) ([848754b](https://github.com/Alextibtab/airship-delivery/commit/848754b64a829956e622ca5180dedec74d807afd))
+* **assets:** load a glTF model's nodes ([#70](https://github.com/Alextibtab/airship-delivery/issues/70)) ([7a4a0fe](https://github.com/Alextibtab/airship-delivery/commit/7a4a0fe25a899b7d48d14e4f433595f7bf8bbc44))
+* **assets:** load meshes from glTF files ([#69](https://github.com/Alextibtab/airship-delivery/issues/69)) ([bddd8e6](https://github.com/Alextibtab/airship-delivery/commit/bddd8e6857d03731d38e926e5cd6a4aab372a57d))
+* draw the placeholder airship ([#77](https://github.com/Alextibtab/airship-delivery/issues/77)) ([0e9a889](https://github.com/Alextibtab/airship-delivery/commit/0e9a889101100005f4d085b86f6d38d7f1ee66c5))
+* **gfx:** give the shaders the camera once per frame ([#79](https://github.com/Alextibtab/airship-delivery/issues/79)) ([f8e5bf8](https://github.com/Alextibtab/airship-delivery/commit/f8e5bf8ca6b474127d27d1eb34b26a1e493fed22))
+* **gfx:** hold a model on the GPU and draw its parts ([#76](https://github.com/Alextibtab/airship-delivery/issues/76)) ([ed6106e](https://github.com/Alextibtab/airship-delivery/commit/ed6106e753b412702c9eb80e834a92e8b852e6fd))
+* **gfx:** light the scene with one sun ([#81](https://github.com/Alextibtab/airship-delivery/issues/81)) ([c820ce7](https://github.com/Alextibtab/airship-delivery/commit/c820ce7a2a75752b6ace09e96e3d777691b07126))
+* **ui:** adjust the sun from the debug panel ([#82](https://github.com/Alextibtab/airship-delivery/issues/82)) ([8090e30](https://github.com/Alextibtab/airship-delivery/commit/8090e3003802933cc868976892dbaf5bdc01b39b))
+
 ## 0.0.1 (2026-12-07)
 
 
