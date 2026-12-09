@@ -163,8 +163,8 @@ Applied by `tools/github-settings.sh`, with the ruleset in `.github/rulesets/mai
 | Workflow | Runs on | What it does |
 |---|---|---|
 | `ci.yml` | Every PR, and called by the three workflows below | The jobs listed below. All blocking jobs are required checks. The publishing workflows call it as their build step, so a published build has passed the same checks as a PR. |
-| `preview.yml` | Push to `main` | Runs CI on the new commit and replaces the rolling `preview` pre-release with its Linux and Windows packages. This is also the CI run for `main`. |
-| `test-build.yml` | Manual, any branch | Publishes a `test-<name>` pre-release from a feature branch, for trying something out or sending a build to a friend. |
+| `preview.yml` | Push to `main` | Runs CI on the new commit and publishes its Linux and Windows packages as a pre-release of their own, `preview-<number>`, keeping the newest five. This is also the CI run for `main`. |
+| `test-build.yml` | Manual, any branch | Publishes a `test-<name>-<number>` pre-release from a feature branch, for trying something out or sending a build to a friend. |
 | `release.yml` | Push to `main` | release-please keeps a "release PR" open with the version bump and changelog generated from the Conventional Commit titles. Merging that PR tags `vX.Y.Z`, builds both platforms and attaches them to a GitHub Release. How to use all three is in `docs/RELEASING.md`. Later it also pushes to itch.io with `butler`. |
 
 **Jobs in `ci.yml`.**
@@ -179,7 +179,7 @@ Applied by `tools/github-settings.sh`, with the ruleset in `.github/rulesets/mai
 | render smoke test | yes | A step in both Linux jobs, after the tests. `tools/render-smoke.sh` runs the game with a real window inside Xvfb (a display that exists only in memory) on Mesa's software Vulkan driver, with the validation layers on. It fails if the window does not show the expected colour, if the game does not quit cleanly, or if the validation layers report anything. The screenshot is uploaded as an artifact, so a PR's visual result can be seen without building it. |
 | `clang-tidy` | advisory at first | A step at the end of the `asan` job: `tools/tidy.sh` runs after the build, because clang-tidy needs the compiled module interfaces. Verified: clang-tidy 23 reads our named modules and `import std` from the build's compile commands. Becomes blocking (`--strict`) when it reports nothing. |
 
-So every PR has downloadable Linux and Windows builds, every merge refreshes the preview build, and a real release is one merge of the release PR.
+So every PR has downloadable Linux and Windows builds, every merge publishes a new preview build, and a real release is one merge of the release PR.
 
 ### CI environment
 

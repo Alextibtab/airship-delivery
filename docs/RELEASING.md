@@ -4,8 +4,8 @@ Three kinds of build are published on the repository's Releases page. All of the
 
 | Kind | When | Where | For |
 |---|---|---|---|
-| Preview | Every merge to `main` | The `preview` pre-release, replaced each time | Trying the latest state of the game |
-| Test build | When you start it, from any branch | A `test-<name>` pre-release | Trying a branch on another machine, or sending it to someone |
+| Preview | Every merge to `main` | A `preview-<number>` pre-release; the newest five are kept | Trying the latest state of the game |
+| Test build | When you start it, from any branch | A `test-<name>-<number>` pre-release | Trying a branch on another machine, or sending it to someone |
 | Release | When you merge the release pull request | `vX.Y.Z` | Players |
 
 Each holds two files: `airship-delivery-<label>-linux-x64.tar.gz` and `airship-delivery-<label>-windows-x64.zip`. Every pull request also has both attached to its CI run, under "Artifacts", for 14 days.
@@ -31,34 +31,22 @@ Release-As: 0.1.0
 
 ## Preview builds
 
-Nothing to do: the `Preview` workflow runs on every merge. It is also what builds and tests `main`, so a red `Preview` run means `main` is broken. The preview only moves forwards: starting an old run again does not put an older build back. The release is updated where it stands, one file at a time, so the links never go away for more than the moment a file is being replaced. If the last job of a `Preview` run ("Publish the preview") fails part way, the two files may be from different builds; open the run and choose "Re-run failed jobs", or merge the next pull request. The download links do not change:
+Nothing to do: the `Preview` workflow runs on every merge. It is also what builds and tests `main`, so a red `Preview` run means `main` is broken.
 
-```text
-https://github.com/Alextibtab/airship-delivery/releases/download/preview/airship-delivery-preview-linux-x64.tar.gz
-https://github.com/Alextibtab/airship-delivery/releases/download/preview/airship-delivery-preview-windows-x64.zip
-```
+Each merge is published as a pre-release of its own, `preview-<number>`. The number is the run's number in the `Preview` workflow, so it only goes up. The newest five are kept; older ones are deleted, tag included. The newest preview is the first pre-release on the [Releases page](https://github.com/Alextibtab/airship-delivery/releases). There is no download link that stays the same from one preview to the next.
 
-**If `git fetch` or `git pull` starts failing with "would clobber existing tag".** The preview is attached to a Git tag called `preview`, and that tag moves to the newest commit on every merge. Git normally leaves a tag it already has alone, so most clones never notice. A clone set up to fetch every tag (`fetch.pruneTags` in your Git settings, or `git fetch --tags`) tries to update it, refuses because tags are not supposed to move, and reports the whole fetch as failed:
+A preview is never changed once it is out. It is made as a draft, which only people who can push to the repository can see; the two files are attached to the draft; then it is published. So if the last job of a run ("Publish the preview") fails part way, nothing half-made is visible: open the run and choose "Re-run failed jobs", or merge the next pull request. Starting an old run again does not publish an older build as the newest.
 
-```text
- ! [rejected]        preview    -> preview  (would clobber existing tag)
-```
+Previews work this way so that GitHub's "immutable releases" setting can be on: with it, the files of a published release cannot be replaced and its tag cannot be moved, by anyone.
 
-Run this once in the clone. It tells Git that this one tag is allowed to move; the release tags (`v0.1.0` and so on) are still treated as permanent:
-
-```sh
-git config --add remote.origin.fetch '+refs/tags/preview:refs/tags/preview'
-```
-
-`origin` there is the name of the remote that has the tag, as it is in an ordinary clone of this repository. To take the setting out again:
+**If your clone has a `preview` tag.** Until December 2026 there was a single `preview` release, updated on every merge, whose tag moved each time. Both are gone. A clone that fetched that tag still has it. And a clone that was given the setting this page used to recommend for it now fails every fetch with "couldn't find remote ref refs/tags/preview". Remove both, with the remote's name in place of `origin` if yours is called something else:
 
 ```sh
 git config --unset --fixed-value remote.origin.fetch '+refs/tags/preview:refs/tags/preview'
+git tag -d preview
 ```
 
-If you work from a fork you have two remotes, and one rule covers them: the setting goes on every remote that has a `preview` tag and on none that has not, with that remote's name in place of `origin` in both commands above. The remote that points here (often called `upstream`) has the tag. A fork has it if the tags were copied when it was made, or if it publishes previews of its own; `git ls-remote --tags origin preview` prints a line if so. On a remote without the tag the setting does harm: every fetch from it fails with "couldn't find remote ref refs/tags/preview". When both remotes have the tag, your own `preview` is whichever was fetched last.
-
-A test build that is run again under the same name moves its `test-<name>` tag in the same way. If that gets in the way, add `'+refs/tags/test-*:refs/tags/test-*'` too.
+Neither changes anything if there is nothing for it to remove: the first then prints nothing, and the second says that the tag was not found.
 
 ## Test builds
 
@@ -68,10 +56,10 @@ On GitHub: Actions, `Test build`, "Run workflow", pick the branch and type a sho
 gh workflow run test-build.yml --ref my-branch -f name=wind-tuning
 ```
 
-The result is the pre-release `test-wind-tuning`. Running it again with the same name replaces it. Delete it when it is no longer needed:
+The result is a pre-release named after your name for it and the run's number, such as `test-wind-tuning-12`; the run's page shows which. Running the workflow again with the same name publishes another and leaves the first as it was. Delete each one when it is no longer needed:
 
 ```sh
-gh release delete test-wind-tuning --cleanup-tag --yes
+gh release delete test-wind-tuning-12 --cleanup-tag --yes
 ```
 
 ## One-time set-up: the release token

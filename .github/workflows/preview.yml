@@ -1,14 +1,16 @@
 name: Preview
 
-# Every commit on main is built, tested and published as the "preview"
-# pre-release, replacing the one before. How to use it: docs/RELEASING.md.
+# Every commit on main is built, tested and published as a pre-release of its
+# own, preview-<run number>. The newest few are kept. How to use them:
+# docs/RELEASING.md.
 on:
   push:
     branches: [main]
 
 # One at a time, in order. "queue: max" lets every waiting run keep its place;
 # without it a group holds only one waiting run, and a newer arrival (or an old
-# run started again) would cancel it, which could leave the preview behind main.
+# run started again) would cancel it, which could leave the newest preview
+# behind main.
 concurrency:
   group: preview
   cancel-in-progress: false
@@ -17,7 +19,8 @@ concurrency:
 permissions: {}
 
 jobs:
-  # The whole of CI, with the packages named "preview" in place of a version.
+  # The whole of CI, with the packages named "preview-<run number>" in place of
+  # a version. A run that is started again keeps its number.
   build:
     name: Build
     uses: ./.github/workflows/ci.yml
@@ -25,7 +28,7 @@ jobs:
       contents: read
       packages: write
     with:
-      package_label: preview
+      package_label: preview-${{ github.run_number }}
       trusted_image: true
 
   publish:
@@ -38,92 +41,104 @@ jobs:
       - name: Download the Linux package
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: airship-delivery-preview-linux-x64.tar.gz
+          name: airship-delivery-preview-${{ github.run_number }}-linux-x64.tar.gz
           path: packages
       - name: Download the Windows package
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: airship-delivery-preview-windows-x64.zip
+          name: airship-delivery-preview-${{ github.run_number }}-windows-x64.zip
           path: packages
           # The package is itself a zip, which this action would otherwise unpack.
           skip-decompress: true
-      # "preview" always means the latest main, at download links that never
-      # change. The release is updated where it stands: its tag is moved to the
-      # new commit and its two files are replaced. Deleting it and making it
-      # again would be simpler, but would leave a moment with no preview at all,
-      # and would lose the one record of which commit is published: the tag.
+      # Each preview is a release of its own, with a tag of its own that never
+      # moves. That is what GitHub's "immutable releases" asks for: once a
+      # release is published its files cannot be replaced and its tag cannot be
+      # moved, so one "preview" release that is updated on every merge, which is
+      # how this used to work, is not possible with that setting on.
       #
-      # A run that is started again builds the commit it was first started for.
-      # If a newer commit has been published since, it is left alone: the
-      # preview only ever moves forwards. Runs of this workflow go one at a
+      # The order is the one GitHub recommends for it. The release is made as a
+      # draft, which the public cannot see and which may still be changed; the
+      # two files are attached to the draft; and only then is it published. The
+      # tag is made by GitHub at the moment of publishing, so there is never a
+      # tag without its files.
+      #
+      # A run that is started again builds the commit it was first started for
+      # and keeps its number. If its preview is already out it is not made
+      # twice, and if a newer one is out it is not made at all: the newest
+      # preview is always the newest commit. Runs of this workflow go one at a
       # time (the concurrency group above), so nothing else can publish between
-      # the check and the update.
-      - name: Update the preview release
+      # the check and the publishing.
+      - name: Publish the preview
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          # How many previews to keep. Older ones are deleted, tag included.
+          KEEP: 5
         run: |
           ls -l packages
-          linux=packages/airship-delivery-preview-linux-x64.tar.gz
-          windows=packages/airship-delivery-preview-windows-x64.zip
-          notes="The latest build of the main branch, replaced on every merge. Built from commit $GITHUB_SHA. It may be broken; the numbered releases are the ones to play."
+          tag="preview-$GITHUB_RUN_NUMBER"
+          linux="packages/airship-delivery-$tag-linux-x64.tar.gz"
+          windows="packages/airship-delivery-$tag-windows-x64.zip"
 
-          # Succeeds if the release exists, fails if it does not, and stops the
-          # step on any other answer, so that an error is never taken for "no".
-          release_exists() {
-            local answer
-            if answer="$(gh api "repos/$GH_REPO/releases/tags/preview" --jq .id 2>&1)"; then
-              return 0
-            fi
-            if [[ "$answer" == *"HTTP 404"* ]]; then
-              return 1
-            fi
-            echo "$answer" >&2
-            exit 1
-          }
+          # Every release there is, drafts included, one to a line: its tag,
+          # whether it is a draft, and its id. A failure here stops the step, so
+          # that an error is never taken for "there are none".
+          releases="$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
+            --jq '.[] | [.tag_name, .draft, .id] | @tsv')"
 
-          # matching-refs finds every tag that starts with "preview" and gives
-          # an empty list, not an error, when there is none.
-          published="$(gh api "repos/$GH_REPO/git/matching-refs/tags/preview" \
-            --jq '.[] | select(.ref == "refs/tags/preview") | .object.sha')"
-          if [[ -n "$published" ]]; then
-            # "behind" means this commit is an ancestor of the published one.
-            status="$(gh api "repos/$GH_REPO/compare/$published...$GITHUB_SHA" --jq .status)"
-            if [[ "$status" == "behind" ]]; then
-              echo "::notice::The preview is already at the newer commit $published, so it was not replaced."
-              exit 0
-            fi
+          # The numbers of the previews already published, smallest first.
+          mapfile -t published < <(awk -F'\t' \
+            '$2 == "false" && $1 ~ /^preview-[0-9]+$/ { print substr($1, 9) }' \
+            <<<"$releases" | sort -n)
+          newest=0
+          if (( ${#published[@]} > 0 )); then
+            newest="${published[-1]}"
           fi
-
-          if [[ -z "$published" ]]; then
-            # The first preview: this makes the tag as well.
-            gh release create preview "$linux" "$windows" \
-              --prerelease \
-              --target "$GITHUB_SHA" \
-              --title "Preview build" \
-              --notes "$notes"
+          if (( newest > GITHUB_RUN_NUMBER )); then
+            echo "::notice::preview-$newest, from a newer commit, is already out, so $tag was not published."
             exit 0
           fi
 
-          # The tag moves first and is never deleted. If the step stops after
-          # this, the tag already names this commit, so only this run or a newer
-          # one can finish the job; an older run started again is still refused
-          # above.
-          if [[ "$published" != "$GITHUB_SHA" ]]; then
-            gh api --silent -X PATCH "repos/$GH_REPO/git/refs/tags/preview" \
-              -f sha="$GITHUB_SHA" -F force=true
-          fi
-          if release_exists; then
-            # "--clobber" replaces a file of the same name.
-            gh release upload preview --clobber "$linux" "$windows"
-            gh release edit preview --prerelease --title "Preview build" --notes "$notes"
+          # Drafts are what a run that failed part way leaves behind. None of
+          # them is wanted: this run makes its own from the start.
+          while IFS=$'\t' read -r release_tag draft id; do
+            if [[ "$draft" == "true" && "$release_tag" =~ ^preview-[0-9]+$ ]]; then
+              gh api --silent -X DELETE "repos/$GH_REPO/releases/$id"
+            fi
+          done <<<"$releases"
+
+          if (( newest == GITHUB_RUN_NUMBER )); then
+            echo "::notice::$tag is already out; only the tidying below is done again."
           else
-            # The tag is there without its release, which someone must have
-            # deleted by hand. "--verify-tag" makes a release for the existing
-            # tag and refuses to make a new tag.
-            gh release create preview "$linux" "$windows" \
+            gh release create "$tag" "$linux" "$windows" \
+              --draft \
               --prerelease \
-              --verify-tag \
-              --title "Preview build" \
-              --notes "$notes"
+              --target "$GITHUB_SHA" \
+              --title "Preview build $GITHUB_RUN_NUMBER" \
+              --notes "A build of the main branch at commit $GITHUB_SHA, made when that commit was merged. It may be broken; the numbered releases are the ones to play. Only the newest $KEEP previews are kept."
+            # A draft has no tag yet, so it is found by the tag it will get and
+            # published by its id.
+            id="$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
+              --jq ".[] | select(.draft and .tag_name == \"$tag\") | .id")"
+            gh api --silent -X PATCH "repos/$GH_REPO/releases/$id" -F draft=false
+            published+=("$GITHUB_RUN_NUMBER")
+          fi
+
+          # Keep the newest few. A published release can still be deleted, and
+          # its tag after it, with immutable releases on; what cannot happen is
+          # that the tag's name is used again, and these names never are.
+          for (( i = 0; i < ${#published[@]} - KEEP; i++ )); do
+            gh release delete "preview-${published[i]}" --cleanup-tag --yes
+          done
+
+          # The single "preview" release that was updated on every merge, and
+          # its moving tag, from before previews had numbers. This removes them
+          # once; after that it finds nothing and does nothing.
+          if awk -F'\t' '$1 == "preview" { found = 1 } END { exit !found }' <<<"$releases"; then
+            gh release delete preview --yes
+          fi
+          old_tag="$(gh api "repos/$GH_REPO/git/matching-refs/tags/preview" \
+            --jq '.[] | select(.ref == "refs/tags/preview") | .ref')"
+          if [[ -n "$old_tag" ]]; then
+            gh api --silent -X DELETE "repos/$GH_REPO/git/refs/tags/preview"
           fi
