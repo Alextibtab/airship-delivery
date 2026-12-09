@@ -8,11 +8,22 @@ reviews:
   collapse_walkthrough: true
   poem: false
   in_progress_fortune: false
+  # One person reviews every pull request, so there is nobody to suggest.
+  suggested_reviewers: false
+  sequence_diagrams: false
 
   auto_review:
     enabled: true
     # Draft PRs wait for CI; the review starts when the PR is marked ready.
     drafts: false
+    # The default stops reviewing a pull request after five reviewed commits.
+    # Every fix here is meant to be reviewed again, so never pause.
+    auto_pause_after_reviewed_commits: 0
+    # release-please writes the release pull request, description included, and
+    # reads that description back as the release notes. Nothing in it is ours to
+    # change, so there is nothing for a review to ask for.
+    ignore_title_keywords:
+      - "chore(main): release"
 
   path_filters:
     - "!build/**"
@@ -26,10 +37,18 @@ reviews:
       instructions: >-
         C++26 with named modules. The standard library is only ever `import std;`.
         A third-party header may be included in exactly one module's global module
-        fragment; flag any other #include, except Catch2 in test files, where the
-        includes must come before the imports. Contracts and static reflection are
-        not allowed yet. Check ownership and lifetime: Vulkan objects are held in
-        vk::raii types, and nothing may outlive the device that created it.
+        fragment; flag any other #include, with two exceptions. Catch2 is included
+        in test files, where the includes must come before the imports. And when a
+        third-party header has to be handed functions of ours before it is read, a
+        private header next to the module does that, included only by that one
+        file just before the third-party header: src/assets/stb_image_allocator.h
+        is the one that exists. Contracts and static reflection are not allowed
+        yet. Check ownership and lifetime: Vulkan objects are held in vk::raii
+        types, except buffers and images. Those are created and destroyed by the
+        memory allocator (VMA) together with their memory, so gfx::Buffer and
+        gfx::Image hold a plain handle and its allocation and release both in
+        their destructors; do not ask for vk::raii there. Nothing may outlive the
+        device that created it.
     - path: "src/{sim,game}/**"
       instructions: >-
         These modules must run headless. Flag any import of airship.gfx,
@@ -56,7 +75,11 @@ reviews:
   tools:
     cppcheck:
       enabled: true
-    # Off until it is known to cope with named modules; CI will run clang-tidy itself.
+    # Off, and meant to stay off. clang-tidy reads a file the way the compiler
+    # does, and every file here begins with `import`: it needs the compiled
+    # module interfaces that only a build of the project produces, and CodeRabbit
+    # does not build it. CI runs clang-tidy itself, after its own build
+    # (tools/tidy.sh).
     clang:
       enabled: false
     shellcheck:
@@ -78,3 +101,4 @@ reviews:
 
 chat:
   auto_reply: true
+  art: false
