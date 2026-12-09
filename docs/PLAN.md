@@ -212,7 +212,9 @@ Proven in M0 PR 5: the `windows-2025-vs2026` runner (Visual Studio 2026, MSVC 19
 - Drafts are not reviewed, so I can open a draft PR, let CI run, and mark it ready when it is worth your time.
 - Build output, `vcpkg_installed`, compiled shaders and binary assets are excluded.
 - Path instructions tell it our rules: modules and `import std` only, RAII ownership of Vulkan handles, shader bindings matching the C++ side, target-based CMake.
-- Its bundled linters for shell scripts, workflow files, YAML, Markdown and leaked secrets are on, plus cppcheck. Its clang-tidy integration is *unverified* with modules, so it starts off and our own CI job covers that.
+- Its bundled linters for shell scripts, workflow files, YAML, Markdown and leaked secrets are on, plus cppcheck. Its clang-tidy integration is off: it needs the compiled module interfaces that only a build produces, and CodeRabbit does not build the project. Our own CI job runs clang-tidy instead.
+- Release pull requests are not reviewed: release-please writes them, and their description becomes the release notes.
+- It never pauses: every push to a pull request that is ready is reviewed again.
 - It reads `CLAUDE.md` by default, so the conventions are written once.
 
 **Useful comments on a PR:** `@coderabbitai review`, `full review`, `pause`, `resume`, `resolve`, `summary`. You can also just ask it questions in a review thread.
