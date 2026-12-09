@@ -151,10 +151,11 @@ Facts in this section were checked against the tools' own documentation on 2026-
 
 ### Repository settings
 
-Applied by `tools/github-settings.sh`, with the ruleset in `.github/rulesets/main.json`, so the settings are reviewed like code and can be reapplied:
+Applied by `tools/github-settings.sh`, with the rulesets in `.github/rulesets/`, so the settings are reviewed like code and can be reapplied:
 
 - Squash merge only, PR title becomes the commit message, branches deleted on merge.
 - A ruleset on release tags (`v*`): once made they cannot be moved or deleted.
+- A second ruleset on release tags: only a repository administrator can make one, which lets the release token through and no workflow's own token.
 - A ruleset on `main`: changes only through PRs, required status checks must pass, linear history, no force pushes or deletion. Zero required approvals, since you are the only human; you still do the merging.
 - Dependabot keeps GitHub Actions versions current. Actions are pinned by commit SHA.
 

@@ -80,7 +80,16 @@ fi
 
 # Every file in .github/rulesets is one ruleset, matched to the repository's by
 # its name: main.json protects the main branch, release-tags.json stops release
-# tags (v*) from being moved or deleted once made.
+# tags (v*) from being moved or deleted once made, and
+# release-tags-creation.json says who may make one.
+#
+# The last two cannot be one ruleset. Whoever is let past a ruleset is let past
+# every rule in it, and nobody may be let past "never moved, never deleted".
+# Making a tag is the one thing somebody must be allowed to do: the repository's
+# administrators are, which in practice means the owner's personal token that
+# release-please runs with (docs/RELEASING.md). The token GitHub gives to a
+# workflow is not an administrator, so no workflow can make a release tag with
+# it, whatever branch it runs from.
 for ruleset in .github/rulesets/*.json; do
   name="$(jq -r .name "$ruleset")"
   echo "- ruleset: $name"
