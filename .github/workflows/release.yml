@@ -80,6 +80,54 @@ jobs:
             echo "::error::No active ruleset stops v* tags from being moved or deleted. Run tools/github-settings.sh, then run this workflow again. See docs/RELEASING.md."
             exit 1
           fi
+      # A second ruleset (.github/rulesets/release-tags-creation.json) says
+      # who may make a v* tag: the repository's administrators and nobody else.
+      # The personal token acts as its owner, so release-please can still tag;
+      # the token GitHub gives a workflow cannot. For any ruleset GitHub will
+      # say whether whoever is asking would be let past it
+      # ("current_user_can_bypass"), so both tokens ask.
+      #
+      # Nothing here stops the run. A release made without this rule is
+      # still a correct release, and a check that rests on one field of
+      # GitHub's answer must not be able to block one for the wrong reason.
+      # What does stop a release is the job "Check the release tag" below,
+      # which looks at the tag itself.
+      - name: Check who may create release tags
+        if: ${{ steps.token.outputs.present == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+        run: |
+          # The ruleset that covers every v* tag and has the "creation" rule.
+          found=""
+          ids="$(gh api --paginate "repos/$GITHUB_REPOSITORY/rulesets" \
+            --jq '.[] | select(.target == "tag" and .enforcement == "active") | .id')"
+          for id in $ids; do
+            restricts="$(gh api "repos/$GITHUB_REPOSITORY/rulesets/$id" --jq '
+              ((.conditions.ref_name.include // []) | index("refs/tags/v*")) != null
+              and ([.rules[].type] | index("creation") != null)
+              and ((.conditions.ref_name.exclude // []) | length == 0)')"
+            if [[ "$restricts" == "true" ]]; then
+              found="$id"
+            fi
+          done
+          if [[ -z "$found" ]]; then
+            echo "::warning::No active ruleset says who may create v* tags, so anything that can write to the repository can. Run tools/github-settings.sh. See docs/RELEASING.md."
+            exit 0
+          fi
+
+          # "// \"none\"": the answer when GitHub leaves the field out.
+          own="$(gh api "repos/$GITHUB_REPOSITORY/rulesets/$found" \
+            --jq '.current_user_can_bypass // "none"')"
+          personal="$(GH_TOKEN="$RELEASE_TOKEN" gh api "repos/$GITHUB_REPOSITORY/rulesets/$found" \
+            --jq '.current_user_can_bypass // "none"')"
+          echo "May create a v* tag: this workflow's own token: $own; the release token: $personal."
+          if [[ "$own" == "always" || "$own" == "exempt" ]]; then
+            echo "::warning::The workflow's own token is let past the ruleset that restricts creating v* tags, so the rule restricts nothing. Check its bypass list against .github/rulesets/release-tags-creation.json."
+          fi
+          if [[ "$personal" != "always" ]]; then
+            echo "::warning::GitHub does not report that the release token may create a v* tag (its answer: $personal). Tagging the next release may be refused. See \"If a release is not tagged\" in docs/RELEASING.md."
+          fi
       - name: Update the release pull request, or tag the release
         id: release
         if: ${{ steps.token.outputs.present == 'true' }}
@@ -89,13 +137,56 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
+  # release-please reports a release as made even when it could not make the
+  # tag: it takes any refusal of the tag for "the tag is already there" and
+  # carries on. That happens when a rule refuses its token, and when a tag of
+  # that name really is there already, on whatever commit someone put it. So
+  # before anything is built, look: the tag must exist and must be on the commit
+  # release-please says it released.
+  #
+  # A job of its own, so that "Re-run failed jobs" runs this check again and
+  # then the build, with what release-please reported kept. Run again by
+  # itself, release-please would find nothing left to release.
+  tagged:
+    name: Check the release tag
+    needs: release-please
+    if: ${{ needs.release-please.outputs.created == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check that the tag is on the released commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.release-please.outputs.tag }}
+          SHA: ${{ needs.release-please.outputs.sha }}
+        run: |
+          # "matching-refs" answers with an empty list when there is no such
+          # tag, where asking for the tag itself would fail like any other
+          # failed request.
+          ref="$(gh api "repos/$GH_REPO/git/matching-refs/tags/$TAG" \
+            --jq ".[] | select(.ref == \"refs/tags/$TAG\") | .ref")"
+          if [[ -z "$ref" ]]; then
+            echo "::error::release-please reported $TAG as released, but there is no such tag. To make it: git tag $TAG $SHA && git push origin $TAG, then \"Re-run failed jobs\" on this run. See \"If a release is not tagged\" in docs/RELEASING.md."
+            exit 1
+          fi
+          # "commits/tags/NAME" gives the commit a tag leads to, whichever of
+          # Git's two kinds of tag it is.
+          at="$(gh api "repos/$GH_REPO/commits/tags/$TAG" --jq .sha)"
+          if [[ "$at" != "$SHA" ]]; then
+            echo "::error::$TAG is on $at, but the release was made from $SHA. Something other than release-please made the tag. Nothing was built or published. See \"If a release is not tagged\" in docs/RELEASING.md."
+            exit 1
+          fi
+          echo "$TAG is on $SHA."
+
   # Only when release-please tagged a release in this run. The tagged commit is
   # built, not the one that started the run. They are the same unless the run
   # for a merged release pull request never happened (it was cancelled, say) and
   # a later commit's run is the one that tags the release.
   build:
     name: Build
-    needs: release-please
+    needs: [release-please, tagged]
     if: ${{ needs.release-please.outputs.created == 'true' }}
     uses: ./.github/workflows/ci.yml
     permissions:
