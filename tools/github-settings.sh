@@ -78,6 +78,15 @@ if [[ "$has_main" == false ]]; then
   gh api --silent -X POST "$policies" -f name=main -f type=branch
 fi
 
+# Once a release is published, its files cannot be replaced or removed and its
+# tag cannot be moved, by anyone, the owner included. A release published while
+# this is on stays that way even if it is later turned off, and the name of its
+# tag can never be used again, not even after the release is deleted. Drafts are
+# not affected, which is why every workflow that publishes makes a draft,
+# attaches the files and publishes last (docs/RELEASING.md).
+echo "- releases: cannot be changed once published"
+gh api --silent -X PUT "repos/$repo/immutable-releases"
+
 # Every file in .github/rulesets is one ruleset, matched to the repository's by
 # its name: main.json protects the main branch, release-tags.json stops release
 # tags (v*) from being moved or deleted once made.

@@ -130,15 +130,3 @@ jobs:
           for (( i = 0; i < ${#published[@]} - KEEP; i++ )); do
             gh release delete "preview-${published[i]}" --cleanup-tag --yes
           done
-
-          # The single "preview" release that was updated on every merge, and
-          # its moving tag, from before previews had numbers. This removes them
-          # once; after that it finds nothing and does nothing.
-          if awk -F'\t' '$1 == "preview" { found = 1 } END { exit !found }' <<<"$releases"; then
-            gh release delete preview --yes
-          fi
-          old_tag="$(gh api "repos/$GH_REPO/git/matching-refs/tags/preview" \
-            --jq '.[] | select(.ref == "refs/tags/preview") | .ref')"
-          if [[ -n "$old_tag" ]]; then
-            gh api --silent -X DELETE "repos/$GH_REPO/git/refs/tags/preview"
-          fi

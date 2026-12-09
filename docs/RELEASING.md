@@ -22,7 +22,9 @@ Each holds two files: `airship-delivery-<label>-linux-x64.tar.gz` and `airship-d
 Release-As: 0.1.0
 ```
 
-**Release tags are permanent.** A ruleset stops tags beginning with `v` from being moved or deleted, so a published version always means the same commit. A bad release is followed by a new one, not replaced.
+**A published release cannot be changed.** Two things see to that. A ruleset stops tags beginning with `v` from being moved or deleted from the moment they are made. And the repository has GitHub's "immutable releases" setting on (`tools/github-settings.sh`): once any release is published, its files cannot be replaced or removed and its tag cannot be moved, by anyone, you included. So a published version always means the same commit and the same two files. A bad release is followed by a new one, not repaired.
+
+What can still be done to a published release: its title and notes can be edited, and it can be deleted, after which its tag can be deleted too. The name of that tag can never be used again, even so. A release made before the setting was turned on (`v0.0.1` and `v0.0.2`) is not covered by it.
 
 **When a release build fails.** The tag `vX.Y.Z` already exists by then, and the release is still a draft that players cannot see. What to do depends on why it failed:
 
@@ -37,7 +39,7 @@ Each merge is published as a pre-release of its own, `preview-<number>`. The num
 
 A preview is never changed once it is out. It is made as a draft, which only people who can push to the repository can see; the two files are attached to the draft; then it is published. So if the last job of a run ("Publish the preview") fails part way, nothing half-made is visible: open the run and choose "Re-run failed jobs", or merge the next pull request. Starting an old run again does not publish an older build as the newest.
 
-Previews work this way so that GitHub's "immutable releases" setting can be on: with it, the files of a published release cannot be replaced and its tag cannot be moved, by anyone.
+Previews work this way because a published release cannot be changed (see "Making a release" above): one `preview` release that was updated on every merge, which is how it used to be, is not possible.
 
 **If your clone has a `preview` tag.** Until December 2026 there was a single `preview` release, updated on every merge, whose tag moved each time. Both are gone. A clone that fetched that tag still has it. And a clone that was given the setting this page used to recommend for it now fails every fetch with "couldn't find remote ref refs/tags/preview". Remove both. Run the first command once for every remote that was given the setting, with that remote's name in place of `origin` (`git config --get-regexp 'remote\..*\.fetch'` lists them), and the second once:
 
