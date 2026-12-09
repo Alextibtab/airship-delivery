@@ -30,8 +30,11 @@ Problems and source code
 
 https://github.com/Alextibtab/airship-delivery
 
-Third-party software
---------------------
+Licence
+-------
+
+The game is released under the MIT licence, which is in LICENSE.txt. You may
+use it, copy it, change it and pass it on, as long as that text stays with it.
 
 The game includes software written by others. Their licences are in the
 "licenses" folder.

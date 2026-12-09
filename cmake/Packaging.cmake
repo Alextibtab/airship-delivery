@@ -13,6 +13,9 @@
 # The archive holds a single folder, with the game at its top level.
 install(TARGETS airship_app RUNTIME DESTINATION .)
 install(FILES "${CMAKE_SOURCE_DIR}/packaging/README.txt" DESTINATION .)
+# Our own licence (MIT). It asks that its text goes with every copy, and a copy
+# of the game is one. Renamed so that it opens with a double-click on Windows.
+install(FILES "${CMAKE_SOURCE_DIR}/LICENSE" DESTINATION . RENAME LICENSE.txt)
 
 # Licences of the third-party code that is built into the executable. Each one
 # asks for its text to accompany copies of the program. A library that only the

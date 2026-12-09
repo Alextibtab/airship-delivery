@@ -1,6 +1,6 @@
 # Airship Delivery — Project Plan
 
-Working title. Draft 1, 2026-12-05, with the first decisions recorded the same day: the repository is public, there is no licence file for now, and Windows and Linux are both built from the first milestone.
+Working title. Draft 1, 2026-12-05, with the first decisions recorded the same day: the repository is public, there is no licence file for now (changed on 2026-12-09: the MIT licence), and Windows and Linux are both built from the first milestone.
 
 Items marked **(decide)** are yours to choose; each has a recommendation, and they are collected in [section 9](#9-open-decisions-and-your-to-do-list).
 
@@ -334,7 +334,7 @@ Each milestone is a GitHub milestone made of small PRs. Estimates are deliberate
 | # | Decision | Recommendation or outcome | Why |
 |---|---|---|---|
 | 1 | Public or private repository | **Decided: public** | CodeRabbit's full reviews and GitHub Actions are free. The catch: paid assets must be kept out of it. |
-| 2 | Code licence, if public | **Decided: no licence file for now** (source visible, all rights reserved) | It is the reversible choice; you can open it up under MIT later but cannot take that back. |
+| 2 | Code licence, if public | **Decided 2026-12-09: MIT**, for the code and the assets the project makes itself. Before that there was no licence file (source visible, all rights reserved). | Short, and what most of the libraries used here have. It cannot be taken back for what has been published under it. Third-party assets keep their own licences (`assets/CREDITS.md`). |
 | 3 | Windows builds from M0, or Linux only at first | **Decided: both from M0** | Keeping a second platform working is far cheaper than adding it later, and it is where most players are. |
 | 4 | Standard library on Linux | Clang + libstdc++ | Section 2. |
 | 5 | SDL3 or GLFW | **Decided: SDL3** | Gamepad support and audio devices. |
