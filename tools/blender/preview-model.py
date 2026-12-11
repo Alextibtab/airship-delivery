@@ -84,6 +84,12 @@ def parents(part):
         yield part
 
 
+def box_of(corners):
+    low = Vector(tuple(min(corner[axis] for corner in corners) for axis in range(3)))
+    high = Vector(tuple(max(corner[axis] for corner in corners) for axis in range(3)))
+    return low, high
+
+
 def describe(meshes, low, high):
     depsgraph = bpy.context.evaluated_depsgraph_get()
     total = 0
@@ -147,7 +153,7 @@ def light(scene):
     scene.view_settings.view_transform = "Standard"
 
 
-def aim(camera, sun, fill, corners, middle, view):
+def aim(camera, sun, fill, corners, middle, view, tall_over_wide):
     around, above = (math.radians(angle) for angle in VIEWS[view])
     # Forward is +Y and left is -X, so "round towards the left" turns towards -X.
     direction = Vector(
@@ -161,8 +167,12 @@ def aim(camera, sun, fill, corners, middle, view):
     # across / (distance + ahead) is no more than the tangent of half the
     # camera's angle of view. The same goes for up and down.
     right, up = turn @ Vector((1, 0, 0)), turn @ Vector((0, 1, 0))
+    # The camera's angle of view is across the picture's width; up and down it
+    # sees less, by the picture's shape. (The camera's own "angle_y" is not
+    # that: it is worked out from the height of an imagined piece of film, and
+    # is too large for a picture wider than the film is.)
     across_limit = math.tan(camera.data.angle_x / 2)
-    up_limit = math.tan(camera.data.angle_y / 2)
+    up_limit = across_limit * tall_over_wide
     distance = 0.0
     for corner in corners:
         offset = corner - middle
@@ -232,17 +242,27 @@ def main():
         ]
         if not framed:
             sys.exit(f"error: no part is called {options.focus}")
-    corners = world_corners(framed)
-    low = Vector(tuple(min(corner[axis] for corner in corners) for axis in range(3)))
-    high = Vector(tuple(max(corner[axis] for corner in corners) for axis in range(3)))
-    middle = (low + high) / 2
+    # The size printed is the whole model's, whatever the pictures are filled
+    # with.
+    low, high = box_of(world_corners(meshes))
     describe(meshes, low, high)
+    whole = (high - low).length
+    corners = world_corners(framed)
+    low, high = box_of(corners)
+    middle = (low + high) / 2
     restyle(meshes, options.style)
     light(scene)
 
     camera = bpy.data.objects.new("PreviewCamera", bpy.data.cameras.new("PreviewCamera"))
     camera.data.lens = 70  # a long lens: less perspective, truer proportions
-    camera.data.clip_end = (high - low).length * 40
+    # A camera draws nothing nearer than its "clip start" or further than its
+    # "clip end". The first is 10 cm unless told otherwise, which is further
+    # than the camera stands from a model a few centimetres across; the second
+    # has to reach the rest of the model when the pictures are filled with one
+    # small part of it.
+    framed_size = (high - low).length
+    camera.data.clip_start = min(0.1, framed_size / 100)
+    camera.data.clip_end = (whole + framed_size) * 40
     sun = bpy.data.objects.new("PreviewSun", bpy.data.lights.new("PreviewSun", "SUN"))
     sun.data.energy = 2.4
     sun.data.angle = math.radians(3)
@@ -258,6 +278,7 @@ def main():
     scene.render.engine = "BLENDER_EEVEE"
     scene.render.resolution_x = width
     scene.render.resolution_y = width * 5 // 8
+    tall_over_wide = scene.render.resolution_y / scene.render.resolution_x
     scene.render.resolution_percentage = 100
     scene.render.image_settings.file_format = "PNG"
     scene.render.film_transparent = False
@@ -265,7 +286,7 @@ def main():
     options.output.mkdir(parents=True, exist_ok=True)
     pictures = []
     for view in views:
-        aim(camera, sun, fill, corners, middle, view)
+        aim(camera, sun, fill, corners, middle, view, tall_over_wide)
         # A sheet's tiles have names of their own: they are removed once the
         # sheet is made, and must not take a single view made earlier with them.
         name = f"{options.style}-{view}.png" if single else f"tile-{view}.png"
