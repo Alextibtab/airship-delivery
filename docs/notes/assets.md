@@ -123,7 +123,7 @@ What the two settings are for:
 
 `--scope local` keeps the entry in your own Claude Code settings for this folder, not in the repository.
 
-Two things to know. Safe mode is a check made by the server that Claude Code starts, on what Claude Code sends. The add-on itself asks nobody who they are: any program on this machine that connects to port 9876 while Blender is open can run Python in it, unchecked, with your access to your files. So leave the add-on listening on `localhost`, use this only on a machine whose other programs you trust, and stop the add-on's server from its panel, or close Blender, when you are done. And a model changed in the live session exists only in that Blender: what is worth keeping has to go back into the model's script (the `model` skill says how).
+Two things to know. Safe mode is a check made by the server that Claude Code starts, on what Claude Code sends. The add-on itself asks nobody who they are: any program on this machine that connects to port 9876 while Blender is open can run Python in it, unchecked, with your access to your files. So leave the add-on listening on `localhost`, use this only on a machine whose other programs you trust, and stop the add-on's server from its panel, or close Blender, when you are done. And a model changed in the live session exists only in that Blender: what is worth keeping has to be brought into the repository, as a script where scripts made it (the `model` skill says how).
 
 These steps were followed on 11 December 2026 with Blender 5.3, version 2.3 of the add-on and version 2.5.2 of the server, and worked as written. Three things that using it showed:
 

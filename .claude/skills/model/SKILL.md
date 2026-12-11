@@ -5,7 +5,7 @@ description: "Make, change or judge a 3D model: write it as a Blender script, re
 
 # Making a model
 
-A model here is written by a script under `tools/blender/`, and the `.glb` in `assets/models/` is that script's output. The script is what gets reviewed and changed; the file is committed with it. Never hand-edit a `.glb`, and never leave the only copy of a shape in a `.blend` file.
+A model here is written by a script under `tools/blender/`, and the `.glb` in `assets/models/` is that script's output. The script is what gets reviewed and changed; the file is committed with it. Never hand-edit such a `.glb`, and never leave the only copy of a shape you made in a `.blend` file. The one exception is a model the owner made by hand in Blender, which no script wrote: "Getting a live model into the repository", at the end, says what happens to it.
 
 **A model made without looking at it is a guess.** The first airship was written blind and it shows. Every change to a model's script goes through the loop below, more than once.
 
@@ -45,8 +45,8 @@ A model here is written by a script under `tools/blender/`, and the `.glb` in `a
 
 1. Write it into `assets/models/` by running the script without the path.
 2. Run the script twice and compare the two files with `cmp`. They must be identical, so that `git status` shows whether the committed file is up to date. What breaks this: a Python `set` of Blender's faces or edges (use `dict.fromkeys`), Blender's ready-made cube and ball, and its bevel and inset tools, which leave faces in an order that changes from run to run. The cure for the last is to sort each part's points and faces by position just before it is turned into an object.
-3. Check the file has nothing the game's loader refuses (`docs/notes/assets.md`, "What is not read yet"), and that the tests that load it pass.
-4. List the file in `assets/CREDITS.md` and in `assets/CMakeLists.txt`.
+3. Check the file has nothing the game's loader refuses (`docs/notes/assets.md`, "What is not read yet"), and that a test under `tests/assets/` loads it and passes. A new file needs a new test.
+4. List the file in `assets/CREDITS.md`, in `assets/CMakeLists.txt` (a file not listed there is not copied beside the game or packaged) and in the asset list of `tools/check-package.sh`.
 5. Put a sheet in the pull request, under `docs/images/`.
 
 ## Conventions
@@ -62,7 +62,7 @@ The owner can open Blender themselves, on a workspace of their choosing, and con
 - `look` and `get_scene_info` show what the owner is looking at. Use them to answer "what is wrong with this?" about a model they have open.
 - `execute_blender_code` changes the scene in front of them. Use it to try something they ask for, where they can see it happen.
 
-Never start Blender with a window yourself to get such a session. If the tools are not there, use the loop above and say that the live session is not connected.
+Never start Blender with a window yourself to get such a session. If the tools are not there, use the loop above and say that the live session is not connected. Claude Code finds these tools only when a conversation starts, so a conversation that was open before the owner connected Blender does not have them and will not get them: say that a new conversation will.
 
 ### The work stays where the owner can see it
 
@@ -95,4 +95,4 @@ A model in the owner's Blender is not in the repository. When the owner says a l
 3. Write or change `tools/blender/make-<name>.py` to build the same thing from the scripts sent during the session. They were written to safe mode's rules, which an ordinary script does not need, so tidy as you go.
 4. Run the script and check its result against the live scene, object by object. The names, parents, places, sizes and counts from step 2 must be the same numbers; a preview sheet beside `look` from the same sides is the second check, not the only one. Then finish as under "When it is good enough".
 
-**Made or changed by hand,** by the owner in Blender or from an imported file. No script made it, so no script can be its source, and copying its vertices into one would be a `.blend` file in a worse form. Do not rebuild it from its measurements and call the result the same model. Export the `.glb` from the live scene as it is, and ask the owner how the `.blend` it came from is to be kept: this has not come up yet and is theirs to decide. Say in `assets/CREDITS.md` that the model was made by hand, and by whom.
+**Made or changed by hand,** by the owner in Blender or from an imported file. No script made it, so no script can be its source, and copying its vertices into one would be a `.blend` file in a worse form. Do not rebuild it from its measurements and call the result the same model. Export the `.glb` from the live scene as it is, and ask the owner how the `.blend` it came from is to be kept: this has not come up yet and is theirs to decide. Then finish with steps 3 to 5 of "When it is good enough", which hold for any model however it was made: the loader check and a test that loads the file, the three lists, and a sheet. In `assets/CREDITS.md` say that the model was made by hand, and by whom.
