@@ -114,7 +114,7 @@ uvx mcp-for-blender install-addon
 claude mcp add blender --scope local -e DISABLE_TELEMETRY=true -e BLENDER_MCP_SAFE_MODE=1 -- uvx mcp-for-blender
 ```
 
-Then, in Blender: Edit, Preferences, Add-ons, enable "MCP for Blender". The add-on starts listening whenever Blender is open; its panel is in the 3D view's sidebar (press `N`). Claude Code finds the tools the next time it is started.
+Then, in Blender: Edit, Preferences, Add-ons, enable "MCP for Blender". The add-on starts listening whenever Blender is open; its panel is in the 3D view's sidebar (press `N`). Claude Code finds the tools when a conversation starts, so a conversation that was already open does not get them, and `claude --continue` will not restart one that still has work running in the background. The simple way is a new conversation: run `claude` in this folder and ask what is in your Blender scene.
 
 What the two settings are for:
 
@@ -125,7 +125,11 @@ What the two settings are for:
 
 Two things to know. Safe mode is a check made by the server that Claude Code starts, on what Claude Code sends. The add-on itself asks nobody who they are: any program on this machine that connects to port 9876 while Blender is open can run Python in it, unchecked, with your access to your files. So leave the add-on listening on `localhost`, use this only on a machine whose other programs you trust, and stop the add-on's server from its panel, or close Blender, when you are done. And a model changed in the live session exists only in that Blender: what is worth keeping has to go back into the model's script (the `model` skill says how).
 
-These steps are from the project's own instructions as of December 2026 and have not been tried here yet.
+These steps were followed on 11 December 2026 with Blender 5.3, version 2.3 of the add-on and version 2.5.2 of the server, and worked as written. Three things that using it showed:
+
+- **Safe mode refuses more than it sounds like.** It does not judge what a script does; it only allows a script built from pieces it can follow. So it refuses ordinary Python such as `lambda`, a class, or calling a function through another name, as well as the dangerous things. A refused script is not run at all. The rules are in the `model` skill, so that scripts are written to them the first time.
+- **Rendering there is slow.** The open Blender renders with the processor unless you choose a graphics card under Edit, Preferences, System. A Blender started without a window can choose the card for itself, which is why a final render may be done that way, from a saved copy, once you have agreed to it.
+- **Nothing made there is in the repository.** There is no button for it. When a live model is the one to keep, Claude reads it out of the scene, writes it into a script under `tools/blender/`, and checks the script's result against the live model with the preview sheet. The script and the `.glb` it writes are what gets committed, never a `.blend` file.
 
 ## The test texture
 

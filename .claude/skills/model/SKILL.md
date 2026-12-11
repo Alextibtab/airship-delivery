@@ -61,6 +61,33 @@ The owner can open Blender themselves, on a workspace of their choosing, and con
 
 - `look` and `get_scene_info` show what the owner is looking at. Use them to answer "what is wrong with this?" about a model they have open.
 - `execute_blender_code` changes the scene in front of them. Use it to try something they ask for, where they can see it happen.
-- Whatever is worth keeping goes back into the model's script, and the script is run and previewed as above. The live scene is a sketchpad.
 
 Never start Blender with a window yourself to get such a session. If the tools are not there, use the loop above and say that the live session is not connected.
+
+### The work stays where the owner can see it
+
+The point of the live session is that the owner watches. Every modelling step goes into their Blender through `execute_blender_code`. Do not move the work to a hidden Blender (`--background`) or to script files because it is quicker or because a script was refused: ask first. The one use of a hidden Blender agreed so far is a final render of a saved copy, said before it is started, because the live session renders on the processor and a hidden one can use the graphics card.
+
+Keep `look` pictures small (`max_size`) in a long session: they stay in the conversation.
+
+### What safe mode refuses
+
+The server checks each script before sending it (`BLENDER_MCP_SAFE_MODE=1`), and a refusal throws the whole script away: nothing of it has run. Write scripts to these rules the first time.
+
+- **Nothing carries over between calls.** Every script imports what it uses and defines its own helpers again.
+- **A call must be to something the checker can name:** a `def` in the script, a builtin, or an attribute of an imported module. `V = Vector` and then `V(...)` is refused; write `def V(p): return Vector(p)`. Calling a function that was passed in as an argument is refused for the same reason.
+- **Not allowed at all:** `lambda`, classes, `global`, `globals()`, `eval`, `exec`, `open`, and importing `os`, `sys`, `subprocess` or anything else that reaches files, programs or the network. `import random` and `import math` are fine.
+- **`getattr`, `setattr` and `hasattr` need the attribute's name written out** as a string in the call. A name from a loop variable is refused; use one `try` per attribute.
+- **Nothing that outlives the script:** handlers, timers, drivers, registering classes, Blender's text blocks, and add-on preferences.
+- **Files only through Blender's own operators.** Import, export, render and save work. Appending or linking from another `.blend` does not.
+- **Size:** 200,000 bytes and 20,000 syntax nodes a script. A whole model goes over in parts.
+
+An error while a script runs is a different thing from a refusal: everything before the failing line has already happened. Send the rest, not the whole script again.
+
+### Getting a live model into the repository
+
+A model in the owner's Blender is not in the repository, and a `.blend` file is not committed: it cannot be read in a review, and the rule at the top still holds, the script is the source. When the owner says a live model is the one to keep:
+
+1. Read it out of the scene with `execute_blender_code`: each object's name, parent, place, size, materials and triangle count.
+2. Write or change `tools/blender/make-<name>.py` to build the same thing, reusing the scripts sent during the session. They were written to safe mode's rules, which an ordinary script does not need, so tidy as you go.
+3. Run the script and compare its preview sheet with `look` at the live scene from the same sides, part by part, until they agree. Then finish as under "When it is good enough".
