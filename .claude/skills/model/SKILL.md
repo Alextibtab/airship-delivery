@@ -45,7 +45,7 @@ A model here is written by a script under `tools/blender/`, and the `.glb` in `a
 
 1. Write it into `assets/models/` by running the script without the path.
 2. Run the script twice and compare the two files with `cmp`. They must be identical, so that `git status` shows whether the committed file is up to date. What breaks this: a Python `set` of Blender's faces or edges (use `dict.fromkeys`), Blender's ready-made cube and ball, and its bevel and inset tools, which leave faces in an order that changes from run to run. The cure for the last is to sort each part's points and faces by position just before it is turned into an object.
-3. Check the file has nothing the game's loader refuses (`docs/notes/assets.md`, "What is not read yet"), and that a test under `tests/assets/` loads it and passes. A new file needs a new test.
+3. Check the file has nothing the game's loader refuses (`docs/notes/assets.md`, "What is not read yet"), and that a test under `tests/assets/` loads it and passes. A new model needs a new test: add it to a test file that is already there, or list a new test file in `tests/CMakeLists.txt`, where no file is found without being named.
 4. List the file in `assets/CREDITS.md`, in `assets/CMakeLists.txt` (a file not listed there is not copied beside the game or packaged) and in the asset list of `tools/check-package.sh`.
 5. Put a sheet in the pull request, under `docs/images/`.
 
@@ -93,6 +93,7 @@ A model in the owner's Blender is not in the repository. When the owner says a l
 1. Ask the owner before starting: steps 3 and 4 run in a hidden Blender, as the loop at the top does.
 2. Read the model out of the scene with `execute_blender_code`: each object's name, parent, place, size, materials, and vertex and triangle counts.
 3. Write or change `tools/blender/make-<name>.py` to build the same thing from the scripts sent during the session. They were written to safe mode's rules, which an ordinary script does not need, so tidy as you go.
-4. Run the script and check its result against the live scene, object by object. The names, parents, places, sizes and counts from step 2 must be the same numbers; a preview sheet beside `look` from the same sides is the second check, not the only one. Then finish as under "When it is good enough".
+4. Run the script and check its result against the live scene, object by object. The names, parents, places, sizes and counts from step 2 must be the same numbers; a preview sheet beside `look` from the same sides is the second check, not the only one.
+5. These checks show that the two agree in size, count and look, not that every point is the same. So the owner decides: import the script's `.glb` into their Blender beside the live model with `execute_blender_code`, and ask. Their yes is what makes the script's result the model. Then finish as under "When it is good enough".
 
 **Made or changed by hand,** by the owner in Blender or from an imported file. No script made it, so no script can be its source, and copying its vertices into one would be a `.blend` file in a worse form. Do not rebuild it from its measurements and call the result the same model. Export the `.glb` from the live scene as it is, and ask the owner how the `.blend` it came from is to be kept: this has not come up yet and is theirs to decide. Then finish with steps 3 to 5 of "When it is good enough", which hold for any model however it was made: the loader check and a test that loads the file, the three lists, and a sheet. In `assets/CREDITS.md` say that the model was made by hand, and by whom.
