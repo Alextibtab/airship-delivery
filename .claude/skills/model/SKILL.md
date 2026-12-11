@@ -66,7 +66,7 @@ Never start Blender with a window yourself to get such a session. If the tools a
 
 ### The work stays where the owner can see it
 
-The point of the live session is that the owner watches. Every modelling step goes into their Blender through `execute_blender_code`. Do not move the work to a hidden Blender (`--background`) or to script files because it is quicker or because a script was refused: ask first. The one use of a hidden Blender agreed so far is a final render of a saved copy, said before it is started, because the live session renders on the processor and a hidden one can use the graphics card.
+The point of the live session is that the owner watches. Every modelling step goes into their Blender through `execute_blender_code`. Do not move the work to a hidden Blender (`--background`) or to script files because it is quicker or because a script was refused. Anything that runs out of the owner's sight during a live session is asked for first, each time. Two things are worth asking for: a final render of a saved copy, because the live session renders on the processor and a hidden Blender can use the graphics card; and writing a finished model into a script, below, which uses the hidden loop at the top of this page.
 
 Keep `look` pictures small (`max_size`) in a long session: they stay in the conversation.
 
@@ -82,12 +82,17 @@ The server checks each script before sending it (`BLENDER_MCP_SAFE_MODE=1`), and
 - **Files only through Blender's own operators.** Import, export, render and save work. Appending or linking from another `.blend` does not.
 - **Size:** 200,000 bytes and 20,000 syntax nodes a script. A whole model goes over in parts.
 
-An error while a script runs is a different thing from a refusal: everything before the failing line has already happened. Send the rest, not the whole script again.
+An error while a script runs is a different thing from a refusal: everything before the failing line has already happened, which inside a loop means some turns of it and not others, and the script's variables are gone. Do not send the whole script again, and do not guess where it stopped. Read the scene to see what exists, then send a script that makes what is missing.
 
 ### Getting a live model into the repository
 
-A model in the owner's Blender is not in the repository, and a `.blend` file is not committed: it cannot be read in a review, and the rule at the top still holds, the script is the source. When the owner says a live model is the one to keep:
+A model in the owner's Blender is not in the repository. When the owner says a live model is the one to keep, what happens depends on how it was made.
 
-1. Read it out of the scene with `execute_blender_code`: each object's name, parent, place, size, materials and triangle count.
-2. Write or change `tools/blender/make-<name>.py` to build the same thing, reusing the scripts sent during the session. They were written to safe mode's rules, which an ordinary script does not need, so tidy as you go.
-3. Run the script and compare its preview sheet with `look` at the live scene from the same sides, part by part, until they agree. Then finish as under "When it is good enough".
+**Made by scripts sent during the session.** The rule at the top holds: the script is the source, and no `.blend` file is committed, because one cannot be read in a review.
+
+1. Ask the owner before starting: steps 3 and 4 run in a hidden Blender, as the loop at the top does.
+2. Read the model out of the scene with `execute_blender_code`: each object's name, parent, place, size, materials, and vertex and triangle counts.
+3. Write or change `tools/blender/make-<name>.py` to build the same thing from the scripts sent during the session. They were written to safe mode's rules, which an ordinary script does not need, so tidy as you go.
+4. Run the script and check its result against the live scene, object by object. The names, parents, places, sizes and counts from step 2 must be the same numbers; a preview sheet beside `look` from the same sides is the second check, not the only one. Then finish as under "When it is good enough".
+
+**Made or changed by hand,** by the owner in Blender or from an imported file. No script made it, so no script can be its source, and copying its vertices into one would be a `.blend` file in a worse form. Do not rebuild it from its measurements and call the result the same model. Export the `.glb` from the live scene as it is, and ask the owner how the `.blend` it came from is to be kept: this has not come up yet and is theirs to decide. Say in `assets/CREDITS.md` that the model was made by hand, and by whom.
