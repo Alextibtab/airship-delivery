@@ -84,6 +84,49 @@ The game loads it at startup and draws it behind the two test squares (`airship_
 
 ![The placeholder airship behind the test squares](../images/airship.png)
 
+## Looking at a model
+
+A model written by a script is written blind unless something draws it. `tools/blender/preview-model.py` loads a finished `.glb`, the same file the game loads, and renders it from six directions onto one sheet. Blender does not open a window for it, and it takes a few seconds:
+
+```sh
+blender --background --factory-startup --python tools/blender/preview-model.py -- \
+    assets/models/airship.glb build/model-preview/airship
+```
+
+![The placeholder airship from six directions](../images/model-preview.png)
+
+That writes `build/model-preview/airship/shaded.png`, the sheet above, and prints each part's triangles and materials and the model's size. `--style clay` draws everything in one grey, to judge the shapes alone, and `--style wire` draws the edges over it. `--views front-left,side` writes those views as single larger pictures, and `--focus Gondola` fills the pictures with one named part. The script's first lines list every option.
+
+The pictures are for judging a model. Blender lights and shades them, so they say nothing about how the game will draw it; `tools/screenshot.sh` is for that.
+
+Blender draws these with EEVEE, its fast renderer, which uses the graphics card and works without a window on this machine's driver. On a machine with no graphics card it would need Blender's slower renderer, Cycles; the script does not switch by itself.
+
+The steps for making a model with this, and what to look for in the pictures, are in the `model` skill (`.claude/skills/model/SKILL.md`).
+
+## A live Blender session
+
+The loop above needs no open program. The other way is for you to have Blender open and let Claude Code see and change the scene in it, which suits looking at a model together: you point at what is wrong, and watch the change being made.
+
+That is done by [MCP for Blender](https://github.com/ahujasid/mcp-for-blender) (GPL-3.0, not part of this repository). It has two halves: an add-on inside Blender that listens on this machine only, on port 9876, and a small server that Claude Code starts and talks to. Set-up, once:
+
+```sh
+uvx mcp-for-blender install-addon
+claude mcp add blender --scope local -e DISABLE_TELEMETRY=true -e BLENDER_MCP_SAFE_MODE=1 -- uvx mcp-for-blender
+```
+
+Then, in Blender: Edit, Preferences, Add-ons, enable "MCP for Blender". The add-on starts listening whenever Blender is open; its panel is in the 3D view's sidebar (press `N`). Claude Code finds the tools the next time it is started.
+
+What the two settings are for:
+
+- **`DISABLE_TELEMETRY=true`.** Without it the project's server sends its author a usage record for every tool call (a random id for the installation, the tool's name, how long it took, versions, operating system). Prompts, code and pictures are only sent if you tick a box in the add-on's preferences.
+- **`BLENDER_MCP_SAFE_MODE=1`.** Without it, Python sent to Blender can do anything you can: read and write any file, start programs, use the network. With it, scripts that do those things are refused, and modelling, materials, rendering, saving and import and export still work.
+
+`--scope local` keeps the entry in your own Claude Code settings for this folder, not in the repository.
+
+Two things to know. Anything that can reach port 9876 on this machine can run Python in your Blender while it is open, so leave the add-on listening on `localhost`. And a model changed in the live session exists only in that Blender: what is worth keeping has to go back into the model's script (the `model` skill says how).
+
+These steps are from the project's own instructions as of December 2026 and have not been tried here yet.
+
 ## The test texture
 
 `assets/textures/uv-checker.png` is a grey checkerboard whose corner cells are red (top left), green (top right), blue (bottom left) and yellow (bottom right). If a texture ever appears mirrored or upside down, the corners show it at once. It is made by `tools/make-test-texture.py`; change the script and run it again instead of editing the picture.
