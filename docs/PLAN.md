@@ -253,7 +253,7 @@ Proven in M0 PR 5: the `windows-2025-vs2026` runner (Visual Studio 2026, MSVC 19
 
 Each milestone is a GitHub milestone made of small PRs. Estimates are deliberately omitted; the order is what matters.
 
-The order was changed on 2026-12-14. It used to go from the first renderer straight to a flight prototype, on the grounds that gameplay should be proven in greybox before the renderer grows. The owner chose the other way round: first the foundations that any game needs and that make any game look good, then the game, once its direction has been chosen. M2 to M4 below are those foundations; what was M2 to M5 is kept at the end as a draft.
+The order was changed on 2026-12-14. It used to go from the first renderer straight to a flight prototype, on the grounds that gameplay should be proven in greybox before the renderer grows. The owner chose the other way round: first the foundations that any game needs and that make any game look good, then the game, once its direction has been chosen. M2 to M4 below are those foundations; what was M2 to M5 is kept after them as a draft, as M5.
 
 **M0 — Foundations.** The process works end to end before any game code exists.
 
@@ -288,6 +288,8 @@ The order was changed on 2026-12-14. It used to go from the first renderer strai
 - Volumetric clouds (for example Schneider's "Nubis" work); the owner's `clouds` project is a head start.
 - Distance fog, and the sky lighting the scene.
 
+*Gate: sky and clouds together stay within the frame budget set in M2, on the GPU that budget was set for, with each one's cost on screen.*
+
 **M4 — General systems.** What a game needs that is not drawing.
 
 - Input mapping: actions bound to keys, mouse and gamepad, rebindable.
@@ -298,14 +300,14 @@ The order was changed on 2026-12-14. It used to go from the first renderer strai
 - Physics and collision (Jolt).
 - Large ground: heightmaps made by offline tools and drawn at a distance, as a tool for whatever world is chosen.
 
-**After that: the game (draft).** What follows is the earlier plan for the game in section 1, kept for when its direction is chosen. None of it is scheduled, and its GitHub milestones are named as drafts.
+**M5 — The game (draft).** What follows is the earlier plan for the game in section 1, kept for when its direction is chosen. None of it is scheduled, and it will be split into milestones of its own once there is a game to plan.
 
 - *Flight prototype.* Greybox airship and one greybox island. Flight model, wind, chase camera, gamepad, an ImGui panel for tuning. *Gate: is flying fun? If not, we stay here.*
 - *The world.* Several islands, ocean, instanced props, world-space wind visualisation.
 - *The delivery loop.* Ports and docking, contracts, cargo and weight, money, fuel, HUD and map.
 - *Feel and content.* Upgrades, weather, more islands and contracts, first real art in place of greybox.
 
-**Release 0.1.** Settings menu, key rebinding, packaging, store page, public build. What it contains depends on the game.
+**M6 — Release 0.1.** Settings menu, key rebinding, packaging, store page, public build. What it contains depends on the game.
 
 ---
 

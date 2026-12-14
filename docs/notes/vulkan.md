@@ -204,7 +204,7 @@ Things worth knowing about how it is done:
 - **Flat or smooth.** The airship's envelope shows its facets because each of its triangles has its own corners, all with the triangle's normal. Shared corners with averaged normals would shade it smoothly. That is decided in the model file, not in the renderer.
 - **Both sides are lit.** Triangles are drawn whichever way they face, and for the back of one the shader turns the normal round (`SV_IsFrontFace`). The GPU decides which side is the front by the order of the corners on screen: anticlockwise is the front. The two test squares had theirs clockwise, which never showed until now.
 - **The sun can be moved.** The debug panel has a "Sun" section: its compass bearing, its height above the horizon, and the colours of the sunlight and the sky light. The two angles are easier to set than a vector's three numbers; `gfx::sky_angles` and `gfx::direction_towards` convert between them (the compass is in `docs/notes/maths.md`).
-- **Nothing brighter than white.** The sun and the ambient light add up to 1 at most, because a result above 1 is simply cut off. Bright light that rolls off gracefully needs HDR and tone mapping, which are planned for M3, as are shadows.
+- **Nothing brighter than white.** The sun and the ambient light add up to 1 at most, because a result above 1 is simply cut off. Bright light that rolls off gracefully needs HDR and tone mapping, which are planned for M2, as are shadows.
 
 ## GPU memory (`src/gfx/memory.cpp`)
 
