@@ -82,8 +82,30 @@ HULL_HALF_WIDTH = 1.6
 KEEL = 0.38  # height of the lowest part of the hull; the skids are below it
 CABIN_AFT, CABIN_FORE = -1.8, 4.0
 CABIN_HEIGHT = 2.1
+
+# The engines. A pod's outline is given from its nose to its tail, as (metres
+# ahead of its middle, radius) pairs, with one material for each band between
+# two of them.
 ENGINE_AT = Vector((3.7, GONDOLA_FORWARD - 1.2, 2.6))  # the right-hand one
-HINGE = -13.0  # where the control surfaces hinge, metres ahead of the origin
+ENGINE_PROFILE = [(1.45, 0.0), (1.36, 0.2), (1.15, 0.36), (0.8, 0.47), (0.3, 0.54)]
+ENGINE_PROFILE += [(-0.35, 0.54), (-0.85, 0.47), (-1.15, 0.35), (-1.25, 0.23)]
+ENGINE_BANDS = ["Brass", "Brass", "Steel", "Steel", "Brass", "Steel", "Steel", "Steel"]
+PROPELLER_BEHIND = 1.31  # the hub, metres behind the middle of its pod
+PROPELLER_BLADES = 3
+PROPELLER_HUB = 0.1  # where a blade starts, metres out from the hub's middle
+PROPELLER_BLADE = 1.3  # a blade's length from there to its tip
+
+# The tail. Distances out are from the gas bag's centre line; positions along
+# the airship are metres ahead of the origin, so all of these are behind it.
+FIN_ROOT, FIN_TIP = 1.0, 5.9
+FIN_LEAD_ROOT = -3.6  # where the leading edge would meet the centre line
+FIN_LEAD_TIP = -10.6
+FIN_THICK = 0.42  # a fin's greatest thickness at its root
+FIN_THINNING = 0.24  # how much of that is gone by the tip
+HINGE = -13.0  # where the control surfaces hinge
+CONTROL_INNER = 1.55  # the inner end of a control surface
+CONTROL_CHORD = 2.1  # a control surface from front to back, at its inner end
+CONTROL_NARROWING = 0.5  # how much of that is gone by the tip
 
 
 def smoothstep(x):
@@ -131,21 +153,48 @@ def circle(centre, across, up, radius, count):
 
 
 def tube(mesh, points, radius, slot, sides=6):
-    """A round bar through the points, closed at both ends."""
+    """A round bar through the points, closed at both ends. If the last point
+    is the first one again, the bar is a hoop: it is joined to itself and has
+    no ends. A hoop's points must lie flat, as a circle's do."""
     points = [Vector(point) for point in points]
+    hoop = (points[-1] - points[0]).length < 1e-6
+    # Each cross-section is laid out from a direction to measure "up" from,
+    # and the bar must never run along that direction: where it does, there
+    # is no "up", and the cross-section shrinks to a point.
+    if hoop:
+        points.pop()
+        # For a hoop, measure from the way the hoop faces, which is square to
+        # every part of it. The cross product of two neighbouring points, seen
+        # from the middle, points that way, and summing them all round evens
+        # out any one pair's error.
+        middle = sum(points, Vector()) / len(points)
+        reference = Vector()
+        for near, far in zip(points, points[1:] + points[:1]):
+            reference += (near - middle).cross(far - middle)
+        reference.normalize()
+    else:
+        along = (points[-1] - points[0]).normalized()
+        reference = Vector((1, 0, 0)) if abs(along.x) < 0.9 else Vector((0, 0, 1))
+    count = len(points)
     rings = []
-    # A direction to measure "up" from, that the bar never runs along.
-    along = (points[-1] - points[0]).normalized()
-    reference = Vector((1, 0, 0)) if abs(along.x) < 0.9 else Vector((0, 0, 1))
     for i, point in enumerate(points):
-        before = points[max(i - 1, 0)]
-        after = points[min(i + 1, len(points) - 1)]
+        # A hoop's first point comes after its last one.
+        before = points[i - 1] if hoop else points[max(i - 1, 0)]
+        after = points[(i + 1) % count] if hoop else points[min(i + 1, count - 1)]
         heading = (after - before).normalized()
-        across = heading.cross(reference).normalized()
+        across = heading.cross(reference)
+        if across.length < 0.1:
+            raise ValueError(f"at {point} a bar runs along the direction it is measured from")
+        across.normalize()
         up = across.cross(heading).normalized()
         # Anticlockwise seen from ahead, so that the faces look outwards.
         rings.append(circle(point, up, across, radius, sides))
-    loft(mesh, rings, slot, cap_first=True, cap_last=True)
+    if hoop:
+        # The first cross-section again, to close the hoop. finish() joins the
+        # doubled points.
+        loft(mesh, rings + rings[:1], slot)
+    else:
+        loft(mesh, rings, slot, cap_first=True, cap_last=True)
 
 
 def revolve(mesh, profile, slot, place=Matrix.Identity(4), sides=16):
@@ -345,10 +394,6 @@ def gas_bag(materials):
 
 # --- The tail --------------------------------------------------------------
 
-FIN_ROOT, FIN_TIP = 1.0, 5.9  # distances from the centre line
-FIN_LEAD_ROOT = -3.6  # where the leading edge would meet the centre line
-FIN_LEAD_TIP = -10.6
-
 
 def wing_ring(lead, trail, out, thick, sharp_tail=True):
     """One cross-section of a fin, as a ring: `lead` and `trail` are the front
@@ -378,7 +423,7 @@ def fin_blade(mesh, quarter_turns):
         lead = FIN_LEAD_ROOT + (FIN_LEAD_TIP - FIN_LEAD_ROOT) * s
         # The tip is rounded: near it the leading edge runs back to the hinge.
         lead += (HINGE - 0.6 - lead) * (1 - math.sqrt(max(1 - smoothstep((s - 0.8) / 0.2) ** 2, 0)))
-        rings.append(wing_ring(lead, HINGE + 0.04, out, 0.42 - 0.24 * s))
+        rings.append(wing_ring(lead, HINGE + 0.04, out, FIN_THICK - FIN_THINNING * s))
         slots.append(SLOT["CanvasRed"])
     turn = Matrix.Rotation(math.radians(90 * quarter_turns), 4, "Y")
     rings = [[turn @ point for point in ring] for ring in rings]
@@ -394,14 +439,14 @@ def control_surface(mesh, quarter_turns):
     is the plane y = 0 here."""
     rings = []
     steps = 8
-    inner, outer = 1.55, FIN_TIP
+    inner, outer = CONTROL_INNER, FIN_TIP
     for i in range(steps + 1):
         s = i / steps
         out = inner + (outer - inner) * (1 - (1 - s) ** 1.5)
         s = (out - inner) / (outer - inner)
-        chord = 2.1 - 0.5 * s
+        chord = CONTROL_CHORD - CONTROL_NARROWING * s
         chord *= math.sqrt(max(1 - smoothstep((s - 0.75) / 0.25) ** 2 * 0.85, 0.0))
-        thick = (0.42 - 0.24 * (out - FIN_ROOT) / (FIN_TIP - FIN_ROOT)) * 0.8
+        thick = (FIN_THICK - FIN_THINNING * (out - FIN_ROOT) / (FIN_TIP - FIN_ROOT)) * 0.8
         half = thick / 2
         ring = [
             Vector((half, -0.04, out)),
@@ -699,10 +744,7 @@ def engine(name, side, materials, parent):
     """An engine pod out on struts beside the gondola. `side` is -1 for the
     left and +1 for the right. Its origin is the middle of the pod."""
     mesh = bmesh.new()
-    profile = [(1.45, 0.0), (1.36, 0.2), (1.15, 0.36), (0.8, 0.47), (0.3, 0.54)]
-    profile += [(-0.35, 0.54), (-0.85, 0.47), (-1.15, 0.35), (-1.25, 0.23)]
-    steel, brass = SLOT["Steel"], SLOT["Brass"]
-    revolve(mesh, profile, [brass, brass, steel, steel, brass, steel, steel, steel], sides=18)
+    revolve(mesh, ENGINE_PROFILE, [SLOT[band] for band in ENGINE_BANDS], sides=18)
     # Struts back to the gondola: two to the gunwale, one up to the cabin wall.
     place = Vector((side * ENGINE_AT.x, ENGINE_AT.y, ENGINE_AT.z))
     for along, v, height in ((0.5, -0.2, 0.0), (-0.5, -2.2, 0.0), (0.0, -1.2, 1.5)):
@@ -715,16 +757,16 @@ def engine(name, side, materials, parent):
 
 
 def propeller(name, materials, parent):
-    """Three blades behind an engine, pushing. Its origin is the hub and it
+    """The blades behind an engine, pushing. Its origin is the hub and it
     spins about Y."""
     mesh = bmesh.new()
     spinner = [(0.06, 0.23), (-0.05, 0.23), (-0.28, 0.16), (-0.48, 0.0)]
     revolve(mesh, spinner, SLOT["Brass"], sides=14)
-    for blade in range(3):
+    for blade in range(PROPELLER_BLADES):
         rings = []
         for i in range(9):
             s = i / 8
-            out = 0.1 + 1.3 * s
+            out = PROPELLER_HUB + PROPELLER_BLADE * s
             # Widest a little out from the hub, rounded off at the tip.
             chord = 0.2 + 0.22 * math.sin(math.pi * min(s * 1.25, 1.0) ** 0.8)
             chord *= math.sqrt(max(1 - s**6, 0.02))
@@ -746,10 +788,11 @@ def propeller(name, materials, parent):
                     )
                 )
             rings.append(ring)
-        turn = Matrix.Rotation(math.radians(120 * blade), 4, "Y")
+        turn = Matrix.Rotation(math.radians(360 / PROPELLER_BLADES * blade), 4, "Y")
         rings = [[turn @ point for point in ring] for ring in rings]
         loft(mesh, rings, SLOT["Hull"], cap_first=True, cap_last=True)
-    return finish(name, mesh, materials, location=(0, -1.31, 0), parent=parent, crease=40.0)
+    place = (0, -PROPELLER_BEHIND, 0)
+    return finish(name, mesh, materials, location=place, parent=parent, crease=40.0)
 
 
 def material(name):
