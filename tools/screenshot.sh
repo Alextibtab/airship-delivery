@@ -4,7 +4,13 @@
 # only in memory, on a software GPU, with the Vulkan validation layers on: the
 # same set-up as CI's render smoke test, whose script this reuses.
 #
-#   tools/screenshot.sh [--preset release|asan|dev] <screenshot.png>
+#   tools/screenshot.sh [--preset release|asan|dev] [--scene <name> | --every-scene] <screenshot.png>
+#
+# With no scene it photographs the first test scene and checks the picture
+# point by point, as CI does. --scene photographs another one
+# (docs/notes/scenes.md lists them), and --every-scene sends the game round
+# all of them; for both, tools/render-smoke.sh checks everything but what the
+# picture shows.
 #
 # The working tree is used as it is, including uncommitted changes, and nothing
 # is written into it: the build lives in a Docker volume, so the second run only
@@ -36,8 +42,17 @@ if [[ "${1:-}" == "--preset" ]]; then
   preset=${2:?"--preset needs a name"}
   shift 2
 fi
+# Handed to tools/render-smoke.sh as it is.
+scene=""
+if [[ "${1:-}" == "--scene" ]]; then
+  scene=${2:?"--scene needs a name"}
+  shift 2
+elif [[ "${1:-}" == "--every-scene" ]]; then
+  scene=--every-scene
+  shift
+fi
 if [[ $# -ne 1 ]]; then
-  echo "usage: $0 [--preset release|asan|dev] <screenshot.png>" >&2
+  echo "usage: $0 [--preset release|asan|dev] [--scene <name> | --every-scene] <screenshot.png>" >&2
   exit 2
 fi
 
@@ -72,6 +87,7 @@ docker run --rm --network=host \
   --volume "$build_volume":/build \
   --volume "$stage":/out \
   --env PRESET="$preset" \
+  --env SCENE="$scene" \
   "$image" bash -euo pipefail -c '
     cd /src
     cmake --preset "$PRESET" -B "/build/$PRESET" \
@@ -79,7 +95,8 @@ docker run --rm --network=host \
       { cat /build/configure.log >&2; exit 1; }
     cmake --build "/build/$PRESET" >/build/build.log 2>&1 ||
       { tail -n 60 /build/build.log >&2; exit 1; }
-    tools/render-smoke.sh "/build/$PRESET/app/airship-delivery" /out/screenshot.png
+    tools/render-smoke.sh "/build/$PRESET/app/airship-delivery" /out/screenshot.png \
+      ${SCENE:+"$SCENE"}
   ' || status=$?
 
 if [[ -e "$stage/screenshot.png" ]]; then

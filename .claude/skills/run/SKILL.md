@@ -32,6 +32,8 @@ tools/screenshot.sh <scratchpad>/shot.png
 This builds the working tree, uncommitted changes included, inside the CI image and runs the game there in a display that exists only in memory. Then look at the PNG with the Read tool. The script prints the game's output and fails if `tools/render-smoke.sh` does: the validation layers reported something, the game did not quit cleanly, or the picture is not what that script expects. If the picture changed on purpose, update the expectations at the top of `tools/render-smoke.sh` in the same change, because CI runs it too.
 
 - `--preset asan` runs the sanitizer build. The default is `release`.
+- `--scene <name>` photographs another test scene (`docs/notes/scenes.md` lists them, and so does `airship-delivery --list-scenes`). The picture is then not checked point by point: only that the game drew, quit cleanly and set off no validation message. Look at it yourself.
+- `--every-scene` sends the game round all the scenes for a few seconds and fails if one was never shown. Use it after adding a scene or changing how scenes are made.
 - The first run in a checkout builds the image and the dependencies and takes several minutes. Later runs there rebuild only what changed. Each checkout, a Git worktree included, keeps its own build.
 - Give the screenshot a path in the scratchpad, never inside the repository.
 

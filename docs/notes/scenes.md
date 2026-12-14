@@ -53,11 +53,24 @@ The wait in step 1 stops everything for a moment, which nobody notices when it h
 
 `--next-scene-every <frames>` moves on to the next scene every so many frames, round and round, with nobody at the menu. It is there for testing: a run with the validation layers on then shows that every scene can be put on the GPU, drawn and taken off again.
 
+## Pictures and checks
+
+`tools/screenshot.sh` runs the game where nothing is seen, on a software GPU, and saves what it drew:
+
+```sh
+tools/screenshot.sh shot.png                   # the first scene, checked point by point
+tools/screenshot.sh --scene airship shot.png   # another scene: a picture to look at
+tools/screenshot.sh --every-scene shot.png     # round all of them
+```
+
+Only the first scene's picture is checked against expected colours, by `tools/render-smoke.sh`. For any other scene the script checks that the debug panel appeared, that the game quit cleanly and that the validation layers said nothing. With `--every-scene` it also reads the game's output, which says `Scene: <name>.` each time a scene is shown, and fails if a scene from `airship-delivery --list-scenes` is missing. CI runs the first and the last of the three on every pull request.
+
 ## Adding a scene
 
 1. In `src/demo/demo.cpp`, write a function that takes `const Resources &` and returns a `Setup`. `airship_alone` is the shortest example.
 2. Add an `Entry` for it to `entries` in the same file. The name is lower-case words joined by hyphens. That puts it in the panel's list as well.
 3. If it needs a file that no scene uses yet, add the file to `Resources` and to `load_resources`.
 4. Add a row to the table above.
+5. Run `tools/screenshot.sh --scene <name> shot.png` and look at the picture.
 
 `tests/demo/demo.test.cpp` builds every scene in the list from the game's real files, so a new one is checked without a new test. Add one if the scene promises something particular.

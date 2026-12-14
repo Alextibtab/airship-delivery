@@ -41,6 +41,16 @@ A model here is written by a script under `tools/blender/`, and the `.glb` in `a
 - **Colour.** Do neighbouring parts differ enough to be told apart? Is anything glowing white that should not be?
 - **Thin things.** A rope 2 cm across vanishes at a distance and flickers when it does not.
 
+## In the game
+
+Blender's pictures say how a model is shaped, not how the game will draw it: the game has its own light and, so far, uses only each material's base colour. When a test scene shows the model (`docs/notes/scenes.md`), look at the game's picture as well, before showing the owner anything:
+
+```sh
+tools/screenshot.sh --scene <name> build/model-preview/<name>/in-game.png
+```
+
+It runs the game out of sight (the `run` skill, step 3) and takes several minutes the first time in a checkout. A model that no scene shows yet cannot be looked at this way; say so, and do not change the code to show it without being asked.
+
 ## When it is good enough
 
 1. Write it into `assets/models/` by running the script without the path.
