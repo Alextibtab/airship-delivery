@@ -2,7 +2,7 @@ add_executable(airship_app main.cpp)
 set_target_properties(airship_app PROPERTIES OUTPUT_NAME airship-delivery)
 target_link_libraries(
   airship_app
-  PRIVATE airship::assets airship::core airship::gfx airship::platform airship::scene airship::ui
+  PRIVATE airship::core airship::demo airship::gfx airship::platform airship::scene airship::ui
 )
 
 # Building the game also builds the shaders it loads.
@@ -25,4 +25,11 @@ if(BUILD_TESTING)
   )
   add_test(NAME app_rejects_unknown_option COMMAND airship_app --no-such-option)
   set_tests_properties(app_rejects_unknown_option PROPERTIES WILL_FAIL TRUE)
+  # A scene is chosen by name, and each one is built even with nothing to draw it.
+  add_test(
+    NAME app_starts_in_a_named_scene
+    COMMAND airship_app --headless --frames 1 --scene airship
+  )
+  add_test(NAME app_rejects_unknown_scene COMMAND airship_app --headless --scene no-such-scene)
+  set_tests_properties(app_rejects_unknown_scene PROPERTIES WILL_FAIL TRUE)
 endif()

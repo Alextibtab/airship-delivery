@@ -21,7 +21,7 @@ The tests open the GPU but never a window.
 ./build/dev/app/airship-delivery --headless --frames 120
 ```
 
-`--headless` uses SDL's dummy video driver: no window, no GPU, no drawing. It exercises start-up, the event loop, the fixed-step simulation and shutdown. `--frames N` stops after N frames; without it the game runs until it is told to quit.
+`--headless` uses SDL's dummy video driver: no window, no GPU, no drawing. It exercises start-up, the event loop, the fixed-step simulation and shutdown. `--scene <name>` picks one of the test scenes (`docs/notes/scenes.md`); a headless run still reads its files and builds it in memory. `--frames N` stops after N frames; without it the game runs until it is told to quit.
 
 ## 3. What does it draw?
 

@@ -30,18 +30,19 @@ screenshot=$2
 # are sRGB red,green,blue. Update these when the game draws something else.
 #
 # A point with nothing in front of the background, and the colour the game
-# clears the window to: `sky` in app/main.cpp.
+# clears the window to: `clear_sky` in src/demo/demo.cpp.
 sky_point="1100,100"
 expected_sky="108,166,217"
-# The scene from test_scene in app/main.cpp: a one-metre square at the world's origin
+# The first test scene, squares_and_airship in src/demo/demo.cpp, which is the
+# one the game starts in: a one-metre square at the world's origin
 # with red, green, blue and yellow corners (clockwise from the top left), and a
 # larger square standing across it that shows assets/textures/uv-checker.png,
-# so that half of each is in front of half of the other. The camera in
-# app/main.cpp is at (1.2, 0.9, 2.0), looking at the origin with a 60 degree
+# so that half of each is in front of half of the other. The scene's camera
+# is at (1.2, 0.9, 2.0), looking at the origin with a 60 degree
 # field of view; the pixels below are where its view and projection matrices
 # put the points named.
 #
-# Everything is lit by the sun in app/main.cpp, a default gfx::Sun
+# Everything is lit by the scene's sun, a default gfx::Sun
 # (src/gfx/frame.cppm). A surface's own colour is multiplied by
 #   ambient + sun colour * max(0, cosine of the angle between the direction
 #                                 the surface faces and the direction to the sun)
@@ -72,8 +73,8 @@ square_points=("698,309" "591,403" "693,458" "519,213" "523,279" "563,267" "545,
 expected_square=("110,153,114" "148,150,156" "110,80,188" "170,43,45" "65,66,69" "148,150,156"
   "42,66,180")
 square_tolerance=3
-# The placeholder airship, assets/models/airship.glb, placed by test_scene in
-# app/main.cpp. Each part is its material's colour from
+# The placeholder airship, assets/models/airship.glb, placed by the same
+# function. Each part is its material's colour from
 # tools/blender/make-airship.py, lit as above. Four points, which between
 # them check that the model's parts are where the file puts them, each in its
 # own colour, and that each face is lit by the way it faces:
