@@ -36,7 +36,8 @@ public:
   // The device must have been created with a surface, and must outlive this.
   Swapchain(const Device &device, core::Extent size);
 
-  // Waits for the GPU to finish, then rebuilds the images for a new window size.
+  // Rebuilds the images for a new window size. Nothing waits: what the old
+  // images were made of is retired to the device's queue (Device::retired).
   void recreate(core::Extent size);
 
   // False while the window has no area, as when it is minimised on Windows.

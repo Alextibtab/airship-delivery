@@ -76,21 +76,34 @@ void Swapchain::recreate(core::Extent size) {
     const vk::raii::PhysicalDevice &gpu = m_device->physical_device();
     const vk::SurfaceKHR surface = *m_device->surface();
 
-    // The old images may still be in use by a frame the GPU has not finished.
-    // They are dropped before anything else, so that a failure further down
+    // The old images may still be in use by a frame the GPU has not finished,
+    // so their views and semaphores are retired and not destroyed here: the
+    // device's queue destroys them once those frames have been drawn, and
+    // nothing waits (see "Destroying things later" in docs/notes/vulkan.md).
+    // They are given up before anything else, so that a failure further down
     // leaves the swapchain with no images (not drawable) and never half built.
     //
-    // Waiting for the device covers the drawing, but strictly not the display
-    // system's own use of a frame that was just presented. That is the usual
-    // practice and the only option without an extension; issue #20 tracks doing
-    // it properly with present fences (VK_KHR_swapchain_maintenance1).
-    device.waitIdle();
-    m_images.clear();
+    // They are used in showing a frame as well as in drawing it, so they wait
+    // until the frame after the last one has finished too
+    // (DeletionQueue::retire_after_present). Strictly even that does not cover
+    // the display system's own use of a frame it has been handed, for which
+    // Vulkan gives no signal without an extension. Issue #20 tracks doing it
+    // properly with present fences (VK_KHR_swapchain_maintenance1).
+    DeletionQueue &retired = m_device->retired();
+    if (!m_images.empty()) {
+      retired.retire_after_present(std::move(m_images));
+      m_images.clear();
+    }
 
     const auto limits = gpu.getSurfaceCapabilitiesKHR(surface);
     const vk::Extent2D extent = choose_extent(limits, size);
     if (extent.width == 0 || extent.height == 0) {
-      m_swapchain.clear();
+      // No area, so no swapchain. The old one goes the same way as its images,
+      // and after them.
+      if (*m_swapchain != nullptr) {
+        retired.retire_after_present(std::move(m_swapchain));
+        m_swapchain = nullptr;
+      }
       return;
     }
 
@@ -102,7 +115,7 @@ void Swapchain::recreate(core::Extent size) {
     }
     const auto format = choose_format(gpu.getSurfaceFormatsKHR(surface));
 
-    m_swapchain = vk::raii::SwapchainKHR{
+    vk::raii::SwapchainKHR replacement{
         device, vk::SwapchainCreateInfoKHR{
                     .surface = surface,
                     .minImageCount = image_count,
@@ -121,6 +134,12 @@ void Swapchain::recreate(core::Extent size) {
                     // Handing over the old swapchain lets the driver reuse its resources.
                     .oldSwapchain = *m_swapchain,
                 }};
+    // The old swapchain is retired too, after its images: a frame in flight
+    // may still be waiting to be shown through it.
+    if (*m_swapchain != nullptr) {
+      retired.retire_after_present(std::move(m_swapchain));
+    }
+    m_swapchain = std::move(replacement);
 
     std::vector<Image> images;
     for (const vk::Image image : m_swapchain.getImages()) {

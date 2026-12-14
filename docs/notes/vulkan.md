@@ -93,9 +93,21 @@ The other cure is to put the object aside and destroy it a little later. `gfx::D
 
 So an object retired during frame 5 is destroyed at the start of frame 7, without anything having waited for it.
 
-While nothing can be drawn, because the window is minimised or hidden and has no image to give, no frame is submitted and that count would stand still. `draw_frame` then waits for the last frames in flight and tells the queue that none is left (`Renderer::let_everything_finish`), so that a game that keeps replacing its scene behind a hidden window does not pile up dead ones.
+While nothing can be drawn, because the window is minimised or hidden and has no image to give, no frame is submitted and that count would stand still. `draw_frame` then waits for the GPU to finish everything and empties the queue (`Renderer::let_everything_finish`); waiting costs nothing when no frame is being drawn, so that a game that keeps replacing its scene behind a hidden window does not pile up dead ones.
 
-What uses it so far: a `gfx::Scene` retires its models when it is destroyed, and the renderer retires its pipeline and its depth image when the window's format or size makes it build new ones. What does not, yet: rebuilding the swapchain and the debug overlay's pipeline still wait for the GPU (issues #39 and #20), and so does shutting down, where waiting is the right thing to do.
+What uses it:
+
+- a `gfx::Scene` retires its models when it is destroyed;
+- the renderer retires its pipeline and its depth image when the window's format or size makes it build new ones;
+- the swapchain retires its old images and its old self when it is rebuilt, which is every time the window changes size.
+
+The swapchain's are a special case. A frame is drawn and then handed to the display, and the old images and their semaphores are used in that hand-over as well as in the drawing. The frame's fence only speaks for the drawing. The hand-over goes through the same queue just afterwards, so once the *next* frame submitted has finished, the hand-over has too. `retire_after_present` is `retire` with that one more frame to wait. (The validation layers check exactly this, and say so if the swapchain goes a frame early.) What happens to a frame after the display system has it is beyond what Vulkan reports without an extension; issue #20 is about that.
+
+What still waits for the GPU, on purpose:
+
+- shutting down (the `Renderer`, `Overlay` and `Device` destructors), where waiting is the right thing to do;
+- the case above, where nothing can be drawn;
+- the debug overlay, when the window's pixel format changes and Dear ImGui has to build its pipeline again. ImGui destroys the old one itself, so it cannot be retired, and a format change is rare: moving the window to a display of another kind.
 
 A queue like this is also where a limit on how much is freed in one frame would go, if freeing ever became slow enough to see. Nothing here is.
 

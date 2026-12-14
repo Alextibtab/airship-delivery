@@ -235,11 +235,8 @@ bool Renderer::draw_frame(Colour clear, const glm::mat4 &view_projection, const 
 }
 
 void Renderer::let_everything_finish() {
-  std::array<vk::Fence, frames_in_flight> done;
-  std::ranges::transform(m_slots, done.begin(), [](const FrameSlot &slot) { return *slot.done; });
-  static_cast<void>(
-      m_device->handle().waitForFences(done, vk::True, std::numeric_limits<std::uint64_t>::max()));
-  m_device->retired().frames_finished(0);
+  m_device->handle().waitIdle();
+  m_device->retired().flush();
 }
 
 void Renderer::record(const FrameSlot &slot, const Swapchain::Image &target,

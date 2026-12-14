@@ -108,6 +108,63 @@ TEST_CASE("Retired objects are destroyed oldest first, each in its turn", "[gfx]
   CHECK(queue.size() == 1);
 }
 
+TEST_CASE("What a frame is shown with outlives the frame after it as well", "[gfx][retire]") {
+  Names destroyed;
+  DeletionQueue queue;
+
+  // Frame 1 is submitted and handed to the display, and then the window's
+  // images are replaced.
+  queue.frame_submitted();
+  queue.retire_after_present(Tracked{destroyed, "image"});
+
+  // Frame 2 is submitted. Frame 1 has finished, which is enough for something
+  // that was only drawn with and not for something it was shown with.
+  queue.frame_submitted();
+  queue.frames_finished(1);
+  CHECK(destroyed.empty());
+
+  // Frame 3 is submitted. Frame 2 has finished, and frame 1 was handed to the
+  // display before frame 2 was submitted.
+  queue.frame_submitted();
+  queue.frames_finished(1);
+  CHECK(destroyed == Names{"image"});
+}
+
+TEST_CASE("Something retired later waits its turn behind what was retired before",
+          "[gfx][retire]") {
+  Names destroyed;
+  DeletionQueue queue;
+  queue.frame_submitted();
+  queue.retire_after_present(Tracked{destroyed, "image"});
+  queue.retire(Tracked{destroyed, "mesh"});
+
+  // The mesh could go now, and waits for the image so that they go in order.
+  queue.frame_submitted();
+  queue.frames_finished(1);
+  CHECK(destroyed.empty());
+
+  queue.frame_submitted();
+  queue.frames_finished(1);
+  CHECK(destroyed == Names{"image", "mesh"});
+}
+
+TEST_CASE("With nothing in flight, what a frame was shown with still waits for the next",
+          "[gfx][retire]") {
+  Names destroyed;
+  DeletionQueue queue;
+  queue.frame_submitted();
+  queue.retire_after_present(Tracked{destroyed, "image"});
+
+  // Every frame's drawing has finished, but nothing was submitted after the
+  // hand-over to the display, so nothing says that has finished.
+  queue.frames_finished(0);
+  CHECK(destroyed.empty());
+
+  queue.frame_submitted();
+  queue.frames_finished(0);
+  CHECK(destroyed == Names{"image"});
+}
+
 TEST_CASE("Flushing destroys everything that is waiting, and so does the end", "[gfx][retire]") {
   Names destroyed;
   {
