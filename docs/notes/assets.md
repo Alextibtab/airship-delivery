@@ -80,7 +80,7 @@ Blender does not open a window for this. The same Blender writes the same bytes 
 
 The model follows the rules for the game's own models (docs/PLAN.md, section 7): metres, +Y up, nose towards −Z, and the origin at the middle of the model's base. For the airship that is the point straight below the middle of the envelope, at the height of the gondola's underside; the gondola itself sits a metre ahead of it. The parts that will move are separate named nodes with their origins where they turn: `PropellerLeft` and `PropellerRight` at their hubs, `Rudder` at the foot of its hinge. `tests/assets/airship.test.cpp` checks all of this against the file, and is also the test that a file from a real exporter loads.
 
-The game loads it at startup and draws it behind the two test squares (`test_scene` in `app/main.cpp` places it). `model_source` in `app/main.cpp` is where the loader's `assets::Model` becomes the renderer's `gfx::ModelSource`: each node's meshes become parts, and each material's base colour becomes its mesh's colour.
+The game loads it at startup and draws it behind the two test squares (`squares_and_airship` in `src/demo/demo.cpp` places it; see [scenes.md](scenes.md)). `model_source` in the same file is where the loader's `assets::Model` becomes the renderer's `gfx::ModelSource`: each node's meshes become parts, and each material's base colour becomes its mesh's colour.
 
 ![The placeholder airship behind the test squares](../images/airship.png)
 
@@ -100,7 +100,7 @@ It follows the same rules as the placeholder, and `tests/assets/airship.test.cpp
 - **Every part goes through `finish()`**, which joins doubled points, turns the faces outwards, and sorts the points and faces by position. The sorting is what makes two runs write the same bytes: Blender's bevel and inset tools leave faces in an order that changes from run to run, and so does a Python `set` of them.
 - **One part with several materials becomes several meshes** in the game, one per material. The gondola alone is ten.
 
-The game does not load this model yet; it still draws the placeholder, which the smoke test's expected colours are taken from. This is the game drawing it with a temporary change to the model's name and the camera's place, taken out of sight with `tools/screenshot.sh`:
+The game shows it in a test scene of its own, `--scene detailed-airship` ([scenes.md](scenes.md)). The scene the game starts in still has the placeholder, which the smoke test's expected colours are taken from. This is that scene as the game draws it, taken out of sight with `tools/screenshot.sh`:
 
 ![The detailed airship drawn by the game](../images/airship-mk2-in-game.png)
 

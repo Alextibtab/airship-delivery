@@ -1,0 +1,58 @@
+// airship.demo: the test scenes. Each is a small world made to try one thing
+// the engine can do: what is in it, where it is seen from and how it is lit.
+// The module describes scenes as plain data and draws nothing, so it uses the
+// types airship.gfx is handed and never the GPU.
+export module airship.demo;
+
+import std;
+import glm;
+import airship.assets;
+import airship.gfx;
+
+export namespace airship::demo {
+
+// The files the scenes are made from, read into memory once. They are few and
+// small, so every scene's files are read whichever scene is shown.
+struct Resources {
+  assets::Image checker;
+  assets::Model airship;
+  assets::Model detailed_airship;
+};
+
+// Reads them from the folder the game's assets are in. Throws assets::Error if
+// one is missing or cannot be read.
+[[nodiscard]] Resources load_resources(const std::filesystem::path &asset_directory);
+
+// One scene, ready to be shown.
+struct Setup {
+  // What is drawn. Its textures point at pixels in the Resources it was built
+  // from, which must stay where they are until a gfx::Scene has been made.
+  gfx::SceneSource content;
+  // The colour of the background.
+  gfx::Colour sky;
+  gfx::Sun sun;
+  // Where the camera starts, and the point it starts by looking at.
+  glm::vec3 camera_position{0.0F};
+  glm::vec3 camera_target{0.0F};
+};
+
+// A scene in the list: what it is called, and how to build it.
+struct Entry {
+  // What the scene is asked for by, on the command line: lower-case words
+  // joined by hyphens.
+  std::string_view name;
+  // What it is called in a menu.
+  std::string_view title;
+  // One sentence on what it is for.
+  std::string_view about;
+  Setup (*build)(const Resources &resources);
+};
+
+// Every scene, in the order a menu shows them. The first is the one shown when
+// none is asked for.
+[[nodiscard]] std::span<const Entry> scenes();
+
+// The scene with that name, or nothing.
+[[nodiscard]] const Entry *find_scene(std::string_view name);
+
+} // namespace airship::demo

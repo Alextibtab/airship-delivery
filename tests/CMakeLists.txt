@@ -33,6 +33,10 @@ target_compile_definitions(
 # The tests load the copies the build puts next to the game.
 add_dependencies(assets_tests airship_assets_files)
 
+airship_add_test(demo_tests SOURCES demo/demo.test.cpp LIBRARIES airship::demo)
+target_compile_definitions(demo_tests PRIVATE AIRSHIP_ASSET_DIRECTORY="${AIRSHIP_ASSET_DIRECTORY}")
+add_dependencies(demo_tests airship_assets_files)
+
 airship_add_test(
   scene_tests
   SOURCES scene/camera.test.cpp scene/fly_camera.test.cpp

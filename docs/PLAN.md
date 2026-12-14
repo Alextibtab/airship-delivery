@@ -99,6 +99,7 @@ airship.sim        flight model, wind, cargo physics        (no graphics imports
 airship.game       contracts, economy, ports, progression, save
 airship.audio      (wraps miniaudio)
 airship.ui         ImGui integration, debug panels, HUD
+airship.demo       test scenes: what is drawn, the camera, the light
 app/               the executable: main loop and wiring
 tools/             asset cooker and other command-line tools
 tests/             one test executable per module
