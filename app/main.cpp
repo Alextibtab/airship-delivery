@@ -15,8 +15,12 @@ struct Options {
   bool headless = false;
   // Stop after this many frames. Unset means run until the user quits.
   std::optional<std::uint64_t> max_frames;
-  // Which of the test scenes to show: the first, unless one is asked for.
+  // Which of the test scenes to start in: the first, unless one is asked for.
   const demo::Entry *scene = &demo::scenes().front();
+  // Move on to the next scene every so many frames, round and round. For
+  // checking that every scene can be shown and replaced, with nobody there to
+  // pick them from the menu.
+  std::optional<std::uint64_t> next_scene_every;
 };
 
 // What the player is doing to steer the debug camera, gathered from events as
@@ -79,7 +83,8 @@ struct FlyControls {
 };
 
 constexpr std::string_view usage =
-    "usage: airship-delivery [--headless] [--frames <count>] [--scene <name>]";
+    "usage: airship-delivery [--headless] [--frames <count>] [--scene <name>]"
+    " [--next-scene-every <frames>]";
 
 // Returns the parsed options, or a message describing what was wrong.
 std::expected<Options, std::string> parse_options(std::span<const char *const> arguments) {
@@ -88,9 +93,9 @@ std::expected<Options, std::string> parse_options(std::span<const char *const> a
     const std::string_view argument = arguments[i];
     if (argument == "--headless") {
       options.headless = true;
-    } else if (argument == "--frames") {
+    } else if (argument == "--frames" || argument == "--next-scene-every") {
       if (++i == arguments.size()) {
-        return std::unexpected("--frames needs a count");
+        return std::unexpected(std::format("{} needs a count", argument));
       }
       const std::string_view text = arguments[i];
       std::uint64_t count = 0;
@@ -98,7 +103,13 @@ std::expected<Options, std::string> parse_options(std::span<const char *const> a
       if (error != std::errc{} || end != text.data() + text.size()) {
         return std::unexpected(std::format("'{}' is not a frame count", text));
       }
-      options.max_frames = count;
+      if (argument == "--frames") {
+        options.max_frames = count;
+      } else if (count == 0) {
+        return std::unexpected("--next-scene-every needs a count above zero");
+      } else {
+        options.next_scene_every = count;
+      }
     } else if (argument == "--scene") {
       if (++i == arguments.size()) {
         return std::unexpected("--scene needs a name");
@@ -140,7 +151,10 @@ int run(const Options &options) {
   // goes through the same code.
   const std::filesystem::path home = platform::executable_directory();
   const demo::Resources resources = demo::load_resources(home / "assets");
-  const demo::Setup setup = options.scene->build(resources);
+  const std::span<const demo::Entry> entries = demo::scenes();
+  // The scene being shown: its place in the list, and what it was built into.
+  auto shown = static_cast<std::size_t>(options.scene - entries.data());
+  demo::Setup setup = options.scene->build(resources);
   if (!options.headless) {
     device.emplace(gfx::DeviceOptions{
         .surface = gfx::SurfaceSource{
@@ -155,7 +169,7 @@ int run(const Options &options) {
     std::println("GPU: {} (Vulkan {}), validation layers {}.", gpu.name, gpu.api_version,
                  gpu.validation_enabled ? "on" : "off");
   }
-  const gfx::Colour sky = setup.sky;
+  gfx::Colour sky = setup.sky;
   // The scene says where the sun starts. The debug panel can move it.
   gfx::Sun sun = setup.sun;
 
@@ -174,6 +188,32 @@ int run(const Options &options) {
       static_cast<void>(window.set_mouse_captured(false));
     }
   };
+
+  // Replaces the scene being shown with another from the list. The old one is
+  // taken off the GPU first, which waits for the frame that last drew it, and
+  // only then is what it was made from let go. The sky, the sun and the camera
+  // start again as the new scene has them.
+  const auto show = [&](std::size_t index) {
+    scene.reset();
+    setup = entries[index].build(resources);
+    if (renderer) {
+      scene.emplace(*device, setup.content, renderer->surroundings());
+    }
+    shown = index;
+    sky = setup.sky;
+    sun = setup.sun;
+    camera.position = setup.camera_position;
+    camera.look_at(setup.camera_target);
+    // The controller keeps the direction the camera faces as two angles of
+    // its own, so it is started again from the camera's new direction.
+    fly = scene::FlyCamera{camera};
+  };
+  // The titles in the debug panel's list of scenes, in the list's order.
+  std::vector<std::string_view> titles;
+  titles.reserve(entries.size());
+  for (const demo::Entry &entry : entries) {
+    titles.push_back(entry.title);
+  }
 
   // The simulation will advance in fixed steps of one sixtieth of a second, however
   // long each frame takes. Nothing is simulated yet; the steps are only counted.
@@ -277,7 +317,11 @@ int run(const Options &options) {
 
     // The device is asked for as well as the overlay, though one is never made
     // without the other: the panel reads from the device.
+    // The scene to show next: the one picked in the panel, or the one whose
+    // turn it is.
+    std::size_t wanted = shown;
     if (overlay && device) {
+      ui::SceneMenu menu{.titles = titles, .about = entries[shown].about, .current = shown};
       overlay->debug_panel(
           {
               .gpu_name = device->info().name,
@@ -288,8 +332,17 @@ int run(const Options &options) {
               .gpu_memory = gfx::memory_usage(*device),
               .camera_position = camera.position,
           },
-          sun);
+          sun, menu);
       overlay->end_frame();
+      wanted = menu.current;
+    }
+    if (options.next_scene_every && frames > 0 && frames % *options.next_scene_every == 0) {
+      wanted = (shown + 1) % entries.size();
+    }
+    // Changed here, between the panel and the drawing: the panel's own
+    // drawing for this frame is already decided and does not use the scene.
+    if (wanted != shown) {
+      show(wanted);
     }
 
     // Drawing waits for the display's refresh, which paces the loop. When nothing

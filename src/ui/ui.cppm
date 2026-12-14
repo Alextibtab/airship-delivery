@@ -27,6 +27,17 @@ struct DebugStats {
   glm::vec3 camera_position{0.0F};
 };
 
+// The scenes the debug panel offers, and the one being shown.
+struct SceneMenu {
+  // One title for each scene, in the order they are listed.
+  std::span<const std::string_view> titles;
+  // A sentence on what the scene being shown is for.
+  std::string_view about;
+  // Which of `titles` is being shown. The panel changes this when another is
+  // picked, and does nothing else: showing the scene is up to the caller.
+  std::size_t current{};
+};
+
 // Dear ImGui drawn over the game. ImGui is an "immediate mode" UI: there are no
 // widget objects to create and keep. Every frame, code simply says what should be
 // on screen ("a window called Debug, containing this text"), and ImGui works out
@@ -46,9 +57,10 @@ public:
   Overlay &operator=(const Overlay &) = delete;
 
   void begin_frame();
-  // A small window with frame timing and the GPU in use, and controls that
-  // change `sun`: where it is in the sky and the colours of its light.
-  void debug_panel(const DebugStats &stats, gfx::Sun &sun);
+  // A small window with frame timing and the GPU in use, a list to pick the
+  // scene from, and controls that change `sun`: where it is in the sky and the
+  // colours of its light.
+  void debug_panel(const DebugStats &stats, gfx::Sun &sun, SceneMenu &scenes);
   void end_frame();
 
   // Draws what was built between begin_frame and end_frame. Pass it to

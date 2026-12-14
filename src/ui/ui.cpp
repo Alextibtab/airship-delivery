@@ -86,6 +86,41 @@ void sun_controls(gfx::Sun &sun) {
   text("Sunlight plus sky light above 1 turns white.");
 }
 
+// A list that drops down to pick the scene from, with what the scene shown is
+// for under it. A "combo" in ImGui is a box showing the present choice that
+// opens into a list: BeginCombo returns true while the list is open, and only
+// then are its rows described. As with a slider, there is no "choice made"
+// event: Selectable returns true on the frame its row is clicked.
+void scene_chooser(SceneMenu &menu) {
+  if (menu.current >= menu.titles.size()) {
+    return;
+  }
+  // ImGui wants text that ends with a zero, which a string_view may not.
+  const std::string shown{menu.titles[menu.current]};
+  if (ImGui::BeginCombo("Scene", shown.c_str())) {
+    for (std::size_t i = 0; i < menu.titles.size(); ++i) {
+      const std::string title{menu.titles[i]};
+      const bool is_shown = i == menu.current;
+      // ImGui tells its widgets apart by their labels. The row's number is
+      // added to that, so two scenes with one title would still be two rows.
+      ImGui::PushID(static_cast<int>(i));
+      if (ImGui::Selectable(title.c_str(), is_shown)) {
+        menu.current = i;
+      }
+      ImGui::PopID();
+      // Opens the list scrolled to the scene being shown.
+      if (is_shown) {
+        ImGui::SetItemDefaultFocus();
+      }
+    }
+    ImGui::EndCombo();
+  }
+  // Wrapped at the panel's width, which the lines above it set.
+  ImGui::PushTextWrapPos(0.0F);
+  text(menu.about);
+  ImGui::PopTextWrapPos();
+}
+
 // How many sets of vertex buffers ImGui keeps and takes turns with, so that it
 // never writes to one the GPU is still drawing from. Two is ImGui's minimum and
 // is enough for us: the renderer waits for each frame to finish on the GPU
@@ -182,7 +217,7 @@ void Overlay::begin_frame() {
   ImGui::NewFrame();
 }
 
-void Overlay::debug_panel(const DebugStats &stats, gfx::Sun &sun) {
+void Overlay::debug_panel(const DebugStats &stats, gfx::Sun &sun, SceneMenu &scenes) {
   ImGui::SetNextWindowPos(ImVec2{12.0F, 12.0F}, ImGuiCond_FirstUseEver);
   if (ImGui::Begin("Debug", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
     const double frames_per_second =
@@ -205,6 +240,8 @@ void Overlay::debug_panel(const DebugStats &stats, gfx::Sun &sun) {
                      stats.camera_position.y, stats.camera_position.z));
     text("Hold the right mouse button to look around.");
     text("W A S D move, Q and E go down and up, Shift is faster.");
+    ImGui::Separator();
+    scene_chooser(scenes);
     // A heading that folds away what is under it, open to begin with.
     if (ImGui::CollapsingHeader("Sun", ImGuiTreeNodeFlags_DefaultOpen)) {
       sun_controls(sun);
