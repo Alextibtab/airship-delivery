@@ -205,8 +205,9 @@ int run(const Options &options) {
   camera.look_at(setup.camera_target);
   core::Extent window_size = window.size_in_pixels();
   // For --resize-every: the size to come back to, and which of the two sizes
-  // the window was last asked for.
-  const core::Extent opening_size = window_size;
+  // the window was last asked for. In the window system's units, which is
+  // what a size is asked for in, and not in pixels like window_size.
+  const core::Extent opening_size = window.size();
   bool shrunk = false;
   // For looking around while developing: hold the right mouse button to turn,
   // and move with W, A, S, D, with Q and E for down and up.

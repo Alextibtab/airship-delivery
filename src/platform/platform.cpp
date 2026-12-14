@@ -159,6 +159,14 @@ core::Extent Window::size_in_pixels() const {
   return size;
 }
 
+core::Extent Window::size() const {
+  core::Extent size;
+  if (!SDL_GetWindowSize(m_window.get(), &size.width, &size.height)) {
+    fail("Could not read the window size");
+  }
+  return size;
+}
+
 void Window::request_size(core::Extent size) {
   if (!SDL_SetWindowSize(m_window.get(), size.width, size.height)) {
     fail("Could not resize the window");

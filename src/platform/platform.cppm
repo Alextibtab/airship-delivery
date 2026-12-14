@@ -112,10 +112,16 @@ public:
 
   [[nodiscard]] core::Extent size_in_pixels() const;
 
-  // Asks for a new size, as if the player had dragged the window's edge. The
-  // window system may refuse or choose another size, and the change is
-  // reported like any other, by a WindowResized event. For tests: a game does
-  // not resize its own window.
+  // The window's size as the window system counts it, which on a display with
+  // a scale factor is not in pixels: a 1280 by 720 window at a scale of two is
+  // 2560 by 1440 pixels. Drawing wants size_in_pixels; this is for
+  // request_size.
+  [[nodiscard]] core::Extent size() const;
+
+  // Asks for a new size, in the units of size(), as if the player had dragged
+  // the window's edge. The window system may refuse or choose another size,
+  // and the change is reported like any other, by a WindowResized event. For
+  // tests: a game does not resize its own window.
   void request_size(core::Extent size);
 
   // While captured, the pointer is hidden and held inside the window, and the
