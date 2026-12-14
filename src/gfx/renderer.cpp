@@ -132,17 +132,7 @@ bool Renderer::draw_frame(Colour clear, const glm::mat4 &view_projection, const 
       m_rebuild = false;
     }
     if (!m_swapchain.drawable()) {
-      // Nothing can be drawn, and that can last: a minimised window. The game
-      // goes on meanwhile and may replace its scene many times, and with no
-      // frame being submitted the queue would never be told that anything had
-      // finished. So it is told here. No new frame is in flight, and the last
-      // ones are waited for, which takes no time once they have been drawn.
-      std::array<vk::Fence, frames_in_flight> done;
-      std::ranges::transform(m_slots, done.begin(),
-                             [](const FrameSlot &slot) { return *slot.done; });
-      static_cast<void>(m_device->handle().waitForFences(
-          done, vk::True, std::numeric_limits<std::uint64_t>::max()));
-      m_device->retired().frames_finished(0);
+      let_everything_finish();
       return false;
     }
 
@@ -197,6 +187,7 @@ bool Renderer::draw_frame(Colour clear, const glm::mat4 &view_projection, const 
     const auto index = m_swapchain.acquire(*slot.image_available);
     if (!index) {
       m_rebuild = index.error() == AcquireFailure::OutOfDate;
+      let_everything_finish();
       return false;
     }
     device.resetFences(*slot.done);
@@ -241,6 +232,14 @@ bool Renderer::draw_frame(Colour clear, const glm::mat4 &view_projection, const 
   } catch (...) {
     rethrow_as_gfx_error("drawing a frame");
   }
+}
+
+void Renderer::let_everything_finish() {
+  std::array<vk::Fence, frames_in_flight> done;
+  std::ranges::transform(m_slots, done.begin(), [](const FrameSlot &slot) { return *slot.done; });
+  static_cast<void>(
+      m_device->handle().waitForFences(done, vk::True, std::numeric_limits<std::uint64_t>::max()));
+  m_device->retired().frames_finished(0);
 }
 
 void Renderer::record(const FrameSlot &slot, const Swapchain::Image &target,

@@ -93,7 +93,7 @@ The other cure is to put the object aside and destroy it a little later. `gfx::D
 
 So an object retired during frame 5 is destroyed at the start of frame 7, without anything having waited for it.
 
-While nothing can be drawn, a minimised window for instance, no frame is submitted and that count would stand still. `draw_frame` then waits for the last frames in flight, once, and tells the queue that none is left, so that a game that keeps replacing its scene behind a hidden window does not pile up dead ones.
+While nothing can be drawn, because the window is minimised or hidden and has no image to give, no frame is submitted and that count would stand still. `draw_frame` then waits for the last frames in flight and tells the queue that none is left (`Renderer::let_everything_finish`), so that a game that keeps replacing its scene behind a hidden window does not pile up dead ones.
 
 What uses it so far: a `gfx::Scene` retires its models when it is destroyed, and the renderer retires its pipeline and its depth image when the window's format or size makes it build new ones. What does not, yet: rebuilding the swapchain and the debug overlay's pipeline still wait for the GPU (issues #39 and #20), and so does shutting down, where waiting is the right thing to do.
 
