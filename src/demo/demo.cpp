@@ -139,20 +139,31 @@ Setup squares_and_airship(const Resources &resources) {
   return setup;
 }
 
-// The placeholder airship alone, standing on the world's origin with its nose
-// to the north (-Z), seen from ahead of it and to its left.
-Setup airship_alone(const Resources &resources) {
+// One model alone, standing on the world's origin with its nose to the north
+// (-Z), seen from ahead of it and to its left. `middle` is the height of the
+// point looked at, and the camera is 34 m from it: right for something about
+// 30 m long.
+Setup model_alone(const assets::Model &model, float middle) {
   Setup setup;
-  setup.content.items.push_back({.model = model_source(resources.airship)});
+  setup.content.items.push_back({.model = model_source(model)});
   setup.sky = clear_sky();
   // The sun is in the west, on the camera's side, so the side that is seen is
   // the side that is lit.
   setup.sun.towards =
       gfx::direction_towards({.bearing = glm::radians(290.0F), .elevation = glm::radians(50.0F)});
-  // The model is 31 m long and 11 m tall; this is 34 m from its middle.
-  setup.camera_position = {-20.0F, 14.0F, -26.0F};
-  setup.camera_target = {0.0F, 5.5F, 0.0F};
+  setup.camera_target = {0.0F, middle, 0.0F};
+  setup.camera_position = setup.camera_target + glm::vec3{-20.0F, 8.5F, -26.0F};
   return setup;
+}
+
+// The placeholder airship, which is 11 m tall.
+Setup airship_alone(const Resources &resources) {
+  return model_alone(resources.airship, 5.5F);
+}
+
+// The detailed airship, which is 14.65 m tall.
+Setup detailed_airship_alone(const Resources &resources) {
+  return model_alone(resources.detailed_airship, 7.3F);
 }
 
 constexpr std::array entries{
@@ -164,6 +175,10 @@ constexpr std::array entries{
           .title = "Airship",
           .about = "The placeholder airship alone, close enough to look round.",
           .build = airship_alone},
+    Entry{.name = "detailed-airship",
+          .title = "Detailed airship",
+          .about = "The detailed airship alone: many parts, twelve materials, no pictures.",
+          .build = detailed_airship_alone},
 };
 
 } // namespace
@@ -172,6 +187,7 @@ Resources load_resources(const std::filesystem::path &asset_directory) {
   return {
       .checker = assets::load_image(asset_directory / "textures/uv-checker.png"),
       .airship = assets::load_model(asset_directory / "models/airship.glb"),
+      .detailed_airship = assets::load_model(asset_directory / "models/airship-mk2.glb"),
   };
 }
 

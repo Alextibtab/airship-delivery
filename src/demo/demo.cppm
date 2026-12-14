@@ -16,6 +16,7 @@ export namespace airship::demo {
 struct Resources {
   assets::Image checker;
   assets::Model airship;
+  assets::Model detailed_airship;
 };
 
 // Reads them from the folder the game's assets are in. Throws assets::Error if

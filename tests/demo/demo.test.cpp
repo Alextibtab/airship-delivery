@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 import std;
 import glm;
@@ -85,9 +86,11 @@ TEST_CASE("The first scene is the one the smoke test looks at", "[demo]") {
   CHECK(setup.camera_target == glm::vec3{0.0F, 0.0F, 0.0F});
 }
 
-TEST_CASE("The airship scene shows the airship alone, standing on the origin", "[demo]") {
+TEST_CASE("Each airship scene shows one airship alone, standing on the origin", "[demo]") {
   const demo::Resources files = resources();
-  const demo::Entry *const entry = demo::find_scene("airship");
+  const std::string_view name = GENERATE("airship", "detailed-airship");
+  CAPTURE(name);
+  const demo::Entry *const entry = demo::find_scene(name);
   REQUIRE(entry != nullptr);
 
   const demo::Setup setup = entry->build(files);
@@ -97,4 +100,15 @@ TEST_CASE("The airship scene shows the airship alone, standing on the origin", "
   CHECK(setup.camera_position.z < 0.0F);
   CHECK(setup.camera_position.x < 0.0F);
   CHECK(setup.camera_position.y > setup.camera_target.y);
+}
+
+TEST_CASE("The detailed airship scene is made of many more parts", "[demo]") {
+  const demo::Resources files = resources();
+  const auto parts = [&](std::string_view name) {
+    const demo::Entry *const entry = demo::find_scene(name);
+    REQUIRE(entry != nullptr);
+    return entry->build(files).content.items.front().model.parts.size();
+  };
+  // A part of the model with several materials is a draw for each.
+  CHECK(parts("detailed-airship") > 2 * parts("airship"));
 }

@@ -12,6 +12,7 @@ With no `--scene` it starts in the first. A name that is not in the list is refu
 | --- | --- |
 | `squares-and-airship` | Colour, a texture, depth, a model and sunlight in one picture. The first scene, and the one `tools/render-smoke.sh` checks. |
 | `airship` | The placeholder airship alone, close enough to look round. |
+| `detailed-airship` | The detailed airship alone: many parts, twelve materials, no pictures. |
 
 These are not levels of the game, which has none yet. They are where a feature is tried and where it is later seen still to work.
 

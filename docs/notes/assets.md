@@ -100,7 +100,7 @@ It follows the same rules as the placeholder, and `tests/assets/airship.test.cpp
 - **Every part goes through `finish()`**, which joins doubled points, turns the faces outwards, and sorts the points and faces by position. The sorting is what makes two runs write the same bytes: Blender's bevel and inset tools leave faces in an order that changes from run to run, and so does a Python `set` of them.
 - **One part with several materials becomes several meshes** in the game, one per material. The gondola alone is ten.
 
-The game does not load this model yet; it still draws the placeholder, which the smoke test's expected colours are taken from. This is the game drawing it with a temporary change to the model's name and the camera's place, taken out of sight with `tools/screenshot.sh`:
+The game shows it in a test scene of its own, `--scene detailed-airship` ([scenes.md](scenes.md)). The scene the game starts in still has the placeholder, which the smoke test's expected colours are taken from. This is that scene as the game draws it, taken out of sight with `tools/screenshot.sh`:
 
 ![The detailed airship drawn by the game](../images/airship-mk2-in-game.png)
 
