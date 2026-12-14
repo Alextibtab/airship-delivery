@@ -16,6 +16,7 @@ target_sources(
         model.cppm
         pipeline.cppm
         renderer.cppm
+        retire.cppm
         scene.cppm
         shader.cppm
         swapchain.cppm

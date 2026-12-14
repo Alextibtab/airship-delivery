@@ -107,6 +107,10 @@ Renderer::~Renderer() {
   } catch (...) { // NOLINT(bugprone-empty-catch)
     // Only fails if the GPU itself has failed, and a destructor must not throw.
   }
+  // Nothing is in flight any more, so what was waiting can go. It goes now and
+  // not with the device, because scenes that were drawn by this renderer were
+  // made with its sampler and its plain material, which are about to go too.
+  m_device->retired().flush();
 }
 
 ModelSurroundings Renderer::surroundings() const {
@@ -128,6 +132,7 @@ bool Renderer::draw_frame(Colour clear, const glm::mat4 &view_projection, const 
       m_rebuild = false;
     }
     if (!m_swapchain.drawable()) {
+      let_everything_finish();
       return false;
     }
 
@@ -140,14 +145,19 @@ bool Renderer::draw_frame(Colour clear, const glm::mat4 &view_projection, const 
     const vk::raii::Device &device = m_device->handle();
     static_cast<void>(
         device.waitForFences(*slot.done, vk::True, std::numeric_limits<std::uint64_t>::max()));
+    // So every frame has finished except the one submitted last, which used
+    // the other slot. Whatever was retired before that one was submitted can
+    // be destroyed now.
+    m_device->retired().frames_finished(frames_in_flight - 1);
 
     // A pipeline only works with images of the format it was built for. This
     // builds it for the first frame, and again if a rebuilt swapchain came back
-    // with another format. Replacing it destroys the old one, which a frame in
-    // flight could still be drawing with. It is not: the format only changes
-    // when the swapchain is rebuilt, and Swapchain::recreate waits for the GPU
-    // to finish everything. (Issue #39 is to stop relying on such waits.)
+    // with another format. A frame in flight may still be drawing with the old
+    // one, so it is retired and not destroyed here.
     if (!m_pipeline || m_pipeline->target_format() != m_swapchain.format()) {
+      if (m_pipeline) {
+        m_device->retired().retire(std::move(*m_pipeline));
+      }
       m_pipeline.emplace(*m_device, PipelineOptions{.code = m_shader_code,
                                                     .target_format = m_swapchain.format(),
                                                     .frame_layout = *m_frame_layout,
@@ -159,11 +169,13 @@ bool Renderer::draw_frame(Colour clear, const glm::mat4 &view_projection, const 
     slot.uniforms.write(FrameConstants::from(view_projection, sun));
 
     // The depth image has to be the size of the images being drawn to. As with
-    // the pipeline, the size only changes when the swapchain is rebuilt, which
-    // waits for the GPU, so no frame in flight still uses the old one. Both
-    // frames in flight share it, which is safe because the GPU draws them one
-    // after the other and each clears it first.
+    // the pipeline, the old one is retired. Both frames in flight share the
+    // depth image, which is safe because the GPU draws them one after the
+    // other and each clears it first.
     if (!m_depth || m_depth->extent() != m_swapchain.extent()) {
+      if (m_depth) {
+        m_device->retired().retire(std::move(*m_depth));
+      }
       m_depth.emplace(*m_device, ImageOptions{
                                      .extent = m_swapchain.extent(),
                                      .format = depth_format,
@@ -175,6 +187,7 @@ bool Renderer::draw_frame(Colour clear, const glm::mat4 &view_projection, const 
     const auto index = m_swapchain.acquire(*slot.image_available);
     if (!index) {
       m_rebuild = index.error() == AcquireFailure::OutOfDate;
+      let_everything_finish();
       return false;
     }
     device.resetFences(*slot.done);
@@ -207,8 +220,10 @@ bool Renderer::draw_frame(Colour clear, const glm::mat4 &view_projection, const 
         },
         *slot.done);
     // The frame is in flight from here on, whatever happens to its
-    // presentation, so the next one takes the other slot.
+    // presentation, so the next one takes the other slot, and anything retired
+    // from now on has to outlast this frame.
     m_next_slot = (m_next_slot + 1) % m_slots.size();
+    m_device->retired().frame_submitted();
 
     if (!m_swapchain.present(*index)) {
       m_rebuild = true;
@@ -217,6 +232,14 @@ bool Renderer::draw_frame(Colour clear, const glm::mat4 &view_projection, const 
   } catch (...) {
     rethrow_as_gfx_error("drawing a frame");
   }
+}
+
+void Renderer::let_everything_finish() {
+  std::array<vk::Fence, frames_in_flight> done;
+  std::ranges::transform(m_slots, done.begin(), [](const FrameSlot &slot) { return *slot.done; });
+  static_cast<void>(
+      m_device->handle().waitForFences(done, vk::True, std::numeric_limits<std::uint64_t>::max()));
+  m_device->retired().frames_finished(0);
 }
 
 void Renderer::record(const FrameSlot &slot, const Swapchain::Image &target,

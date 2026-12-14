@@ -71,6 +71,12 @@ TEST_CASE("A scene puts each of its models on the GPU", "[gfx][scene]") {
     CHECK(memory_usage(*device).allocations == before + 4);
   }
 
+  // The models are not destroyed with the scene, because a frame could still
+  // be drawing them. They wait in the device's queue.
+  CHECK(memory_usage(*device).allocations == before + 4);
+  CHECK(device->retired().size() == 1);
+  // No frame is in flight in a test, so they can go at once.
+  device->retired().flush();
   CHECK(memory_usage(*device).allocations == before);
   CHECK(device->validation_message_count() == 0);
 }
@@ -100,7 +106,9 @@ TEST_CASE("A scene with a model that cannot be made is refused", "[gfx][scene]")
   CHECK_THROWS_WITH((Scene{*device, source, shared.surroundings()}),
                     ContainsSubstring("uses mesh 1, and the model has 1"));
 
-  // The model that had been made before the fault was found is given back.
+  // The model that had been made before the fault was found is given back at
+  // once, not by way of the queue: nothing can have drawn it.
   CHECK(memory_usage(*device).allocations == before);
+  CHECK(device->retired().size() == 0);
   CHECK(device->validation_message_count() == 0);
 }

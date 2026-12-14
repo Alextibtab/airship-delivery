@@ -2,6 +2,7 @@ export module airship.gfx:device;
 
 import std;
 import vulkan;
+import :retire;
 
 // Not exported: visible to the other files of this module only.
 namespace airship::gfx {
@@ -77,6 +78,9 @@ struct DeviceInfo {
 class Device {
 public:
   explicit Device(const DeviceOptions &options = {});
+  // Waits for the GPU to finish, then destroys whatever was retired and is
+  // still waiting.
+  ~Device();
 
   // The validation callback holds a pointer into this object, so it stays put.
   Device(const Device &) = delete;
@@ -103,6 +107,16 @@ public:
   // The GPU memory allocator, for memory.cpp, which knows its real type.
   [[nodiscard]] void *allocator() const { return m_allocator.get(); }
 
+  // Where GPU objects go to be destroyed once no frame in flight can still be
+  // using them (see retire.cppm). An object made from this device hands itself
+  // over here when it is done with; the Renderer says when frames are
+  // submitted and finished. Without a renderer, as in the tests, nothing is
+  // ever in flight: flush() then destroys what is waiting.
+  //
+  // Like the allocator, it is reached through a const Device, because every
+  // object keeps one and retiring something does not change the device.
+  [[nodiscard]] DeletionQueue &retired() const { return m_retired; }
+
 private:
   // The validation callback writes to this counter, and Vulkan can call it while
   // the handles below are being destroyed, for example to report an object that
@@ -126,6 +140,9 @@ private:
   // Hands out GPU memory for buffers (see memory.cppm). Declared after the
   // device because it must be destroyed before it.
   std::unique_ptr<void, AllocatorDeleter> m_allocator;
+  // Declared after the allocator, so that what is still waiting is destroyed
+  // before the allocator its memory came from.
+  mutable DeletionQueue m_retired;
 
   DeviceInfo m_info;
 };

@@ -46,11 +46,11 @@ scene.emplace(*device, setup.content, renderer->surroundings());
 
 Picking a scene in the panel only changes a number: `ui::SceneMenu::current`. The panel does not know what a scene is. The game loop compares that number with the scene being shown and, if they differ, calls `show` in `app/main.cpp`, which
 
-1. destroys the `gfx::Scene`, which first waits for the GPU to finish the frame that last drew it,
+1. destroys the `gfx::Scene`, whose models are not destroyed with it but retired, because a frame that draws them may still be in flight,
 2. builds the new scene's `Setup` and makes a `gfx::Scene` from it, and
 3. starts the sky, the sun and the camera again as the new scene has them.
 
-The wait in step 1 stops everything for a moment, which nobody notices when it happens on a click. Deferred destruction (issue #39) will remove it.
+Nothing in this waits for the GPU. The old scene's models are destroyed a frame or two later, when the frames that drew them have finished ([vulkan.md](vulkan.md), "Destroying things later").
 
 `--next-scene-every <frames>` moves on to the next scene every so many frames, round and round, with nobody at the menu. It is there for testing: a run with the validation layers on then shows that every scene can be put on the GPU, drawn and taken off again.
 

@@ -11,6 +11,7 @@ export import :mesh;
 export import :model;
 export import :pipeline;
 export import :renderer;
+export import :retire;
 export import :scene;
 export import :shader;
 export import :swapchain;

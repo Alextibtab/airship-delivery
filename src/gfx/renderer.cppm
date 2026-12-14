@@ -109,6 +109,15 @@ private:
     FrameUniforms uniforms;
   };
 
+  // For a frame that cannot be drawn: the window has no images, or none could
+  // be had in time. That can last, as with a minimised or hidden window, while
+  // the game goes on and may replace its scene many times. With no frame being
+  // submitted, the device's queue of retired objects would never be told that
+  // anything had finished, and they would pile up. So this waits for the
+  // frames still in flight, which takes no time once they have been drawn, and
+  // tells the queue that none is left.
+  void let_everything_finish();
+
   void record(const FrameSlot &slot, const Swapchain::Image &target, const Pipeline &pipeline,
               const Image &depth, Colour clear, const Scene &scene, const DrawOverlay &overlay);
 

@@ -75,9 +75,29 @@ The catch is anything the CPU writes afresh every frame. If frame 2 overwrote th
 
 Frame 3 uses the slot frame 1 used, so before touching it `draw_frame` waits on that slot's fence, which is to say for frame 1. It does not wait for frame 2, which is the one still in flight. Dear ImGui keeps its own vertex buffers in turns the same way (`buffer_sets` in `src/ui/ui.cpp`).
 
-Things that are not rewritten every frame are shared by both slots and need nothing special while they exist: the pipeline, the scene's meshes and textures, the depth image. The danger with those is destroying one while a frame in flight still draws with it. For now that is avoided by waiting until the GPU has nothing left to do before destroying anything (`waitIdle`), which is why changing scene stops the game for a moment. Issue #39 replaces those waits with a queue of things to destroy once the frames that used them have been drawn.
+Things that are not rewritten every frame are shared by both slots and need nothing special while they exist: the pipeline, the scene's meshes and textures, the depth image. The danger with those is destroying one while a frame in flight still draws with it, which the next section is about.
 
 Two is the usual number. A third frame in flight would hide a slow frame a little better, and would add a frame of delay between a key press and the picture that shows it.
+
+### Destroying things later
+
+When the game has finished with a scene, the CPU is done with its meshes and textures, and the GPU may not be: a frame that draws them can still be in flight. Destroying them at that moment is an error.
+
+The blunt cure is `waitIdle`: stop, wait until the GPU has nothing left to do, then destroy. It is always correct, and it freezes the game for as long as the GPU needs.
+
+The other cure is to put the object aside and destroy it a little later. `gfx::DeletionQueue` (`src/gfx/retire.cppm`) is where it is put, and the device has one (`Device::retired`). The queue knows nothing about the GPU. It counts:
+
+- an object that is *retired* is marked with the number of the last frame submitted, which is the last frame that could be drawing it;
+- the renderer tells the queue when it submits a frame;
+- at the top of `draw_frame`, after the wait on the slot's fence, the renderer knows that every frame but the last one submitted has finished, and tells the queue so. The queue then destroys everything whose last frame is among the finished ones.
+
+So an object retired during frame 5 is destroyed at the start of frame 7, without anything having waited for it.
+
+While nothing can be drawn, because the window is minimised or hidden and has no image to give, no frame is submitted and that count would stand still. `draw_frame` then waits for the last frames in flight and tells the queue that none is left (`Renderer::let_everything_finish`), so that a game that keeps replacing its scene behind a hidden window does not pile up dead ones.
+
+What uses it so far: a `gfx::Scene` retires its models when it is destroyed, and the renderer retires its pipeline and its depth image when the window's format or size makes it build new ones. What does not, yet: rebuilding the swapchain and the debug overlay's pipeline still wait for the GPU (issues #39 and #20), and so does shutting down, where waiting is the right thing to do.
+
+A queue like this is also where a limit on how much is freed in one frame would go, if freeing ever became slow enough to see. Nothing here is.
 
 ## Pipelines (`src/gfx/pipeline.cpp`)
 
