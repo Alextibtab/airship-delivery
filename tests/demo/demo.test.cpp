@@ -69,10 +69,95 @@ TEST_CASE("Every scene can be built from the game's files", "[demo]") {
   }
 }
 
-TEST_CASE("The first scene is the one the smoke test looks at", "[demo]") {
+TEST_CASE("The renderer's stages come first in the list, oldest first", "[demo]") {
+  const std::array<std::string_view, 8> stages{"clear-colour", "triangle", "square", "camera",
+                                               "depth",        "texture",  "model",  "sunlight"};
+  const std::span<const demo::Entry> scenes = demo::scenes();
+  REQUIRE(scenes.size() >= stages.size());
+  for (std::size_t i = 0; i < stages.size(); ++i) {
+    CAPTURE(i);
+    CHECK(scenes[i].name == stages[i]);
+    // Its number is in its title, so the menu shows the order.
+    CHECK(scenes[i].title.starts_with(std::format("{}. ", i + 1)));
+  }
+}
+
+TEST_CASE("Each stage has what the one before it had and one thing more", "[demo]") {
   const demo::Resources files = resources();
-  const demo::Entry &first = demo::scenes().front();
-  CHECK(first.name == "squares-and-airship");
+  const auto build = [&](std::string_view name) {
+    const demo::Entry *const entry = demo::find_scene(name);
+    REQUIRE(entry != nullptr);
+    return entry->build(files);
+  };
+  const auto has_texture = [](const gfx::SceneSource::Item &item) {
+    return item.model.meshes.front().texture.has_value();
+  };
+  const glm::vec3 side{1.2F, 0.9F, 2.0F};
+
+  SECTION("nothing is drawn at first") {
+    CHECK(build("clear-colour").content.items.empty());
+  }
+  SECTION("then one triangle, seen from straight in front") {
+    const demo::Setup setup = build("triangle");
+    REQUIRE(setup.content.items.size() == 1);
+    const gfx::ModelSource::Mesh &mesh = setup.content.items[0].model.meshes.front();
+    CHECK(mesh.vertices.size() == 3);
+    CHECK(mesh.indices.size() == 3);
+    CHECK(std::ranges::all_of(mesh.indices, [](std::uint32_t index) { return index < 3; }));
+    CHECK(setup.camera_position.x == 0.0F);
+    CHECK(setup.camera_position.y == 0.0F);
+  }
+  SECTION("then a square of four corners and two triangles") {
+    const demo::Setup setup = build("square");
+    REQUIRE(setup.content.items.size() == 1);
+    const gfx::ModelSource::Mesh &mesh = setup.content.items[0].model.meshes.front();
+    CHECK(mesh.vertices.size() == 4);
+    CHECK(mesh.indices.size() == 6);
+    CHECK(setup.camera_position == build("triangle").camera_position);
+  }
+  SECTION("then the camera moves to one side") {
+    const demo::Setup setup = build("camera");
+    CHECK(setup.content.items.size() == 1);
+    CHECK(setup.camera_position == side);
+  }
+  SECTION("then a second square, with no picture on it") {
+    const demo::Setup setup = build("depth");
+    REQUIRE(setup.content.items.size() == 2);
+    CHECK_FALSE(has_texture(setup.content.items[1]));
+    CHECK(setup.camera_position == side);
+  }
+  SECTION("then a picture on the second square") {
+    const demo::Setup setup = build("texture");
+    REQUIRE(setup.content.items.size() == 2);
+    CHECK_FALSE(has_texture(setup.content.items[0]));
+    CHECK(has_texture(setup.content.items[1]));
+  }
+  SECTION("then a model") {
+    const demo::Setup setup = build("model");
+    REQUIRE(setup.content.items.size() == 3);
+    CHECK(setup.content.items[2].model.parts.size() > 3);
+  }
+  SECTION("and only the last has a sun") {
+    for (const std::string_view name :
+         {"clear-colour", "triangle", "square", "camera", "depth", "texture", "model"}) {
+      CAPTURE(name);
+      const gfx::Sun sun = build(name).sun;
+      // Every surface gets the same light: its own colour is what is seen.
+      CHECK(sun.colour == glm::vec3{0.0F});
+      CHECK(sun.ambient == glm::vec3{1.0F});
+    }
+    const demo::Setup last = build("sunlight");
+    CHECK(last.sun.colour == gfx::Sun{}.colour);
+    CHECK(last.sun.ambient == gfx::Sun{}.ambient);
+    CHECK(last.content.items.size() == build("model").content.items.size());
+  }
+}
+
+TEST_CASE("The scene the game starts in is the one the smoke test looks at", "[demo]") {
+  const demo::Resources files = resources();
+  const demo::Entry &first = demo::starting_scene();
+  CHECK(first.name == "sunlight");
+  CHECK(demo::find_scene("sunlight") == &first);
 
   const demo::Setup setup = first.build(files);
   // Two squares and the airship, in that order: tools/render-smoke.sh checks

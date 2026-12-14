@@ -15,8 +15,8 @@ struct Options {
   bool headless = false;
   // Stop after this many frames. Unset means run until the user quits.
   std::optional<std::uint64_t> max_frames;
-  // Which of the test scenes to start in: the first, unless one is asked for.
-  const demo::Entry *scene = &demo::scenes().front();
+  // Which of the test scenes to start in.
+  const demo::Entry *scene = &demo::starting_scene();
   // Move on to the next scene every so many frames, round and round. For
   // checking that every scene can be shown and replaced, with nobody there to
   // pick them from the menu.

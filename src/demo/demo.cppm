@@ -48,9 +48,12 @@ struct Entry {
   Setup (*build)(const Resources &resources);
 };
 
-// Every scene, in the order a menu shows them. The first is the one shown when
-// none is asked for.
+// Every scene, in the order a menu shows them: first the stages the renderer
+// went through, oldest first, then the others.
 [[nodiscard]] std::span<const Entry> scenes();
+
+// The scene shown when none is asked for: the latest of the stages.
+[[nodiscard]] const Entry &starting_scene();
 
 // The scene with that name, or nothing.
 [[nodiscard]] const Entry *find_scene(std::string_view name);

@@ -6,7 +6,7 @@ A test scene is a small world made to try one thing the engine can do. The game 
 ./build/dev/app/airship-delivery --scene airship
 ```
 
-With no `--scene` it starts in the first. A name that is not in the list is refused, and the message lists the names.
+With no `--scene` it starts in `sunlight`. A name that is not in the list is refused, and the message lists the names.
 
 While the game runs, the debug panel has a list to pick another scene from, with a sentence under it on what the scene shown is for:
 
@@ -14,7 +14,8 @@ While the game runs, the debug panel has a list to pick another scene from, with
 
 | Name | What it is for |
 | --- | --- |
-| `squares-and-airship` | Colour, a texture, depth, a model and sunlight in one picture. The first scene, and the one `tools/render-smoke.sh` checks. |
+| `clear-colour`, `triangle`, `square`, `camera`, `depth`, `texture`, `model` | The stages the renderer went through, oldest first. Each has what the one before it had and one thing more. [renderer-stages.md](renderer-stages.md) describes them. |
+| `sunlight` | The latest stage: colour, a texture, depth, a model and sunlight in one picture. The scene the game starts in, and the one `tools/render-smoke.sh` checks. |
 | `airship` | The placeholder airship alone, close enough to look round. |
 | `detailed-airship` | The detailed airship alone: many parts, twelve materials, no pictures. |
 
@@ -58,12 +59,12 @@ The wait in step 1 stops everything for a moment, which nobody notices when it h
 `tools/screenshot.sh` runs the game where nothing is seen, on a software GPU, and saves what it drew:
 
 ```sh
-tools/screenshot.sh shot.png                   # the first scene, checked point by point
+tools/screenshot.sh shot.png                   # the starting scene, checked point by point
 tools/screenshot.sh --scene airship shot.png   # another scene: a picture to look at
 tools/screenshot.sh --every-scene shot.png     # round all of them
 ```
 
-The picture is checked against expected colours, by `tools/render-smoke.sh`, only when no scene is asked for. Then the game is in the scene it starts in, the first. With a scene's name, the first scene's included, the script checks only that the debug panel appeared, that the game quit cleanly and that the validation layers said nothing. With `--every-scene` it also reads the game's output as the game runs. The game says `Scene: <name>.` when it shows a scene and `Drew <name> <n> times.` when it replaces one, `n` being the frames of it that were really drawn. The script waits until every scene from `airship-delivery --list-scenes` has been drawn and replaced twice, and fails if that takes more than a minute. So a scene that was built but never drawn fails the check, and a slow machine only makes it take longer. CI runs the first and the last of the three on every pull request.
+The picture is checked against expected colours, by `tools/render-smoke.sh`, only when no scene is asked for. Then the game is in the scene it starts in, `sunlight`. With a scene's name, that one's included, the script checks only that the debug panel appeared, that the game quit cleanly and that the validation layers said nothing. With `--every-scene` it also reads the game's output as the game runs. The game says `Scene: <name>.` when it shows a scene and `Drew <name> <n> times.` when it replaces one, `n` being the frames of it that were really drawn. The script waits until every scene from `airship-delivery --list-scenes` has been drawn and replaced twice, and fails if that takes more than a minute. So a scene that was built but never drawn fails the check, and a slow machine only makes it take longer. CI runs the first and the last of the three on every pull request.
 
 ## Adding a scene
 
@@ -72,5 +73,7 @@ The picture is checked against expected colours, by `tools/render-smoke.sh`, onl
 3. If it needs a file that no scene uses yet, add the file to `Resources` and to `load_resources`.
 4. Add a row to the table above.
 5. Run `tools/screenshot.sh --scene <name> shot.png` and look at the picture.
+
+A new feature of the renderer gets a stage of its own, in the pull request that adds the feature: a function that starts from the stage before it, an entry after the last numbered one, and a section in [renderer-stages.md](renderer-stages.md). Whether the game should then start there is decided each time, because `tools/render-smoke.sh` checks the starting scene's picture point by point.
 
 `tests/demo/demo.test.cpp` builds every scene in the list from the game's real files, so a new one is checked without a new test. Add one if the scene promises something particular.

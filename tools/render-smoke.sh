@@ -14,7 +14,7 @@
 #   - the game then quits cleanly and promptly when asked to, and
 #   - the validation layers reported nothing, at any point up to the game's exit.
 #
-# That is the first test scene, the one the game starts in. Two other ways to
+# That is the test scene the game starts in (`sunlight`). Two other ways to
 # run it look at other scenes (docs/notes/scenes.md), and check everything
 # above except what the picture shows, of which only the debug panel is
 # looked for:
@@ -36,19 +36,19 @@ if [[ $# -lt 2 || $# -gt 3 ]]; then
 fi
 game=$1
 screenshot=$2
-# What the game is started with, and whether the picture is of the first scene
-# and so is checked point by point.
+# What the game is started with, and whether the picture is of the scene the
+# game starts in and so is checked point by point.
 game_options=()
-first_scene=true
+starting_scene=true
 every_scene=false
 if [[ "${3:-}" == "--every-scene" ]]; then
   # A new scene every 30 frames. On the software GPU that is many a second.
   game_options=(--next-scene-every 30)
-  first_scene=false
+  starting_scene=false
   every_scene=true
 elif [[ -n "${3:-}" ]]; then
   game_options=(--scene "$3")
-  first_scene=false
+  starting_scene=false
 fi
 
 # What the picture must show. Points are x,y in a 1280 by 720 window, colours
@@ -58,8 +58,8 @@ fi
 # clears the window to: `clear_sky` in src/demo/demo.cpp.
 sky_point="1100,100"
 expected_sky="108,166,217"
-# The first test scene, squares_and_airship in src/demo/demo.cpp, which is the
-# one the game starts in: a one-metre square at the world's origin
+# The test scene `sunlight` in src/demo/demo.cpp, which is the one the game
+# starts in: a one-metre square at the world's origin
 # with red, green, blue and yellow corners (clockwise from the top left), and a
 # larger square standing across it that shows assets/textures/uv-checker.png,
 # so that half of each is in front of half of the other. The scene's camera
@@ -116,7 +116,7 @@ airship_points=("987,355" "1000,395" "950,438" "1126,290")
 expected_airship=("232,224,202" "185,180,167" "135,105,76" "185,82,76")
 # A point inside the debug panel, which sits in the top left corner. It must not
 # be the sky colour. See Overlay::debug_panel in src/ui/ui.cpp. In a scene
-# other than the first, whose sky may be any colour, it must be the panel's
+# other than the starting one, whose sky may be any colour, it must be the panel's
 # own dark grey.
 panel_point="60,60"
 expected_panel="38,38,38"
@@ -252,7 +252,7 @@ while true; do
   if DISPLAY=$display timeout 10 magick import -window root "$screenshot" 2>/dev/null; then
     sky=$(pixel "$sky_point")
     panel=$(pixel "$panel_point")
-    if [[ $first_scene == false ]]; then
+    if [[ $starting_scene == false ]]; then
       # In another scene only the panel says that the game is drawing.
       close_to "$panel" "$expected_panel" "$square_tolerance" && break
     else
@@ -275,7 +275,7 @@ while true; do
     fi
   fi
   if ((SECONDS >= deadline)); then
-    [[ $first_scene == true ]] ||
+    [[ $starting_scene == true ]] ||
       fail "the debug panel at $panel_point was $panel, expected $expected_panel"
     fail "the picture is not as expected:
   sky at $sky_point was $sky, expected $expected_sky
@@ -324,7 +324,7 @@ if grep -q '^\[vulkan ' "$work/game.log"; then
 fi
 
 cat "$work/game.log"
-if [[ $first_scene == true ]]; then
+if [[ $starting_scene == true ]]; then
   echo "render smoke test passed: sky $sky, square ${square[*]}, airship ${airship[*]}, debug panel $panel, screenshot in $screenshot"
 elif [[ $every_scene == true ]]; then
   echo "render smoke test passed: every scene drawn and replaced $every_scene_rounds times, debug panel $panel, screenshot in $screenshot"
