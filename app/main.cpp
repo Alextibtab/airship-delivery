@@ -21,6 +21,8 @@ struct Options {
   // checking that every scene can be shown and replaced, with nobody there to
   // pick them from the menu.
   std::optional<std::uint64_t> next_scene_every;
+  // Print the scenes' names, one to a line, and do nothing else.
+  bool list_scenes = false;
 };
 
 // What the player is doing to steer the debug camera, gathered from events as
@@ -84,7 +86,7 @@ struct FlyControls {
 
 constexpr std::string_view usage =
     "usage: airship-delivery [--headless] [--frames <count>] [--scene <name>]"
-    " [--next-scene-every <frames>]";
+    " [--next-scene-every <frames>] [--list-scenes]";
 
 // Returns the parsed options, or a message describing what was wrong.
 std::expected<Options, std::string> parse_options(std::span<const char *const> arguments) {
@@ -93,6 +95,8 @@ std::expected<Options, std::string> parse_options(std::span<const char *const> a
     const std::string_view argument = arguments[i];
     if (argument == "--headless") {
       options.headless = true;
+    } else if (argument == "--list-scenes") {
+      options.list_scenes = true;
     } else if (argument == "--frames" || argument == "--next-scene-every") {
       if (++i == arguments.size()) {
         return std::unexpected(std::format("{} needs a count", argument));
@@ -169,6 +173,20 @@ int run(const Options &options) {
     std::println("GPU: {} (Vulkan {}), validation layers {}.", gpu.name, gpu.api_version,
                  gpu.validation_enabled ? "on" : "off");
   }
+  // Said at the start and at every change, so that a log shows which scenes a
+  // run went through.
+  std::println("Scene: {}.", entries[shown].name);
+  // How many frames of the scene being shown have been drawn. Said when the
+  // scene is replaced and at the end, so that the log shows that each scene
+  // was drawn and not only built. tools/render-smoke.sh reads these lines too.
+  std::uint64_t drawn_frames = 0;
+  const auto say_drawn = [&] {
+    std::println("Drew {} {} times.", entries[shown].name, drawn_frames);
+    // Written out at once. Output that goes to a file is otherwise kept back
+    // until there is a lot of it, and the smoke test reads the log while the
+    // game runs. A null pointer means every open output.
+    std::fflush(nullptr);
+  };
   gfx::Colour sky = setup.sky;
   // The scene says where the sun starts. The debug panel can move it.
   gfx::Sun sun = setup.sun;
@@ -194,12 +212,15 @@ int run(const Options &options) {
   // only then is what it was made from let go. The sky, the sun and the camera
   // start again as the new scene has them.
   const auto show = [&](std::size_t index) {
+    say_drawn();
+    drawn_frames = 0;
     scene.reset();
     setup = entries[index].build(resources);
     if (renderer) {
       scene.emplace(*device, setup.content, renderer->surroundings());
     }
     shown = index;
+    std::println("Scene: {}.", entries[shown].name);
     sky = setup.sky;
     sun = setup.sun;
     camera.position = setup.camera_position;
@@ -358,7 +379,9 @@ int run(const Options &options) {
     const bool drawn = renderer && scene &&
                        renderer->draw_frame(sky, view_projection, sun, *scene,
                                             overlay ? overlay->drawer() : gfx::DrawOverlay{});
-    if (!drawn) {
+    if (drawn) {
+      ++drawn_frames;
+    } else {
       std::this_thread::sleep_for(clock.step());
     }
     ++frames;
@@ -369,6 +392,7 @@ int run(const Options &options) {
   // of events as the request to quit.
   stop_looking();
 
+  say_drawn();
   std::println("Ran {} frames and {} simulation steps.", frames, steps);
 
   // Shut the debug UI, the scene and the renderer down before counting, so
@@ -395,6 +419,12 @@ int main(int argc, char **argv) {
     if (!options) {
       std::println(std::cerr, "{}\n{}", options.error(), usage);
       return 2;
+    }
+    if (options->list_scenes) {
+      for (const demo::Entry &entry : demo::scenes()) {
+        std::println("{}", entry.name);
+      }
+      return 0;
     }
     return run(*options);
   } catch (const std::exception &error) {

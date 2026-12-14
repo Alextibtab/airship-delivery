@@ -3,7 +3,7 @@
 # graphics card, and checks that what it draws is right. CI runs this after the
 # build; see .github/workflows/ci.yml.
 #
-#   tools/render-smoke.sh <path to airship-delivery> <screenshot.png>
+#   tools/render-smoke.sh <path to airship-delivery> <screenshot.png> [<scene> | --every-scene]
 #
 # It starts Xvfb, an X server that draws into memory instead of onto a screen,
 # and runs the game in it. Vulkan is provided by Mesa's software GPU (lavapipe)
@@ -14,17 +14,42 @@
 #   - the game then quits cleanly and promptly when asked to, and
 #   - the validation layers reported nothing, at any point up to the game's exit.
 #
+# That is the first test scene, the one the game starts in. Two other ways to
+# run it look at other scenes (docs/notes/scenes.md), and check everything
+# above except what the picture shows, of which only the debug panel is
+# looked for:
+#   - with a scene's name, the game is started in that scene, which is how to
+#     get a picture of it: tools/screenshot.sh --scene <name>;
+#   - with --every-scene, the game goes round all of its scenes until it has
+#     drawn each one and replaced it with the next, twice over, and the test
+#     fails if that takes too long. CI runs this to see that each one can be
+#     put on the GPU, drawn and taken off.
+#
 # It needs Xvfb, ImageMagick, lavapipe and the Vulkan validation layers, all of
 # which are in the CI image. It is not meant for a desktop session: a hardware
 # GPU driver generally cannot present to Xvfb.
 set -euo pipefail
 
-if [[ $# -ne 2 ]]; then
-  echo "usage: $0 <path to airship-delivery> <screenshot.png>" >&2
+if [[ $# -lt 2 || $# -gt 3 ]]; then
+  echo "usage: $0 <path to airship-delivery> <screenshot.png> [<scene> | --every-scene]" >&2
   exit 2
 fi
 game=$1
 screenshot=$2
+# What the game is started with, and whether the picture is of the first scene
+# and so is checked point by point.
+game_options=()
+first_scene=true
+every_scene=false
+if [[ "${3:-}" == "--every-scene" ]]; then
+  # A new scene every 30 frames. On the software GPU that is many a second.
+  game_options=(--next-scene-every 30)
+  first_scene=false
+  every_scene=true
+elif [[ -n "${3:-}" ]]; then
+  game_options=(--scene "$3")
+  first_scene=false
+fi
 
 # What the picture must show. Points are x,y in a 1280 by 720 window, colours
 # are sRGB red,green,blue. Update these when the game draws something else.
@@ -90,8 +115,16 @@ square_tolerance=3
 airship_points=("987,355" "1000,395" "950,438" "1126,290")
 expected_airship=("232,224,202" "185,180,167" "135,105,76" "185,82,76")
 # A point inside the debug panel, which sits in the top left corner. It must not
-# be the sky colour. See Overlay::debug_panel in src/ui/ui.cpp.
+# be the sky colour. See Overlay::debug_panel in src/ui/ui.cpp. In a scene
+# other than the first, whose sky may be any colour, it must be the panel's
+# own dark grey.
 panel_point="60,60"
+expected_panel="38,38,38"
+# With --every-scene: how many times each scene must have been drawn and then
+# replaced, and how long the game has to get there. Twice, so that each is
+# also built a second time after having been taken off the GPU.
+every_scene_rounds=2
+every_scene_limit_seconds=60
 time_limit_seconds=30
 quit_limit_seconds=15
 
@@ -162,6 +195,28 @@ fail() {
   exit 1
 }
 
+# The scenes --every-scene must see, asked for before the game is started for
+# real. The answer is checked: a list that could not be had, or an empty one,
+# would otherwise leave nothing to look for and so nothing to fail.
+scene_names=""
+if [[ $every_scene == true ]]; then
+  scene_names=$("$game" --list-scenes) || fail "the game could not list its scenes"
+  [[ -n "$scene_names" ]] || fail "the game listed no scenes"
+fi
+
+# Prints the scenes the game has not yet drawn and replaced often enough, one
+# to a line. The game says "Drew <name> <n> times." each time it replaces a
+# scene (app/main.cpp). A scene that was shown but of which no frame was drawn
+# does not count.
+scenes_still_to_draw() {
+  local name
+  while read -r name; do
+    if (($(grep -cE "^Drew $name [1-9][0-9]* times\.\$" "$work/game.log") < every_scene_rounds)); then
+      echo "$name"
+    fi
+  done <<<"$scene_names"
+}
+
 # SDL needs this directory to exist; a bare container has none.
 export XDG_RUNTIME_DIR="$work/runtime"
 mkdir -m 700 "$XDG_RUNTIME_DIR"
@@ -180,7 +235,7 @@ display=":$(cat "$work/display")"
 # Leak checking is off for the same reason as in the GPU tests: the driver leaves
 # memory behind when it unloads. See tests/CMakeLists.txt.
 DISPLAY=$display SDL_VIDEO_DRIVER=x11 ASAN_OPTIONS=detect_leaks=0 \
-  "$game" >"$work/game.log" 2>&1 &
+  "$game" "${game_options[@]}" >"$work/game.log" 2>&1 &
 game_pid=$!
 
 # Take screenshots until the window shows what it should. Everything is checked
@@ -197,34 +252,59 @@ while true; do
   if DISPLAY=$display timeout 10 magick import -window root "$screenshot" 2>/dev/null; then
     sky=$(pixel "$sky_point")
     panel=$(pixel "$panel_point")
-    square=()
-    square_ok=true
-    for i in "${!square_points[@]}"; do
-      square[i]=$(pixel "${square_points[i]}")
-      close_to "${square[i]}" "${expected_square[i]}" "$square_tolerance" || square_ok=false
-    done
-    airship=()
-    airship_ok=true
-    for i in "${!airship_points[@]}"; do
-      airship[i]=$(pixel "${airship_points[i]}")
-      close_to "${airship[i]}" "${expected_airship[i]}" "$square_tolerance" || airship_ok=false
-    done
-    if [[ "$sky" == "$expected_sky" && "$panel" != "$expected_sky" && $square_ok == true &&
-      $airship_ok == true ]]; then
-      break
+    if [[ $first_scene == false ]]; then
+      # In another scene only the panel says that the game is drawing.
+      close_to "$panel" "$expected_panel" "$square_tolerance" && break
+    else
+      square=()
+      square_ok=true
+      for i in "${!square_points[@]}"; do
+        square[i]=$(pixel "${square_points[i]}")
+        close_to "${square[i]}" "${expected_square[i]}" "$square_tolerance" || square_ok=false
+      done
+      airship=()
+      airship_ok=true
+      for i in "${!airship_points[@]}"; do
+        airship[i]=$(pixel "${airship_points[i]}")
+        close_to "${airship[i]}" "${expected_airship[i]}" "$square_tolerance" || airship_ok=false
+      done
+      if [[ "$sky" == "$expected_sky" && "$panel" != "$expected_sky" && $square_ok == true &&
+        $airship_ok == true ]]; then
+        break
+      fi
     fi
   fi
-  ((SECONDS < deadline)) || fail "the picture is not as expected:
+  if ((SECONDS >= deadline)); then
+    [[ $first_scene == true ]] ||
+      fail "the debug panel at $panel_point was $panel, expected $expected_panel"
+    fail "the picture is not as expected:
   sky at $sky_point was $sky, expected $expected_sky
 $(for i in "${!square_points[@]}"; do
-    echo "  square at ${square_points[i]} was ${square[i]:-nothing}, expected ${expected_square[i]} give or take $square_tolerance"
-  done)
+      echo "  square at ${square_points[i]} was ${square[i]:-nothing}, expected ${expected_square[i]} give or take $square_tolerance"
+    done)
 $(for i in "${!airship_points[@]}"; do
-    echo "  airship at ${airship_points[i]} was ${airship[i]:-nothing}, expected ${expected_airship[i]} give or take $square_tolerance"
-  done)
+      echo "  airship at ${airship_points[i]} was ${airship[i]:-nothing}, expected ${expected_airship[i]} give or take $square_tolerance"
+    done)
   debug panel at $panel_point was $panel, expected anything but the sky colour"
+  fi
   sleep 0.5
 done
+
+if [[ $every_scene == true ]]; then
+  # Let it go round until every scene has been drawn and replaced, however
+  # long a frame takes on this machine, then take the picture again so that it
+  # is a recent one.
+  deadline=$((SECONDS + every_scene_limit_seconds))
+  while true; do
+    kill -0 "$game_pid" 2>/dev/null || fail "the game exited while changing scenes"
+    still_to_draw=$(scenes_still_to_draw)
+    [[ -n "$still_to_draw" ]] || break
+    ((SECONDS < deadline)) ||
+      fail "after $every_scene_limit_seconds seconds these scenes had not been drawn and replaced $every_scene_rounds times: ${still_to_draw//$'\n'/, }"
+    sleep 0.5
+  done
+  DISPLAY=$display timeout 10 magick import -window root "$screenshot" 2>/dev/null || true
+fi
 
 # Ask the game to quit the way a desktop would, and collect its verdict.
 kill -TERM "$game_pid"
@@ -244,4 +324,10 @@ if grep -q '^\[vulkan ' "$work/game.log"; then
 fi
 
 cat "$work/game.log"
-echo "render smoke test passed: sky $sky, square ${square[*]}, airship ${airship[*]}, debug panel $panel, screenshot in $screenshot"
+if [[ $first_scene == true ]]; then
+  echo "render smoke test passed: sky $sky, square ${square[*]}, airship ${airship[*]}, debug panel $panel, screenshot in $screenshot"
+elif [[ $every_scene == true ]]; then
+  echo "render smoke test passed: every scene drawn and replaced $every_scene_rounds times, debug panel $panel, screenshot in $screenshot"
+else
+  echo "render smoke test passed: debug panel $panel, screenshot in $screenshot"
+fi
