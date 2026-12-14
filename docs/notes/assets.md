@@ -84,6 +84,28 @@ The game loads it at startup and draws it behind the two test squares (`airship_
 
 ![The placeholder airship behind the test squares](../images/airship.png)
 
+## The detailed airship
+
+`assets/models/airship-mk2.glb` is a second airship, made to find out how far a model written as a script can go once each change is looked at (the next section). It is about 17,800 triangles in twelve flat colours, still with no pictures: a gas bag sewn from sixteen panels with battens at the nose, a boat-shaped gondola with a cabin, portholes and a railed deck of crates, an engine on an outrigger each side with a three-bladed propeller, four fins with a rudder and elevators, and the wires and ropes between them.
+
+![The detailed airship from six directions](../images/airship-mk2.png)
+
+```sh
+blender --background --factory-startup --python tools/blender/make-airship-mk2.py
+```
+
+It follows the same rules as the placeholder, and `tests/assets/airship.test.cpp` checks them against the file: the size, the origin, which way is forward, and the nodes that will move with their origins where they turn (`PropellerLeft`, `PropellerRight`, `Rudder`, `Elevators`). Three things in the script are worth knowing before changing it:
+
+- **The look is a proposal.** The game's art direction is not decided. The colours are one table at the top of the script (`MATERIALS`) and the proportions are named constants below it, so both are cheap to change.
+- **Every part goes through `finish()`**, which joins doubled points, turns the faces outwards, and sorts the points and faces by position. The sorting is what makes two runs write the same bytes: Blender's bevel and inset tools leave faces in an order that changes from run to run, and so does a Python `set` of them.
+- **One part with several materials becomes several meshes** in the game, one per material. The gondola alone is ten.
+
+The game does not load this model yet; it still draws the placeholder, which the smoke test's expected colours are taken from. This is the game drawing it with a temporary change to the model's name and the camera's place, taken out of sight with `tools/screenshot.sh`:
+
+![The detailed airship drawn by the game](../images/airship-mk2-in-game.png)
+
+It is flatter than the sheet because the game uses only each material's base colour: nothing is shiny, nothing glows, and nothing casts a shadow.
+
 ## Looking at a model
 
 A model written by a script is written blind unless something draws it. `tools/blender/preview-model.py` loads a finished `.glb`, the same file the game loads, and renders it from six directions onto one sheet. Blender does not open a window for it, and it takes a few seconds:
