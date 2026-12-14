@@ -169,3 +169,113 @@ TEST_CASE("The airship's parts are flat colours", "[assets][model][airship]") {
   CHECK(colour_of("Fins").name == "Paint");
   CHECK(colour_of("PropellerLeft").name == "Brass");
 }
+
+// The second airship, written by tools/blender/make-airship-mk2.py: about
+// thirty-five times the triangles of the placeholder, twelve materials, and
+// several materials on one part, which the loader turns into several meshes.
+
+namespace {
+
+std::filesystem::path airship_mk2_file() {
+  return std::filesystem::path{AIRSHIP_ASSET_DIRECTORY} / "models/airship-mk2.glb";
+}
+
+} // namespace
+
+TEST_CASE("The detailed airship has its named parts", "[assets][model][airship]") {
+  const Model model = load_model(airship_mk2_file());
+
+  std::vector<std::string> names;
+  names.reserve(model.nodes.size());
+  for (const ModelNode &part : model.nodes) {
+    names.push_back(part.name);
+  }
+  std::ranges::sort(names);
+  CHECK(names == std::vector<std::string>{"Elevators", "EngineLeft", "EngineRight", "Envelope",
+                                          "Fins", "Gondola", "PropellerLeft", "PropellerRight",
+                                          "Rigging", "Rudder"});
+
+  std::size_t triangles = 0;
+  for (const ModelMesh &mesh : model.meshes) {
+    // Every surface has a material, and none of them is a picture.
+    CHECK(mesh.material.has_value());
+    triangles += mesh.indices.size() / 3;
+  }
+  CHECK(model.materials.size() == 12);
+  CHECK(model.images.empty());
+  // About 18,000. The limit is there to notice a change to the script that
+  // doubles it by accident, not to hold the model to a budget.
+  CHECK(triangles > 10'000);
+  CHECK(triangles < 30'000);
+}
+
+TEST_CASE("The detailed airship is the right size and way round", "[assets][model][airship]") {
+  const Model model = load_model(airship_mk2_file());
+
+  std::vector<glm::vec3> all;
+  for (const ModelNode &part : model.nodes) {
+    all.append_range(corners(model, part));
+  }
+  const Bounds whole = bounds(all);
+  // Metres. It stands on the origin, on its landing skids, and is the same
+  // width either side of it: the tips of the side fins are 5.9 m out.
+  CHECK(std::abs(whole.low.y) < 1e-3F);
+  CHECK(std::abs(whole.low.x + 5.9F) < 1e-2F);
+  CHECK(std::abs(whole.high.x - 5.9F) < 1e-2F);
+  // A little over 31 m long and 14.65 m to the top of the upper fin.
+  CHECK(std::abs(whole.high.z - whole.low.z - 31.1F) < 0.1F);
+  CHECK(std::abs(whole.high.y - 14.65F) < 1e-2F);
+
+  // The origin is below the middle of the gas bag, give or take the metal
+  // caps on its two ends, which are not the same length.
+  const Bounds envelope = bounds(corners(model, node(model, "Envelope")));
+  const glm::vec3 envelope_middle = (envelope.low + envelope.high) / 2.0F;
+  CHECK(std::abs(envelope_middle.x) < 1e-3F);
+  CHECK(std::abs(envelope_middle.z) < 0.5F);
+
+  // Forward is -Z: the nose is the foremost point, the control surfaces are
+  // at the back, and the gondola hangs ahead of the middle.
+  CHECK(std::abs(envelope.low.z - whole.low.z) < 1e-3F);
+  const Bounds rudder = bounds(corners(model, node(model, "Rudder")));
+  CHECK(rudder.low.z > 13.0F);
+  const Bounds gondola = bounds(corners(model, node(model, "Gondola")));
+  CHECK((gondola.low.z + gondola.high.z) / 2.0F < -1.0F);
+  // The skids are part of the gondola and are what it stands on.
+  CHECK(std::abs(gondola.low.y) < 1e-3F);
+  // There is air between the cabin roof and the gas bag.
+  CHECK(gondola.high.y < envelope.low.y);
+}
+
+TEST_CASE("The detailed airship's moving parts turn about their own origins",
+          "[assets][model][airship]") {
+  const Model model = load_model(airship_mk2_file());
+
+  // Left is -X. A propeller hangs from its engine, which hangs from the
+  // gondola, so its place is the three transforms multiplied together.
+  CHECK(close(origin(node(model, "EngineLeft")), {-3.7F, 2.6F, -0.3F}));
+  CHECK(close(origin(node(model, "PropellerLeft")), {-3.7F, 2.6F, 1.01F}));
+  CHECK(close(origin(node(model, "PropellerRight")), {3.7F, 2.6F, 1.01F}));
+  // Three blades: the hub is the middle of them from side to side, but not
+  // from top to bottom, because one blade points up and two point down.
+  const Bounds blades = bounds(corners(model, node(model, "PropellerRight")));
+  CHECK(std::abs((blades.low.x + blades.high.x) / 2.0F - 3.7F) < 1e-2F);
+  // A pusher: the engine is ahead of its propeller.
+  const Bounds engine = bounds(corners(model, node(model, "EngineRight")));
+  CHECK(engine.low.z < blades.low.z);
+
+  // The rudder (above and below the tail) and the elevators (either side of
+  // it) hinge on lines that cross at one point on the gas bag's centre line.
+  // Nothing of either is ahead of its hinge.
+  const glm::vec3 hinge{0.0F, 8.75F, 13.0F};
+  CHECK(close(origin(node(model, "Rudder")), hinge));
+  CHECK(close(origin(node(model, "Elevators")), hinge));
+  const Bounds rudder = bounds(corners(model, node(model, "Rudder")));
+  const Bounds elevators = bounds(corners(model, node(model, "Elevators")));
+  CHECK(rudder.low.z >= hinge.z);
+  CHECK(elevators.low.z >= hinge.z);
+  // The rudder is an upright blade and the elevators are level ones.
+  CHECK(rudder.high.x - rudder.low.x < 0.5F);
+  CHECK(rudder.high.y - rudder.low.y > 10.0F);
+  CHECK(elevators.high.y - elevators.low.y < 0.5F);
+  CHECK(elevators.high.x - elevators.low.x > 10.0F);
+}
