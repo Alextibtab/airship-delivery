@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.0.3](https://github.com/Alextibtab/airship-delivery/compare/v0.0.2...v0.0.3) (2026-12-14)
+
+
+### Features
+
+* **assets:** add a detailed airship made by a Blender script ([#105](https://github.com/Alextibtab/airship-delivery/issues/105)) ([ce4ab32](https://github.com/Alextibtab/airship-delivery/commit/ce4ab32f2213900ff27365ef60c693e5ee63960e))
+* **demo:** add a list of test scenes and an option to start in one ([#113](https://github.com/Alextibtab/airship-delivery/issues/113)) ([7671b82](https://github.com/Alextibtab/airship-delivery/commit/7671b824fd509b9964e8ce7c7dda25dc852b80a2))
+* **ui:** pick the test scene from the debug panel ([#114](https://github.com/Alextibtab/airship-delivery/issues/114)) ([155b236](https://github.com/Alextibtab/airship-delivery/commit/155b236fa6eab96989230c52ed8c3814b30c2f2f))
+
 ## [0.0.2](https://github.com/Alextibtab/airship-delivery/compare/v0.0.1...v0.0.2) (2026-12-09)
 
 
