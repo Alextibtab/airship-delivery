@@ -29,9 +29,9 @@ struct SceneSource {
 // decide what is in it.
 //
 // The device and the surroundings must outlive the scene. A scene may be
-// destroyed at any time, because it first waits for the GPU to finish any
-// frame that draws it. (That wait stops everything, which is fine for a scene
-// that is replaced now and then, and is what issue #39 will make unnecessary.)
+// destroyed at any time, even while a frame that draws it is in flight: its
+// models are not destroyed with it but handed to the device's queue
+// (Device::retired), which destroys them once those frames have been drawn.
 class Scene {
 public:
   // Copies everything in `source` to the GPU, waiting for it. Throws Error if

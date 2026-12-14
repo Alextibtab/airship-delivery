@@ -8,8 +8,8 @@ namespace airship::gfx {
 
 Scene::Scene(const Device &device, const SceneSource &source, const ModelSurroundings &surroundings)
     : m_device{&device} {
-  // If a model cannot be made, the ones before it are destroyed without the
-  // wait in the destructor. That is safe: nothing has drawn them yet.
+  // If a model cannot be made, the ones before it are destroyed at once and
+  // not by way of the queue. That is safe: nothing has drawn them yet.
   m_items.reserve(source.items.size());
   for (const SceneSource::Item &item : source.items) {
     m_items.push_back(
@@ -18,10 +18,22 @@ Scene::Scene(const Device &device, const SceneSource &source, const ModelSurroun
 }
 
 Scene::~Scene() {
+  // A frame in flight may still be drawing the models, so they are not
+  // destroyed here. They are handed to the device's queue, which destroys them
+  // once those frames have been drawn, and nothing has to wait.
+  if (m_items.empty()) {
+    return;
+  }
   try {
-    m_device->handle().waitIdle();
-  } catch (...) { // NOLINT(bugprone-empty-catch)
-    // Only fails if the GPU itself has failed, and a destructor must not throw.
+    m_device->retired().retire(std::move(m_items));
+  } catch (...) {
+    // No memory for a place in the queue. Wait for the GPU instead, after
+    // which the models can be destroyed where they are.
+    try {
+      m_device->handle().waitIdle();
+    } catch (...) { // NOLINT(bugprone-empty-catch)
+      // Only fails if the GPU itself has failed, and a destructor must not throw.
+    }
   }
 }
 

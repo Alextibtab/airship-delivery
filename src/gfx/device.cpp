@@ -137,6 +137,15 @@ std::optional<std::string> reason_unsuitable(const vk::raii::PhysicalDevice &gpu
 
 } // namespace
 
+Device::~Device() {
+  try {
+    m_device.waitIdle();
+  } catch (...) { // NOLINT(bugprone-empty-catch)
+    // Only fails if the GPU itself has failed, and a destructor must not throw.
+  }
+  m_retired.flush();
+}
+
 std::uint32_t Device::api_version() const {
   return required_api_version;
 }

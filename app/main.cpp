@@ -207,10 +207,10 @@ int run(const Options &options) {
     }
   };
 
-  // Replaces the scene being shown with another from the list. The old one is
-  // taken off the GPU first, which waits for the frame that last drew it, and
-  // only then is what it was made from let go. The sky, the sun and the camera
-  // start again as the new scene has them.
+  // Replaces the scene being shown with another from the list. Nothing waits
+  // for the GPU: the old scene's models are retired, to be destroyed once the
+  // frames that drew them have finished (gfx::DeletionQueue). The sky, the sun
+  // and the camera start again as the new scene has them.
   const auto show = [&](std::size_t index) {
     say_drawn();
     drawn_frames = 0;
