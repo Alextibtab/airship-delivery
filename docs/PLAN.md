@@ -1,12 +1,20 @@
 # Airship Delivery — Project Plan
 
-Working title. Draft 1, 2026-12-05, with the first decisions recorded the same day: the repository is public, there is no licence file for now (changed on 2026-12-09: the MIT licence), and Windows and Linux are both built from the first milestone.
+Working title. Draft 2, 2026-12-14: the game's design is marked as undecided and the milestones are reordered (see below). Draft 1 was 2026-12-05, with the first decisions recorded the same day: the repository is public, there is no licence file for now (changed on 2026-12-09: the MIT licence), and Windows and Linux are both built from the first milestone.
 
 Items marked **(decide)** are yours to choose; each has a recommendation, and they are collected in [section 9](#9-open-decisions-and-your-to-do-list).
 
+**What is decided and what is not (2026-12-14).** The technology, the architecture, the way of working and the CI in sections 2 to 5 are decided and in use. The game itself is not. The pitch, the core loop, the flight model, the world and the art direction in sections 1 and 7 were written by Claude when this plan was drafted, to have something to plan against, and the owner has not chosen them. They are kept as one possible direction and marked **(draft)**. Until the owner decides otherwise:
+
+- nothing is built that only that game would need;
+- the milestones in section 6 put first what any game needs, so that the direction stays open;
+- a piece of work that would settle a question of game design by the way (a model's look, how a camera follows, what a unit of the world is) says so in its pull request.
+
 ---
 
-## 1. The game
+## 1. The game (draft)
+
+Not decided: see the note at the top. This section describes one game that could be made with what is being built. It is here to be argued with.
 
 **Pitch.** You fly a small cargo airship around an island archipelago, taking delivery contracts between ports. The skill is in reading the wind and loading the ship sensibly: a heavy hold climbs slowly, a headwind burns fuel, and a fragile crate does not forgive a hard docking.
 
@@ -55,7 +63,7 @@ Everything in the "verified" column was built and run on your machine today (Arc
 | Models | glTF 2.0 through fastgltf | Textures start as PNG via stb_image, move to KTX2 later. |
 | Audio | miniaudio | Single-file, has 3D spatialisation. |
 | Tests | Catch2 v3 + CTest | Test files `#include` Catch2 and `import` our modules. |
-| Profiling | Tracy | From M3, when frame time starts to matter. |
+| Profiling | Tracy | From M2, with the GPU timers. |
 
 **Which standard library.** I probed C++26 support on your machine:
 
@@ -96,11 +104,13 @@ tools/             asset cooker and other command-line tools
 tests/             one test executable per module
 ```
 
+`airship.sim` and `airship.game` are described by the draft game of section 1. Their place in the structure is decided; what goes in them is not.
+
 The important boundary: `sim` and `game` never import `gfx`, `platform` or `ui`. They can run headless, which is what makes real unit tests possible in CI without a GPU.
 
 **Frame structure.** Input, then zero or more fixed 60 Hz simulation steps, then an interpolated render.
 
-**Renderer, in the order it gets built.** Dynamic rendering, forward shading, one sun light, HDR target with tonemapping, MSAA, then cascaded shadows, sky and atmosphere, a stylised ocean, distance fog, instanced props, and clouds last (your `clouds` project is a head start).
+**Renderer, in the order it gets built.** Dynamic rendering, forward shading and one sun light are done (M1). Then, as in section 6: several frames in flight, offscreen passes, an HDR target with tone mapping, physically based materials, shadows and smooth edges (M2), then sky, atmosphere and clouds (M3; your `clouds` project is a head start). Water, instanced props and anything else particular to a world wait for the game to be chosen.
 
 **Repository layout.**
 
@@ -243,6 +253,8 @@ Proven in M0 PR 5: the `windows-2025-vs2026` runner (Visual Studio 2026, MSVC 19
 
 Each milestone is a GitHub milestone made of small PRs. Estimates are deliberately omitted; the order is what matters.
 
+The order was changed on 2026-12-14. It used to go from the first renderer straight to a flight prototype, on the grounds that gameplay should be proven in greybox before the renderer grows. The owner chose the other way round: first the foundations that any game needs and that make any game look good, then the game, once its direction has been chosen. M2 to M4 below are those foundations; what was M2 to M5 is kept at the end as a draft.
+
 **M0 — Foundations.** The process works end to end before any game code exists.
 
 1. Repository, licence, `.gitignore`, `.clang-format`, `.clang-tidy`, `CLAUDE.md`, this plan.
@@ -257,27 +269,57 @@ Each milestone is a GitHub milestone made of small PRs. Estimates are deliberate
 
 **M1 — Renderer basics.** Shader pipeline, triangle, depth, camera, textured mesh, glTF loading, sun light.
 
-**M2 — Flight prototype.** Greybox airship and one greybox island. Flight model, wind, chase camera, gamepad, an ImGui panel for tuning. *Gate: is flying fun? If not, we stay here.*
+**M2 — Renderer groundwork.** What every later picture is built on, and the means to measure it.
 
-**M3 — The world.** Several islands, ocean, sky, fog, shadows, instanced props, world-space wind visualisation.
+- Several frames in flight, and GPU objects destroyed only once no frame uses them (issue #39).
+- Drawing to an image of our own instead of straight to the window, in more than one pass: the base of everything below.
+- Light kept in its real range (HDR) and brought to the screen by tone mapping, with exposure.
+- Physically based materials: metal, roughness and normal maps from glTF, lit by the sun and by the surroundings (image-based lighting).
+- Shadows from the sun (cascaded shadow maps).
+- Smooth edges (MSAA or a temporal method, to be chosen when the passes exist).
+- Measurement: GPU timers for each pass, a frame-time graph in the debug panel, and a budget, in milliseconds, on a GPU weaker than the development machine's.
+- A test scene for each of these (`docs/notes/scenes.md`), with standard test models whose licences allow it.
 
-**M4 — The delivery loop.** Ports and docking, contracts, cargo and weight, money, fuel, HUD and map, save/load, collision via Jolt.
+*Gate: a standard test model looks right beside its reference pictures, and each pass's cost is on screen.*
 
-**M5 — Feel and content.** Audio, upgrades, weather, more islands and contracts, first real art in place of greybox.
+**M3 — Sky and atmosphere.** The owner wants to try published techniques here, with their cost measured against the budget from M2.
 
-**M6 — Release 0.1.** Settings menu, key rebinding, packaging, store page, public build.
+- A physically based sky and aerial perspective (for example Hillaire's 2020 method), with the time of day.
+- Volumetric clouds (for example Schneider's "Nubis" work); the owner's `clouds` project is a head start.
+- Distance fog, and the sky lighting the scene.
+
+**M4 — General systems.** What a game needs that is not drawing.
+
+- Input mapping: actions bound to keys, mouse and gamepad, rebindable.
+- A scene of objects with transforms and parents, and components (EnTT).
+- An asset pipeline: assets prepared at build time, found by name, and reloaded while the game runs.
+- Audio (miniaudio).
+- Saving and loading.
+- Physics and collision (Jolt).
+- Large ground: heightmaps made by offline tools and drawn at a distance, as a tool for whatever world is chosen.
+
+**After that: the game (draft).** What follows is the earlier plan for the game in section 1, kept for when its direction is chosen. None of it is scheduled, and its GitHub milestones are named as drafts.
+
+- *Flight prototype.* Greybox airship and one greybox island. Flight model, wind, chase camera, gamepad, an ImGui panel for tuning. *Gate: is flying fun? If not, we stay here.*
+- *The world.* Several islands, ocean, instanced props, world-space wind visualisation.
+- *The delivery loop.* Ports and docking, contracts, cargo and weight, money, fuel, HUD and map.
+- *Feel and content.* Upgrades, weather, more islands and contracts, first real art in place of greybox.
+
+**Release 0.1.** Settings menu, key rebinding, packaging, store page, public build. What it contains depends on the game.
 
 ---
 
 ## 7. Art and assets
 
-**Art direction (decide).** Recommended: flat-shaded low-poly with one shared colour palette, bright sky and sea. It is the style where free packs, generated placeholders and commissioned work can sit together without clashing, and it keeps the renderer simple.
+The pipeline below is decided and in use. The art direction, and so the choice of packs and what to commission, is not: see the note at the top. Those parts are marked **(draft)**.
+
+**Art direction (decide, draft).** One suggestion: flat-shaded low-poly with one shared colour palette, bright sky and sea. It is the style where free packs, generated placeholders and commissioned work can sit together without clashing, and it keeps the renderer simple. The renderer planned in section 6 does not assume it: physically based materials and a physical sky suit a realistic or a stylised look alike.
 
 **Pipeline.** Blender to glTF 2.0 (`.glb`) to `assets/`. Conventions: 1 unit = 1 m, +Y up, −Z forward, transforms applied, pivots at base centre, separate named nodes for moving parts (propellers, rudder), collision hulls suffixed `_COL`. Every third-party file is logged in `assets/CREDITS.md` with source, author and licence on the day it is added.
 
-**Stage 1: generated placeholders (M1–M4).** Blender 5.3 on your machine exports glTF headlessly (verified), so greybox models are produced by Python scripts in `tools/blender/` and are reproducible from the repo: an airship (envelope, gondola, propellers, fins), island meshes from heightmaps, docks, crates, a mooring mast. These are ours, carry no licence questions, and are enough to prove the game.
+**Stage 1: generated models, in use.** Blender 5.3 on your machine exports glTF headlessly (verified), so greybox models are produced by Python scripts in `tools/blender/` and are reproducible from the repo: an airship (envelope, gondola, propellers, fins), island meshes from heightmaps, docks, crates, a mooring mast. These are ours, carry no licence questions, and are enough to prove the game.
 
-**Stage 2: free packs (M5).** All checked on 2026-12-05.
+**Stage 2: free packs (draft).** These were chosen to match the suggested art direction. All checked on 2026-12-05.
 
 | Pack | Licence | Use |
 |---|---|---|
@@ -303,7 +345,7 @@ Each milestone is a GitHub milestone made of small PRs. Estimates are deliberate
 - CGTrader's royalty-free licence requires models to be shipped in a protected format, not as loose `.glb` files.
 - AI mesh generators (Meshy, Rodin) are usable for blockouts only: messy topology, and licence terms vary by tier.
 
-**Stage 3: commissioning (after M4, when the game is proven).**
+**Stage 3: commissioning (draft; once the game is proven).**
 
 - *Who.* Kay Lousberg (KayKit) is not taking projects but refers to [Isa Lousberg](https://www.isalousberg.com/), who does custom low-poly game assets in a KayKit-compatible style, which would match the free packs above. Quaternius takes custom requests through Patreon. General venues are ArtStation, Polycount, r/gameDevClassifieds and Fiverr; their current rules could not be checked today.
 - *Budget.* These are rough estimates from one rate guide, not quotes: a hero airship $200–500 on a budget marketplace or $600–2,000 from an experienced freelancer; a 30–50 prop island kit $1,000–8,000; a simple rigged character $150–2,500.
@@ -318,12 +360,12 @@ Each milestone is a GitHub milestone made of small PRs. Estimates are deliberate
 | Module tooling is still rough at the edges (clangd, clang-tidy, Windows). | Proven early in M0 PRs 2, 3 and 5. clang-tidy starts as advisory, not blocking. |
 | The Vulkan-Hpp module is experimental and could change. | Vulkan headers are pinned by the vcpkg baseline; all Vulkan use sits behind `airship.gfx`. |
 | Mixing `#include` of a library that pulls in std headers with `import std` in one file. | The one-wrapper-module rule in section 2. Catch2 test files are the known exception; I verified today that a Catch2 test which includes Catch2 and then imports `std` and our module builds and passes. Includes always go before imports. |
-| Renderer work swallows the project. | M2 comes before M3 on purpose: gameplay is proven in greybox first. |
+| Renderer work swallows the project. | Accepted on 2026-12-14: the owner chose to build the renderer and the general systems before the game (section 6). What keeps it in hand: each renderer milestone has a gate and a measured cost, each feature has a test scene, and the list in M2 and M3 is the whole of it; anything else waits for the game. |
 | vcpkg's SDL3 build for Linux leaves out some optional parts: client-side window decorations on Wayland (libdecor) and several X11 extensions, including XInput2 and XRandR. | Acceptable for now: Wayland compositors that draw decorations themselves are unaffected, and players can substitute their system's SDL3 at run time with `SDL3_DYNAMIC_API`. If it bites, switch Linux to an overlay port or the system SDL3. |
 | With vertical sync on Wayland, some drivers stop handing out swapchain images while the window is hidden, so the frame loop would block until it is shown again. | Acquiring an image waits a tenth of a second at most, after which the loop carries on without drawing. Not covered: a driver that blocks in the present call instead. Not yet observed; if the game appears to hang while minimised, that is the place to look. |
 | The Linux build needs a C library (glibc) as new as the CI image's, currently 2.43, so it does not start on older distributions such as Ubuntu 24.04. The C++ standard library is linked into the game and is not affected. | Accepted while builds are for us and for testers; the package's readme says so. Before the public 0.1 release the Linux build moves to an older baseline, most likely the Steam Runtime's container. Decision 11. |
 | Asset licences. | Every third-party asset is recorded in `assets/CREDITS.md` with source and licence when it is added. |
-| Scope. | The 0.1 definition in section 1 is the contract; anything else goes to a "later" milestone. |
+| Scope. | For the foundations, the lists in section 6. For the game, a definition of 0.1 agreed when its direction is chosen; the one in section 1 is a draft. |
 
 ---
 
@@ -338,9 +380,11 @@ Each milestone is a GitHub milestone made of small PRs. Estimates are deliberate
 | 3 | Windows builds from M0, or Linux only at first | **Decided: both from M0** | Keeping a second platform working is far cheaper than adding it later, and it is where most players are. |
 | 4 | Standard library on Linux | Clang + libstdc++ | Section 2. |
 | 5 | SDL3 or GLFW | **Decided: SDL3** | Gamepad support and audio devices. |
-| 6 | Art direction | Flat-shaded low-poly, shared palette | Section 7. |
-| 7 | Tone of flight | Cozy arcade | A simulation needs much more tuning and UI to be fun. |
-| 8 | Islands hand-placed or procedural | Hand-placed, built from heightmaps | Memorable geography suits a delivery game. |
+| 6 | Art direction | **Not decided.** Draft suggestion: flat-shaded low-poly, shared palette | Section 7. |
+| 7 | Tone of flight | **Not decided.** Draft suggestion: cozy arcade | A simulation needs much more tuning and UI to be fun. |
+| 8 | Islands hand-placed or procedural | **Not decided.** Draft suggestion: hand-placed, built from heightmaps | Memorable geography suits a delivery game. |
+| 12 | What the game is: its core loop, its world, what the player does | **Not decided.** Section 1 is one draft | To be chosen by the owner once the foundations in section 6 are far enough along to try ideas in. |
+| 13 | Renderer and systems before the game, or a gameplay prototype first | **Decided 2026-12-14: foundations first** | The owner wants to explore directions for the game without being held to choices made early, and to try published rendering techniques. The risk is in section 8. |
 | 9 | Where releases go | GitHub Releases now, itch.io at 0.1, Steam later | Each adds process; none is needed before there is a game. |
 | 10 | Is this meant to be sold eventually | Assume yes when choosing assets | It only costs keeping `CREDITS.md` and avoiding non-commercial licences. |
 | 11 | Which Linux systems the builds run on | Recent distributions only until M6, then an older baseline | Building against an old C library means a second toolchain image, and Clang 23 with libstdc++ 16 is not packaged for old distributions. Not worth it before the builds are meant for the public. |
