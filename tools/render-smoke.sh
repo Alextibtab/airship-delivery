@@ -33,7 +33,7 @@ screenshot=$2
 # clears the window to: `sky` in app/main.cpp.
 sky_point="1100,100"
 expected_sky="108,166,217"
-# The scene from src/gfx/renderer.cpp: a one-metre square at the world's origin
+# The scene from test_scene in app/main.cpp: a one-metre square at the world's origin
 # with red, green, blue and yellow corners (clockwise from the top left), and a
 # larger square standing across it that shows assets/textures/uv-checker.png,
 # so that half of each is in front of half of the other. The camera in
@@ -72,9 +72,9 @@ square_points=("698,309" "591,403" "693,458" "519,213" "523,279" "563,267" "545,
 expected_square=("110,153,114" "148,150,156" "110,80,188" "170,43,45" "65,66,69" "148,150,156"
   "42,66,180")
 square_tolerance=3
-# The placeholder airship, assets/models/airship.glb, placed by
-# airship_placement in src/gfx/renderer.cpp. Each part is its material's colour
-# from tools/blender/make-airship.py, lit as above. Four points, which between
+# The placeholder airship, assets/models/airship.glb, placed by test_scene in
+# app/main.cpp. Each part is its material's colour from
+# tools/blender/make-airship.py, lit as above. Four points, which between
 # them check that the model's parts are where the file puts them, each in its
 # own colour, and that each face is lit by the way it faces:
 #   - the envelope ("Canvas": 0.85, 0.78, 0.62) on its near side, on a face
