@@ -8,6 +8,10 @@ A test scene is a small world made to try one thing the engine can do. The game 
 
 With no `--scene` it starts in the first. A name that is not in the list is refused, and the message lists the names.
 
+While the game runs, the debug panel has a list to pick another scene from, with a sentence under it on what the scene shown is for:
+
+![The debug panel with its list of scenes](../images/scene-menu.png)
+
 | Name | What it is for |
 | --- | --- |
 | `squares-and-airship` | Colour, a texture, depth, a model and sunlight in one picture. The first scene, and the one `tools/render-smoke.sh` checks. |
@@ -37,10 +41,22 @@ scene.emplace(*device, setup.content, renderer->surroundings());
 
 `demo::Resources` is every file the scenes use, read into memory once. A `Setup` points at the pixels in it and does not copy them, so the resources have to stay where they are until the `gfx::Scene` has been made.
 
+## Changing scene
+
+Picking a scene in the panel only changes a number: `ui::SceneMenu::current`. The panel does not know what a scene is. The game loop compares that number with the scene being shown and, if they differ, calls `show` in `app/main.cpp`, which
+
+1. destroys the `gfx::Scene`, which first waits for the GPU to finish the frame that last drew it,
+2. builds the new scene's `Setup` and makes a `gfx::Scene` from it, and
+3. starts the sky, the sun and the camera again as the new scene has them.
+
+The wait in step 1 stops everything for a moment, which nobody notices when it happens on a click. Deferred destruction (issue #39) will remove it.
+
+`--next-scene-every <frames>` moves on to the next scene every so many frames, round and round, with nobody at the menu. It is there for testing: a run with the validation layers on then shows that every scene can be put on the GPU, drawn and taken off again.
+
 ## Adding a scene
 
 1. In `src/demo/demo.cpp`, write a function that takes `const Resources &` and returns a `Setup`. `airship_alone` is the shortest example.
-2. Add an `Entry` for it to `entries` in the same file. The name is lower-case words joined by hyphens.
+2. Add an `Entry` for it to `entries` in the same file. The name is lower-case words joined by hyphens. That puts it in the panel's list as well.
 3. If it needs a file that no scene uses yet, add the file to `Resources` and to `load_resources`.
 4. Add a row to the table above.
 

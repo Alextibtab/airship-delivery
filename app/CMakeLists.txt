@@ -31,5 +31,10 @@ if(BUILD_TESTING)
     COMMAND airship_app --headless --frames 1 --scene airship
   )
   add_test(NAME app_rejects_unknown_scene COMMAND airship_app --headless --scene no-such-scene)
+  # Goes round every scene several times over, building each one again.
+  add_test(
+    NAME app_changes_scene
+    COMMAND airship_app --headless --frames 20 --next-scene-every 3
+  )
   set_tests_properties(app_rejects_unknown_scene PROPERTIES WILL_FAIL TRUE)
 endif()
