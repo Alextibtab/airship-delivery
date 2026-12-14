@@ -1,0 +1,96 @@
+# The renderer, stage by stage
+
+The first eight test scenes are the stages the renderer went through, oldest first. Each has what the one before it had and one thing more, so going down the list in the debug panel replays how it was built:
+
+```sh
+./build/dev/app/airship-delivery --scene triangle
+tools/screenshot.sh --scene triangle shot.png    # the same, out of sight
+```
+
+They are drawn by today's renderer, not by the code of the time. So each is a check as well as a record: if a later change breaks the plainest thing the renderer does, the plainest scene shows it. [scenes.md](scenes.md) says how scenes are made and how to add one.
+
+Stages 1 to 7 have no shading, because there was none before stage 8. They get it by turning the sun off and the sky light up to white (`no_shading` in `src/demo/demo.cpp`), so every surface shows its own colour. The "Sun" controls in the panel still work there.
+
+## 1. Clear colour
+
+`clear-colour`, from pull request #19.
+
+![The window filled with sky blue](../images/stage-1-clear-colour.png)
+
+**What it shows.** The window is filled with one colour and nothing is drawn. That already needs most of Vulkan's machinery: a device, a surface for the window, and a swapchain of images to draw to and present.
+
+**What to look for.** One even blue, `#6ca6d9`, behind the panel. Darker or paler means the colour is being converted between sRGB and linear once too often or not at all.
+
+## 2. Triangle
+
+`triangle`, from pull request #42.
+
+![A triangle with a red, a green and a blue corner](../images/stage-2-triangle.png)
+
+**What it shows.** The first graphics pipeline: a vertex shader that places three corners and a fragment shader that colours the pixels between them.
+
+**What to look for.** Red at the top, green at the bottom right, blue at the bottom left, blended smoothly between.
+
+**What is different now.** The first triangle had no camera: its corners were given as places in the window, so it was stretched to the window's shape, and they were written in the shader itself. Here it is a metre wide and a metre tall, seen from straight in front, from the distance at which it fills half the window's height as it did then.
+
+## 3. Indexed square
+
+`square`, from pull requests #45 and #46.
+
+![A square with a different colour at each corner](../images/stage-3-square.png)
+
+**What it shows.** Shapes come from memory on the GPU. A vertex buffer holds four corners, and an index buffer holds six numbers that say which corners each of two triangles joins. The two corners on the diagonal are stored once and used twice.
+
+**What to look for.** Red, green, blue and yellow, clockwise from the top left. The diagonal from top left to bottom right is where the triangles meet. There is no gap along it.
+
+## 4. Camera
+
+`camera`, from pull requests #48 and #49.
+
+![The square seen from the right and above](../images/stage-4-camera.png)
+
+**What it shows.** The square now stands in a world measured in metres and is seen from a point in it: a little to the right, above, two metres back. A view matrix moves the world in front of the camera and a projection matrix makes distant things small.
+
+**What to look for.** The square's right edge is nearer and so taller than its left edge. In the real window, holding the right mouse button and using W, A, S and D moves round it.
+
+## 5. Depth
+
+`depth`, from pull request #50.
+
+![A white square and a coloured square passing through each other](../images/stage-5-depth.png)
+
+**What it shows.** A second, larger square stands across the first and passes through it. Half of each is in front of half of the other, so no order of drawing gets it right. A depth buffer does: it remembers how far away each pixel's surface is and keeps the nearest.
+
+**What to look for.** The coloured square's left half is hidden behind the white one, and its right half is in front. The line where they cross is straight and upright. The white square is drawn second, so without the depth test it would cover the coloured one's near half as well.
+
+## 6. Texture
+
+`texture`, from pull requests #55 to #60.
+
+![The second square showing a chequered picture](../images/stage-6-texture.png)
+
+**What it shows.** The second square shows a picture, `assets/textures/uv-checker.png`. The picture is loaded from a PNG file and copied to the GPU with smaller copies of itself (mip levels) for when it is seen from far away, and each corner of the square says which point of the picture belongs there.
+
+**What to look for.** The picture is the right way up: its red corner is at the square's top left and its green corner at the top right. The chequers are sharp, with straight edges.
+
+## 7. Model
+
+`model`, from pull requests #76 and #77.
+
+![The placeholder airship behind the two squares](../images/stage-7-model.png)
+
+**What it shows.** An airship read from a glTF file, 44 metres behind the squares. A model is many meshes, each with a material and a place within the model, and the renderer draws them part by part.
+
+**What to look for.** Every part is where it belongs: envelope, gondola, fins, propellers. Each is one flat colour, its material's, so the airship looks like a paper cut-out. That is the missing shading, which the next stage adds.
+
+## 8. Sunlight
+
+`sunlight`, from pull requests #81 and #82. The scene the game starts in.
+
+![The same scene lit by the sun](../images/stage-8-sunlight.png)
+
+**What it shows.** One sun and the light of the sky. A surface is brightest where it faces the sun and is never darker than the sky's light leaves it.
+
+**What to look for.** The envelope is round now: bright on top, darker underneath. The squares are dimmer than in stage 7, because they do not face the sun squarely. The "Sun" controls move the light while the game runs.
+
+`tools/render-smoke.sh` checks this picture point by point in CI. The other scenes are checked for running cleanly, not for what they show.

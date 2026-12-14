@@ -54,6 +54,18 @@ gfx::ModelSource model_source(const assets::Model &model) {
   return source;
 }
 
+// The first triangle: a metre wide and a metre tall, upright at the world's
+// origin and facing +Z, with a colour at each corner. Positions are in metres
+// with +Y up.
+constexpr std::array triangle_corners{
+    gfx::Vertex{.position = {0.0F, 0.5F, 0.0F}, .colour = {1.0F, 0.0F, 0.0F}}, // top, red
+    gfx::Vertex{.position = {0.5F, -0.5F, 0.0F},
+                .colour = {0.0F, 1.0F, 0.0F}}, // bottom right, green
+    gfx::Vertex{.position = {-0.5F, -0.5F, 0.0F},
+                .colour = {0.0F, 0.0F, 1.0F}}, // bottom left, blue
+};
+constexpr std::array<std::uint32_t, 3> triangle_indices{0, 2, 1};
+
 // A square one metre across, standing upright at the world's origin and facing
 // +Z: four corners, and two triangles that share the corners on one diagonal.
 // Positions are in metres with +Y up. tools/render-smoke.sh checks the picture
@@ -79,13 +91,15 @@ constexpr std::array white_square{
 // from its back, and the shader lights the two sides differently.
 constexpr std::array<std::uint32_t, 6> square_indices{0, 3, 2, 2, 1, 0};
 
-// A model of one square. `texture` is the picture on it, if it has one.
-gfx::ModelSource square(std::span<const gfx::Vertex> corners,
-                        std::optional<gfx::TextureSource> texture = std::nullopt) {
+// A model of one flat shape: its corners, and three numbers for each triangle
+// saying which corners it joins. `texture` is the picture on it, if it has one.
+gfx::ModelSource flat_shape(std::span<const gfx::Vertex> corners,
+                            std::span<const std::uint32_t> indices,
+                            std::optional<gfx::TextureSource> texture = std::nullopt) {
   gfx::ModelSource source;
   gfx::ModelSource::Mesh &mesh = source.meshes.emplace_back();
   mesh.vertices.assign(corners.begin(), corners.end());
-  mesh.indices.assign(square_indices.begin(), square_indices.end());
+  mesh.indices.assign(indices.begin(), indices.end());
   if (texture) {
     source.textures.push_back(*texture);
     mesh.texture = 0;
@@ -99,43 +113,137 @@ gfx::Colour clear_sky() {
   return gfx::Colour::from_srgb(0x6c, 0xa6, 0xd9);
 }
 
-// Two squares that pass through each other, and the airship in the distance
-// behind them: one of everything the renderer could do by the time it had a
-// sun. tools/render-smoke.sh checks the picture this produces.
-Setup squares_and_airship(const Resources &resources) {
-  Setup setup;
-  // The coloured square sits at the world's origin, so its placement is the
-  // matrix that changes nothing.
-  setup.content.items.push_back({.model = square(coloured_square)});
+// Light that is the same on every surface whichever way it faces: nothing from
+// the sun, and white from the sky. A surface then shows its own colour and
+// nothing else, which is how everything was drawn before there was a sun.
+gfx::Sun no_shading() {
+  gfx::Sun sun;
+  sun.colour = {0.0F, 0.0F, 0.0F};
+  sun.ambient = {1.0F, 1.0F, 1.0F};
+  return sun;
+}
 
-  // The white square shows the test texture. It is enlarged to a metre and a
-  // half and turned a quarter turn about the vertical axis, so that it stands
-  // across the coloured one and passes through it. From any viewpoint half of
-  // each square is then in front of half of the other, which only a depth
-  // test per pixel can draw correctly. It is listed second on purpose: without
-  // the depth test it would cover the half of the coloured square that is in
-  // front of it.
+// What the scenes below are assembled from. Each scene is one stage the
+// renderer went through, and has what the stage before it had and one thing
+// more.
+
+// The camera squarely in front of the origin. Its view is 60 degrees from
+// bottom to top, so from this far back two metres of height fill the window
+// and a shape a metre tall fills half of it. That is the size the first
+// triangle and square had when there was no camera, and their corners were
+// given as places in the window.
+void seen_face_on(Setup &setup) {
+  setup.camera_position = {0.0F, 0.0F, 1.0F / std::tan(glm::radians(30.0F))};
+  setup.camera_target = {0.0F, 0.0F, 0.0F};
+}
+
+// The camera a little to the right of and above the origin, two metres back,
+// turned to face it. tools/render-smoke.sh relies on this.
+void seen_from_the_side(Setup &setup) {
+  setup.camera_position = {1.2F, 0.9F, 2.0F};
+  setup.camera_target = {0.0F, 0.0F, 0.0F};
+}
+
+// The coloured square sits at the world's origin, so its placement is the
+// matrix that changes nothing.
+void add_coloured_square(Setup &setup) {
+  setup.content.items.push_back({.model = flat_shape(coloured_square, square_indices)});
+}
+
+// The white square, with a picture on it if one is given. It is enlarged to a
+// metre and a half and turned a quarter turn about the vertical axis, so that
+// it stands across the coloured one and passes through it. From any viewpoint
+// half of each square is then in front of half of the other, which only a
+// depth test per pixel can draw correctly. It is added second on purpose:
+// without the depth test it would cover the half of the coloured square that
+// is in front of it.
+void add_crossing_square(Setup &setup, std::optional<gfx::TextureSource> texture = std::nullopt) {
   const glm::mat4 turned =
       glm::rotate(glm::mat4{1.0F}, glm::half_pi<float>(), glm::vec3{0.0F, 1.0F, 0.0F});
-  setup.content.items.push_back({.model = square(white_square, texture_source(resources.checker)),
+  setup.content.items.push_back({.model = flat_shape(white_square, square_indices, texture),
                                  .placement = glm::scale(turned, glm::vec3{1.5F})});
+}
 
-  // The airship is 44 metres beyond the squares and 20 below them, which from
-  // the starting camera is to the right of the squares and about a third of
-  // the window wide. It is turned so that it is seen from the front left, with
-  // its nose towards the squares. tools/render-smoke.sh checks points on it,
-  // so the two must be changed together.
+// The airship is 44 metres beyond the squares and 20 below them, which from
+// the side camera is to the right of the squares and about a third of the
+// window wide. It is turned so that it is seen from the front left, with its
+// nose towards the squares. tools/render-smoke.sh checks points on it, so the
+// two must be changed together.
+void add_distant_airship(Setup &setup, const Resources &resources) {
   const glm::mat4 moved = glm::translate(glm::mat4{1.0F}, glm::vec3{1.0F, -20.0F, -44.0F});
   setup.content.items.push_back(
       {.model = model_source(resources.airship),
        .placement = glm::rotate(moved, glm::radians(140.0F), glm::vec3{0.0F, 1.0F, 0.0F})});
+}
 
+// A scene with nothing in it yet: the sky, no shading, the camera face on.
+Setup empty_stage() {
+  Setup setup;
   setup.sky = clear_sky();
-  // The sun is left as gfx::Sun starts: mid-morning, up and to the right of
-  // the camera. The camera is a little to the right of and above the origin,
-  // two metres back, turned to face it. tools/render-smoke.sh relies on both.
-  setup.camera_position = {1.2F, 0.9F, 2.0F};
-  setup.camera_target = {0.0F, 0.0F, 0.0F};
+  setup.sun = no_shading();
+  seen_face_on(setup);
+  return setup;
+}
+
+// Stage 1: the window is filled with one colour and nothing is drawn.
+Setup clear_colour(const Resources & /*resources*/) {
+  return empty_stage();
+}
+
+// Stage 2: one triangle.
+Setup triangle(const Resources & /*resources*/) {
+  Setup setup = empty_stage();
+  setup.content.items.push_back({.model = flat_shape(triangle_corners, triangle_indices)});
+  return setup;
+}
+
+// Stage 3: a square, which is two triangles that share two corners.
+Setup indexed_square(const Resources & /*resources*/) {
+  Setup setup = empty_stage();
+  add_coloured_square(setup);
+  return setup;
+}
+
+// Stage 4: the square seen from somewhere, with distance making things small.
+Setup through_a_camera(const Resources & /*resources*/) {
+  Setup setup = empty_stage();
+  add_coloured_square(setup);
+  seen_from_the_side(setup);
+  return setup;
+}
+
+// Stage 5: a second square through the first.
+Setup depth(const Resources & /*resources*/) {
+  Setup setup = empty_stage();
+  add_coloured_square(setup);
+  add_crossing_square(setup);
+  seen_from_the_side(setup);
+  return setup;
+}
+
+// Stage 6: a picture on the second square.
+Setup texture(const Resources &resources) {
+  Setup setup = empty_stage();
+  add_coloured_square(setup);
+  add_crossing_square(setup, texture_source(resources.checker));
+  seen_from_the_side(setup);
+  return setup;
+}
+
+// Stage 7: a model from a file, in the distance behind the squares.
+Setup model(const Resources &resources) {
+  Setup setup = texture(resources);
+  add_distant_airship(setup, resources);
+  return setup;
+}
+
+// Stage 8: the same lit by the sun, which is left as gfx::Sun starts:
+// mid-morning, up and to the right of the camera. One of everything the
+// renderer can do so far. tools/render-smoke.sh checks the picture this
+// produces, and relies on the sun and the camera being as they are.
+Setup sunlight(const Resources &resources) {
+  Setup setup = model(resources);
+  setup.sun = gfx::Sun{};
   return setup;
 }
 
@@ -166,11 +274,41 @@ Setup detailed_airship_alone(const Resources &resources) {
   return model_alone(resources.detailed_airship, 7.3F);
 }
 
+// The stages the renderer went through, oldest first, and then the scenes
+// that are for looking at one model.
 constexpr std::array entries{
-    Entry{.name = "squares-and-airship",
-          .title = "Squares and airship",
-          .about = "Colour, a texture, depth, a model and sunlight in one picture.",
-          .build = squares_and_airship},
+    Entry{.name = "clear-colour",
+          .title = "1. Clear colour",
+          .about = "The window filled with one colour, and nothing drawn in it.",
+          .build = clear_colour},
+    Entry{.name = "triangle",
+          .title = "2. Triangle",
+          .about = "One triangle with a colour at each corner, blended across it.",
+          .build = triangle},
+    Entry{.name = "square",
+          .title = "3. Indexed square",
+          .about = "A square: four corners shared by two triangles.",
+          .build = indexed_square},
+    Entry{.name = "camera",
+          .title = "4. Camera",
+          .about = "The square seen from one side and above, smaller with distance.",
+          .build = through_a_camera},
+    Entry{.name = "depth",
+          .title = "5. Depth",
+          .about = "Two squares that pass through each other, each hiding half of the other.",
+          .build = depth},
+    Entry{.name = "texture",
+          .title = "6. Texture",
+          .about = "A picture on the second square.",
+          .build = texture},
+    Entry{.name = "model",
+          .title = "7. Model",
+          .about = "An airship from a model file behind the squares, in its plain colours.",
+          .build = model},
+    Entry{.name = "sunlight",
+          .title = "8. Sunlight",
+          .about = "The same lit by one sun: one of everything so far. The game starts here.",
+          .build = sunlight},
     Entry{.name = "airship",
           .title = "Airship",
           .about = "The placeholder airship alone, close enough to look round.",
@@ -180,6 +318,10 @@ constexpr std::array entries{
           .about = "The detailed airship alone: many parts, twelve materials, no pictures.",
           .build = detailed_airship_alone},
 };
+
+// The latest stage is the one the game starts in.
+constexpr std::size_t starting_entry = 7;
+static_assert(entries[starting_entry].name == "sunlight");
 
 } // namespace
 
@@ -193,6 +335,10 @@ Resources load_resources(const std::filesystem::path &asset_directory) {
 
 std::span<const Entry> scenes() {
   return entries;
+}
+
+const Entry &starting_scene() {
+  return entries[starting_entry];
 }
 
 const Entry *find_scene(std::string_view name) {

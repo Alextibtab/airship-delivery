@@ -6,7 +6,7 @@
 #
 #   tools/screenshot.sh [--preset release|asan|dev] [--scene <name> | --every-scene] <screenshot.png>
 #
-# With no scene it photographs the first test scene and checks the picture
+# With no scene it photographs the scene the game starts in and checks the picture
 # point by point, as CI does. --scene photographs another one
 # (docs/notes/scenes.md lists them), and --every-scene sends the game round
 # all of them; for both, tools/render-smoke.sh checks everything but what the
