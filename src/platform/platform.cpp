@@ -159,6 +159,12 @@ core::Extent Window::size_in_pixels() const {
   return size;
 }
 
+void Window::request_size(core::Extent size) {
+  if (!SDL_SetWindowSize(m_window.get(), size.width, size.height)) {
+    fail("Could not resize the window");
+  }
+}
+
 bool Window::set_mouse_captured(bool captured) {
   return SDL_SetWindowRelativeMouseMode(m_window.get(), captured);
 }

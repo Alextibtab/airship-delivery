@@ -185,8 +185,9 @@ jobs:
         env:
           PRESET: ${{ matrix.preset }}
         run: tools/render-smoke.sh "build/$PRESET/app/airship-delivery" "render-smoke-$PRESET.png"
-      # The same again, going round every test scene: each must be put on the
-      # GPU, drawn and taken off without a word from the validation layers.
+      # The same again, going round every test scene while the window changes
+      # size: each scene must be put on the GPU, drawn and taken off, and the
+      # window's images replaced, without a word from the validation layers.
       - name: Render smoke test, every scene
         timeout-minutes: 5
         env:

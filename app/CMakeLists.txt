@@ -41,5 +41,10 @@ if(BUILD_TESTING)
     NAME app_changes_scene
     COMMAND airship_app --headless --frames 20 --next-scene-every 3
   )
+  # The window changes size several times and the game carries on.
+  add_test(
+    NAME app_resizes_its_window
+    COMMAND airship_app --headless --frames 20 --resize-every 4
+  )
   set_tests_properties(app_rejects_unknown_scene PROPERTIES WILL_FAIL TRUE)
 endif()

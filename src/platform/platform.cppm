@@ -112,6 +112,12 @@ public:
 
   [[nodiscard]] core::Extent size_in_pixels() const;
 
+  // Asks for a new size, as if the player had dragged the window's edge. The
+  // window system may refuse or choose another size, and the change is
+  // reported like any other, by a WindowResized event. For tests: a game does
+  // not resize its own window.
+  void request_size(core::Extent size);
+
   // While captured, the pointer is hidden and held inside the window, and the
   // mouse can be moved without limit: what mouse-look needs. Not every display
   // can do this (a remote or virtual one may not). Returns false if it could

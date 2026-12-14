@@ -54,6 +54,8 @@ Nothing in this waits for the GPU. The old scene's models are destroyed a frame 
 
 `--next-scene-every <frames>` moves on to the next scene every so many frames, round and round, with nobody at the menu. It is there for testing: a run with the validation layers on then shows that every scene can be put on the GPU, drawn and taken off again.
 
+`--resize-every <frames>` is its companion: it makes the window smaller, then its opening size again, every so many frames, as if someone were dragging its edge. Each change makes the renderer replace the images it draws to (the swapchain), which nothing else does where the game runs out of sight.
+
 ## Pictures and checks
 
 `tools/screenshot.sh` runs the game where nothing is seen, on a software GPU, and saves what it drew:
@@ -64,7 +66,7 @@ tools/screenshot.sh --scene airship shot.png   # another scene: a picture to loo
 tools/screenshot.sh --every-scene shot.png     # round all of them
 ```
 
-The picture is checked against expected colours, by `tools/render-smoke.sh`, only when no scene is asked for. Then the game is in the scene it starts in, `sunlight`. With a scene's name, that one's included, the script checks only that the debug panel appeared, that the game quit cleanly and that the validation layers said nothing. With `--every-scene` it also reads the game's output as the game runs. The game says `Scene: <name>.` when it shows a scene and `Drew <name> <n> times.` when it replaces one, `n` being the frames of it that were really drawn. The script waits until every scene from `airship-delivery --list-scenes` has been drawn and replaced twice, and fails if that takes more than a minute. So a scene that was built but never drawn fails the check, and a slow machine only makes it take longer. CI runs the first and the last of the three on every pull request.
+The picture is checked against expected colours, by `tools/render-smoke.sh`, only when no scene is asked for. Then the game is in the scene it starts in, `sunlight`. With a scene's name, that one's included, the script checks only that the debug panel appeared, that the game quit cleanly and that the validation layers said nothing. With `--every-scene` it also reads the game's output as the game runs. The game says `Scene: <name>.` when it shows a scene and `Drew <name> <n> times.` when it replaces one, `n` being the frames of it that were really drawn. The script waits until every scene from `airship-delivery --list-scenes` has been drawn and replaced twice, and fails if that takes more than a minute. So a scene that was built but never drawn fails the check, and a slow machine only makes it take longer. The same run resizes the window every 45 frames (`--resize-every`), and fails if the game never reports a second window size. CI runs the first and the last of the three on every pull request.
 
 ## Adding a scene
 

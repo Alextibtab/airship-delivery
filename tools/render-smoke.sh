@@ -23,7 +23,9 @@
 #   - with --every-scene, the game goes round all of its scenes until it has
 #     drawn each one and replaced it with the next, twice over, and the test
 #     fails if that takes too long. CI runs this to see that each one can be
-#     put on the GPU, drawn and taken off.
+#     put on the GPU, drawn and taken off. The window is also made smaller and
+#     larger again all the while, so that the images the game draws to are
+#     replaced under it, and the test fails if the window never changed size.
 #
 # It needs Xvfb, ImageMagick, lavapipe and the Vulkan validation layers, all of
 # which are in the CI image. It is not meant for a desktop session: a hardware
@@ -43,7 +45,9 @@ starting_scene=true
 every_scene=false
 if [[ "${3:-}" == "--every-scene" ]]; then
   # A new scene every 30 frames. On the software GPU that is many a second.
-  game_options=(--next-scene-every 30)
+  # And another window size every 45, so that the two do not keep step: some
+  # scenes are replaced just as the window's images are.
+  game_options=(--next-scene-every 30 --resize-every 45)
   starting_scene=false
   every_scene=true
 elif [[ -n "${3:-}" ]]; then
@@ -323,11 +327,19 @@ if grep -q '^\[vulkan ' "$work/game.log"; then
   fail "the Vulkan validation layers reported a problem"
 fi
 
+if [[ $every_scene == true ]]; then
+  # The game says "Window: <width> by <height>." each time its window changes
+  # size (app/main.cpp). Two different sizes mean it changed at least once.
+  window_sizes=$({ grep '^Window: ' "$work/game.log" || true; } | sort -u | wc -l)
+  ((window_sizes >= 2)) ||
+    fail "the window was to change size during the run and did not"
+fi
+
 cat "$work/game.log"
 if [[ $starting_scene == true ]]; then
   echo "render smoke test passed: sky $sky, square ${square[*]}, airship ${airship[*]}, debug panel $panel, screenshot in $screenshot"
 elif [[ $every_scene == true ]]; then
-  echo "render smoke test passed: every scene drawn and replaced $every_scene_rounds times, debug panel $panel, screenshot in $screenshot"
+  echo "render smoke test passed: every scene drawn and replaced $every_scene_rounds times, $window_sizes window sizes, debug panel $panel, screenshot in $screenshot"
 else
   echo "render smoke test passed: debug panel $panel, screenshot in $screenshot"
 fi
