@@ -43,13 +43,18 @@ A model here is written by a script under `tools/blender/`, and the `.glb` in `a
 
 ## In the game
 
-Blender's pictures say how a model is shaped, not how the game will draw it: the game has its own light and, so far, uses only each material's base colour. When a test scene shows the model (`docs/notes/scenes.md`), look at the game's picture as well, before showing the owner anything:
+Blender's pictures say how a model is shaped, not how the game will draw it: the game has its own light and, so far, uses only each material's base colour. When a test scene shows the model (`docs/notes/scenes.md`), look at the game's picture as well, before showing the owner anything.
+
+The game draws the file in `assets/models/`, not the one in `build/model-preview/`. So first write the model being worked on over it, by running the script without the path. Nothing needs committing: the tool builds the working tree as it stands.
 
 ```sh
-tools/screenshot.sh --scene <name> build/model-preview/<name>/in-game.png
+blender --background --factory-startup --python tools/blender/make-<name>.py
+tools/screenshot.sh --scene <scene> build/model-preview/<name>/in-game.png
 ```
 
-It runs the game out of sight (the `run` skill, step 3) and takes several minutes the first time in a checkout. A model that no scene shows yet cannot be looked at this way; say so, and do not change the code to show it without being asked.
+If the model is then turned down, `git checkout -- assets/models/<name>.glb` puts the committed one back.
+
+The tool runs the game out of sight (the `run` skill, step 3) and takes several minutes the first time in a checkout. A model that no scene shows yet cannot be looked at this way; say so, and do not change the code to show it without being asked.
 
 ## When it is good enough
 

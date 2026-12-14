@@ -20,9 +20,10 @@
 # looked for:
 #   - with a scene's name, the game is started in that scene, which is how to
 #     get a picture of it: tools/screenshot.sh --scene <name>;
-#   - with --every-scene, the game goes round all of its scenes for a few
-#     seconds, and the test also fails if any scene was never shown. CI runs
-#     this to see that each one can be put on the GPU, drawn and taken off.
+#   - with --every-scene, the game goes round all of its scenes until it has
+#     drawn each one and replaced it with the next, twice over, and the test
+#     fails if that takes too long. CI runs this to see that each one can be
+#     put on the GPU, drawn and taken off.
 #
 # It needs Xvfb, ImageMagick, lavapipe and the Vulkan validation layers, all of
 # which are in the CI image. It is not meant for a desktop session: a hardware
@@ -119,8 +120,11 @@ expected_airship=("232,224,202" "185,180,167" "135,105,76" "185,82,76")
 # own dark grey.
 panel_point="60,60"
 expected_panel="38,38,38"
-# How long the game is left going round its scenes with --every-scene.
-every_scene_seconds=4
+# With --every-scene: how many times each scene must have been drawn and then
+# replaced, and how long the game has to get there. Twice, so that each is
+# also built a second time after having been taken off the GPU.
+every_scene_rounds=2
+every_scene_limit_seconds=60
 time_limit_seconds=30
 quit_limit_seconds=15
 
@@ -189,6 +193,28 @@ fail() {
   echo "--- game output ---" >&2
   cat "$work/game.log" >&2 2>/dev/null || true
   exit 1
+}
+
+# The scenes --every-scene must see, asked for before the game is started for
+# real. The answer is checked: a list that could not be had, or an empty one,
+# would otherwise leave nothing to look for and so nothing to fail.
+scene_names=""
+if [[ $every_scene == true ]]; then
+  scene_names=$("$game" --list-scenes) || fail "the game could not list its scenes"
+  [[ -n "$scene_names" ]] || fail "the game listed no scenes"
+fi
+
+# Prints the scenes the game has not yet drawn and replaced often enough, one
+# to a line. The game says "Drew <name> <n> times." each time it replaces a
+# scene (app/main.cpp). A scene that was shown but of which no frame was drawn
+# does not count.
+scenes_still_to_draw() {
+  local name
+  while read -r name; do
+    if (($(grep -cE "^Drew $name [1-9][0-9]* times\.\$" "$work/game.log") < every_scene_rounds)); then
+      echo "$name"
+    fi
+  done <<<"$scene_names"
 }
 
 # SDL needs this directory to exist; a bare container has none.
@@ -265,9 +291,18 @@ $(for i in "${!airship_points[@]}"; do
 done
 
 if [[ $every_scene == true ]]; then
-  # Let it go round, then take the picture again so that it is a recent one.
-  sleep "$every_scene_seconds"
-  kill -0 "$game_pid" 2>/dev/null || fail "the game exited while changing scenes"
+  # Let it go round until every scene has been drawn and replaced, however
+  # long a frame takes on this machine, then take the picture again so that it
+  # is a recent one.
+  deadline=$((SECONDS + every_scene_limit_seconds))
+  while true; do
+    kill -0 "$game_pid" 2>/dev/null || fail "the game exited while changing scenes"
+    still_to_draw=$(scenes_still_to_draw)
+    [[ -n "$still_to_draw" ]] || break
+    ((SECONDS < deadline)) ||
+      fail "after $every_scene_limit_seconds seconds these scenes had not been drawn and replaced $every_scene_rounds times: ${still_to_draw//$'\n'/, }"
+    sleep 0.5
+  done
   DISPLAY=$display timeout 10 magick import -window root "$screenshot" 2>/dev/null || true
 fi
 
@@ -288,16 +323,11 @@ if grep -q '^\[vulkan ' "$work/game.log"; then
   fail "the Vulkan validation layers reported a problem"
 fi
 
-if [[ $every_scene == true ]]; then
-  # The game says "Scene: <name>." each time it shows one (app/main.cpp).
-  while read -r name; do
-    grep -qxF "Scene: $name." "$work/game.log" || fail "the scene '$name' was never shown"
-  done < <("$game" --list-scenes)
-fi
-
 cat "$work/game.log"
 if [[ $first_scene == true ]]; then
   echo "render smoke test passed: sky $sky, square ${square[*]}, airship ${airship[*]}, debug panel $panel, screenshot in $screenshot"
+elif [[ $every_scene == true ]]; then
+  echo "render smoke test passed: every scene drawn and replaced $every_scene_rounds times, debug panel $panel, screenshot in $screenshot"
 else
   echo "render smoke test passed: debug panel $panel, screenshot in $screenshot"
 fi

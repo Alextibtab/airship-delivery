@@ -63,7 +63,7 @@ tools/screenshot.sh --scene airship shot.png   # another scene: a picture to loo
 tools/screenshot.sh --every-scene shot.png     # round all of them
 ```
 
-Only the first scene's picture is checked against expected colours, by `tools/render-smoke.sh`. For any other scene the script checks that the debug panel appeared, that the game quit cleanly and that the validation layers said nothing. With `--every-scene` it also reads the game's output, which says `Scene: <name>.` each time a scene is shown, and fails if a scene from `airship-delivery --list-scenes` is missing. CI runs the first and the last of the three on every pull request.
+Only the first scene's picture is checked against expected colours, by `tools/render-smoke.sh`. For any other scene the script checks that the debug panel appeared, that the game quit cleanly and that the validation layers said nothing. With `--every-scene` it also reads the game's output as the game runs. The game says `Scene: <name>.` when it shows a scene and `Drew <name> <n> times.` when it replaces one, `n` being the frames of it that were really drawn. The script waits until every scene from `airship-delivery --list-scenes` has been drawn and replaced twice, and fails if that takes more than a minute. So a scene that was built but never drawn fails the check, and a slow machine only makes it take longer. CI runs the first and the last of the three on every pull request.
 
 ## Adding a scene
 
