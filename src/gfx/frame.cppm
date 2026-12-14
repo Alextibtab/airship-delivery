@@ -13,7 +13,7 @@ export namespace airship::gfx {
 // multiplied by `ambient`, plus `colour` in proportion to how squarely the
 // surface faces the sun. All three colours are linear red, green and blue.
 //
-// Nothing dims a result brighter than 1 yet (that is tone mapping, in M3), so
+// Nothing dims a result brighter than 1 yet (that is tone mapping, in M2), so
 // `colour` and `ambient` should add up to about 1 at most.
 struct Sun {
   // Points from the scene towards the sun. Any length but zero.
