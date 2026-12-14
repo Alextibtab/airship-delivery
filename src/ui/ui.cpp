@@ -122,10 +122,12 @@ void scene_chooser(SceneMenu &menu) {
 }
 
 // How many sets of vertex buffers ImGui keeps and takes turns with, so that it
-// never writes to one the GPU is still drawing from. Two is ImGui's minimum and
-// is enough for us: the renderer waits for each frame to finish on the GPU
-// before recording the next. This must grow if frames ever overlap.
-constexpr std::uint32_t buffer_sets = 2;
+// never writes to one the GPU is still drawing from. It needs one for each
+// frame that can be in flight at once: the set a frame writes is then the one
+// used that many frames ago, which the renderer has waited for. ImGui will not
+// take fewer than two.
+constexpr std::uint32_t buffer_sets =
+    std::max(std::uint32_t{2}, static_cast<std::uint32_t>(gfx::frames_in_flight));
 
 } // namespace
 

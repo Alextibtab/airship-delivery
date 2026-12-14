@@ -40,15 +40,44 @@ The GPU runs asynchronously: Vulkan calls queue work and return at once. Three k
 
 `Renderer::draw_frame` does this:
 
-1. Wait on the fence for the previous frame, because the one command buffer is about to be reused.
-2. Acquire a swapchain image. The image may not be ready yet; a semaphore (`m_image_available`) is signalled when it is.
+1. Take the next frame slot (see "Frames in flight" below) and wait on its fence, because its command buffer is about to be reused.
+2. Acquire a swapchain image. The image may not be ready yet; the slot's semaphore (`image_available`) is signalled when it is.
 3. Record the commands: change the image's layout so it can be drawn to, begin rendering with the "clear" load operation (this is the clear; there is no separate clear command), set the viewport, bind the pipeline and draw the meshes, end rendering, begin it again for the debug overlay to add its own drawing, end rendering, and change the layout again so the image can be shown.
-4. Submit the command buffer. It waits for `m_image_available`, and when it finishes it signals the image's own `drawn` semaphore and the fence.
+4. Submit the command buffer. It waits for `image_available`, and when it finishes it signals the image's own `drawn` semaphore and the slot's fence.
 5. Present the image. Presentation waits for `drawn`, so a half-drawn image is never shown.
 
 An **image layout** is how the GPU arranges an image's memory for one kind of use; drawing to it and showing it need different layouts, and the change between them is requested with a *barrier*.
 
 **Colour.** The swapchain images use an sRGB format when one is offered. The renderer works with linear colour values, which is what lighting maths needs, and the GPU converts to the sRGB encoding that displays expect as it writes each pixel. `Colour::from_srgb` goes the other way for colours that were picked on screen.
+
+### Frames in flight
+
+Recording a frame and drawing it are two jobs done at different times. The CPU records the commands and hands them over; the GPU carries them out a little later. From the hand-over until the GPU has finished, the frame is *in flight*.
+
+The first version of the renderer allowed one frame in flight: it waited for each frame to be drawn before recording the next. That is the simplest thing that works, and it wastes time on both sides, because the CPU waits while the GPU draws and the GPU waits while the CPU records.
+
+Now there may be two (`gfx::frames_in_flight`). While the GPU draws frame 1, the CPU records frame 2:
+
+```
+one in flight    CPU  record 1 |  (waits)  | record 2 |  (waits)  |
+                 GPU           |  draw 1   |          |  draw 2   |
+
+two in flight    CPU  record 1 | record 2 | record 3 | record 4 |
+                 GPU           |  draw 1  |  draw 2  |  draw 3  |
+```
+
+The catch is anything the CPU writes afresh every frame. If frame 2 overwrote the camera's matrix while the GPU was still drawing frame 1 with it, frame 1 would be drawn half with one camera and half with another. So each such thing exists twice, in two *frame slots* (`Renderer::FrameSlot`) that the frames take turns with:
+
+- the command buffer the frame is recorded into,
+- the fence that says the frame has been drawn,
+- the semaphore that says the window's image is ready,
+- the buffer of values shared by every draw of the frame: the camera's matrix and the sun.
+
+Frame 3 uses the slot frame 1 used, so before touching it `draw_frame` waits on that slot's fence, which is to say for frame 1. It does not wait for frame 2, which is the one still in flight. Dear ImGui keeps its own vertex buffers in turns the same way (`buffer_sets` in `src/ui/ui.cpp`).
+
+Things that are not rewritten every frame are shared by both slots and need nothing special while they exist: the pipeline, the scene's meshes and textures, the depth image. The danger with those is destroying one while a frame in flight still draws with it. For now that is avoided by waiting until the GPU has nothing left to do before destroying anything (`waitIdle`), which is why changing scene stops the game for a moment. Issue #39 replaces those waits with a queue of things to destroy once the frames that used them have been drawn.
+
+Two is the usual number. A third frame in flight would hide a slow frame a little better, and would add a frame of delay between a key press and the picture that shows it.
 
 ## Pipelines (`src/gfx/pipeline.cpp`)
 
@@ -178,7 +207,7 @@ A pipeline can have several sets bound at once, each with a number. Ours has two
 
 With the camera's matrix in the frame's set, the push constant's matrix is only the *model matrix*: where this one thing is in the world. The vertex shader applies the two in turn.
 
-There is one buffer, and the frame before read it. Writing the next frame's values is safe only because the renderer waits for the previous frame to finish first. When several frames are in flight at once (#39) each will need its own.
+There is one such buffer for each frame slot ("Frames in flight" above). A frame writes its slot's buffer after waiting for the frame that read it last, so the write never reaches a buffer the GPU is still reading.
 
 ## Lighting (`shaders/mesh.slang`, `src/gfx/frame.cppm`)
 

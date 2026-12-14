@@ -65,28 +65,37 @@ Renderer::Renderer(const Device &device, core::Extent size,
                    const std::filesystem::path &shader_directory)
     : m_device{&device}, m_swapchain{device, size}, m_size{size},
       m_shader_code{load_spirv(shader_directory / "mesh.spv")},
-      m_frame_layout{create_frame_layout(device)}, m_frame{device, *m_frame_layout},
-      m_sampler{create_sampler(device)}, m_material_layout{create_material_layout(device)},
+      m_frame_layout{create_frame_layout(device)}, m_sampler{create_sampler(device)},
+      m_material_layout{create_material_layout(device)},
       m_white_texture{device, white_pixel, {.extent = {.width = 1, .height = 1}, .mipmaps = false}},
       m_plain{device, *m_material_layout, m_white_texture, *m_sampler} {
   try {
     const vk::raii::Device &handle = device.handle();
     m_pool = vk::raii::CommandPool{
         handle, vk::CommandPoolCreateInfo{
-                    // Lets the one command buffer be reset and recorded again every frame.
+                    // Lets each command buffer be reset and recorded again, every
+                    // time its slot's turn comes round.
                     .flags = vk::CommandPoolCreateFlagBits::eResetCommandBuffer,
                     .queueFamilyIndex = device.queue_family(),
                 }};
-    m_commands = std::move(vk::raii::CommandBuffers{
+    vk::raii::CommandBuffers buffers{
         handle, vk::CommandBufferAllocateInfo{
                     .commandPool = *m_pool,
                     .level = vk::CommandBufferLevel::ePrimary,
-                    .commandBufferCount = 1,
-                }}.front());
-    m_image_available = vk::raii::Semaphore{handle, vk::SemaphoreCreateInfo{}};
-    // Created signalled, so the first frame's wait for "the previous frame" passes.
-    m_frame_done =
-        vk::raii::Fence{handle, vk::FenceCreateInfo{.flags = vk::FenceCreateFlagBits::eSignaled}};
+                    .commandBufferCount = static_cast<std::uint32_t>(frames_in_flight),
+                }};
+    m_slots.reserve(frames_in_flight);
+    for (vk::raii::CommandBuffer &buffer : buffers) {
+      m_slots.push_back(FrameSlot{
+          .commands = std::move(buffer),
+          .image_available = vk::raii::Semaphore{handle, vk::SemaphoreCreateInfo{}},
+          // Created signalled, so the wait for "the frame that used this slot
+          // last" passes the first time, when there was none.
+          .done = vk::raii::Fence{handle,
+                                  vk::FenceCreateInfo{.flags = vk::FenceCreateFlagBits::eSignaled}},
+          .uniforms = FrameUniforms{device, *m_frame_layout},
+      });
+    }
   } catch (...) {
     rethrow_as_gfx_error("creating the renderer");
   }
@@ -122,28 +131,38 @@ bool Renderer::draw_frame(Colour clear, const glm::mat4 &view_projection, const 
       return false;
     }
 
-    // The command buffer is reused, so the previous frame must be finished.
+    // The slot's command buffer and values are about to be written again, so
+    // the frame that used them last must have been drawn. That is not the
+    // frame before this one, which used the other slot and may still be in
+    // flight, but the one before that. Frames are drawn in the order they were
+    // submitted, so every earlier frame has finished as well.
+    FrameSlot &slot = m_slots[m_next_slot];
     const vk::raii::Device &device = m_device->handle();
     static_cast<void>(
-        device.waitForFences(*m_frame_done, vk::True, std::numeric_limits<std::uint64_t>::max()));
+        device.waitForFences(*slot.done, vk::True, std::numeric_limits<std::uint64_t>::max()));
 
     // A pipeline only works with images of the format it was built for. This
     // builds it for the first frame, and again if a rebuilt swapchain came back
-    // with another format. The previous frame has finished (the wait above), so
-    // nothing is still drawing with the old one.
+    // with another format. Replacing it destroys the old one, which a frame in
+    // flight could still be drawing with. It is not: the format only changes
+    // when the swapchain is rebuilt, and Swapchain::recreate waits for the GPU
+    // to finish everything. (Issue #39 is to stop relying on such waits.)
     if (!m_pipeline || m_pipeline->target_format() != m_swapchain.format()) {
       m_pipeline.emplace(*m_device, PipelineOptions{.code = m_shader_code,
                                                     .target_format = m_swapchain.format(),
                                                     .frame_layout = *m_frame_layout,
                                                     .material_layout = *m_material_layout});
     }
-    // There is one buffer for the frame's values, and the previous frame read
-    // it. That frame has finished, so it is safe to overwrite.
-    m_frame.write(FrameConstants::from(view_projection, sun));
+    // The slot's own buffer of frame values. The frame that read it last has
+    // finished (the wait above), so it is safe to overwrite, whatever the
+    // frame still in flight is doing with the other slot's.
+    slot.uniforms.write(FrameConstants::from(view_projection, sun));
 
     // The depth image has to be the size of the images being drawn to. As with
-    // the pipeline, the previous frame has finished, so nothing still uses the
-    // old one.
+    // the pipeline, the size only changes when the swapchain is rebuilt, which
+    // waits for the GPU, so no frame in flight still uses the old one. Both
+    // frames in flight share it, which is safe because the GPU draws them one
+    // after the other and each clears it first.
     if (!m_depth || m_depth->extent() != m_swapchain.extent()) {
       m_depth.emplace(*m_device, ImageOptions{
                                      .extent = m_swapchain.extent(),
@@ -153,23 +172,24 @@ bool Renderer::draw_frame(Colour clear, const glm::mat4 &view_projection, const 
                                  });
     }
 
-    const auto index = m_swapchain.acquire(*m_image_available);
+    const auto index = m_swapchain.acquire(*slot.image_available);
     if (!index) {
       m_rebuild = index.error() == AcquireFailure::OutOfDate;
       return false;
     }
-    device.resetFences(*m_frame_done);
+    device.resetFences(*slot.done);
 
     const Swapchain::Image &target = m_swapchain.image(*index);
-    record(target, *m_pipeline, *m_depth, clear, scene, overlay);
+    record(slot, target, *m_pipeline, *m_depth, clear, scene, overlay);
 
     // Submit: start once the image is available, signal `drawn` when the commands
-    // have run, and signal the fence so the next frame knows this one is done.
+    // have run, and signal the fence so the next frame to use this slot knows
+    // this one is done.
     const vk::SemaphoreSubmitInfo wait{
-        .semaphore = *m_image_available,
+        .semaphore = *slot.image_available,
         .stageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
     };
-    const vk::CommandBufferSubmitInfo commands{.commandBuffer = *m_commands};
+    const vk::CommandBufferSubmitInfo commands{.commandBuffer = *slot.commands};
     // The stage mask says which work the signal waits for. Left out, it would
     // be "none", and the image could be shown before the commands had finished.
     const vk::SemaphoreSubmitInfo signal{
@@ -185,7 +205,10 @@ bool Renderer::draw_frame(Colour clear, const glm::mat4 &view_projection, const 
             .signalSemaphoreInfoCount = 1,
             .pSignalSemaphoreInfos = &signal,
         },
-        *m_frame_done);
+        *slot.done);
+    // The frame is in flight from here on, whatever happens to its
+    // presentation, so the next one takes the other slot.
+    m_next_slot = (m_next_slot + 1) % m_slots.size();
 
     if (!m_swapchain.present(*index)) {
       m_rebuild = true;
@@ -196,14 +219,16 @@ bool Renderer::draw_frame(Colour clear, const glm::mat4 &view_projection, const 
   }
 }
 
-void Renderer::record(const Swapchain::Image &target, const Pipeline &pipeline, const Image &depth,
-                      Colour clear, const Scene &scene, const DrawOverlay &overlay) {
-  m_commands.reset();
-  m_commands.begin(
+void Renderer::record(const FrameSlot &slot, const Swapchain::Image &target,
+                      const Pipeline &pipeline, const Image &depth, Colour clear,
+                      const Scene &scene, const DrawOverlay &overlay) {
+  const vk::raii::CommandBuffer &commands = slot.commands;
+  commands.reset();
+  commands.begin(
       vk::CommandBufferBeginInfo{.flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit});
 
   // "Undefined" as the old layout says the previous contents may be thrown away.
-  change_layout(m_commands, target.image,
+  change_layout(commands, target.image,
                 {.from = vk::ImageLayout::eUndefined,
                  .to = vk::ImageLayout::eColorAttachmentOptimal,
                  .access_before = {},
@@ -213,7 +238,7 @@ void Renderer::record(const Swapchain::Image &target, const Pipeline &pipeline, 
   // thrown away too.
   const auto depth_stages = vk::PipelineStageFlagBits2::eEarlyFragmentTests |
                             vk::PipelineStageFlagBits2::eLateFragmentTests;
-  change_layout(m_commands, depth.handle(),
+  change_layout(commands, depth.handle(),
                 {.from = vk::ImageLayout::eUndefined,
                  .to = vk::ImageLayout::eDepthAttachmentOptimal,
                  .access_before = vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
@@ -241,7 +266,7 @@ void Renderer::record(const Swapchain::Image &target, const Pipeline &pipeline, 
       .storeOp = vk::AttachmentStoreOp::eDontCare,
       .clearValue = vk::ClearValue{vk::ClearDepthStencilValue{.depth = 0.0F}},
   };
-  m_commands.beginRendering(vk::RenderingInfo{
+  commands.beginRendering(vk::RenderingInfo{
       .renderArea = {.extent = m_swapchain.extent()},
       .layerCount = 1,
       .colorAttachmentCount = 1,
@@ -252,20 +277,20 @@ void Renderer::record(const Swapchain::Image &target, const Pipeline &pipeline, 
   // scissor cuts off anything outside it. Both are set here and not in the
   // pipeline, so they simply follow the window's size.
   const vk::Extent2D extent = m_swapchain.extent();
-  m_commands.setViewport(0, vk::Viewport{
-                                .width = static_cast<float>(extent.width),
-                                .height = static_cast<float>(extent.height),
-                                .minDepth = 0.0F,
-                                .maxDepth = 1.0F,
-                            });
-  m_commands.setScissor(0, vk::Rect2D{.extent = extent});
-  pipeline.bind(m_commands);
+  commands.setViewport(0, vk::Viewport{
+                              .width = static_cast<float>(extent.width),
+                              .height = static_cast<float>(extent.height),
+                              .minDepth = 0.0F,
+                              .maxDepth = 1.0F,
+                          });
+  commands.setScissor(0, vk::Rect2D{.extent = extent});
+  pipeline.bind(commands);
   // Bound once: it stays in place while the materials change after it.
-  m_frame.bind(m_commands, pipeline.layout());
+  slot.uniforms.bind(commands, pipeline.layout());
   // Each model in the scene pushes a matrix and a colour for each of its
   // parts, and binds each part's material.
-  scene.draw(m_commands, pipeline);
-  m_commands.endRendering();
+  scene.draw(commands, pipeline);
+  commands.endRendering();
 
   // The overlay is drawn last, on top of the finished scene, in a second round
   // of rendering that keeps the colours ("load") and has no depth image: a
@@ -278,7 +303,7 @@ void Renderer::record(const Swapchain::Image &target, const Pipeline &pipeline, 
     // completely written before the overlay's round reads them back (its
     // "load") and draws over them. The layout does not change; a barrier is
     // also how one use of an image is made to wait for another.
-    change_layout(m_commands, target.image,
+    change_layout(commands, target.image,
                   {.from = vk::ImageLayout::eColorAttachmentOptimal,
                    .to = vk::ImageLayout::eColorAttachmentOptimal,
                    .access_before = vk::AccessFlagBits2::eColorAttachmentWrite,
@@ -290,22 +315,22 @@ void Renderer::record(const Swapchain::Image &target, const Pipeline &pipeline, 
         .loadOp = vk::AttachmentLoadOp::eLoad,
         .storeOp = vk::AttachmentStoreOp::eStore,
     };
-    m_commands.beginRendering(vk::RenderingInfo{
+    commands.beginRendering(vk::RenderingInfo{
         .renderArea = {.extent = m_swapchain.extent()},
         .layerCount = 1,
         .colorAttachmentCount = 1,
         .pColorAttachments = &overlay_attachment,
     });
-    overlay(*m_commands, m_swapchain.format());
-    m_commands.endRendering();
+    overlay(*commands, m_swapchain.format());
+    commands.endRendering();
   }
 
-  change_layout(m_commands, target.image,
+  change_layout(commands, target.image,
                 {.from = vk::ImageLayout::eColorAttachmentOptimal,
                  .to = vk::ImageLayout::ePresentSrcKHR,
                  .access_before = vk::AccessFlagBits2::eColorAttachmentWrite,
                  .access_after = {}});
-  m_commands.end();
+  commands.end();
 }
 
 } // namespace airship::gfx

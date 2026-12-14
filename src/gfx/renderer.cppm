@@ -42,6 +42,18 @@ struct Colour {
 // If it throws, the frame is abandoned and the exception leaves draw_frame.
 using DrawOverlay = std::function<void(vk::CommandBuffer commands, vk::Format target_format)>;
 
+// How many frames may be "in flight": recorded by the CPU and handed to the
+// GPU, which has not finished drawing them yet. With one, the CPU would wait
+// for each frame to be drawn before starting on the next, and each of the two
+// would sit idle while the other worked. With two, the CPU records a frame
+// while the GPU draws the one before.
+//
+// The price is that whatever the CPU writes afresh each frame has to exist
+// this many times over, so that writing the next frame's does not disturb what
+// the GPU is still reading for the last. More than two would add delay between
+// input and picture for little gain.
+inline constexpr std::size_t frames_in_flight = 2;
+
 // Draws frames to the window: the scene it is handed, on a plain background,
 // seen through a camera and lit by one sun. It does not decide what is in the
 // scene.
@@ -81,30 +93,45 @@ private:
   // The pipeline and the depth image are handed over, not read from the
   // members: draw_frame has just made sure both exist, and a reference says so
   // where an optional member would have to be taken on trust.
-  void record(const Swapchain::Image &target, const Pipeline &pipeline, const Image &depth,
-              Colour clear, const Scene &scene, const DrawOverlay &overlay);
+  // What one frame in flight has to itself. The renderer has frames_in_flight
+  // of these and takes turns with them: a frame may only use a slot once the
+  // frame that used it last has been drawn.
+  struct FrameSlot {
+    // Commands are recorded into a buffer and submitted to the GPU as a batch.
+    vk::raii::CommandBuffer commands;
+    // A semaphore orders work on the GPU: this one holds the drawing back
+    // until the window's image is ready to be drawn to.
+    vk::raii::Semaphore image_available;
+    // A fence lets the CPU wait for the GPU: this one says the frame's
+    // commands have all run, so the slot may be used again.
+    vk::raii::Fence done;
+    // What every draw of the frame shares: the camera's matrix and the sun.
+    FrameUniforms uniforms;
+  };
+
+  void record(const FrameSlot &slot, const Swapchain::Image &target, const Pipeline &pipeline,
+              const Image &depth, Colour clear, const Scene &scene, const DrawOverlay &overlay);
 
   const Device *m_device;
   Swapchain m_swapchain;
   core::Extent m_size;
   bool m_rebuild = false;
 
-  // Commands are recorded into a buffer and submitted to the GPU as a batch.
-  // Buffers are allocated from a pool, which owns their memory.
+  // Command buffers are allocated from a pool, which owns their memory.
   vk::raii::CommandPool m_pool{nullptr};
-  vk::raii::CommandBuffer m_commands{nullptr};
-  // A semaphore orders work on the GPU; a fence lets the CPU wait for the GPU.
-  vk::raii::Semaphore m_image_available{nullptr};
-  vk::raii::Fence m_frame_done{nullptr};
 
   // The shader code is kept, because the pipeline is built for one image format
   // and has to be built again if the swapchain's format changes.
   std::vector<std::uint32_t> m_shader_code;
   std::optional<Pipeline> m_pipeline;
-  // What every draw of a frame shares: the camera's matrix, written afresh
-  // each frame.
+  // How the values every draw of a frame shares are laid out. Each slot has
+  // its own copy of the values.
   vk::raii::DescriptorSetLayout m_frame_layout;
-  FrameUniforms m_frame;
+  // Declared after the pool and the layout, which the slots are made from and
+  // must be destroyed before.
+  std::vector<FrameSlot> m_slots;
+  // The slot the next frame will use.
+  std::size_t m_next_slot = 0;
   // Every draw reads a texture, because there is one pipeline. A mesh with no
   // picture of its own uses a single white pixel, which changes nothing when
   // multiplied in. These are what surroundings() hands out.
