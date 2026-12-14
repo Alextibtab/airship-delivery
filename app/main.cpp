@@ -233,8 +233,9 @@ int run(const Options &options) {
   std::optional<gfx::Device> device;
   std::optional<gfx::Renderer> renderer;
   std::optional<ui::Overlay> overlay;
-  // What the renderer draws. Declared after the renderer because it is made
-  // from the renderer's surroundings and must be destroyed first.
+  // What the renderer draws. It is made from the renderer's surroundings and
+  // must be destroyed first: declared after the renderer, so that happens if
+  // an exception ends this function, and reset before it at the end.
   std::optional<gfx::Scene> scene;
   if (!options.headless) {
     device.emplace(gfx::DeviceOptions{
@@ -422,9 +423,12 @@ int run(const Options &options) {
 
   std::println("Ran {} frames and {} simulation steps.", frames, steps);
 
-  // Shut the debug UI and renderer down before counting, so that anything the
-  // validation layers say about how they were shut down is counted too.
+  // Shut the debug UI, the scene and the renderer down before counting, so
+  // that anything the validation layers say about how they were shut down is
+  // counted too. The scene goes before the renderer, whose sampler and plain
+  // material it uses.
   overlay.reset();
+  scene.reset();
   renderer.reset();
   if (device && device->validation_message_count() > 0) {
     std::println(std::cerr, "error: the Vulkan validation layers reported {} problem(s).",
