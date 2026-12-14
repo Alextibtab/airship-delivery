@@ -123,6 +123,79 @@ gfx::ModelSource model_source(const assets::Model &model) {
   return source;
 }
 
+// A square one metre across, standing upright at the world's origin and facing
+// +Z: four corners, and two triangles that share the corners on one diagonal.
+// Positions are in metres with +Y up. tools/render-smoke.sh checks the picture
+// this produces.
+constexpr std::array coloured_square{
+    gfx::Vertex{.position = {-0.5F, 0.5F, 0.0F}, .colour = {1.0F, 0.0F, 0.0F}}, // top left, red
+    gfx::Vertex{.position = {0.5F, 0.5F, 0.0F}, .colour = {0.0F, 1.0F, 0.0F}},  // top right, green
+    gfx::Vertex{.position = {0.5F, -0.5F, 0.0F},
+                .colour = {0.0F, 0.0F, 1.0F}}, // bottom right, blue
+    gfx::Vertex{.position = {-0.5F, -0.5F, 0.0F},
+                .colour = {1.0F, 1.0F, 0.0F}}, // bottom left, yellow
+};
+constexpr std::array white_square{
+    // The whole texture, the right way up: its top left corner on the
+    // square's top left, and so on round.
+    gfx::Vertex{.position = {-0.5F, 0.5F, 0.0F}, .colour = {1.0F, 1.0F, 1.0F}, .uv = {0.0F, 0.0F}},
+    gfx::Vertex{.position = {0.5F, 0.5F, 0.0F}, .colour = {1.0F, 1.0F, 1.0F}, .uv = {1.0F, 0.0F}},
+    gfx::Vertex{.position = {0.5F, -0.5F, 0.0F}, .colour = {1.0F, 1.0F, 1.0F}, .uv = {1.0F, 1.0F}},
+    gfx::Vertex{.position = {-0.5F, -0.5F, 0.0F}, .colour = {1.0F, 1.0F, 1.0F}, .uv = {0.0F, 1.0F}},
+};
+// Each triangle's corners are listed anticlockwise as seen from +Z, the side
+// the squares' normals point to. That is how the GPU tells a triangle's front
+// from its back, and the shader lights the two sides differently.
+constexpr std::array<std::uint32_t, 6> square_indices{0, 3, 2, 2, 1, 0};
+
+// A model of one square. `texture` is the picture on it, if it has one.
+gfx::ModelSource square(std::span<const gfx::Vertex> corners,
+                        std::optional<gfx::TextureSource> texture = std::nullopt) {
+  gfx::ModelSource source;
+  gfx::ModelSource::Mesh &mesh = source.meshes.emplace_back();
+  mesh.vertices.assign(corners.begin(), corners.end());
+  mesh.indices.assign(square_indices.begin(), square_indices.end());
+  if (texture) {
+    source.textures.push_back(*texture);
+    mesh.texture = 0;
+  }
+  source.parts.push_back({.mesh = 0});
+  return source;
+}
+
+// What the game draws for now: two squares that pass through each other, and
+// the airship in the distance behind them. The image and the model must
+// outlive what is returned, because their pixels are not copied.
+gfx::SceneSource test_scene(const assets::Image &checker, const assets::Model &airship) {
+  gfx::SceneSource scene;
+  // The coloured square sits at the world's origin, so its placement is the
+  // matrix that changes nothing.
+  scene.items.push_back({.model = square(coloured_square)});
+
+  // The white square shows the test texture. It is enlarged to a metre and a
+  // half and turned a quarter turn about the vertical axis, so that it stands
+  // across the coloured one and passes through it. From any viewpoint half of
+  // each square is then in front of half of the other, which only a depth
+  // test per pixel can draw correctly. It is listed second on purpose: without
+  // the depth test it would cover the half of the coloured square that is in
+  // front of it.
+  const glm::mat4 turned =
+      glm::rotate(glm::mat4{1.0F}, glm::half_pi<float>(), glm::vec3{0.0F, 1.0F, 0.0F});
+  scene.items.push_back({.model = square(white_square, texture_source(checker)),
+                         .placement = glm::scale(turned, glm::vec3{1.5F})});
+
+  // The airship is 44 metres beyond the squares and 20 below them, which from
+  // the starting camera is to the right of the squares and about a third of
+  // the window wide. It is turned so that it is seen from the front left, with
+  // its nose towards the squares. tools/render-smoke.sh checks points on it,
+  // so the two must be changed together.
+  const glm::mat4 moved = glm::translate(glm::mat4{1.0F}, glm::vec3{1.0F, -20.0F, -44.0F});
+  scene.items.push_back(
+      {.model = model_source(airship),
+       .placement = glm::rotate(moved, glm::radians(140.0F), glm::vec3{0.0F, 1.0F, 0.0F})});
+  return scene;
+}
+
 constexpr std::string_view usage = "usage: airship-delivery [--headless] [--frames <count>]";
 
 // Returns the parsed options, or a message describing what was wrong.
@@ -160,6 +233,9 @@ int run(const Options &options) {
   std::optional<gfx::Device> device;
   std::optional<gfx::Renderer> renderer;
   std::optional<ui::Overlay> overlay;
+  // What the renderer draws. Declared after the renderer because it is made
+  // from the renderer's surroundings and must be destroyed first.
+  std::optional<gfx::Scene> scene;
   if (!options.headless) {
     device.emplace(gfx::DeviceOptions{
         .surface = gfx::SurfaceSource{
@@ -167,13 +243,14 @@ int run(const Options &options) {
             .create = [&window](void *instance) { return window.create_vulkan_surface(instance); },
         }});
     // Shaders and assets sit in folders next to the executable, in a build
-    // and in a package alike. The renderer copies the pixels to the GPU, so
-    // the image in memory is only needed for this one call.
+    // and in a package alike.
     const std::filesystem::path home = platform::executable_directory();
+    renderer.emplace(*device, window.size_in_pixels(), home / "shaders");
+    // Making the scene copies the pixels to the GPU, so the image and the
+    // model in memory are only needed until it has been made.
     const assets::Image checker = assets::load_image(home / "assets/textures/uv-checker.png");
     const assets::Model airship = assets::load_model(home / "assets/models/airship.glb");
-    renderer.emplace(*device, window.size_in_pixels(), home / "shaders", texture_source(checker),
-                     model_source(airship));
+    scene.emplace(*device, test_scene(checker, airship), renderer->surroundings());
     overlay.emplace(context, window, *device);
     const gfx::DeviceInfo &gpu = device->info();
     std::println("GPU: {} (Vulkan {}), validation layers {}.", gpu.name, gpu.api_version,
@@ -329,9 +406,9 @@ int run(const Options &options) {
                                      static_cast<float>(window_size.height)) *
                        camera.view()
                  : glm::mat4{1.0F};
-    const bool drawn =
-        renderer && renderer->draw_frame(sky, view_projection, sun,
-                                         overlay ? overlay->drawer() : gfx::DrawOverlay{});
+    const bool drawn = renderer && scene &&
+                       renderer->draw_frame(sky, view_projection, sun, *scene,
+                                            overlay ? overlay->drawer() : gfx::DrawOverlay{});
     if (!drawn) {
       std::this_thread::sleep_for(clock.step());
     }

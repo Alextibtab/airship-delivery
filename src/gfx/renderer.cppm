@@ -11,6 +11,7 @@ import :memory;
 import :mesh;
 import :model;
 import :pipeline;
+import :scene;
 import :swapchain;
 import :texture;
 
@@ -41,17 +42,14 @@ struct Colour {
 // If it throws, the frame is abandoned and the exception leaves draw_frame.
 using DrawOverlay = std::function<void(vk::CommandBuffer commands, vk::Format target_format)>;
 
-// Draws frames to the window. For now a frame is two flat squares that pass
-// through each other and a model in the distance behind them, on a plain
-// background, seen through a camera.
+// Draws frames to the window: the scene it is handed, on a plain background,
+// seen through a camera and lit by one sun. It does not decide what is in the
+// scene.
 class Renderer {
 public:
   // The device must have been created with a surface, and must outlive this.
-  // The compiled shaders are read from shader_directory. `test_texture` is the
-  // picture drawn on one of the squares and `airship` the model drawn behind
-  // them. Both are copied to the GPU and are not needed afterwards.
-  Renderer(const Device &device, core::Extent size, const std::filesystem::path &shader_directory,
-           const TextureSource &test_texture, const ModelSource &airship);
+  // The compiled shaders are read from shader_directory.
+  Renderer(const Device &device, core::Extent size, const std::filesystem::path &shader_directory);
   // Waits for the GPU to finish before the Vulkan objects are destroyed.
   ~Renderer();
 
@@ -68,16 +66,23 @@ public:
   //
   // view_projection takes world positions to clip space: a camera's projection
   // matrix multiplied by its view matrix (see airship.scene). `sun` lights
-  // everything drawn.
+  // everything drawn. `scene` is what is drawn; it must have been made with
+  // this renderer's surroundings, and one with nothing in it is allowed.
   bool draw_frame(Colour clear, const glm::mat4 &view_projection, const Sun &sun,
-                  const DrawOverlay &overlay = {});
+                  const Scene &scene, const DrawOverlay &overlay = {});
+
+  // What a Scene needs from the renderer that will draw it: how its materials
+  // are laid out, how its textures are read, and the material of anything with
+  // no picture on it. They belong to this renderer, so a scene made with them
+  // must be destroyed before it.
+  [[nodiscard]] ModelSurroundings surroundings() const;
 
 private:
   // The pipeline and the depth image are handed over, not read from the
   // members: draw_frame has just made sure both exist, and a reference says so
   // where an optional member would have to be taken on trust.
   void record(const Swapchain::Image &target, const Pipeline &pipeline, const Image &depth,
-              Colour clear, const DrawOverlay &overlay);
+              Colour clear, const Scene &scene, const DrawOverlay &overlay);
 
   const Device *m_device;
   Swapchain m_swapchain;
@@ -100,21 +105,13 @@ private:
   // each frame.
   vk::raii::DescriptorSetLayout m_frame_layout;
   FrameUniforms m_frame;
-  // The scene so far: a square with a colour at each corner, and a larger one
-  // standing across it that shows the test texture.
-  Mesh m_coloured_square;
-  Mesh m_white_square;
-  // Every draw reads a texture, because there is one pipeline. A square with
-  // no picture of its own uses a single white pixel, which changes nothing
-  // when multiplied in.
+  // Every draw reads a texture, because there is one pipeline. A mesh with no
+  // picture of its own uses a single white pixel, which changes nothing when
+  // multiplied in. These are what surroundings() hands out.
   vk::raii::Sampler m_sampler;
   vk::raii::DescriptorSetLayout m_material_layout;
   Texture m_white_texture;
-  Texture m_test_texture;
   Material m_plain;
-  Material m_textured;
-  // The placeholder airship, some way off behind the squares.
-  Model m_airship;
   // One depth per pixel of the window: how far away the nearest thing drawn
   // there so far is. Made to match the swapchain's size, and made again when
   // that changes.
