@@ -31,6 +31,9 @@ struct Setup {
   // The colour of the background.
   gfx::Colour sky;
   gfx::Sun sun;
+  // How the picture is brought to the screen: the exposure, and the curve
+  // that deals with light brighter than a screen's white.
+  gfx::Display display;
   // Where the camera starts, and the point it starts by looking at.
   glm::vec3 camera_position{0.0F};
   glm::vec3 camera_target{0.0F};
@@ -52,7 +55,7 @@ struct Entry {
 // went through, oldest first, then the others.
 [[nodiscard]] std::span<const Entry> scenes();
 
-// The scene shown when none is asked for: the latest of the stages.
+// The scene shown when none is asked for.
 [[nodiscard]] const Entry &starting_scene();
 
 // The scene with that name, or nothing.

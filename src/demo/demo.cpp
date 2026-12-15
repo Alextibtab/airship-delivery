@@ -247,6 +247,24 @@ Setup sunlight(const Resources &resources) {
   return setup;
 }
 
+// Stage 9: the same in light as bright as light is. The sun is eight times
+// what it was and the sky three times, so most of what is lit is brighter
+// than a screen's white, and the picture is brought back into range by a
+// tone-mapping curve (docs/notes/tone-mapping.md). Which curve is a matter of
+// the look wanted; this is the one that changes colours least. The exposure
+// is one stop down, as a camera's would be on so bright a day.
+Setup bright_light(const Resources &resources) {
+  Setup setup = sunlight(resources);
+  setup.sun.colour *= 8.0F;
+  setup.sun.ambient *= 3.0F;
+  setup.sky.red *= 3.0F;
+  setup.sky.green *= 3.0F;
+  setup.sky.blue *= 3.0F;
+  setup.display.exposure_stops = -1.0F;
+  setup.display.tone_map = gfx::ToneMap::Neutral;
+  return setup;
+}
+
 // One model alone, standing on the world's origin with its nose to the north
 // (-Z), seen from ahead of it and to its left. `middle` is the height of the
 // point looked at, and the camera is 34 m from it: right for something about
@@ -309,6 +327,11 @@ constexpr std::array entries{
           .title = "8. Sunlight",
           .about = "The same lit by one sun: one of everything so far. The game starts here.",
           .build = sunlight},
+    Entry{.name = "bright-light",
+          .title = "9. Bright light",
+          .about = "The same in light far brighter than a screen's white, brought into range by "
+                   "a tone-mapping curve.",
+          .build = bright_light},
     Entry{.name = "airship",
           .title = "Airship",
           .about = "The placeholder airship alone, close enough to look round.",
@@ -319,7 +342,8 @@ constexpr std::array entries{
           .build = detailed_airship_alone},
 };
 
-// The latest stage is the one the game starts in.
+// The stage the game starts in. Not the latest: tools/render-smoke.sh checks
+// this one's picture point by point.
 constexpr std::size_t starting_entry = 7;
 static_assert(entries[starting_entry].name == "sunlight");
 

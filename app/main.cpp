@@ -199,6 +199,9 @@ int run(const Options &options) {
   gfx::Colour sky = setup.sky;
   // The scene says where the sun starts. The debug panel can move it.
   gfx::Sun sun = setup.sun;
+  // And how the picture is brought to the screen, which the panel can change
+  // too.
+  gfx::Display display = setup.display;
 
   // The scene also says where it is first seen from.
   scene::Camera camera;
@@ -223,8 +226,8 @@ int run(const Options &options) {
 
   // Replaces the scene being shown with another from the list. Nothing waits
   // for the GPU: the old scene's models are retired, to be destroyed once the
-  // frames that drew them have finished (gfx::DeletionQueue). The sky, the sun
-  // and the camera start again as the new scene has them.
+  // frames that drew them have finished (gfx::DeletionQueue). The sky, the
+  // sun, the display and the camera start again as the new scene has them.
   const auto show = [&](std::size_t index) {
     say_drawn();
     drawn_frames = 0;
@@ -237,6 +240,7 @@ int run(const Options &options) {
     std::println("Scene: {}.", entries[shown].name);
     sky = setup.sky;
     sun = setup.sun;
+    display = setup.display;
     camera.position = setup.camera_position;
     camera.look_at(setup.camera_target);
     // The controller keeps the direction the camera faces as two angles of
@@ -371,7 +375,7 @@ int run(const Options &options) {
               .gpu_memory = gfx::memory_usage(*device),
               .camera_position = camera.position,
           },
-          sun, menu);
+          sun, display, menu);
       overlay->end_frame();
       wanted = menu.current;
     }
@@ -402,7 +406,7 @@ int run(const Options &options) {
                        camera.view()
                  : glm::mat4{1.0F};
     const bool drawn = renderer && scene &&
-                       renderer->draw_frame(sky, view_projection, sun, gfx::Display{}, *scene,
+                       renderer->draw_frame(sky, view_projection, sun, display, *scene,
                                             overlay ? overlay->drawer() : gfx::DrawOverlay{});
     if (drawn) {
       ++drawn_frames;
