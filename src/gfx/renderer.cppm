@@ -113,12 +113,9 @@ private:
   // be had in time. That can last, as with a minimised or hidden window, while
   // the game goes on and may replace its scene many times. With no frame being
   // submitted, the device's queue of retired objects would never be told that
-  // anything had finished, and they would pile up. So this waits for the GPU
-  // to finish everything and empties the queue. Waiting is the blunt tool the
-  // queue exists to avoid, and here it costs nothing: no frame is being drawn,
-  // so there is nothing to hold up, and after the first time nothing to wait
-  // for. It also settles what counting frames cannot: that the last frame has
-  // been handed to the display (DeletionQueue::retire_after_present).
+  // anything had finished, and they would pile up. So this waits for the
+  // frames still in flight, which takes no time once they have been drawn, and
+  // tells the queue that none is left.
   void let_everything_finish();
 
   void record(const FrameSlot &slot, const Swapchain::Image &target, const Pipeline &pipeline,

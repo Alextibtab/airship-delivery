@@ -32,22 +32,15 @@ public:
   template <typename T>
     requires std::is_object_v<T> && std::is_nothrow_move_constructible_v<T>
   void retire(T &&object) {
-    add(m_submitted, std::move(object));
-  }
-
-  // The same, for what is used in showing a frame as well as in drawing it: a
-  // window's images, and the semaphores that say they have been drawn.
-  //
-  // A frame is drawn and then handed to the display ("presented"). The frame's
-  // fence says the drawing is done. The hand-over comes just after and has no
-  // signal of its own, but it goes through the same queue, in order. So when
-  // the next frame submitted after it has finished, the hand-over has too.
-  // That is one frame more to wait: until the frame that has yet to be
-  // submitted has finished.
-  template <typename T>
-    requires std::is_object_v<T> && std::is_nothrow_move_constructible_v<T>
-  void retire_after_present(T &&object) {
-    add(m_submitted + 1, std::move(object));
+    // The room in the list first, then the object, so that a failure at either
+    // step leaves `object` where it was.
+    m_entries.push_back({.last_frame = m_submitted, .object = nullptr});
+    try {
+      m_entries.back().object = std::make_unique<Holder<T>>(std::move(object));
+    } catch (...) {
+      m_entries.pop_back();
+      throw;
+    }
   }
 
   // Says that a frame has been handed to the GPU. Whatever is retired from now
@@ -92,29 +85,13 @@ private:
     T object;
   };
   struct Entry {
-    // The number of the last frame that has to have finished before the object
-    // may go.
+    // The number of the last frame submitted before the object was retired:
+    // the last that could have used it.
     std::uint64_t last_frame = 0;
     std::unique_ptr<Held> object;
   };
 
-  // The room in the list first, then the object, so that a failure at either
-  // step leaves `object` where it was.
-  template <typename T>
-  void add(std::uint64_t last_frame, T &&object) {
-    m_entries.push_back({.last_frame = last_frame, .object = nullptr});
-    try {
-      m_entries.back().object = std::make_unique<Holder<T>>(std::move(object));
-    } catch (...) {
-      m_entries.pop_back();
-      throw;
-    }
-  }
-
-  // In the order they were retired, and destroyed in that order: frames_finished
-  // stops at the first entry that is not due. An entry can therefore wait a
-  // frame longer than it needs, behind one retired earlier that has longer to
-  // go (retire_after_present). That costs nothing but the frame.
+  // Oldest first, so last_frame never decreases along it.
   std::deque<Entry> m_entries;
   // How many frames have been submitted.
   std::uint64_t m_submitted = 0;
