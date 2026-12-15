@@ -21,6 +21,11 @@ struct Options {
   // checking that every scene can be shown and replaced, with nobody there to
   // pick them from the menu.
   std::optional<std::uint64_t> next_scene_every;
+  // Change the window's size every so many frames, to and fro between the
+  // size it opened with and a smaller one. For checking, with nobody there to
+  // drag the window's edge, that the renderer copes with its images being
+  // replaced while it draws.
+  std::optional<std::uint64_t> resize_every;
   // Print the scenes' names, one to a line, and do nothing else.
   bool list_scenes = false;
 };
@@ -86,7 +91,7 @@ struct FlyControls {
 
 constexpr std::string_view usage =
     "usage: airship-delivery [--headless] [--frames <count>] [--scene <name>]"
-    " [--next-scene-every <frames>] [--list-scenes]";
+    " [--next-scene-every <frames>] [--resize-every <frames>] [--list-scenes]";
 
 // Returns the parsed options, or a message describing what was wrong.
 std::expected<Options, std::string> parse_options(std::span<const char *const> arguments) {
@@ -97,7 +102,8 @@ std::expected<Options, std::string> parse_options(std::span<const char *const> a
       options.headless = true;
     } else if (argument == "--list-scenes") {
       options.list_scenes = true;
-    } else if (argument == "--frames" || argument == "--next-scene-every") {
+    } else if (argument == "--frames" || argument == "--next-scene-every" ||
+               argument == "--resize-every") {
       if (++i == arguments.size()) {
         return std::unexpected(std::format("{} needs a count", argument));
       }
@@ -110,9 +116,11 @@ std::expected<Options, std::string> parse_options(std::span<const char *const> a
       if (argument == "--frames") {
         options.max_frames = count;
       } else if (count == 0) {
-        return std::unexpected("--next-scene-every needs a count above zero");
-      } else {
+        return std::unexpected(std::format("{} needs a count above zero", argument));
+      } else if (argument == "--next-scene-every") {
         options.next_scene_every = count;
+      } else {
+        options.resize_every = count;
       }
     } else if (argument == "--scene") {
       if (++i == arguments.size()) {
@@ -196,6 +204,11 @@ int run(const Options &options) {
   camera.position = setup.camera_position;
   camera.look_at(setup.camera_target);
   core::Extent window_size = window.size_in_pixels();
+  // For --resize-every: the size to come back to, and which of the two sizes
+  // the window was last asked for. In the window system's units, which is
+  // what a size is asked for in, and not in pixels like window_size.
+  const core::Extent opening_size = window.size();
+  bool shrunk = false;
   // For looking around while developing: hold the right mouse button to turn,
   // and move with W, A, S, D, with Q and E for down and up.
   scene::FlyCamera fly{camera};
@@ -314,6 +327,10 @@ int run(const Options &options) {
                        controls = {};
                      },
                      [&](const platform::WindowResized &resized) {
+                       if (options.resize_every) {
+                         // So that a log shows the window really changed.
+                         std::println("Window: {} by {}.", resized.size.width, resized.size.height);
+                       }
                        window_size = resized.size;
                        if (renderer) {
                          renderer->resize(resized.size);
@@ -359,6 +376,13 @@ int run(const Options &options) {
     }
     if (options.next_scene_every && frames > 0 && frames % *options.next_scene_every == 0) {
       wanted = (shown + 1) % entries.size();
+    }
+    if (options.resize_every && frames > 0 && frames % *options.resize_every == 0) {
+      // Three quarters of the opening size, then back, and so on.
+      shrunk = !shrunk;
+      window.request_size(shrunk ? core::Extent{.width = opening_size.width * 3 / 4,
+                                                .height = opening_size.height * 3 / 4}
+                                 : opening_size);
     }
     // Changed here, between the panel and the drawing: the panel's own
     // drawing for this frame is already decided and does not use the scene.

@@ -33,7 +33,7 @@ This builds the working tree, uncommitted changes included, inside the CI image 
 
 - `--preset asan` runs the sanitizer build. The default is `release`.
 - `--scene <name>` photographs another test scene (`docs/notes/scenes.md` lists them, and so does `airship-delivery --list-scenes`). The picture is then not checked point by point: only that the game drew, quit cleanly and set off no validation message. Look at it yourself.
-- `--every-scene` sends the game round all the scenes until each has been drawn and replaced twice, and fails if that does not happen within a minute. Use it after adding a scene or changing how scenes are made.
+- `--every-scene` sends the game round all the scenes until each has been drawn and replaced twice, resizing the window all the while, and fails if that does not happen within a minute. Use it after adding a scene, or changing how scenes are made or how the renderer rebuilds its swapchain.
 - The first run in a checkout builds the image and the dependencies and takes several minutes. Later runs there rebuild only what changed. Each checkout, a Git worktree included, keeps its own build.
 - Give the screenshot a path in the scratchpad, never inside the repository.
 
