@@ -35,8 +35,18 @@ public:
 
   // The device must have been created with a surface, and must outlive this.
   Swapchain(const Device &device, core::Extent size);
+  // Gives the display a moment to finish with the last frames it was handed,
+  // then destroys everything. The caller has already waited for the drawing.
+  ~Swapchain();
+  Swapchain(const Swapchain &) = delete;
+  Swapchain &operator=(const Swapchain &) = delete;
 
-  // Waits for the GPU to finish, then rebuilds the images for a new window size.
+  // Rebuilds the images for a new window size. The images being replaced may
+  // still be in use, by a frame the GPU is drawing or by the display. Where
+  // the driver has present fences (Device::present_fences) they are set aside
+  // and destroyed once those say so, and nothing waits. Otherwise this waits
+  // for the GPU to finish first. docs/notes/vulkan.md, "Replacing the
+  // swapchain", has the reasoning.
   void recreate(core::Extent size);
 
   // False while the window has no area, as when it is minimised on Windows.
@@ -58,11 +68,40 @@ public:
   [[nodiscard]] bool present(std::uint32_t index);
 
 private:
+  // A swapchain that has been replaced, kept until nothing uses it any more.
+  // Members are destroyed last to first: the fences, the views and semaphores,
+  // and then the swapchain whose images the views are of.
+  struct Replaced {
+    vk::raii::SwapchainKHR swapchain;
+    std::vector<Image> images;
+    // One for each frame shown through it that is not yet known to be finished.
+    std::vector<vk::raii::Fence> presents;
+    // Whether a new swapchain has been made from this one. Until then Vulkan
+    // counts it as the window's current swapchain, a window can have only one,
+    // and so it has to stay to be handed to the next (`oldSwapchain`).
+    bool superseded = false;
+  };
+
+  // Looks at the present fences without waiting. Those of the current
+  // swapchain that have been signalled are kept for reuse, and a replaced
+  // swapchain whose fences have all been signalled is retired to the device's
+  // queue (Device::retired), which destroys it once no frame in flight can
+  // still be drawing to it.
+  void collect();
+
   const Device *m_device;
   vk::raii::SwapchainKHR m_swapchain{nullptr};
   vk::Extent2D m_extent;
   vk::Format m_format = vk::Format::eUndefined;
   std::vector<Image> m_images;
+  // The three below are only used with present fences. First, a fence for each
+  // frame shown through the current swapchain and not yet known to be finished.
+  std::vector<vk::raii::Fence> m_presents;
+  // Fences that have done their work and can be used again.
+  std::vector<vk::raii::Fence> m_spare_fences;
+  // Oldest first. Only the last can be one that is not superseded, and only
+  // while there is no current swapchain.
+  std::vector<Replaced> m_replaced;
 };
 
 } // namespace airship::gfx

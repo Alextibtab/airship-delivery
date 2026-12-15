@@ -95,9 +95,40 @@ So an object retired during frame 5 is destroyed at the start of frame 7, withou
 
 While nothing can be drawn, because the window is minimised or hidden and has no image to give, no frame is submitted and that count would stand still. `draw_frame` then waits for the last frames in flight and tells the queue that none is left (`Renderer::let_everything_finish`), so that a game that keeps replacing its scene behind a hidden window does not pile up dead ones.
 
-What uses it so far: a `gfx::Scene` retires its models when it is destroyed, and the renderer retires its pipeline and its depth image when the window's format or size makes it build new ones. What does not, yet: rebuilding the swapchain and the debug overlay's pipeline still wait for the GPU (issues #39 and #20), and so does shutting down, where waiting is the right thing to do.
+What uses it:
+
+- a `gfx::Scene` retires its models when it is destroyed;
+- the renderer retires its pipeline and its depth image when the window's format or size makes it build new ones;
+- the swapchain retires what it replaces, once the display has finished with it too (see "Replacing the swapchain" below).
+
+What still waits for the GPU, on purpose:
+
+- shutting down (the `Renderer`, `Overlay` and `Device` destructors), where waiting is the right thing to do;
+- the swapchain, on a driver without present fences (below);
+- the debug overlay, when the window's pixel format changes and Dear ImGui has to build its pipeline again. ImGui destroys the old one itself, so it cannot be retired, and a format change is rare: moving the window to a display of another kind.
 
 A queue like this is also where a limit on how much is freed in one frame would go, if freeing ever became slow enough to see. Nothing here is.
+
+### Replacing the swapchain (`src/gfx/swapchain.cpp`)
+
+Every change of window size replaces the swapchain, and the old one cannot be destroyed on the spot. Two things may still be using it:
+
+- **A frame the GPU is still drawing.** The frame's fence says when that is over, and the queue above counts on it.
+- **The display.** Presenting hands the frame over, and the driver then waits on the image's `drawn` semaphore and shows the image in its own time. An ordinary present has no fence, so nothing says when that is over.
+
+It is tempting to reason that a present goes through the same queue as the drawing, so that once a *later* frame's fence is signalled the earlier present must be done. The validation layers even accept that. But the specification does not promise it, and the Khronos group's own [swapchain recreation sample](https://github.com/KhronosGroup/Vulkan-Samples/tree/main/samples/api/swapchain_recreation) says so. The first version of this code reasoned that way and was corrected in review.
+
+The real answer is an extension, `VK_EXT_swapchain_maintenance1`, which lets each present take a fence of its own: a **present fence**, signalled when the work that the present put on the queue is done, the wait on the semaphore included. (That is not the moment the picture leaves the screen, which the program has no need to know.) The specification's rule is then simple: a present's semaphore may be destroyed once its fence is signalled, and a swapchain once the fences of every present made through it are.
+
+So, where the driver has the extension (`Device::present_fences`):
+
+1. `Swapchain::present` gives every frame a fence and keeps a list of the ones still out.
+2. `Swapchain::recreate` sets the old swapchain aside, with its image views, its semaphores and its outstanding fences, and builds the new one straight away. Nothing waits.
+3. `Swapchain::collect`, on each present and each rebuild, looks at the fences without waiting. A swapchain set aside whose fences are all signalled is retired to the queue above, which covers the drawing.
+
+One wrinkle: a window can have only one swapchain that Vulkan counts as current, and an old one stops being current only when a new one is made from it (`oldSwapchain`). While the window has no area no new one can be made, so the old one stays set aside, not yet "superseded", until the window has an area again.
+
+Where the driver does not have the extension, `recreate` waits for the GPU to finish and destroys the old swapchain then, as it always did. That is the common practice, it covers the drawing for certain and the display in practice, and there is nothing better to be had without the extension short of a much more involved scheme (the sample above describes it). The game's first line of output says which of the two is in use: `present fences on` or `off`.
 
 ## Pipelines (`src/gfx/pipeline.cpp`)
 
@@ -283,6 +314,7 @@ Dynamic rendering and synchronization2 became a guaranteed part of Vulkan in ver
 - **Dynamic rendering.** Lets drawing commands name the images they draw into directly. The original design needed "render pass" and "framebuffer" objects set up in advance, which is a lot of ceremony for no benefit on desktop GPUs.
 - **Synchronization2.** A cleaner version of the calls that tell the GPU when one piece of work must wait for another.
 - **Sampler anisotropy.** Lets a sampler use anisotropic filtering (see "Giving a shader a texture"). Optional in Vulkan, present on every desktop GPU, and checked when the device is chosen.
+- **Swapchain maintenance** (`VK_EXT_swapchain_maintenance1`). Present fences: see "Replacing the swapchain". The one feature here that is used when present and done without when not, so no GPU is rejected for lacking it.
 
 ## Vulkan-Hpp and `vk::raii`
 

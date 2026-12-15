@@ -258,10 +258,15 @@ void Overlay::end_frame() {
 }
 
 void Overlay::build_pipeline(vk::Format target_format) {
-  // Building a pipeline destroys the one before it, which the previous frame may
-  // still be drawing with. This happens at most once per swapchain rebuild, so
-  // simply waiting for the GPU to finish everything is affordable.
-  m_device->handle().waitIdle();
+  // Building a pipeline makes ImGui destroy the one before it, which a frame in
+  // flight may still be drawing with. ImGui does that itself, so the old one
+  // cannot be put in the device's queue of things to destroy later, and the
+  // GPU is waited for instead. That is affordable: it only happens when the
+  // window's pixel format changes, as on a move to a display of another kind.
+  // The first time there is no pipeline to destroy and nothing to wait for.
+  if (m_pipeline_format != vk::Format::eUndefined) {
+    m_device->handle().waitIdle();
+  }
 
   const auto format = static_cast<VkFormat>(target_format);
   ImGui_ImplVulkan_PipelineInfo info{};

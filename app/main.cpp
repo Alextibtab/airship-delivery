@@ -178,8 +178,9 @@ int run(const Options &options) {
     scene.emplace(*device, setup.content, renderer->surroundings());
     overlay.emplace(context, window, *device);
     const gfx::DeviceInfo &gpu = device->info();
-    std::println("GPU: {} (Vulkan {}), validation layers {}.", gpu.name, gpu.api_version,
-                 gpu.validation_enabled ? "on" : "off");
+    std::println("GPU: {} (Vulkan {}), validation layers {}, present fences {}.", gpu.name,
+                 gpu.api_version, gpu.validation_enabled ? "on" : "off",
+                 gpu.present_fences ? "on" : "off");
   }
   // Said at the start and at every change, so that a log shows which scenes a
   // run went through.

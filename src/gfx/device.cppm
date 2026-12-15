@@ -68,6 +68,9 @@ struct DeviceInfo {
   // The Vulkan version the GPU's driver supports, such as "1.4.312".
   std::string api_version;
   bool validation_enabled = false;
+  // Whether the driver can say when it has finished showing a frame (see
+  // Device::present_fences).
+  bool present_fences = false;
 };
 
 // The connection to one GPU. It loads Vulkan, picks the most capable GPU that
@@ -91,6 +94,16 @@ public:
   // How many warnings and errors the validation layers have reported so far.
   // A correct program keeps this at zero.
   [[nodiscard]] std::uint64_t validation_message_count() const { return m_validation_messages; }
+
+  // Whether showing a frame ("presenting" it) can be given a fence, signalled
+  // once the work that the present queued is done. Only then is it known for
+  // certain that a replaced swapchain and its semaphores are no longer in use
+  // and may be destroyed; a frame's own fence speaks for the drawing only.
+  //
+  // It is an extension, VK_EXT_swapchain_maintenance1, which most current
+  // desktop drivers have and which is switched on when it is there. Without
+  // it the swapchain falls back to waiting for the GPU (Swapchain::recreate).
+  [[nodiscard]] bool present_fences() const { return m_info.present_fences; }
 
   // The Vulkan handles, for the rest of airship.gfx. Code outside this module has
   // no use for them. The surface is empty unless the device was given a window.

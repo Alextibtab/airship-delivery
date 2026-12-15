@@ -94,10 +94,11 @@ std::optional<std::uint32_t> graphics_queue_family(const vk::raii::PhysicalDevic
   return std::nullopt;
 }
 
-bool has_swapchain_extension(const vk::raii::PhysicalDevice &gpu) {
-  return std::ranges::any_of(gpu.enumerateDeviceExtensionProperties(), [](const auto &extension) {
-    return std::string_view{extension.extensionName.data()} == vk::KHRSwapchainExtensionName;
-  });
+bool has_extension(const vk::raii::PhysicalDevice &gpu, std::string_view name) {
+  return std::ranges::any_of(gpu.enumerateDeviceExtensionProperties(),
+                             [name](const auto &extension) {
+                               return std::string_view{extension.extensionName.data()} == name;
+                             });
 }
 
 // Why a GPU cannot run the game, or nothing if it can. Checking the version
@@ -126,7 +127,7 @@ std::optional<std::string> reason_unsuitable(const vk::raii::PhysicalDevice &gpu
     return "cannot use 32-bit floating point depth";
   }
   const bool windowed = *surface != nullptr;
-  if (windowed && !has_swapchain_extension(gpu)) {
+  if (windowed && !has_extension(gpu, vk::KHRSwapchainExtensionName)) {
     return "cannot show images in a window";
   }
   if (!graphics_queue_family(gpu, surface)) {
@@ -183,9 +184,31 @@ Device::Device(const DeviceOptions &options) try : m_context{load_vulkan()} {
     layers.push_back(validation_layer);
     extensions.push_back(vk::EXTDebugUtilsExtensionName);
   }
+  // Present fences (Device::present_fences) are a device extension that needs
+  // these two instance extensions switched on first. All three are optional.
+  bool surface_maintenance = false;
   if (options.surface) {
     for (const std::string &name : options.surface->instance_extensions) {
       extensions.push_back(name.c_str());
+    }
+    const auto offered = m_context.enumerateInstanceExtensionProperties();
+    const auto has = [&offered](std::string_view name) {
+      return std::ranges::any_of(offered, [name](const auto &extension) {
+        return std::string_view{extension.extensionName.data()} == name;
+      });
+    };
+    if (has(vk::KHRGetSurfaceCapabilities2ExtensionName) &&
+        has(vk::EXTSurfaceMaintenance1ExtensionName)) {
+      surface_maintenance = true;
+      for (const char *name :
+           {vk::KHRGetSurfaceCapabilities2ExtensionName, vk::EXTSurfaceMaintenance1ExtensionName}) {
+        // The window may have asked for one of them already.
+        const bool listed = std::ranges::any_of(
+            extensions, [name](const char *other) { return std::string_view{other} == name; });
+        if (!listed) {
+          extensions.push_back(name);
+        }
+      }
     }
   }
   const vk::ApplicationInfo application{
@@ -274,8 +297,23 @@ Device::Device(const DeviceOptions &options) try : m_context{load_vulkan()} {
   if (options.surface) {
     device_extensions.push_back(vk::KHRSwapchainExtensionName);
   }
-  const vk::StructureChain<vk::DeviceCreateInfo, vk::PhysicalDeviceFeatures2,
-                           vk::PhysicalDeviceVulkan11Features, vk::PhysicalDeviceVulkan13Features>
+  // Present fences, if this GPU has them. An extension's feature may only be
+  // asked about when the extension is offered, so that is checked first.
+  if (surface_maintenance &&
+      has_extension(m_physical_device, vk::EXTSwapchainMaintenance1ExtensionName)) {
+    const auto features =
+        m_physical_device.getFeatures2<vk::PhysicalDeviceFeatures2,
+                                       vk::PhysicalDeviceSwapchainMaintenance1FeaturesEXT>();
+    m_info.present_fences =
+        features.get<vk::PhysicalDeviceSwapchainMaintenance1FeaturesEXT>().swapchainMaintenance1 ==
+        vk::True;
+  }
+  if (m_info.present_fences) {
+    device_extensions.push_back(vk::EXTSwapchainMaintenance1ExtensionName);
+  }
+  vk::StructureChain<vk::DeviceCreateInfo, vk::PhysicalDeviceFeatures2,
+                     vk::PhysicalDeviceVulkan11Features, vk::PhysicalDeviceVulkan13Features,
+                     vk::PhysicalDeviceSwapchainMaintenance1FeaturesEXT>
       create{
           vk::DeviceCreateInfo{
               .queueCreateInfoCount = 1,
@@ -287,7 +325,13 @@ Device::Device(const DeviceOptions &options) try : m_context{load_vulkan()} {
           vk::PhysicalDeviceVulkan11Features{.shaderDrawParameters = vk::True},
           vk::PhysicalDeviceVulkan13Features{
               .synchronization2 = vk::True, .dynamicRendering = vk::True, .maintenance4 = vk::True},
+          vk::PhysicalDeviceSwapchainMaintenance1FeaturesEXT{.swapchainMaintenance1 = vk::True},
   };
+  if (!m_info.present_fences) {
+    // A feature of an extension that is not switched on must not be asked for.
+    // Unlinking takes that one structure out of the chain handed to Vulkan.
+    create.unlink<vk::PhysicalDeviceSwapchainMaintenance1FeaturesEXT>();
+  }
   m_device = vk::raii::Device{m_physical_device, create.get<vk::DeviceCreateInfo>()};
   m_queue = vk::raii::Queue{m_device, m_queue_family, 0};
   m_allocator.reset(
