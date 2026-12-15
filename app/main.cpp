@@ -372,8 +372,9 @@ int run(const Options &options) {
     // camera does not leap.
     const float seconds = std::min(std::chrono::duration<float>{frame_time}.count(), 0.1F);
     fly.update(camera, controls.take(), seconds);
-    // What moves in the scene moves in real time too, and by the clock, not
-    // by adding up the cut-short frame times the camera gets: after a long
+    // What moves in the scene moves in real time too, whether it is moved
+    // here or by a shader that is told the time. And by the clock, not by
+    // adding up the cut-short frame times the camera gets: after a long
     // frame things are where they would have been, and do not fall behind.
     const float scene_seconds = std::chrono::duration<float>{now - scene_shown}.count();
     if (setup.animate != nullptr) {
@@ -432,8 +433,10 @@ int run(const Options &options) {
                  : glm::mat4{1.0F};
     const bool drawn =
         renderer && scene &&
-        renderer->draw_frame(sky, {.view_projection = view_projection, .eye = camera.position}, sun,
-                             display, *scene, overlay ? overlay->drawer() : gfx::DrawOverlay{});
+        renderer->draw_frame(
+            sky,
+            {.view_projection = view_projection, .eye = camera.position, .time = scene_seconds},
+            sun, display, *scene, overlay ? overlay->drawer() : gfx::DrawOverlay{});
     if (drawn) {
       ++drawn_frames;
     } else {

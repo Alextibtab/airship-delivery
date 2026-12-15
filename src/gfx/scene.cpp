@@ -59,9 +59,11 @@ void Scene::place(std::size_t item, const glm::mat4 &placement) {
   m_items[item].placement = placement;
 }
 
-void Scene::draw(const vk::raii::CommandBuffer &commands, const Pipeline &pipeline) const {
+void Scene::draw(const vk::raii::CommandBuffer &commands,
+                 std::span<const Pipeline, look_count> pipelines) const {
+  Look bound = Look::Lit;
   for (const Item &item : m_items) {
-    item.model.draw(commands, pipeline, item.placement);
+    item.model.draw(commands, pipelines, bound, item.placement);
   }
 }
 

@@ -11,10 +11,11 @@ using namespace airship::gfx;
 using airship::tests::open_device;
 using Catch::Matchers::ContainsSubstring;
 
-TEST_CASE("The frame constants are a matrix and four groups of four floats", "[gfx][frame]") {
+TEST_CASE("The frame constants are a matrix and five groups of four floats", "[gfx][frame]") {
   // The shader declares the same struct and reads these bytes as they are.
-  STATIC_CHECK(sizeof(FrameConstants) == (16 + 4 * 4) * sizeof(float));
+  STATIC_CHECK(sizeof(FrameConstants) == (16 + 5 * 4) * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, eye) == 28 * sizeof(float));
+  STATIC_CHECK(offsetof(FrameConstants, time) == 32 * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, towards_sun) == 16 * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, sun_colour) == 20 * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, ambient) == 24 * sizeof(float));
@@ -28,9 +29,10 @@ TEST_CASE("The sun's direction is made one unit long for the shader", "[gfx][fra
       .ambient = {0.1F, 0.2F, 0.3F},
   };
 
-  const FrameConstants constants =
-      FrameConstants::from({.view_projection = glm::mat4{2.0F}, .eye = {7.0F, 8.0F, 9.0F}}, sun);
+  const FrameConstants constants = FrameConstants::from(
+      {.view_projection = glm::mat4{2.0F}, .eye = {7.0F, 8.0F, 9.0F}, .time = 12.5F}, sun);
   CHECK(constants.eye == glm::vec4{7.0F, 8.0F, 9.0F, 0.0F});
+  CHECK(constants.time == glm::vec4{12.5F, 0.0F, 0.0F, 0.0F});
 
   CHECK(constants.view_projection == glm::mat4{2.0F});
   CHECK(glm::distance(constants.towards_sun, glm::vec4{0.0F, 0.6F, 0.8F, 0.0F}) < 1e-6F);

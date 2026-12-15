@@ -58,15 +58,23 @@ void change_layout(const vk::raii::CommandBuffer &commands, vk::Image image,
 // One opaque white pixel: the texture of anything that has none.
 constexpr std::array white_pixel{std::byte{255}, std::byte{255}, std::byte{255}, std::byte{255}};
 
-// The pipeline that draws the scene's meshes, to the scene's own image.
-Pipeline scene_pipeline(const Device &device, const std::filesystem::path &shader_directory,
-                        vk::DescriptorSetLayout frame_layout,
-                        vk::DescriptorSetLayout material_layout) {
-  const std::vector<std::uint32_t> code = load_spirv(shader_directory / "mesh.spv");
-  return Pipeline{device, PipelineOptions{.code = code,
-                                          .target_format = scene_colour_format,
-                                          .frame_layout = frame_layout,
-                                          .material_layout = material_layout}};
+// The pipelines that draw the scene's meshes, to the scene's own image: one
+// for each Look, in the enum's order. They differ only in their shaders.
+std::array<Pipeline, look_count> scene_pipelines(const Device &device,
+                                                 const std::filesystem::path &shader_directory,
+                                                 vk::DescriptorSetLayout frame_layout,
+                                                 vk::DescriptorSetLayout material_layout) {
+  const std::vector<std::uint32_t> mesh = load_spirv(shader_directory / "mesh.spv");
+  const std::vector<std::uint32_t> effects = load_spirv(shader_directory / "effects.spv");
+  const auto pipeline = [&](std::span<const std::uint32_t> code, const char *fragment_entry) {
+    return Pipeline{device, PipelineOptions{.code = code,
+                                            .fragment_entry = fragment_entry,
+                                            .target_format = scene_colour_format,
+                                            .frame_layout = frame_layout,
+                                            .material_layout = material_layout}};
+  };
+  return {pipeline(mesh, "fragment_main"), pipeline(effects, "rings_main"),
+          pipeline(effects, "plasma_main")};
 }
 
 } // namespace
@@ -90,7 +98,7 @@ Renderer::Renderer(const Device &device, core::Extent size,
       m_material_layout{create_material_layout(device)},
       m_white_texture{device, white_pixel, {.extent = {.width = 1, .height = 1}, .mipmaps = false}},
       m_plain{device, *m_material_layout, m_white_texture, *m_sampler},
-      m_pipeline{scene_pipeline(device, shader_directory, *m_frame_layout, *m_material_layout)},
+      m_pipelines{scene_pipelines(device, shader_directory, *m_frame_layout, *m_material_layout)},
       m_display_code{load_spirv(shader_directory / "display.spv")},
       m_screen_sampler{create_screen_sampler(device)},
       m_screen_source_layout{create_screen_source_layout(device)} {
@@ -352,12 +360,16 @@ void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window,
       .pColorAttachments = &colour_attachment,
       .pDepthAttachment = &depth_attachment,
   });
-  m_pipeline.bind(commands);
-  // Bound once: it stays in place while the materials change after it.
-  slot.uniforms.bind(commands, m_pipeline.layout());
+  const Pipeline &lit = m_pipelines[static_cast<std::size_t>(Look::Lit)];
+  lit.bind(commands);
+  // Bound once: it stays in place while the materials change after it, and
+  // while the pipeline does, since all of them were built against the same
+  // description of it.
+  slot.uniforms.bind(commands, lit.layout());
   // Each model in the scene pushes a matrix and a colour for each of its
-  // parts, and binds each part's material.
-  scene.draw(commands, m_pipeline);
+  // parts, and binds each part's material, and its pipeline if that is not
+  // the one already bound.
+  scene.draw(commands, m_pipelines);
   commands.endRendering();
 
   // The second pass: the scene's picture, to the window's image.

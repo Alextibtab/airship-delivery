@@ -140,9 +140,11 @@ gfx::ModelSource::Mesh cube() {
 // saying which corners it joins. `texture` is the picture on it, if it has one.
 gfx::ModelSource flat_shape(std::span<const gfx::Vertex> corners,
                             std::span<const std::uint32_t> indices,
-                            std::optional<gfx::TextureSource> texture = std::nullopt) {
+                            std::optional<gfx::TextureSource> texture = std::nullopt,
+                            gfx::Look look = gfx::Look::Lit) {
   gfx::ModelSource source;
   gfx::ModelSource::Mesh &mesh = source.meshes.emplace_back();
+  mesh.look = look;
   mesh.vertices.assign(corners.begin(), corners.end());
   mesh.indices.assign(indices.begin(), indices.end());
   if (texture) {
@@ -191,8 +193,9 @@ void seen_from_the_side(Setup &setup) {
 
 // The coloured square sits at the world's origin, so its placement is the
 // matrix that changes nothing.
-void add_coloured_square(Setup &setup) {
-  setup.content.items.push_back({.model = flat_shape(coloured_square, square_indices)});
+void add_coloured_square(Setup &setup, gfx::Look look = gfx::Look::Lit) {
+  setup.content.items.push_back(
+      {.model = flat_shape(coloured_square, square_indices, std::nullopt, look)});
 }
 
 // The white square, with a picture on it if one is given. It is enlarged to a
@@ -235,17 +238,22 @@ Setup clear_colour(const Resources & /*resources*/) {
   return empty_stage();
 }
 
-// Stage 2: one triangle.
+// Stage 2: one triangle. It is the plain triangle every renderer starts with,
+// drawn by a shader that sets its colours moving (shaders/effects.slang): the
+// corners' colours go round, and bands run in from the edges.
 Setup triangle(const Resources & /*resources*/) {
   Setup setup = empty_stage();
-  setup.content.items.push_back({.model = flat_shape(triangle_corners, triangle_indices)});
+  setup.content.items.push_back(
+      {.model = flat_shape(triangle_corners, triangle_indices, std::nullopt, gfx::Look::Rings)});
   return setup;
 }
 
-// Stage 3: a square, which is two triangles that share two corners.
+// Stage 3: a square, which is two triangles that share two corners. Its
+// shader draws moving waves of colour over it, which shows nothing of where
+// one triangle ends and the other begins: that is the point of sharing them.
 Setup indexed_square(const Resources & /*resources*/) {
   Setup setup = empty_stage();
-  add_coloured_square(setup);
+  add_coloured_square(setup, gfx::Look::Plasma);
   return setup;
 }
 
@@ -488,11 +496,13 @@ constexpr std::array entries{
           .build = clear_colour},
     Entry{.name = "triangle",
           .title = "2. Triangle",
-          .about = "One triangle with a colour at each corner, blended across it.",
+          .about = "One triangle with a colour at each corner, blended across it, and a "
+                   "shader that sets the colours moving.",
           .build = triangle},
     Entry{.name = "square",
           .title = "3. Indexed square",
-          .about = "A square: four corners shared by two triangles.",
+          .about = "A square: four corners shared by two triangles, under a shader's moving "
+                   "waves of colour.",
           .build = indexed_square},
     Entry{.name = "camera",
           .title = "4. Camera",

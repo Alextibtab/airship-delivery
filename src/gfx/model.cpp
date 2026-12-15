@@ -45,14 +45,24 @@ Model::Model(const Device &device, const ModelSource &source, const ModelSurroun
         .made_of = {mesh.metallic, mesh.roughness, 0.0F, 0.0F},
         .emissive = glm::vec4{mesh.emissive, 0.0F},
         .material = mesh.texture,
+        .look = mesh.look,
     });
   }
 }
 
-void Model::draw(const vk::raii::CommandBuffer &commands, const Pipeline &pipeline,
+void Model::draw(const vk::raii::CommandBuffer &commands,
+                 std::span<const Pipeline, look_count> pipelines, Look &bound,
                  const glm::mat4 &placement) const {
   for (const ModelSource::Part &part : m_parts) {
     const Surface &surface = m_surfaces[part.mesh];
+    const Pipeline &pipeline = pipelines[static_cast<std::size_t>(surface.look)];
+    // Parts are drawn in the model's order and not sorted by look. Changing
+    // pipeline costs the GPU's driver a little each time, which will matter
+    // when a scene mixes many looks; nothing does yet.
+    if (surface.look != bound) {
+      pipeline.bind(commands);
+      bound = surface.look;
+    }
     pipeline.push(commands, {.model = placement * part.transform,
                              .colour = surface.colour,
                              .material = surface.made_of,

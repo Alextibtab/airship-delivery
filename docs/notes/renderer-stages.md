@@ -25,11 +25,11 @@ Stages 1 to 7 have no shading, because there was none before stage 8. They get i
 
 `triangle`, from pull request #42.
 
-![A triangle with a red, a green and a blue corner](../images/stage-2-triangle.png)
+![A triangle with bands of colour running in from its edges](../images/stage-2-triangle.png)
 
 **What it shows.** The first graphics pipeline: a vertex shader that places three corners and a fragment shader that colours the pixels between them.
 
-**What to look for.** Red at the top, green at the bottom right, blue at the bottom left, blended smoothly between.
+**What to look for.** The triangle's corners are red at the top, green at the bottom right and blue at the bottom left, blended smoothly between, and that is all the mesh says. What is seen is a shader at play with those three numbers (`rings_main` in `shaders/effects.slang`, added later for the fun of it): the colours go slowly round the corners, and bands run in from the edges to the middle. The blended colour tells the shader how near each corner a pixel is, which is enough to draw on a triangle without knowing its shape.
 
 **What is different now.** The first triangle had no camera: its corners were given as places in the window, so it was stretched to the window's shape, and they were written in the shader itself. Here it is a metre wide and a metre tall, seen from straight in front, from the distance at which it fills half the window's height as it did then.
 
@@ -37,11 +37,11 @@ Stages 1 to 7 have no shading, because there was none before stage 8. They get i
 
 `square`, from pull requests #45 and #46.
 
-![A square with a different colour at each corner](../images/stage-3-square.png)
+![A square covered in swirling waves of colour](../images/stage-3-square.png)
 
 **What it shows.** Shapes come from memory on the GPU. A vertex buffer holds four corners, and an index buffer holds six numbers that say which corners each of two triangles joins. The two corners on the diagonal are stored once and used twice.
 
-**What to look for.** Red, green, blue and yellow, clockwise from the top left. The diagonal from top left to bottom right is where the triangles meet. There is no gap along it.
+**What to look for.** The corners are red, green, blue and yellow, clockwise from the top left, and show through faintly. Over them a shader draws moving waves of colour (`plasma_main` in `shaders/effects.slang`, also added later): a few waves that cross at different angles and speeds, added up, with the sum picking a colour from the rainbow. The diagonal from top left to bottom right is where the two triangles meet. There is no gap along it, and the waves cross it without a mark.
 
 ## 4. Camera
 

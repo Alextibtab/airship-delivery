@@ -201,10 +201,10 @@ private:
   vk::raii::DescriptorSetLayout m_material_layout;
   Texture m_white_texture;
   Material m_plain;
-  // Draws the scene's meshes. It draws to the scene's own image, whose format
-  // never changes, so it is built once. Declared after the two layouts it is
-  // built against.
-  Pipeline m_pipeline;
+  // Draw the scene's meshes: one pipeline for each Look, in the enum's order.
+  // They draw to the scene's own image, whose format never changes, so they
+  // are built once. Declared after the two layouts they are built against.
+  std::array<Pipeline, look_count> m_pipelines;
   // Empty until the first frame, and replaced when the window's size changes.
   std::optional<SceneTarget> m_target;
 

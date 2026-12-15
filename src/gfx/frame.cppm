@@ -54,6 +54,8 @@ struct View {
   // things on screen, but how a shiny surface looks depends on where it is
   // seen from, and the shader needs the place itself for that.
   glm::vec3 eye{0.0F};
+  // The seconds since whatever is being shown began, for shaders that move.
+  float time = 0.0F;
 };
 
 // The values that every draw in a frame shares. They are written once per
@@ -76,6 +78,8 @@ struct FrameConstants {
   glm::vec4 ambient{0.0F};
   // Where the camera is, in the world: three numbers and one of padding.
   glm::vec4 eye{0.0F};
+  // The view's time in the first number, and three of padding.
+  glm::vec4 time{0.0F};
 
   // The constants for a view and a sun. Throws Error if the sun has no
   // direction.
