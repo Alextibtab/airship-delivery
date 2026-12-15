@@ -203,6 +203,21 @@ TEST_CASE("The detailed airship has its named parts", "[assets][model][airship]"
   }
   CHECK(model.materials.size() == 12);
   CHECK(model.images.empty());
+  // The script says what each surface is made of, and the file carries it:
+  // two bare metals, one smoother than the other, and a lamp that glows.
+  const auto material = [&model](std::string_view name) {
+    const auto found = std::ranges::find(model.materials, name, &ModelMaterial::name);
+    REQUIRE(found != model.materials.end());
+    return *found;
+  };
+  CHECK(material("Brass").metallic == 1.0F);
+  CHECK(material("Steel").metallic == 1.0F);
+  CHECK(material("Brass").roughness < material("Steel").roughness);
+  CHECK(material("Canvas").metallic == 0.0F);
+  CHECK(material("Canvas").roughness > 0.8F);
+  CHECK(material("Glass").roughness < 0.1F);
+  CHECK(material("Lamp").emissive.r > 0.0F);
+  CHECK(material("Canvas").emissive == glm::vec3{0.0F});
   // About 18,000. The limit is there to notice a change to the script that
   // doubles it by accident, not to hold the model to a budget.
   CHECK(triangles > 10'000);

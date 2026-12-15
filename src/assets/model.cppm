@@ -28,8 +28,10 @@ struct ModelMesh {
   std::optional<std::size_t> material;
 };
 
-// What a surface looks like. glTF materials say a good deal more (how metallic,
-// how rough, and so on); this is the part the renderer can draw so far.
+// What a surface looks like, in the terms nearly every modelling program and
+// renderer now share ("physically based", or PBR): a colour, and two numbers
+// for what kind of stuff it is. glTF materials can say more than this (a bump
+// map, a picture for each number); docs/notes/assets.md lists what is read.
 struct ModelMaterial {
   std::string name;
   // Red, green, blue and alpha as real brightness (linear, not sRGB), each
@@ -38,6 +40,18 @@ struct ModelMaterial {
   // An index into Model::images: the picture wrapped over the surface, placed
   // by the vertices' texture coordinates.
   std::optional<std::size_t> base_colour_image;
+  // Whether the surface is metal: 0 for everything that is not (paint, wood,
+  // cloth, glass), 1 for bare metal. In between is for a blend of the two,
+  // such as rust on steel, and is rarely right for a whole surface. A file
+  // that does not say means 1, which is glTF's rule.
+  float metallic = 1.0F;
+  // How rough the surface is at a scale too small to see, from 0, a mirror,
+  // to 1, chalk. It decides whether a light's reflection is a sharp glint or
+  // a broad sheen. A file that does not say means 1.
+  float roughness = 1.0F;
+  // Light the surface gives off by itself, as a lamp's glass does: linear
+  // red, green and blue. Black for nearly everything.
+  glm::vec3 emissive{0.0F};
 };
 
 // A named part of a model: where it is, and which meshes are drawn there.
