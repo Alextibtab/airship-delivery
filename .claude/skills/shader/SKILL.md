@@ -23,6 +23,7 @@ A shader and the program have to agree on everything that passes between them, a
 | `[[vk::binding(b, 0)]]`, the frame's set | `gfx::FrameConstants` in `src/gfx/frame.cppm`, and `frame_set` in `src/gfx/pipeline.cppm` |
 | `[[vk::binding(b, 1)]]`, the material's set | `gfx::create_material_layout`, and `material_set` in `src/gfx/pipeline.cppm` |
 | In a full-screen pass (`shaders/display.slang`): `[[vk::binding(0, 0)]]`, the picture it reads | `gfx::create_screen_source_layout` in `src/gfx/screen.cpp` |
+| `DisplayConstants` and the `TONE_MAP` numbers in `shaders/display.slang` | `gfx::DisplayConstants` and `gfx::ToneMap` in `src/gfx/renderer.cppm` |
 
 The pipeline tests (`tests/gfx/pipeline.test.cpp`, and `tests/gfx/screen.test.cpp` for a full-screen pass) build the pipeline with the validation layers on, which is what reports a mismatch.
 

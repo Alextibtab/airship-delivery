@@ -402,7 +402,7 @@ int run(const Options &options) {
                        camera.view()
                  : glm::mat4{1.0F};
     const bool drawn = renderer && scene &&
-                       renderer->draw_frame(sky, view_projection, sun, *scene,
+                       renderer->draw_frame(sky, view_projection, sun, gfx::Display{}, *scene,
                                             overlay ? overlay->drawer() : gfx::DrawOverlay{});
     if (drawn) {
       ++drawn_frames;

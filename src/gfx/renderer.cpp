@@ -75,6 +75,14 @@ Colour Colour::from_srgb(std::uint8_t red, std::uint8_t green, std::uint8_t blue
   return {.red = srgb_to_linear(red), .green = srgb_to_linear(green), .blue = srgb_to_linear(blue)};
 }
 
+DisplayConstants DisplayConstants::from(const Display &display) {
+  return {
+      // A stop is a doubling, so so many stops is two to that power.
+      .exposure = std::exp2(display.exposure_stops),
+      .tone_map = std::to_underlying(display.tone_map),
+  };
+}
+
 Renderer::Renderer(const Device &device, core::Extent size,
                    const std::filesystem::path &shader_directory)
     : m_device{&device}, m_swapchain{device, size}, m_size{size},
@@ -140,7 +148,7 @@ void Renderer::resize(core::Extent size) {
 }
 
 bool Renderer::draw_frame(Colour clear, const glm::mat4 &view_projection, const Sun &sun,
-                          const Scene &scene, const DrawOverlay &overlay) {
+                          const Display &display, const Scene &scene, const DrawOverlay &overlay) {
   try {
     // Also retried every frame while there are no images: a window that was
     // minimised does not always report a size change when it comes back.
@@ -178,7 +186,8 @@ bool Renderer::draw_frame(Colour clear, const glm::mat4 &view_projection, const 
       }
       m_to_window.emplace(*m_device, ScreenPassOptions{.code = m_display_code,
                                                        .target_format = m_swapchain.format(),
-                                                       .source_layout = *m_screen_source_layout});
+                                                       .source_layout = *m_screen_source_layout,
+                                                       .constants_size = sizeof(DisplayConstants)});
     }
     // The slot's own buffer of frame values. The frame that read it last has
     // finished (the wait above), so it is safe to overwrite, whatever the
@@ -222,7 +231,7 @@ bool Renderer::draw_frame(Colour clear, const glm::mat4 &view_projection, const 
     device.resetFences(*slot.done);
 
     const Swapchain::Image &window = m_swapchain.image(*index);
-    record(slot, window, *m_target, *m_to_window, clear, scene, overlay);
+    record(slot, window, *m_target, *m_to_window, clear, display, scene, overlay);
 
     // Submit: start once the image is available, signal `drawn` when the commands
     // have run, and signal the fence so the next frame to use this slot knows
@@ -273,7 +282,7 @@ void Renderer::let_everything_finish() {
 
 void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window,
                       const SceneTarget &target, const ScreenPass &to_window, Colour clear,
-                      const Scene &scene, const DrawOverlay &overlay) {
+                      const Display &display, const Scene &scene, const DrawOverlay &overlay) {
   const vk::raii::CommandBuffer &commands = slot.commands;
   commands.reset();
   commands.begin(
@@ -382,7 +391,8 @@ void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window,
       .colorAttachmentCount = 1,
       .pColorAttachments = &window_attachment,
   });
-  to_window.draw(commands, target.source);
+  const DisplayConstants constants = DisplayConstants::from(display);
+  to_window.draw(commands, target.source, std::as_bytes(std::span{&constants, 1}));
   // The overlay is drawn last, on top of the finished picture, in the same
   // round of rendering: like the pass before it, it draws to the window's
   // image alone and knows nothing about depth.

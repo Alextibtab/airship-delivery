@@ -52,12 +52,12 @@ An **image layout** is how the GPU arranges an image's memory for one kind of us
 
 The scene is not drawn straight to the window's image. It is drawn to a colour image the renderer owns, and a second step copies that picture to the window's image. Each such step, a round of rendering to some image, is called a **pass**.
 
-For now the second pass changes nothing, and the picture on screen is exactly what it was. The point is what it makes room for. The window's image is the display's: 8 bits a colour, and whatever format the system chose. Light in its real range needs an image with more room, and bringing that to the screen (tone mapping), smoothing edges, and every later effect is a pass that reads one image and writes another. They all need somewhere to stand between the scene and the window.
+The point is what this makes room for. The window's image is the display's: 8 bits a colour, nothing brighter than 1, and whatever format the system chose. The scene's image holds light in its real range, and the second pass is where that is brought to what a screen can show: exposure and tone mapping, which `docs/notes/tone-mapping.md` explains. Smoothing edges and every later effect will be passes too, each reading one image and writing another.
 
 The pieces:
 
 - **The scene's image** (`Renderer::SceneTarget`). A `gfx::Image` made to be drawn to *and* read by a shader (its two "usages"), the size of the window's images. It is replaced when the size changes, together with the depth image, and the old ones are retired (see "Destroying things later").
-- **A full-screen pass** (`gfx::ScreenPass`). A pipeline with no vertex buffer and no depth test. It draws one triangle large enough to cover the whole image, which the vertex shader makes up from nothing but the corners' numbers, 0, 1 and 2. `shaders/display.slang` shows how, and why one triangle and not two.
+- **A full-screen pass** (`gfx::ScreenPass`). A pipeline with no vertex buffer and no depth test, whose shader may be sent a few settings as push constants. It draws one triangle large enough to cover the whole image, which the vertex shader makes up from nothing but the corners' numbers, 0, 1 and 2. `shaders/display.slang` shows how, and why one triangle and not two.
 - **Its source** (`gfx::ScreenSource`). The descriptor set that points the shader at the picture to read, exactly as a material points it at a texture.
 - **Layouts.** An image cannot be drawn to and read by a shader in the same layout. So each frame the scene's image goes to the layout for drawing, is drawn to, goes to the layout for reading, and is read. Those barriers also put the two passes in order: Vulkan does not order two rounds of rendering by itself, even when one is recorded straight after the other.
 
@@ -65,7 +65,7 @@ The scene's pipeline now always draws to that image, whose format never changes,
 
 The debug overlay is drawn in the second pass, after the copy: it wants the window's image and no depth image, which is what that pass has.
 
-**Colour.** The swapchain images use an sRGB format when one is offered. The scene's image is sRGB-encoded too, with 8 bits a colour, so for now nothing is lost or gained between the two. The renderer works with linear colour values, which is what lighting maths needs, and the GPU converts to the sRGB encoding that displays expect as it writes each pixel. `Colour::from_srgb` goes the other way for colours that were picked on screen.
+**Colour.** The swapchain images use an sRGB format when one is offered. The scene's image is not encoded at all: it holds the linear values themselves, as 16-bit floats. The renderer works with linear colour values, which is what lighting maths needs, and the GPU converts to the sRGB encoding that displays expect as it writes each pixel. `Colour::from_srgb` goes the other way for colours that were picked on screen.
 
 ### Frames in flight
 

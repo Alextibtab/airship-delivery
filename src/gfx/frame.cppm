@@ -13,8 +13,9 @@ export namespace airship::gfx {
 // multiplied by `ambient`, plus `colour` in proportion to how squarely the
 // surface faces the sun. All three colours are linear red, green and blue.
 //
-// Nothing dims a result brighter than 1 yet (that is tone mapping, in M2), so
-// `colour` and `ambient` should add up to about 1 at most.
+// The light may be as bright as the scene calls for. What comes out brighter
+// than a screen's white is dealt with as the picture goes to the window
+// (gfx::Display): cut off at white unless a tone-mapping curve is chosen.
 struct Sun {
   // Points from the scene towards the sun. Any length but zero.
   glm::vec3 towards{0.35F, 0.80F, 0.50F};

@@ -177,10 +177,12 @@ namespace airship::gfx {
 inline constexpr vk::Format depth_format = vk::Format::eD32Sfloat;
 
 // The format of the image the scene is drawn to before it is brought to the
-// window: 8 bits each of red, green, blue and alpha, stored sRGB-encoded, the
-// same kind of image as a window's. Every Vulkan GPU can draw to it and read
-// it back in a shader.
-inline constexpr vk::Format scene_colour_format = vk::Format::eR8G8B8A8Srgb;
+// window: a 16-bit float each for red, green, blue and alpha. A window's
+// image keeps 8 bits a colour and nothing brighter than 1; this keeps light
+// in its real range ("high dynamic range", HDR), up to some 65,000, with
+// about three decimal digits of precision at every brightness. Every Vulkan
+// GPU can draw to it and read it back in a shader.
+inline constexpr vk::Format scene_colour_format = vk::Format::eR16G16B16A16Sfloat;
 
 // Sets up the GPU memory allocator for a device. Defined in memory.cpp.
 [[nodiscard]] void *create_allocator(const vk::raii::Instance &instance,
