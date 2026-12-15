@@ -15,7 +15,8 @@ While the game runs, the debug panel has a list to pick another scene from, with
 | Name | What it is for |
 | --- | --- |
 | `clear-colour`, `triangle`, `square`, `camera`, `depth`, `texture`, `model` | The stages the renderer went through, oldest first. Each has what the one before it had and one thing more. [renderer-stages.md](renderer-stages.md) describes them. |
-| `sunlight` | The latest stage: colour, a texture, depth, a model and sunlight in one picture. The scene the game starts in, and the one `tools/render-smoke.sh` checks. |
+| `sunlight` | Colour, a texture, depth, a model and sunlight in one picture. The scene the game starts in, and the one `tools/render-smoke.sh` checks. |
+| `bright-light` | The latest stage: the same in light far brighter than a screen's white, with an exposure and a tone-mapping curve. |
 | `airship` | The placeholder airship alone, close enough to look round. |
 | `detailed-airship` | The detailed airship alone: many parts, twelve materials, no pictures. |
 

@@ -70,8 +70,9 @@ TEST_CASE("Every scene can be built from the game's files", "[demo]") {
 }
 
 TEST_CASE("The renderer's stages come first in the list, oldest first", "[demo]") {
-  const std::array<std::string_view, 8> stages{"clear-colour", "triangle", "square", "camera",
-                                               "depth",        "texture",  "model",  "sunlight"};
+  const std::array<std::string_view, 9> stages{"clear-colour", "triangle", "square",
+                                               "camera",       "depth",    "texture",
+                                               "model",        "sunlight", "bright-light"};
   const std::span<const demo::Entry> scenes = demo::scenes();
   REQUIRE(scenes.size() >= stages.size());
   for (std::size_t i = 0; i < stages.size(); ++i) {
@@ -137,7 +138,25 @@ TEST_CASE("Each stage has what the one before it had and one thing more", "[demo
     REQUIRE(setup.content.items.size() == 3);
     CHECK(setup.content.items[2].model.parts.size() > 3);
   }
-  SECTION("and only the last has a sun") {
+  SECTION("then light brighter than a screen's white, and a curve to bring it into range") {
+    for (const std::string_view name : {"clear-colour", "triangle", "square", "camera", "depth",
+                                        "texture", "model", "sunlight"}) {
+      CAPTURE(name);
+      // The picture goes to the screen as it is.
+      const gfx::Display display = build(name).display;
+      CHECK(display.exposure_stops == 0.0F);
+      CHECK(display.tone_map == gfx::ToneMap::Clamp);
+    }
+    const demo::Setup before = build("sunlight");
+    const demo::Setup setup = build("bright-light");
+    CHECK(setup.content.items.size() == before.content.items.size());
+    CHECK(setup.camera_position == before.camera_position);
+    // A surface facing the sun is lit several times brighter than white.
+    CHECK(setup.sun.colour.g > 4.0F);
+    CHECK(setup.sky.blue > 1.0F);
+    CHECK(setup.display.tone_map != gfx::ToneMap::Clamp);
+  }
+  SECTION("and only the last two have a sun") {
     for (const std::string_view name :
          {"clear-colour", "triangle", "square", "camera", "depth", "texture", "model"}) {
       CAPTURE(name);

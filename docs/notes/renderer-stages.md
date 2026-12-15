@@ -1,6 +1,6 @@
 # The renderer, stage by stage
 
-The first eight test scenes are the stages the renderer went through, oldest first. Each has what the one before it had and one thing more, so going down the list in the debug panel replays how it was built:
+The first nine test scenes are the stages the renderer went through, oldest first. Each has what the one before it had and one thing more, so going down the list in the debug panel replays how it was built:
 
 ```sh
 ./build/dev/app/airship-delivery --scene triangle
@@ -85,7 +85,7 @@ Stages 1 to 7 have no shading, because there was none before stage 8. They get i
 
 ## 8. Sunlight
 
-`sunlight`, from pull requests #81 and #82. The scene the game starts in.
+`sunlight`, from pull requests #81 and #82. The scene the game starts in, though it is no longer the latest stage.
 
 ![The same scene lit by the sun](../images/stage-8-sunlight.png)
 
@@ -94,3 +94,17 @@ Stages 1 to 7 have no shading, because there was none before stage 8. They get i
 **What to look for.** The envelope is round now: bright on top, darker underneath. The squares are dimmer than in stage 7, because they do not face the sun squarely. The "Sun" controls move the light while the game runs.
 
 `tools/render-smoke.sh` checks this picture point by point in CI. The other scenes are checked for running cleanly, not for what they show.
+
+## 9. Bright light
+
+`bright-light`, from pull requests #129, #130 and #132, which added the two passes and the curves, and the one that added this scene.
+
+![The same scene in much brighter light](../images/stage-9-bright-light.png)
+
+**What it shows.** The same scene with the sun eight times as bright and the sky three times. Most of what is lit is now brighter than a screen's white. The scene is drawn to an image that can hold such light, and a second pass brings it into range on its way to the window: an exposure, one stop down here, and a tone-mapping curve. [tone-mapping.md](tone-mapping.md) explains both.
+
+**What to look for.** The envelope still has its cream colour and is still round, where light this bright would otherwise leave a flat white shape. Under "Display" in the panel, set the curve to "None" to see that, and try the others:
+
+![The scene with each of the four curves](../images/tone-mapping-curves.png)
+
+Stages 1 to 8 are drawn through the same two passes with no curve and no exposure, which changes nothing in them.

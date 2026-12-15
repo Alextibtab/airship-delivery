@@ -51,14 +51,20 @@ void text(std::string_view line) {
   ImGui::TextUnformatted(line.data(), line.data() + line.size());
 }
 
-// A control for a colour of light. The three numbers are shown from 0 to 1 and
-// are linear, as the renderer uses them, not the sRGB numbers of a colour
-// picker. The little square beside them shows the colour as it will look,
-// because ImGui's colours reach the window unconverted (see above).
+// A control for a colour of light. The three numbers are linear, as the
+// renderer uses them, not the sRGB numbers of a colour picker, and 1 is a
+// screen's white. Light may be brighter than that, which the "HDR" flag
+// allows: without it ImGui stops each number at 1. The little square beside
+// them shows the colour as far as a screen can, because ImGui's colours reach
+// the window unconverted (see above).
 void light_colour(const char *label, glm::vec3 &colour) {
   std::array<float, 3> values{colour.r, colour.g, colour.b};
-  if (ImGui::ColorEdit3(label, values.data(), ImGuiColorEditFlags_Float)) {
-    colour = {values[0], values[1], values[2]};
+  if (ImGui::ColorEdit3(label, values.data(),
+                        ImGuiColorEditFlags_Float | ImGuiColorEditFlags_HDR)) {
+    // The flag takes away the lower limit along with the upper one, so a drag
+    // to the left would go below zero. There is no such thing as negative
+    // light, and a tone-mapping curve given some may return anything.
+    colour = glm::max(glm::vec3{values[0], values[1], values[2]}, glm::vec3{0.0F});
   }
 }
 
@@ -83,7 +89,24 @@ void sun_controls(gfx::Sun &sun) {
   light_colour("Sunlight", sun.colour);
   light_colour("Sky light", sun.ambient);
   text("Bearing 0 is north (-Z), 90 east (+X).");
-  text("Sunlight plus sky light above 1 turns white.");
+  text("1 is a screen's white. Light may be brighter.");
+}
+
+// The exposure, and the curve that brings light brighter than a screen's
+// white into range (docs/notes/tone-mapping.md).
+void display_controls(gfx::Display &display) {
+  ImGui::SliderFloat("Exposure", &display.exposure_stops, -6.0F, 6.0F, "%+.1f stops",
+                     ImGuiSliderFlags_AlwaysClamp);
+  // In the order of gfx::ToneMap's numbers.
+  constexpr std::array<const char *, 4> curves{"None (cut off at white)", "Reinhard",
+                                               "ACES (filmic)", "Neutral"};
+  int chosen = static_cast<int>(std::to_underlying(display.tone_map));
+  // The plain kind of combo, for a fixed list of names: it returns true on
+  // the frame another is picked.
+  if (ImGui::Combo("Curve", &chosen, curves.data(), static_cast<int>(curves.size()))) {
+    display.tone_map = static_cast<gfx::ToneMap>(chosen);
+  }
+  text("Each stop doubles or halves the light.");
 }
 
 // A list that drops down to pick the scene from, with what the scene shown is
@@ -219,7 +242,8 @@ void Overlay::begin_frame() {
   ImGui::NewFrame();
 }
 
-void Overlay::debug_panel(const DebugStats &stats, gfx::Sun &sun, SceneMenu &scenes) {
+void Overlay::debug_panel(const DebugStats &stats, gfx::Sun &sun, gfx::Display &display,
+                          SceneMenu &scenes) {
   ImGui::SetNextWindowPos(ImVec2{12.0F, 12.0F}, ImGuiCond_FirstUseEver);
   if (ImGui::Begin("Debug", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
     const double frames_per_second =
@@ -247,6 +271,9 @@ void Overlay::debug_panel(const DebugStats &stats, gfx::Sun &sun, SceneMenu &sce
     // A heading that folds away what is under it, open to begin with.
     if (ImGui::CollapsingHeader("Sun", ImGuiTreeNodeFlags_DefaultOpen)) {
       sun_controls(sun);
+    }
+    if (ImGui::CollapsingHeader("Display", ImGuiTreeNodeFlags_DefaultOpen)) {
+      display_controls(display);
     }
   }
   // End is called whether or not Begin returned true; that is ImGui's rule.

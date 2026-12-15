@@ -34,7 +34,8 @@ if(BUILD_TESTING)
   add_test(NAME app_lists_its_scenes COMMAND airship_app --list-scenes)
   set_tests_properties(
     app_lists_its_scenes
-    PROPERTIES PASS_REGULAR_EXPRESSION "^clear-colour\ntriangle\n.*\nsunlight\nairship\n"
+    PROPERTIES
+      PASS_REGULAR_EXPRESSION "^clear-colour\ntriangle\n.*\nsunlight\nbright-light\nairship\n"
   )
   # Goes round every scene several times over, building each one again.
   add_test(

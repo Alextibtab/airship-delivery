@@ -33,6 +33,14 @@ After exposure, some of the picture is still brighter than 1, and the screen can
 
 `Clamp` is the default, so until a scene asks for a curve the picture is exactly what it was before any of this existed.
 
+The same scene, lit about eight times brighter than a screen's white, through each of them:
+
+![The bright-light scene with each of the four curves](../images/tone-mapping-curves.png)
+
+With no curve the airship's envelope is a flat white shape and the middle of the coloured square has burnt out. Reinhard keeps everything and dims it all. The filmic curve keeps the shading and pulls bright colours towards white. The neutral curve keeps the envelope's cream.
+
+To try them, start the game in the `bright-light` scene (`--scene bright-light`) and use "Display" in the debug panel: a slider for the exposure and a list of the curves.
+
 Which curve the game should use is a question of how the game should look, which has not been decided. A stylised game with hand-picked colours tends to want `Neutral` or something like it; one after a photographic look tends to want a filmic curve.
 
 ## Where it happens
