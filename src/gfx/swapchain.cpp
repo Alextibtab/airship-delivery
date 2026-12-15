@@ -78,27 +78,28 @@ Swapchain::Swapchain(const Device &device, core::Extent size) : m_device{&device
 }
 
 Swapchain::~Swapchain() {
-  // Every present fence still out, of this swapchain and of the replaced ones.
-  std::vector<vk::Fence> waiting;
-  for (const vk::raii::Fence &fence : m_presents) {
-    waiting.push_back(*fence);
-  }
-  for (const Replaced &replaced : m_replaced) {
-    for (const vk::raii::Fence &fence : replaced.presents) {
+  try {
+    // Every present fence still out, of this swapchain and of the replaced
+    // ones. Making the list can itself fail, for want of memory, which is why
+    // it is inside the try.
+    std::vector<vk::Fence> waiting;
+    for (const vk::raii::Fence &fence : m_presents) {
       waiting.push_back(*fence);
     }
-  }
-  if (waiting.empty()) {
-    return;
-  }
-  try {
-    // Not for ever: a driver that never signals one must not stop the game
-    // from closing. After the time limit everything is destroyed regardless,
-    // which is what happens without present fences too.
-    static_cast<void>(
-        m_device->handle().waitForFences(waiting, vk::True, last_presents_timeout_nanoseconds));
+    for (const Replaced &replaced : m_replaced) {
+      for (const vk::raii::Fence &fence : replaced.presents) {
+        waiting.push_back(*fence);
+      }
+    }
+    if (!waiting.empty()) {
+      // Not for ever: a driver that never signals one must not stop the game
+      // from closing. After the time limit everything is destroyed regardless,
+      // which is what happens without present fences too.
+      static_cast<void>(
+          m_device->handle().waitForFences(waiting, vk::True, last_presents_timeout_nanoseconds));
+    }
   } catch (...) { // NOLINT(bugprone-empty-catch)
-    // Only fails if the GPU itself has failed, and a destructor must not throw.
+    // A destructor must not throw. Everything is destroyed without the wait.
   }
 }
 
@@ -142,6 +143,10 @@ void Swapchain::recreate(core::Extent size) {
       // finished. collect() destroys them then, and nothing waits here.
       collect();
       if (*m_swapchain != nullptr) {
+        // Room in the list first. If there is no memory for it, this throws
+        // while the swapchain still owns everything, and nothing in use is
+        // destroyed by a half-made entry going out of scope.
+        m_replaced.reserve(m_replaced.size() + 1);
         m_replaced.push_back(Replaced{
             .swapchain = std::move(m_swapchain),
             .images = std::move(m_images),
