@@ -196,6 +196,18 @@ int run(const Options &options) {
     // game runs. A null pointer means every open output.
     std::fflush(nullptr);
   };
+  // For a scene in which things move: how long it has been shown, and where
+  // each of its items is now.
+  float scene_seconds = 0.0F;
+  std::vector<glm::mat4> placements;
+  const auto placements_as_built = [&] {
+    scene_seconds = 0.0F;
+    placements.clear();
+    for (const gfx::SceneSource::Item &item : setup.content.items) {
+      placements.push_back(item.placement);
+    }
+  };
+  placements_as_built();
   gfx::Colour sky = setup.sky;
   // The scene says where the sun starts. The debug panel can move it.
   gfx::Sun sun = setup.sun;
@@ -238,6 +250,7 @@ int run(const Options &options) {
       scene.emplace(*device, setup.content, renderer->surroundings());
     }
     shown = index;
+    placements_as_built();
     std::println("Scene: {}.", entries[shown].name);
     sky = setup.sky;
     sun = setup.sun;
@@ -359,6 +372,14 @@ int run(const Options &options) {
     // camera does not leap.
     const float seconds = std::min(std::chrono::duration<float>{frame_time}.count(), 0.1F);
     fly.update(camera, controls.take(), seconds);
+    // What moves in the scene moves in real time too.
+    if (setup.animate != nullptr) {
+      scene_seconds += seconds;
+      setup.animate(scene_seconds, placements);
+      for (std::size_t i = 0; scene && i < placements.size(); ++i) {
+        scene->place(i, placements[i]);
+      }
+    }
 
     // The device is asked for as well as the overlay, though one is never made
     // without the other: the panel reads from the device.

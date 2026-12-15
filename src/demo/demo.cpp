@@ -94,6 +94,48 @@ constexpr std::array white_square{
 // from its back, and the shader lights the two sides differently.
 constexpr std::array<std::uint32_t, 6> square_indices{0, 3, 2, 2, 1, 0};
 
+// A cube one metre across about its own middle, each face a colour of its own
+// so that it can be told from its neighbours without any shading. The
+// colours are real brightness, like every colour given to the renderer, which
+// is why the numbers look darker than the faces do. A face has
+// four corners of its own, not shared with the faces beside it, because a
+// corner carries the way its face points, and the three faces that meet at a
+// corner of the cube point three ways.
+gfx::ModelSource::Mesh cube() {
+  struct Face {
+    glm::vec3 out;
+    glm::vec3 right;
+    glm::vec3 up;
+    std::array<float, 3> colour;
+  };
+  // `right` and `up` are as seen from outside, looking at the face, so that
+  // right, up and out make a right-handed set and the corners below go round
+  // anticlockwise.
+  constexpr std::array faces{
+      Face{{0, 0, 1}, {1, 0, 0}, {0, 1, 0}, {0.80F, 0.05F, 0.04F}},   // front, red
+      Face{{0, 0, -1}, {-1, 0, 0}, {0, 1, 0}, {0.02F, 0.45F, 0.40F}}, // back, teal
+      Face{{1, 0, 0}, {0, 0, -1}, {0, 1, 0}, {0.90F, 0.55F, 0.02F}},  // right, yellow
+      Face{{-1, 0, 0}, {0, 0, 1}, {0, 1, 0}, {0.12F, 0.08F, 0.50F}},  // left, violet
+      Face{{0, 1, 0}, {1, 0, 0}, {0, 0, -1}, {0.85F, 0.85F, 0.80F}},  // top, off-white
+      Face{{0, -1, 0}, {1, 0, 0}, {0, 0, 1}, {0.05F, 0.30F, 0.05F}},  // bottom, green
+  };
+  gfx::ModelSource::Mesh mesh;
+  for (const Face &face : faces) {
+    const auto first = static_cast<std::uint32_t>(mesh.vertices.size());
+    // Bottom left, bottom right, top right, top left.
+    for (const glm::vec2 corner :
+         {glm::vec2{-1, -1}, glm::vec2{1, -1}, glm::vec2{1, 1}, glm::vec2{-1, 1}}) {
+      const glm::vec3 at = 0.5F * (face.out + corner.x * face.right + corner.y * face.up);
+      mesh.vertices.push_back({.position = {at.x, at.y, at.z},
+                               .colour = face.colour,
+                               .normal = {face.out.x, face.out.y, face.out.z}});
+    }
+    mesh.indices.insert(mesh.indices.end(),
+                        {first, first + 1, first + 2, first, first + 2, first + 3});
+  }
+  return mesh;
+}
+
 // A model of one flat shape: its corners, and three numbers for each triangle
 // saying which corners it joins. `texture` is the picture on it, if it has one.
 gfx::ModelSource flat_shape(std::span<const gfx::Vertex> corners,
@@ -215,11 +257,49 @@ Setup through_a_camera(const Resources & /*resources*/) {
   return setup;
 }
 
-// Stage 5: a second square through the first.
+// Three small cubes that go round the squares of stage 5 and through them.
+// `seconds` is how long they have been going.
+constexpr std::size_t tumbling_cubes = 3;
+glm::mat4 tumbling_cube(std::size_t which, float seconds) {
+  const auto number = static_cast<float>(which);
+  // They start part of the way round, where one is already half through the
+  // white square, so that a still picture of the scene shows what it is for.
+  seconds += 2.6F;
+  // A third of a turn apart on a circle about the vertical axis, a little
+  // over half a metre out: inside the white square's reach and just past the
+  // coloured one's edge. One lap takes about ten seconds.
+  const float round = 0.6F * seconds + number * glm::two_pi<float>() / tumbling_cubes;
+  // Each also drifts up and down, out of step with the others.
+  const glm::vec3 place{0.55F * std::cos(round), 0.3F * std::sin(0.9F * seconds + 2.0F * number),
+                        0.55F * std::sin(round)};
+  // And tumbles about an axis of its own, at a speed of its own.
+  const glm::vec3 axis = glm::normalize(glm::vec3{1.0F, 0.5F + number, 0.3F * number});
+  const glm::mat4 moved = glm::translate(glm::mat4{1.0F}, place);
+  const glm::mat4 turned = glm::rotate(moved, (1.0F + 0.35F * number) * seconds, axis);
+  return glm::scale(turned, glm::vec3{0.3F});
+}
+
+// The cubes are the items after the two squares.
+void tumble_cubes(float seconds, std::span<glm::mat4> placements) {
+  for (std::size_t i = 0; i < tumbling_cubes && 2 + i < placements.size(); ++i) {
+    placements[2 + i] = tumbling_cube(i, seconds);
+  }
+}
+
+// Stage 5: a second square through the first, and three cubes that go round
+// and through them both. The squares show the depth test getting one still
+// picture right; the cubes show it doing so wherever things happen to be.
 Setup depth(const Resources & /*resources*/) {
   Setup setup = empty_stage();
   add_coloured_square(setup);
   add_crossing_square(setup);
+  for (std::size_t i = 0; i < tumbling_cubes; ++i) {
+    gfx::ModelSource model;
+    model.meshes.push_back(cube());
+    model.parts.push_back({.mesh = 0});
+    setup.content.items.push_back({.model = std::move(model), .placement = tumbling_cube(i, 0.0F)});
+  }
+  setup.animate = tumble_cubes;
   seen_from_the_side(setup);
   return setup;
 }
@@ -420,7 +500,8 @@ constexpr std::array entries{
           .build = through_a_camera},
     Entry{.name = "depth",
           .title = "5. Depth",
-          .about = "Two squares that pass through each other, each hiding half of the other.",
+          .about = "Two squares that pass through each other, each hiding half of the other, "
+                   "and three cubes that tumble round and through them both.",
           .build = depth},
     Entry{.name = "texture",
           .title = "6. Texture",

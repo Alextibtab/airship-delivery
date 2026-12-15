@@ -47,6 +47,14 @@ public:
   // How many draws a frame of this scene is: every part of every model.
   [[nodiscard]] std::size_t part_count() const;
 
+  // Where an item is: the matrix that takes its model's own space to world
+  // space. Throws Error if there is no such item.
+  [[nodiscard]] const glm::mat4 &placement(std::size_t item) const;
+  // Moves an item, from the next frame recorded. Nothing on the GPU changes:
+  // a placement is sent again with every draw, so moving things costs nothing
+  // more than leaving them still. Throws Error if there is no such item.
+  void place(std::size_t item, const glm::mat4 &placement);
+
   // Records the commands that draw every model with `pipeline`, which must be
   // the pipeline bound at that point.
   void draw(const vk::raii::CommandBuffer &commands, const Pipeline &pipeline) const;

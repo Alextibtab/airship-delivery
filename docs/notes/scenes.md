@@ -33,6 +33,8 @@ The scenes live in the module `airship.demo` (`src/demo/`). One scene is a funct
 - **`camera_position`** and **`camera_target`**: where the scene is first seen from, and the point looked at.
 - **`camera_view`**: how wide the camera's view is, as the angle from its bottom to its top. Sixty degrees unless the scene says otherwise; `materials` uses a narrow one from far away, a long lens, so that the balls at the edge of the picture keep their shape.
 
+- **`animate`**: for a scene in which things move, a function that says where everything is at a given moment. See "Scenes that move" below. Most scenes leave it out and stand still.
+
 `demo::scenes()` is the list: each entry has the name typed on the command line, a title for a menu, a sentence on what the scene is for, and the function that builds it.
 
 The module only describes. It fills in the plain data that `airship.gfx` is handed and never touches the GPU, which is why its tests need no graphics card. The game turns the description into a `gfx::Scene` (models on the GPU) and hands that to `gfx::Renderer::draw_frame` each frame:
@@ -44,6 +46,17 @@ scene.emplace(*device, setup.content, renderer->surroundings());
 ```
 
 `demo::Resources` is every file the scenes use, read into memory once. A `Setup` points at the pixels in it and does not copy them, so the resources have to stay where they are until the `gfx::Scene` has been made.
+
+## Scenes that move
+
+A scene's `animate` is a plain function: given the seconds since the scene was shown and the placements of the scene's items, in order, it changes the ones that move. The game calls it before every frame and hands each result to `gfx::Scene::place`.
+
+- **Moving costs nothing on the GPU.** A model's placement is not stored there. It is a matrix sent with every draw (a push constant, [vulkan.md](vulkan.md)), whether or not it changed since the last frame, so `place` only replaces a number kept on the CPU.
+- **Where things are is a function of the time**, not a small step added to where they were. The function can then be tested at any moment without playing the scene up to it, and a slow frame makes things jump ahead, not fall behind.
+- **It is real time, not simulation steps.** These are test scenes with nothing to simulate. The game's own moving things will be moved by `airship.sim` in fixed steps, and this is not a first draft of that.
+- **The scene the smoke test checks stands still.** `tools/render-smoke.sh` compares points of the `sunlight` picture with expected colours, and a test in `tests/demo/` holds that scene to having no `animate`.
+
+`depth` is the first scene to use it: three cubes that circle the two squares and pass through them.
 
 ## Changing scene
 

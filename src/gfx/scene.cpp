@@ -45,6 +45,20 @@ std::size_t Scene::part_count() const {
   return count;
 }
 
+const glm::mat4 &Scene::placement(std::size_t item) const {
+  if (item >= m_items.size()) {
+    throw Error{std::format("A scene of {} items has no item {}.", m_items.size(), item)};
+  }
+  return m_items[item].placement;
+}
+
+void Scene::place(std::size_t item, const glm::mat4 &placement) {
+  if (item >= m_items.size()) {
+    throw Error{std::format("A scene of {} items has no item {}.", m_items.size(), item)};
+  }
+  m_items[item].placement = placement;
+}
+
 void Scene::draw(const vk::raii::CommandBuffer &commands, const Pipeline &pipeline) const {
   for (const Item &item : m_items) {
     item.model.draw(commands, pipeline, item.placement);

@@ -124,11 +124,13 @@ TEST_CASE("Each stage has what the one before it had and one thing more", "[demo
     CHECK(setup.content.items.size() == 1);
     CHECK(setup.camera_position == side);
   }
-  SECTION("then a second square, with no picture on it") {
+  SECTION("then a second square, with no picture on it, and three cubes") {
     const demo::Setup setup = build("depth");
-    REQUIRE(setup.content.items.size() == 2);
+    REQUIRE(setup.content.items.size() == 5);
     CHECK_FALSE(has_texture(setup.content.items[1]));
     CHECK(setup.camera_position == side);
+    // The cubes are this stage's alone: the next has the two squares again.
+    CHECK(build("texture").content.items.size() == 2);
   }
   SECTION("then a picture on the second square") {
     const demo::Setup setup = build("texture");
@@ -239,6 +241,92 @@ TEST_CASE("Each stage has what the one before it had and one thing more", "[demo
     CHECK(last.sun.colour == gfx::Sun{}.colour);
     CHECK(last.sun.ambient == gfx::Sun{}.ambient);
     CHECK(last.content.items.size() == build("model").content.items.size());
+  }
+}
+
+TEST_CASE("The depth stage's cubes go round and through the squares", "[demo]") {
+  const demo::Resources files = resources();
+  const demo::Setup setup = demo::find_scene("depth")->build(files);
+  REQUIRE(setup.animate != nullptr);
+  std::vector<glm::mat4> as_built;
+  for (const gfx::SceneSource::Item &item : setup.content.items) {
+    as_built.push_back(item.placement);
+  }
+  REQUIRE(as_built.size() == 5);
+  const auto after = [&](float seconds) {
+    std::vector<glm::mat4> placements = as_built;
+    setup.animate(seconds, placements);
+    return placements;
+  };
+  const auto place_of = [](const glm::mat4 &placement) { return glm::vec3{placement[3]}; };
+
+  // At no seconds everything is where the scene was built with it.
+  CHECK(after(0.0F) == as_built);
+
+  for (const float seconds : {0.5F, 3.0F, 47.0F, 600.0F}) {
+    CAPTURE(seconds);
+    const std::vector<glm::mat4> now = after(seconds);
+    // The squares stand still.
+    CHECK(now[0] == as_built[0]);
+    CHECK(now[1] == as_built[1]);
+    for (std::size_t cube = 2; cube < 5; ++cube) {
+      CAPTURE(cube);
+      CHECK(now[cube] != as_built[cube]);
+      // Never far from the squares, which are at the origin, and never the
+      // same place as another cube.
+      CHECK(glm::length(place_of(now[cube])) < 1.0F);
+      for (std::size_t other = 2; other < cube; ++other) {
+        CHECK(glm::distance(place_of(now[cube]), place_of(now[other])) > 0.3F);
+      }
+      // Turned and moved but not squashed: each side stays 0.3 m.
+      for (int side = 0; side < 3; ++side) {
+        CHECK(std::abs(glm::length(glm::vec3{now[cube][side]}) - 0.3F) < 1e-5F);
+      }
+    }
+  }
+  // Each goes through the coloured square's plane (z = 0) on its way round:
+  // in a lap, which takes a little over ten seconds, it is on both sides.
+  float nearest = 0.0F;
+  float furthest = 0.0F;
+  for (float seconds = 0.0F; seconds < 11.0F; seconds += 0.25F) {
+    const float z = place_of(after(seconds)[2]).z;
+    nearest = std::max(nearest, z);
+    furthest = std::min(furthest, z);
+  }
+  CHECK(nearest > 0.4F);
+  CHECK(furthest < -0.4F);
+
+  SECTION("a cube has six faces, each of its own colour, with its outside out") {
+    const gfx::ModelSource::Mesh &cube = setup.content.items[2].model.meshes.at(0);
+    REQUIRE(cube.vertices.size() == 24);
+    REQUIRE(cube.indices.size() == 36);
+    std::set<std::array<float, 3>> colours;
+    for (std::size_t i = 0; i < cube.indices.size(); i += 3) {
+      const auto corner = [&](std::size_t n) {
+        const gfx::Vertex &vertex = cube.vertices.at(cube.indices[i + n]);
+        return std::pair{glm::vec3{vertex.position[0], vertex.position[1], vertex.position[2]},
+                         glm::vec3{vertex.normal[0], vertex.normal[1], vertex.normal[2]}};
+      };
+      const auto [a, normal] = corner(0);
+      const glm::vec3 b = corner(1).first;
+      const glm::vec3 c = corner(2).first;
+      // Anticlockwise from outside, so the way the triangle faces is the way
+      // its corners say, which is away from the middle.
+      const glm::vec3 facing = glm::normalize(glm::cross(b - a, c - a));
+      CHECK(glm::distance(facing, normal) < 1e-5F);
+      CHECK(glm::dot(normal, a) > 0.0F);
+      colours.insert(cube.vertices.at(cube.indices[i]).colour);
+    }
+    CHECK(colours.size() == 6);
+    for (const gfx::Vertex &vertex : cube.vertices) {
+      // Every corner is half a metre out along each axis.
+      CHECK(std::abs(vertex.position[0]) == 0.5F);
+      CHECK(std::abs(vertex.position[1]) == 0.5F);
+      CHECK(std::abs(vertex.position[2]) == 0.5F);
+    }
+  }
+  SECTION("the scene the smoke test looks at stands still") {
+    CHECK(demo::starting_scene().build(files).animate == nullptr);
   }
 }
 
