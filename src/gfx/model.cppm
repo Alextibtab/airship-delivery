@@ -23,6 +23,14 @@ struct ModelSource {
     glm::vec4 colour{1.0F};
     // An index into `textures`, or nothing for a mesh with no picture on it.
     std::optional<std::size_t> texture;
+    // What the surface is made of (see DrawConstants): how metallic, from 0
+    // to 1, and how rough, from 0 to 1. A mesh that says nothing is not metal
+    // and is as rough as can be, which is how everything was drawn before
+    // these existed.
+    float metallic = 0.0F;
+    float roughness = 1.0F;
+    // Light it gives off by itself: linear red, green and blue.
+    glm::vec3 emissive{0.0F};
   };
   // One mesh, placed. A mesh can be placed more than once.
   struct Part {
@@ -71,6 +79,9 @@ public:
 private:
   struct Surface {
     glm::vec4 colour;
+    // How metallic, how rough, and two of padding: DrawConstants::material.
+    glm::vec4 made_of;
+    glm::vec4 emissive;
     // An index into m_materials, or nothing for the plain material.
     std::optional<std::size_t> material;
   };

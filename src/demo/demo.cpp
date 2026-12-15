@@ -40,6 +40,9 @@ gfx::ModelSource model_source(const assets::Model &model) {
       const assets::ModelMaterial &material = model.materials[*index];
       result.colour = material.base_colour;
       result.texture = material.base_colour_image;
+      result.metallic = material.metallic;
+      result.roughness = material.roughness;
+      result.emissive = material.emissive;
     }
   }
   for (const assets::Image &image : model.images) {

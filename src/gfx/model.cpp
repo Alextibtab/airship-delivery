@@ -40,7 +40,12 @@ Model::Model(const Device &device, const ModelSource &source, const ModelSurroun
   }
   for (const ModelSource::Mesh &mesh : source.meshes) {
     m_meshes.emplace_back(device, mesh.vertices, mesh.indices);
-    m_surfaces.push_back({.colour = mesh.colour, .material = mesh.texture});
+    m_surfaces.push_back({
+        .colour = mesh.colour,
+        .made_of = {mesh.metallic, mesh.roughness, 0.0F, 0.0F},
+        .emissive = glm::vec4{mesh.emissive, 0.0F},
+        .material = mesh.texture,
+    });
   }
 }
 
@@ -48,7 +53,10 @@ void Model::draw(const vk::raii::CommandBuffer &commands, const Pipeline &pipeli
                  const glm::mat4 &placement) const {
   for (const ModelSource::Part &part : m_parts) {
     const Surface &surface = m_surfaces[part.mesh];
-    pipeline.push(commands, {.model = placement * part.transform, .colour = surface.colour});
+    pipeline.push(commands, {.model = placement * part.transform,
+                             .colour = surface.colour,
+                             .material = surface.made_of,
+                             .emissive = surface.emissive});
     const Material &material = surface.material ? m_materials[*surface.material] : *m_plain;
     material.bind(commands, pipeline.layout());
     m_meshes[part.mesh].draw(commands);

@@ -147,8 +147,8 @@ void Renderer::resize(core::Extent size) {
   m_rebuild = true;
 }
 
-bool Renderer::draw_frame(Colour clear, const glm::mat4 &view_projection, const Sun &sun,
-                          const Display &display, const Scene &scene, const DrawOverlay &overlay) {
+bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const Display &display,
+                          const Scene &scene, const DrawOverlay &overlay) {
   try {
     // Also retried every frame while there are no images: a window that was
     // minimised does not always report a size change when it comes back.
@@ -192,7 +192,7 @@ bool Renderer::draw_frame(Colour clear, const glm::mat4 &view_projection, const 
     // The slot's own buffer of frame values. The frame that read it last has
     // finished (the wait above), so it is safe to overwrite, whatever the
     // frame still in flight is doing with the other slot's.
-    slot.uniforms.write(FrameConstants::from(view_projection, sun));
+    slot.uniforms.write(FrameConstants::from(view, sun));
 
     // What the scene is drawn to has to be the size of the window's images. As
     // with the pass, the old one is retired. Both frames in flight share it,

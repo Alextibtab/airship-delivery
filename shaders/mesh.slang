@@ -30,6 +30,11 @@ struct DrawConstants {
     // Multiplied with every corner's own colour: the colour of the whole
     // thing being drawn.
     float4 colour;
+    // What the surface is made of: how metallic (x) and how rough (y), each
+    // from 0 to 1. Not used yet.
+    float4 material;
+    // Light the surface gives off by itself. Not used yet.
+    float4 emissive;
 };
 [[vk::push_constant]] DrawConstants draw;
 
@@ -58,6 +63,8 @@ struct FrameConstants {
     float4 sun_colour;
     // The light that reaches every surface whichever way it faces.
     float4 ambient;
+    // Where the camera is, in the world. Not used yet.
+    float4 eye;
 };
 [[vk::binding(0, 0)]] ConstantBuffer<FrameConstants> frame;
 

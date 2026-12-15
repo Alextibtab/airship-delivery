@@ -36,6 +36,13 @@ struct DrawConstants {
   // this, so one mesh can be drawn in any colour, and white leaves it as it
   // is. A glTF material's base colour arrives here.
   glm::vec4 colour{1.0F};
+  // What the surface is made of. The first number is how metallic it is, from
+  // 0 (not metal) to 1 (bare metal), and the second how rough, from 0 (a
+  // mirror) to 1 (chalk). The other two are padding.
+  glm::vec4 material{0.0F, 1.0F, 0.0F, 0.0F};
+  // Light the surface gives off by itself: linear red, green and blue, and
+  // one of padding.
+  glm::vec4 emissive{0.0F};
 };
 
 // A graphics pipeline: the complete recipe for turning vertices into pixels.

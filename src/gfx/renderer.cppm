@@ -117,16 +117,14 @@ public:
   // false if nothing could be drawn: the window has no area or is hidden, or the
   // swapchain has to be rebuilt first. The caller should then wait a little itself.
   //
-  // view_projection takes world positions to clip space: a camera's projection
-  // matrix multiplied by its view matrix (see airship.scene). `sun` lights
-  // everything drawn, and `display` says how the result is brought to the
-  // screen. `scene` is what is drawn; it must have been made with this
+  // `view` is where the scene is seen from, `sun` lights everything drawn, and `display` says how
+  // the result is brought to the screen. `scene` is what is drawn; it must have been made with this
   // renderer's surroundings, and one with nothing in it is allowed.
   //
   // `clear` is part of the scene's picture: light like any other, so it may be
   // brighter than 1, and it goes through `display` with everything else.
-  bool draw_frame(Colour clear, const glm::mat4 &view_projection, const Sun &sun,
-                  const Display &display, const Scene &scene, const DrawOverlay &overlay = {});
+  bool draw_frame(Colour clear, const View &view, const Sun &sun, const Display &display,
+                  const Scene &scene, const DrawOverlay &overlay = {});
 
   // What a Scene needs from the renderer that will draw it: how its materials
   // are laid out, how its textures are read, and the material of anything with

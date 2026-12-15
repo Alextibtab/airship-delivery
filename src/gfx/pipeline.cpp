@@ -6,15 +6,25 @@ import vulkan;
 
 namespace airship::gfx {
 
+namespace {
+
+// The shaders that read the push constants. The same must be said when the
+// pipeline's layout is made and whenever constants are pushed.
+constexpr vk::ShaderStageFlags draw_constant_stages =
+    vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment;
+
+} // namespace
+
 Pipeline::Pipeline(const Device &device, const PipelineOptions &options)
     : m_target_format{options.target_format} {
   try {
     const vk::raii::Device &handle = device.handle();
     const vk::raii::ShaderModule shader = create_shader_module(device, options.code);
     // The layout says how many bytes of push constants there are and which
-    // shader stages read them.
+    // shader stages read them: the vertex shader the matrix and the colour,
+    // the fragment shader what the surface is made of.
     const vk::PushConstantRange constants{
-        .stageFlags = vk::ShaderStageFlagBits::eVertex,
+        .stageFlags = draw_constant_stages,
         .offset = 0,
         .size = sizeof(DrawConstants),
     };
@@ -131,7 +141,7 @@ void Pipeline::bind(const vk::raii::CommandBuffer &commands) const {
 }
 
 void Pipeline::push(const vk::raii::CommandBuffer &commands, const DrawConstants &constants) const {
-  commands.pushConstants<DrawConstants>(*m_layout, vk::ShaderStageFlagBits::eVertex, 0, constants);
+  commands.pushConstants<DrawConstants>(*m_layout, draw_constant_stages, 0, constants);
 }
 
 } // namespace airship::gfx

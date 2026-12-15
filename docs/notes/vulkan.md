@@ -186,7 +186,7 @@ A `gfx::Model` is several meshes that belong together, the textures they use, an
 
 Nothing about a model is new to Vulkan; it is bookkeeping over `Mesh`, `Texture` and `Material`. Two choices are worth knowing:
 
-- **The colour is a push constant, not part of the material.** A glTF material is a colour multiplied by a picture. The picture needs a descriptor set, but the colour is four numbers, so it travels with the matrix. Parts in five flat colours then share one material (the white pixel) and need no textures at all.
+- **The colour is a push constant, not part of the material.** A glTF material is a colour multiplied by a picture. The picture needs a descriptor set, but the colour is four numbers, so it travels with the matrix. Parts in five flat colours then share one material (the white pixel) and need no textures at all. The material's other plain numbers travel the same way: how metallic and how rough the surface is, and any light it gives off. The fragment shader is the one that will want those, so the pipeline's layout says both shaders read the push constants, and every push has to say the same.
 - **`gfx` does not read model files.** `gfx::ModelSource` is plain vectors in the layout the renderer draws, in the same way that `gfx::TextureSource` is plain pixels. The program fills one in from what `assets::load_model` returns, so neither module needs the other.
 
 ## Depth (`src/gfx/renderer.cpp`, `src/gfx/pipeline.cpp`)
@@ -263,7 +263,7 @@ A **sampler** is separate from the texture: it is the rules for reading one. Our
 
 ### Values for the whole frame (`src/gfx/frame.cpp`)
 
-Some values are the same for everything drawn in a frame: where the camera is and where the sun is. Sending them again with every draw as push constants would work, but push constants are small (128 bytes guaranteed) and the matrix and colour of the thing being drawn already use 80.
+Some values are the same for everything drawn in a frame: the camera's matrix, where the camera is, and where the sun is. Sending them again with every draw as push constants would work, but push constants are small (128 bytes guaranteed) and the matrix, colour and material of the thing being drawn already use 112.
 
 Such values go in a **uniform buffer**: an ordinary `gfx::Buffer`, created with the `eUniformBuffer` usage, that a shader reads as a struct. It reaches the shader the same way a texture does, through a descriptor set, so the four pieces in the table above appear again:
 
