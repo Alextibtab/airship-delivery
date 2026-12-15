@@ -12,6 +12,7 @@ import :mesh;
 import :model;
 import :pipeline;
 import :scene;
+import :screen;
 import :swapchain;
 import :texture;
 
@@ -57,6 +58,10 @@ inline constexpr std::size_t frames_in_flight = 2;
 // Draws frames to the window: the scene it is handed, on a plain background,
 // seen through a camera and lit by one sun. It does not decide what is in the
 // scene.
+//
+// A frame is drawn in two passes. The scene is drawn to an image the renderer
+// owns, and that image is then brought to the window's, where the overlay is
+// drawn on top (docs/notes/vulkan.md, "Passes").
 class Renderer {
 public:
   // The device must have been created with a surface, and must outlive this.
@@ -90,9 +95,6 @@ public:
   [[nodiscard]] ModelSurroundings surroundings() const;
 
 private:
-  // The pipeline and the depth image are handed over, not read from the
-  // members: draw_frame has just made sure both exist, and a reference says so
-  // where an optional member would have to be taken on trust.
   // What one frame in flight has to itself. The renderer has frames_in_flight
   // of these and takes turns with them: a frame may only use a slot once the
   // frame that used it last has been drawn.
@@ -118,8 +120,25 @@ private:
   // tells the queue that none is left.
   void let_everything_finish();
 
-  void record(const FrameSlot &slot, const Swapchain::Image &target, const Pipeline &pipeline,
-              const Image &depth, Colour clear, const Scene &scene, const DrawOverlay &overlay);
+  // What the scene is drawn to. All of it is the size of the window's images
+  // and is made again, together, when that changes.
+  struct SceneTarget {
+    // The scene's colours, in scene_colour_format.
+    Image colour;
+    // One depth per pixel: how far away the nearest thing drawn there so far
+    // is.
+    Image depth;
+    // How the pass that brings the picture to the window reads `colour`.
+    ScreenSource source;
+  };
+
+  // The scene's target and the pass to the window are handed over, not read
+  // from the members: draw_frame has just made sure both exist, and a
+  // reference says so where an optional member would have to be taken on
+  // trust.
+  void record(const FrameSlot &slot, const Swapchain::Image &window, const SceneTarget &target,
+              const ScreenPass &to_window, Colour clear, const Scene &scene,
+              const DrawOverlay &overlay);
 
   const Device *m_device;
   Swapchain m_swapchain;
@@ -129,10 +148,6 @@ private:
   // Command buffers are allocated from a pool, which owns their memory.
   vk::raii::CommandPool m_pool{nullptr};
 
-  // The shader code is kept, because the pipeline is built for one image format
-  // and has to be built again if the swapchain's format changes.
-  std::vector<std::uint32_t> m_shader_code;
-  std::optional<Pipeline> m_pipeline;
   // How the values every draw of a frame shares are laid out. Each slot has
   // its own copy of the values.
   vk::raii::DescriptorSetLayout m_frame_layout;
@@ -148,10 +163,20 @@ private:
   vk::raii::DescriptorSetLayout m_material_layout;
   Texture m_white_texture;
   Material m_plain;
-  // One depth per pixel of the window: how far away the nearest thing drawn
-  // there so far is. Made to match the swapchain's size, and made again when
-  // that changes.
-  std::optional<Image> m_depth;
+  // Draws the scene's meshes. It draws to the scene's own image, whose format
+  // never changes, so it is built once. Declared after the two layouts it is
+  // built against.
+  Pipeline m_pipeline;
+  // Empty until the first frame, and replaced when the window's size changes.
+  std::optional<SceneTarget> m_target;
+
+  // The pass that brings the scene's picture to the window. Its shader code is
+  // kept, because the pass is built for one image format and has to be built
+  // again if the swapchain's format changes.
+  std::vector<std::uint32_t> m_display_code;
+  vk::raii::Sampler m_screen_sampler;
+  vk::raii::DescriptorSetLayout m_screen_source_layout;
+  std::optional<ScreenPass> m_to_window;
 };
 
 } // namespace airship::gfx
