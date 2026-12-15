@@ -1,4 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
 
 import std;
 import vulkan;
@@ -7,20 +9,183 @@ import airship.tests.gpu;
 
 using namespace airship::gfx;
 using airship::tests::open_device;
+using Catch::Matchers::ContainsSubstring;
+
+namespace {
+
+std::vector<std::uint32_t> display_shader() {
+  return load_spirv(std::filesystem::path{AIRSHIP_SHADER_DIRECTORY} / "display.spv");
+}
+
+// What a test needs to draw a picture through the display shader: the pass,
+// built to draw to plain 8-bit numbers, and the picture it reads.
+struct Through {
+  static constexpr vk::Format format = vk::Format::eR8G8B8A8Unorm;
+
+  const Device *device;
+  vk::raii::DescriptorSetLayout layout;
+  vk::raii::Sampler sampler;
+  ScreenPass pass;
+
+  explicit Through(const Device &gpu)
+      : device{&gpu}, layout{create_screen_source_layout(gpu)}, sampler{create_screen_sampler(gpu)},
+        pass{gpu,
+             {.code = display_shader(),
+              .target_format = format,
+              .source_layout = *layout,
+              .constants_size = sizeof(DisplayConstants)}} {}
+
+  // Draws `pixels`, a picture of `extent` with four bytes a pixel, through the
+  // pass and returns what arrived. The numbers are stored and read as they are
+  // ("linear"), so that no conversion but the shader's comes into it.
+  [[nodiscard]] std::vector<std::byte> draw(std::span<const std::byte> pixels, vk::Extent2D extent,
+                                            const Display &display) const {
+    const Texture picture{
+        *device, pixels, {.extent = extent, .colour_space = ColourSpace::Linear, .mipmaps = false}};
+    const ScreenSource source{*device, *layout, picture.view(), *sampler};
+    // Drawn to by the pass, then copied to a buffer the test can read.
+    const Image target{
+        *device,
+        {.extent = extent,
+         .format = format,
+         .usage = vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eTransferSrc}};
+    const Buffer copy{*device, pixels.size(), vk::BufferUsageFlagBits::eTransferDst};
+    const DisplayConstants constants = DisplayConstants::from(display);
+
+    run_commands(*device, [&](const vk::raii::CommandBuffer &commands) {
+      const auto change_layout =
+          [&](vk::ImageLayout from, vk::ImageLayout to, vk::PipelineStageFlags2 stage_before,
+              vk::AccessFlags2 access_before, vk::PipelineStageFlags2 stage_after,
+              vk::AccessFlags2 access_after) {
+            const vk::ImageMemoryBarrier2 barrier{
+                .srcStageMask = stage_before,
+                .srcAccessMask = access_before,
+                .dstStageMask = stage_after,
+                .dstAccessMask = access_after,
+                .oldLayout = from,
+                .newLayout = to,
+                .srcQueueFamilyIndex = vk::QueueFamilyIgnored,
+                .dstQueueFamilyIndex = vk::QueueFamilyIgnored,
+                .image = target.handle(),
+                .subresourceRange = {.aspectMask = vk::ImageAspectFlagBits::eColor,
+                                     .levelCount = 1,
+                                     .layerCount = 1},
+            };
+            commands.pipelineBarrier2(
+                vk::DependencyInfo{.imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &barrier});
+          };
+      change_layout(vk::ImageLayout::eUndefined, vk::ImageLayout::eColorAttachmentOptimal,
+                    vk::PipelineStageFlagBits2::eColorAttachmentOutput, {},
+                    vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+                    vk::AccessFlagBits2::eColorAttachmentWrite);
+      const vk::RenderingAttachmentInfo attachment{
+          .imageView = target.view(),
+          .imageLayout = vk::ImageLayout::eColorAttachmentOptimal,
+          .loadOp = vk::AttachmentLoadOp::eDontCare,
+          .storeOp = vk::AttachmentStoreOp::eStore,
+      };
+      commands.beginRendering(vk::RenderingInfo{
+          .renderArea = {.extent = extent},
+          .layerCount = 1,
+          .colorAttachmentCount = 1,
+          .pColorAttachments = &attachment,
+      });
+      commands.setViewport(0, vk::Viewport{
+                                  .width = static_cast<float>(extent.width),
+                                  .height = static_cast<float>(extent.height),
+                                  .minDepth = 0.0F,
+                                  .maxDepth = 1.0F,
+                              });
+      commands.setScissor(0, vk::Rect2D{.extent = extent});
+      pass.draw(commands, source, std::as_bytes(std::span{&constants, 1}));
+      commands.endRendering();
+      change_layout(vk::ImageLayout::eColorAttachmentOptimal, vk::ImageLayout::eTransferSrcOptimal,
+                    vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+                    vk::AccessFlagBits2::eColorAttachmentWrite, vk::PipelineStageFlagBits2::eCopy,
+                    vk::AccessFlagBits2::eTransferRead);
+      commands.copyImageToBuffer(
+          target.handle(), vk::ImageLayout::eTransferSrcOptimal, copy.handle(),
+          vk::BufferImageCopy{
+              .imageSubresource = {.aspectMask = vk::ImageAspectFlagBits::eColor, .layerCount = 1},
+              .imageExtent = {.width = extent.width, .height = extent.height, .depth = 1},
+          });
+    });
+    const std::span<const std::byte> arrived = copy.bytes();
+    return {arrived.begin(), arrived.end()};
+  }
+};
+
+using Light = std::array<float, 3>;
+
+// The curves again, written out from their published formulas and not copied
+// from the shader, so that a slip in either shows up as a difference.
+Light expected(Light light, ToneMap tone_map) {
+  const auto each = [&](auto curve) {
+    return Light{curve(light[0]), curve(light[1]), curve(light[2])};
+  };
+  switch (tone_map) {
+  case ToneMap::Clamp:
+    return each([](float x) { return std::clamp(x, 0.0F, 1.0F); });
+  case ToneMap::Reinhard:
+    return each([](float x) { return x / (1.0F + x); });
+  case ToneMap::Aces:
+    return each([](float x) {
+      return std::clamp((x * (2.51F * x + 0.03F)) / (x * (2.43F * x + 0.59F) + 0.14F), 0.0F, 1.0F);
+    });
+  case ToneMap::Neutral: {
+    const float darkest = std::ranges::min(light);
+    const float offset = darkest < 0.08F ? darkest - 6.25F * darkest * darkest : 0.04F;
+    for (float &part : light) {
+      part -= offset;
+    }
+    const float peak = std::ranges::max(light);
+    const float start = 0.8F - 0.04F;
+    if (peak < start) {
+      return light;
+    }
+    const float room = 1.0F - start;
+    const float new_peak = 1.0F - room * room / (peak + room - start);
+    const float fade = 1.0F - 1.0F / (0.15F * (peak - new_peak) + 1.0F);
+    for (float &part : light) {
+      part = std::lerp(part * new_peak / peak, new_peak, fade);
+    }
+    return light;
+  }
+  }
+  return light;
+}
+
+} // namespace
+
+TEST_CASE("The display's settings are a float and a whole number", "[gfx][screen]") {
+  // The shader declares the same struct and reads these bytes as they are.
+  STATIC_CHECK(sizeof(DisplayConstants) == 8);
+  STATIC_CHECK(offsetof(DisplayConstants, tone_map) == 4);
+  STATIC_CHECK(std::is_trivially_copyable_v<DisplayConstants>);
+}
+
+TEST_CASE("Each stop of exposure doubles the light", "[gfx][screen]") {
+  CHECK(DisplayConstants::from({}).exposure == 1.0F);
+  CHECK(DisplayConstants::from({.exposure_stops = 1.0F}).exposure == 2.0F);
+  CHECK(DisplayConstants::from({.exposure_stops = 3.0F}).exposure == 8.0F);
+  CHECK(DisplayConstants::from({.exposure_stops = -2.0F}).exposure == 0.25F);
+  // The curve's number is the one the shader switches on.
+  CHECK(DisplayConstants::from({}).tone_map == 0);
+  CHECK(DisplayConstants::from({.tone_map = ToneMap::Reinhard}).tone_map == 1);
+  CHECK(DisplayConstants::from({.tone_map = ToneMap::Aces}).tone_map == 2);
+  CHECK(DisplayConstants::from({.tone_map = ToneMap::Neutral}).tone_map == 3);
+}
 
 TEST_CASE("A full-screen pass builds from the compiled display shader", "[gfx][screen]") {
   const auto device = open_device({.validation = Validation::Required});
-  const auto code = load_spirv(std::filesystem::path{AIRSHIP_SHADER_DIRECTORY} / "display.spv");
 
   // No window is involved: the pass only needs to know the format of the image
   // it will draw to. The validation layers compare what the shader reads (one
-  // picture with a sampler, at binding 0 of set 0) with the layout.
-  const vk::raii::DescriptorSetLayout layout = create_screen_source_layout(*device);
-  const ScreenPass pass{
-      *device,
-      {.code = code, .target_format = vk::Format::eB8G8R8A8Srgb, .source_layout = *layout}};
+  // picture with a sampler, at binding 0 of set 0, and its settings) with the
+  // layout.
+  const Through through{*device};
 
-  CHECK(pass.target_format() == vk::Format::eB8G8R8A8Srgb);
+  CHECK(through.pass.target_format() == Through::format);
   CHECK(device->validation_message_count() == 0);
 }
 
@@ -32,7 +197,7 @@ TEST_CASE("A picture that can be drawn to can be a full-screen pass's source", "
   const Image picture{
       *device,
       {.extent = {.width = 64, .height = 32},
-       .format = vk::Format::eR8G8B8A8Srgb,
+       .format = vk::Format::eR16G16B16A16Sfloat,
        .usage = vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled}};
 
   const ScreenSource source{*device, *layout, picture.view(), *sampler};
@@ -41,93 +206,77 @@ TEST_CASE("A picture that can be drawn to can be a full-screen pass's source", "
   CHECK(device->validation_message_count() == 0);
 }
 
-TEST_CASE("A full-screen pass copies a picture pixel for pixel", "[gfx][screen]") {
+TEST_CASE("A full-screen pass refuses settings of the wrong size", "[gfx][screen]") {
   const auto device = open_device({.validation = Validation::Required});
-  const auto code = load_spirv(std::filesystem::path{AIRSHIP_SHADER_DIRECTORY} / "display.spv");
-  const vk::raii::DescriptorSetLayout layout = create_screen_source_layout(*device);
-  const vk::raii::Sampler sampler = create_screen_sampler(*device);
+  const Through through{*device};
+  const std::array<std::byte, 4> pixel{};
+
+  // The pass was built for a DisplayConstants and is handed nothing.
+  const Texture picture{*device, pixel, {.extent = {.width = 1, .height = 1}, .mipmaps = false}};
+  const ScreenSource source{*device, *through.layout, picture.view(), *through.sampler};
+  run_commands(*device, [&](const vk::raii::CommandBuffer &commands) {
+    CHECK_THROWS_WITH(through.pass.draw(commands, source), ContainsSubstring("8 bytes"));
+  });
+}
+
+TEST_CASE("With no curve and no exposure the picture arrives pixel for pixel", "[gfx][screen]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const Through through{*device};
 
   // Every byte different, so that a copy that turns the picture over, mirrors
-  // it or misses a corner cannot pass. The numbers are stored and read as they
-  // are ("linear"), so that no conversion comes into it.
+  // it or misses a corner cannot pass. The fourth byte of each pixel is its
+  // opacity, which the display shader always writes as fully opaque.
   const vk::Extent2D extent{.width = 5, .height = 3};
   std::vector<std::byte> pixels(static_cast<std::size_t>(extent.width) * extent.height * 4);
   for (std::size_t index = 0; index < pixels.size(); ++index) {
-    pixels[index] = static_cast<std::byte>(index * 7 % 251);
+    pixels[index] = index % 4 == 3 ? std::byte{255} : static_cast<std::byte>(index * 7 % 251);
   }
-  const Texture picture{
-      *device, pixels, {.extent = extent, .colour_space = ColourSpace::Linear, .mipmaps = false}};
-  const ScreenSource source{*device, *layout, picture.view(), *sampler};
 
-  const vk::Format format = vk::Format::eR8G8B8A8Unorm;
-  const ScreenPass pass{*device, {.code = code, .target_format = format, .source_layout = *layout}};
-  // Drawn to by the pass, then copied to a buffer the test can read.
-  const Image target{
-      *device,
-      {.extent = extent,
-       .format = format,
-       .usage = vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eTransferSrc}};
-  const Buffer copy{*device, pixels.size(), vk::BufferUsageFlagBits::eTransferDst};
+  CHECK(through.draw(pixels, extent, {}) == pixels);
+  CHECK(device->validation_message_count() == 0);
+}
 
-  run_commands(*device, [&](const vk::raii::CommandBuffer &commands) {
-    const auto change_layout =
-        [&](vk::ImageLayout from, vk::ImageLayout to, vk::PipelineStageFlags2 stage_before,
-            vk::AccessFlags2 access_before, vk::PipelineStageFlags2 stage_after,
-            vk::AccessFlags2 access_after) {
-          const vk::ImageMemoryBarrier2 barrier{
-              .srcStageMask = stage_before,
-              .srcAccessMask = access_before,
-              .dstStageMask = stage_after,
-              .dstAccessMask = access_after,
-              .oldLayout = from,
-              .newLayout = to,
-              .srcQueueFamilyIndex = vk::QueueFamilyIgnored,
-              .dstQueueFamilyIndex = vk::QueueFamilyIgnored,
-              .image = target.handle(),
-              .subresourceRange = {.aspectMask = vk::ImageAspectFlagBits::eColor,
-                                   .levelCount = 1,
-                                   .layerCount = 1},
-          };
-          commands.pipelineBarrier2(
-              vk::DependencyInfo{.imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &barrier});
-        };
-    change_layout(vk::ImageLayout::eUndefined, vk::ImageLayout::eColorAttachmentOptimal,
-                  vk::PipelineStageFlagBits2::eColorAttachmentOutput, {},
-                  vk::PipelineStageFlagBits2::eColorAttachmentOutput,
-                  vk::AccessFlagBits2::eColorAttachmentWrite);
-    const vk::RenderingAttachmentInfo attachment{
-        .imageView = target.view(),
-        .imageLayout = vk::ImageLayout::eColorAttachmentOptimal,
-        .loadOp = vk::AttachmentLoadOp::eDontCare,
-        .storeOp = vk::AttachmentStoreOp::eStore,
-    };
-    commands.beginRendering(vk::RenderingInfo{
-        .renderArea = {.extent = extent},
-        .layerCount = 1,
-        .colorAttachmentCount = 1,
-        .pColorAttachments = &attachment,
-    });
-    commands.setViewport(0, vk::Viewport{
-                                .width = static_cast<float>(extent.width),
-                                .height = static_cast<float>(extent.height),
-                                .minDepth = 0.0F,
-                                .maxDepth = 1.0F,
-                            });
-    commands.setScissor(0, vk::Rect2D{.extent = extent});
-    pass.draw(commands, source);
-    commands.endRendering();
-    change_layout(vk::ImageLayout::eColorAttachmentOptimal, vk::ImageLayout::eTransferSrcOptimal,
-                  vk::PipelineStageFlagBits2::eColorAttachmentOutput,
-                  vk::AccessFlagBits2::eColorAttachmentWrite, vk::PipelineStageFlagBits2::eCopy,
-                  vk::AccessFlagBits2::eTransferRead);
-    commands.copyImageToBuffer(
-        target.handle(), vk::ImageLayout::eTransferSrcOptimal, copy.handle(),
-        vk::BufferImageCopy{
-            .imageSubresource = {.aspectMask = vk::ImageAspectFlagBits::eColor, .layerCount = 1},
-            .imageExtent = {.width = extent.width, .height = extent.height, .depth = 1},
-        });
-  });
+TEST_CASE("Exposure and each curve do to a picture what their formulas say", "[gfx][screen]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const Through through{*device};
+  const ToneMap tone_map =
+      GENERATE(ToneMap::Clamp, ToneMap::Reinhard, ToneMap::Aces, ToneMap::Neutral);
+  CAPTURE(std::to_underlying(tone_map));
 
-  CHECK(std::ranges::equal(copy.bytes(), pixels));
+  // Greys from black to white, then some colours. Three stops up multiplies
+  // them by 8, so most of the picture is brighter than a screen's white.
+  const std::vector<std::array<std::uint8_t, 3>> colours{
+      {0, 0, 0},   {4, 4, 4},     {16, 16, 16}, {40, 40, 40},   {96, 96, 96}, {255, 255, 255},
+      {255, 0, 0}, {30, 200, 90}, {8, 16, 24},  {200, 180, 20}, {3, 90, 255}, {25, 25, 30},
+  };
+  std::vector<std::byte> pixels;
+  for (const auto &colour : colours) {
+    for (const std::uint8_t part : colour) {
+      pixels.push_back(std::byte{part});
+    }
+    pixels.push_back(std::byte{255});
+  }
+  const vk::Extent2D extent{.width = static_cast<std::uint32_t>(colours.size()), .height = 1};
+  const float stops = 3.0F;
+
+  const std::vector<std::byte> arrived =
+      through.draw(pixels, extent, {.exposure_stops = stops, .tone_map = tone_map});
+
+  REQUIRE(arrived.size() == pixels.size());
+  for (std::size_t index = 0; index < colours.size(); ++index) {
+    CAPTURE(index);
+    Light light{};
+    for (std::size_t part = 0; part < 3; ++part) {
+      light[part] = static_cast<float>(colours[index][part]) / 255.0F * 8.0F;
+    }
+    const Light wanted = expected(light, tone_map);
+    for (std::size_t part = 0; part < 3; ++part) {
+      CAPTURE(part);
+      const int got = std::to_integer<int>(arrived[index * 4 + part]);
+      // One step of the 255 either way, for rounding.
+      CHECK(std::abs(got - static_cast<int>(std::lround(wanted[part] * 255.0F))) <= 1);
+    }
+    CHECK(std::to_integer<int>(arrived[index * 4 + 3]) == 255);
+  }
   CHECK(device->validation_message_count() == 0);
 }

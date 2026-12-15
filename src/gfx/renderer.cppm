@@ -18,8 +18,9 @@ import :texture;
 
 export namespace airship::gfx {
 
-// A colour in linear light, each part from 0 to 1. Lighting maths only works on
-// linear values, so that is what the renderer uses throughout.
+// A colour in linear light: 0 is black and 1 is a screen's brightest white,
+// though light itself may be brighter. Lighting maths only works on linear
+// values, so that is what the renderer uses throughout.
 struct Colour {
   float red{};
   float green{};
@@ -29,6 +30,41 @@ struct Colour {
   // Converts from the 0 to 255 sRGB values that colour pickers and image files
   // use. sRGB is not linear: 128 is about 22% as bright as 255, not half.
   [[nodiscard]] static Colour from_srgb(std::uint8_t red, std::uint8_t green, std::uint8_t blue);
+};
+
+// How light of any brightness is brought into the range a screen can show,
+// from 0 to 1, as the picture goes to the window. shaders/display.slang has
+// the curves and docs/notes/tone-mapping.md compares them. The numbers are
+// the shader's TONE_MAP constants.
+enum class ToneMap : std::uint32_t {
+  // No curve: whatever is brighter than 1 is cut off at 1.
+  Clamp = 0,
+  // x / (1 + x). The simplest curve; dim and flat.
+  Reinhard = 1,
+  // A fit to the film industry's ACES curve: contrast, and a filmic look.
+  Aces = 2,
+  // The Khronos group's "PBR Neutral": colours dimmer than about 0.8 arrive
+  // as they are.
+  Neutral = 3,
+};
+
+// How the finished picture of the scene is brought to the window.
+struct Display {
+  // A camera's exposure, in stops: each stop up doubles the light and each
+  // stop down halves it. 0 leaves it as it is.
+  float exposure_stops = 0.0F;
+  ToneMap tone_map = ToneMap::Clamp;
+};
+
+// A Display as the shader of the pass to the window reads it: push constants,
+// which must match DisplayConstants in shaders/display.slang.
+struct DisplayConstants {
+  // What the scene's light is multiplied by.
+  float exposure = 1.0F;
+  // A ToneMap's number.
+  std::uint32_t tone_map = 0;
+
+  [[nodiscard]] static DisplayConstants from(const Display &display);
 };
 
 // Something that adds its own drawing on top of a frame, such as the debug UI.
@@ -83,10 +119,14 @@ public:
   //
   // view_projection takes world positions to clip space: a camera's projection
   // matrix multiplied by its view matrix (see airship.scene). `sun` lights
-  // everything drawn. `scene` is what is drawn; it must have been made with
-  // this renderer's surroundings, and one with nothing in it is allowed.
+  // everything drawn, and `display` says how the result is brought to the
+  // screen. `scene` is what is drawn; it must have been made with this
+  // renderer's surroundings, and one with nothing in it is allowed.
+  //
+  // `clear` is part of the scene's picture: light like any other, so it may be
+  // brighter than 1, and it goes through `display` with everything else.
   bool draw_frame(Colour clear, const glm::mat4 &view_projection, const Sun &sun,
-                  const Scene &scene, const DrawOverlay &overlay = {});
+                  const Display &display, const Scene &scene, const DrawOverlay &overlay = {});
 
   // What a Scene needs from the renderer that will draw it: how its materials
   // are laid out, how its textures are read, and the material of anything with
@@ -137,7 +177,7 @@ private:
   // reference says so where an optional member would have to be taken on
   // trust.
   void record(const FrameSlot &slot, const Swapchain::Image &window, const SceneTarget &target,
-              const ScreenPass &to_window, Colour clear, const Scene &scene,
+              const ScreenPass &to_window, Colour clear, const Display &display, const Scene &scene,
               const DrawOverlay &overlay);
 
   const Device *m_device;

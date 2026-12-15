@@ -86,13 +86,23 @@ ScreenSource::ScreenSource(const Device &device, vk::DescriptorSetLayout layout,
 }
 
 ScreenPass::ScreenPass(const Device &device, const ScreenPassOptions &options)
-    : m_target_format{options.target_format} {
+    : m_target_format{options.target_format}, m_constants_size{options.constants_size} {
   try {
     const vk::raii::Device &handle = device.handle();
     const vk::raii::ShaderModule shader = create_shader_module(device, options.code);
+    // The shader's settings, if it has any, are read by the fragment shader.
+    const vk::PushConstantRange constants{
+        .stageFlags = vk::ShaderStageFlagBits::eFragment,
+        .offset = 0,
+        .size = options.constants_size,
+    };
     m_layout = vk::raii::PipelineLayout{
-        handle,
-        vk::PipelineLayoutCreateInfo{.setLayoutCount = 1, .pSetLayouts = &options.source_layout}};
+        handle, vk::PipelineLayoutCreateInfo{
+                    .setLayoutCount = 1,
+                    .pSetLayouts = &options.source_layout,
+                    .pushConstantRangeCount = options.constants_size > 0 ? 1U : 0U,
+                    .pPushConstantRanges = &constants,
+                }};
 
     const std::array stages{
         vk::PipelineShaderStageCreateInfo{
@@ -162,10 +172,18 @@ ScreenPass::ScreenPass(const Device &device, const ScreenPassOptions &options)
   }
 }
 
-void ScreenPass::draw(const vk::raii::CommandBuffer &commands, const ScreenSource &source) const {
+void ScreenPass::draw(const vk::raii::CommandBuffer &commands, const ScreenSource &source,
+                      std::span<const std::byte> constants) const {
+  if (constants.size() != m_constants_size) {
+    throw Error{std::format("A full-screen pass built for {} bytes of settings was given {}.",
+                            m_constants_size, constants.size())};
+  }
   commands.bindPipeline(vk::PipelineBindPoint::eGraphics, *m_pipeline);
   commands.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, *m_layout, source_set, source.set(),
                               nullptr);
+  if (!constants.empty()) {
+    commands.pushConstants<std::byte>(*m_layout, vk::ShaderStageFlagBits::eFragment, 0, constants);
+  }
   // Three corners, one triangle, no vertex buffer.
   commands.draw(3, 1, 0, 0);
 }

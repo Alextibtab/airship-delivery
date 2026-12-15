@@ -50,6 +50,10 @@ struct ScreenPassOptions {
   vk::Format target_format = vk::Format::eUndefined;
   // From create_screen_source_layout. Must outlive the pass.
   vk::DescriptorSetLayout source_layout;
+  // How many bytes of settings the fragment shader is sent with each draw, as
+  // push constants (the struct it marks `[[vk::push_constant]]`). None for a
+  // shader that has no settings.
+  std::uint32_t constants_size = 0;
 };
 
 // The pipeline of a full-screen pass. It has no vertex buffer, no depth test
@@ -67,13 +71,17 @@ public:
   [[nodiscard]] vk::Format target_format() const { return m_target_format; }
 
   // Fills the image being drawn to, reading `source`. The viewport and the
-  // scissor must have been set.
-  void draw(const vk::raii::CommandBuffer &commands, const ScreenSource &source) const;
+  // scissor must have been set. `constants` are the shader's settings: as many
+  // bytes as the pass was built for, laid out as the shader's struct is.
+  // Throws Error if there are more or fewer.
+  void draw(const vk::raii::CommandBuffer &commands, const ScreenSource &source,
+            std::span<const std::byte> constants = {}) const;
 
 private:
   vk::raii::PipelineLayout m_layout{nullptr};
   vk::raii::Pipeline m_pipeline{nullptr};
   vk::Format m_target_format;
+  std::uint32_t m_constants_size;
 };
 
 } // namespace airship::gfx
