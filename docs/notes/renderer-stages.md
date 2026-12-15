@@ -97,7 +97,7 @@ Stages 1 to 7 have no shading, because there was none before stage 8. They get i
 
 ## 9. Bright light
 
-`bright-light`, from the pull requests that closed issues #127 and the two after it.
+`bright-light`, from pull requests #129, #130 and #132, which added the two passes and the curves, and the one that added this scene.
 
 ![The same scene in much brighter light](../images/stage-9-bright-light.png)
 
