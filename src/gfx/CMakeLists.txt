@@ -18,6 +18,7 @@ target_sources(
         renderer.cppm
         retire.cppm
         scene.cppm
+        screen.cppm
         shader.cppm
         swapchain.cppm
         texture.cppm
@@ -32,6 +33,7 @@ target_sources(
     pipeline.cpp
     renderer.cpp
     scene.cpp
+    screen.cpp
     shader.cpp
     swapchain.cpp
     texture.cpp

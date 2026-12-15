@@ -1,0 +1,173 @@
+module airship.gfx;
+
+import std;
+import vulkan;
+
+namespace airship::gfx {
+
+namespace {
+
+// `[[vk::binding(0, 0)]]` in shaders/display.slang: the binding, then the set.
+constexpr std::uint32_t source_binding = 0;
+constexpr std::uint32_t source_set = 0;
+
+constexpr auto source_type = vk::DescriptorType::eCombinedImageSampler;
+
+} // namespace
+
+vk::raii::Sampler create_screen_sampler(const Device &device) {
+  try {
+    return vk::raii::Sampler{device.handle(),
+                             vk::SamplerCreateInfo{
+                                 .magFilter = vk::Filter::eNearest,
+                                 .minFilter = vk::Filter::eNearest,
+                                 .mipmapMode = vk::SamplerMipmapMode::eNearest,
+                                 .addressModeU = vk::SamplerAddressMode::eClampToEdge,
+                                 .addressModeV = vk::SamplerAddressMode::eClampToEdge,
+                                 .addressModeW = vk::SamplerAddressMode::eClampToEdge,
+                             }};
+  } catch (...) {
+    rethrow_as_gfx_error("creating a sampler");
+  }
+}
+
+vk::raii::DescriptorSetLayout create_screen_source_layout(const Device &device) {
+  try {
+    const vk::DescriptorSetLayoutBinding source{
+        .binding = source_binding,
+        .descriptorType = source_type,
+        .descriptorCount = 1,
+        .stageFlags = vk::ShaderStageFlagBits::eFragment,
+    };
+    return vk::raii::DescriptorSetLayout{
+        device.handle(),
+        vk::DescriptorSetLayoutCreateInfo{.bindingCount = 1, .pBindings = &source}};
+  } catch (...) {
+    rethrow_as_gfx_error("creating a full-screen pass's source layout");
+  }
+}
+
+ScreenSource::ScreenSource(const Device &device, vk::DescriptorSetLayout layout, vk::ImageView view,
+                           vk::Sampler sampler) {
+  try {
+    // A pool and a set, made and filled in as a Material's are (material.cpp).
+    const vk::raii::Device &handle = device.handle();
+    const vk::DescriptorPoolSize size{.type = source_type, .descriptorCount = 1};
+    m_pool = vk::raii::DescriptorPool{
+        handle, vk::DescriptorPoolCreateInfo{
+                    .flags = vk::DescriptorPoolCreateFlagBits::eFreeDescriptorSet,
+                    .maxSets = 1,
+                    .poolSizeCount = 1,
+                    .pPoolSizes = &size,
+                }};
+    m_set = std::move(vk::raii::DescriptorSets{
+        handle, vk::DescriptorSetAllocateInfo{
+                    .descriptorPool = *m_pool,
+                    .descriptorSetCount = 1,
+                    .pSetLayouts = &layout,
+                }}.front());
+    const vk::DescriptorImageInfo image{
+        .sampler = sampler,
+        .imageView = view,
+        .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal,
+    };
+    handle.updateDescriptorSets(
+        vk::WriteDescriptorSet{
+            .dstSet = *m_set,
+            .dstBinding = source_binding,
+            .descriptorCount = 1,
+            .descriptorType = source_type,
+            .pImageInfo = &image,
+        },
+        nullptr);
+  } catch (...) {
+    rethrow_as_gfx_error("creating a full-screen pass's source");
+  }
+}
+
+ScreenPass::ScreenPass(const Device &device, const ScreenPassOptions &options)
+    : m_target_format{options.target_format} {
+  try {
+    const vk::raii::Device &handle = device.handle();
+    const vk::raii::ShaderModule shader = create_shader_module(device, options.code);
+    m_layout = vk::raii::PipelineLayout{
+        handle,
+        vk::PipelineLayoutCreateInfo{.setLayoutCount = 1, .pSetLayouts = &options.source_layout}};
+
+    const std::array stages{
+        vk::PipelineShaderStageCreateInfo{
+            .stage = vk::ShaderStageFlagBits::eVertex,
+            .module = *shader,
+            .pName = options.vertex_entry,
+        },
+        vk::PipelineShaderStageCreateInfo{
+            .stage = vk::ShaderStageFlagBits::eFragment,
+            .module = *shader,
+            .pName = options.fragment_entry,
+        },
+    };
+    // Empty: the vertex shader is given nothing but each corner's number.
+    const vk::PipelineVertexInputStateCreateInfo vertex_input{};
+    const vk::PipelineInputAssemblyStateCreateInfo input_assembly{
+        .topology = vk::PrimitiveTopology::eTriangleList,
+    };
+    const vk::PipelineViewportStateCreateInfo viewport{.viewportCount = 1, .scissorCount = 1};
+    const vk::PipelineRasterizationStateCreateInfo rasterization{
+        .polygonMode = vk::PolygonMode::eFill,
+        .cullMode = vk::CullModeFlagBits::eNone,
+        .frontFace = vk::FrontFace::eCounterClockwise,
+        .lineWidth = 1.0F,
+    };
+    const vk::PipelineMultisampleStateCreateInfo multisample{
+        .rasterizationSamples = vk::SampleCountFlagBits::e1,
+    };
+    // No depth state at all: with no depth image named below, it may be left
+    // out. Every pixel of the triangle is written.
+    const vk::PipelineColorBlendAttachmentState blend_attachment{
+        .blendEnable = vk::False,
+        .colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
+                          vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA,
+    };
+    const vk::PipelineColorBlendStateCreateInfo blend{
+        .attachmentCount = 1,
+        .pAttachments = &blend_attachment,
+    };
+    const std::array dynamic_states{vk::DynamicState::eViewport, vk::DynamicState::eScissor};
+    const vk::PipelineDynamicStateCreateInfo dynamic_state{
+        .dynamicStateCount = static_cast<std::uint32_t>(dynamic_states.size()),
+        .pDynamicStates = dynamic_states.data(),
+    };
+    const vk::StructureChain<vk::GraphicsPipelineCreateInfo, vk::PipelineRenderingCreateInfo>
+        create{
+            vk::GraphicsPipelineCreateInfo{
+                .stageCount = static_cast<std::uint32_t>(stages.size()),
+                .pStages = stages.data(),
+                .pVertexInputState = &vertex_input,
+                .pInputAssemblyState = &input_assembly,
+                .pViewportState = &viewport,
+                .pRasterizationState = &rasterization,
+                .pMultisampleState = &multisample,
+                .pColorBlendState = &blend,
+                .pDynamicState = &dynamic_state,
+                .layout = *m_layout,
+            },
+            vk::PipelineRenderingCreateInfo{
+                .colorAttachmentCount = 1,
+                .pColorAttachmentFormats = &m_target_format,
+            },
+    };
+    m_pipeline = vk::raii::Pipeline{handle, nullptr, create.get<vk::GraphicsPipelineCreateInfo>()};
+  } catch (...) {
+    rethrow_as_gfx_error("building a full-screen pass");
+  }
+}
+
+void ScreenPass::draw(const vk::raii::CommandBuffer &commands, const ScreenSource &source) const {
+  commands.bindPipeline(vk::PipelineBindPoint::eGraphics, *m_pipeline);
+  commands.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, *m_layout, source_set, source.set(),
+                              nullptr);
+  // Three corners, one triangle, no vertex buffer.
+  commands.draw(3, 1, 0, 0);
+}
+
+} // namespace airship::gfx
