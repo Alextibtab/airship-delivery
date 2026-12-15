@@ -264,9 +264,9 @@ bool Swapchain::present(std::uint32_t index) {
         .pImageIndices = &index,
     };
     // With present fences, each frame shown takes a fence along, which the
-    // driver signals when it has finished with the frame: with the image, and
-    // with the `drawn` semaphore it waits on. The fence is attached through
-    // pNext, Vulkan's way of adding to a structure what an extension brings.
+    // driver signals when the work this call queues is done, its wait on the
+    // `drawn` semaphore included. The fence is attached through pNext,
+    // Vulkan's way of adding to a structure what an extension brings.
     vk::Fence fence;
     vk::SwapchainPresentFenceInfoEXT fences;
     if (m_device->present_fences()) {

@@ -95,8 +95,8 @@ public:
   // A correct program keeps this at zero.
   [[nodiscard]] std::uint64_t validation_message_count() const { return m_validation_messages; }
 
-  // Whether showing a frame ("presenting" it) can be given a fence that is
-  // signalled once the driver has finished with it. Only then is it known for
+  // Whether showing a frame ("presenting" it) can be given a fence, signalled
+  // once the work that the present queued is done. Only then is it known for
   // certain that a replaced swapchain and its semaphores are no longer in use
   // and may be destroyed; a frame's own fence speaks for the drawing only.
   //
