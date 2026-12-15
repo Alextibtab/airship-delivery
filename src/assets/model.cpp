@@ -183,11 +183,27 @@ void read_materials(const Source &source, Model &model, std::size_t &room) {
   std::vector<std::optional<std::size_t>> decoded(asset.images.size());
   for (const fastgltf::Material &material : asset.materials) {
     const auto &colour = material.pbrData.baseColorFactor;
+    const auto &glow = material.emissiveFactor;
     ModelMaterial result{
         .name = std::string{material.name},
         .base_colour = {colour.x(), colour.y(), colour.z(), colour.w()},
         .base_colour_image = std::nullopt,
+        .metallic = static_cast<float>(material.pbrData.metallicFactor),
+        .roughness = static_cast<float>(material.pbrData.roughnessFactor),
+        .emissive = {glow.x(), glow.y(), glow.z()},
     };
+    // The format says both run from 0 to 1, and the lighting maths divides by
+    // expressions of them. Written this way round so that a value that is not
+    // a number at all, which compares false with everything, is refused too.
+    const auto from_zero_to_one = [](float value) { return value >= 0.0F && value <= 1.0F; };
+    if (!from_zero_to_one(result.metallic) || !from_zero_to_one(result.roughness)) {
+      refuse(source.name, "has a material whose metalness or roughness is not between 0 and 1");
+    }
+    const auto is_light = [](float value) { return value >= 0.0F && std::isfinite(value); };
+    if (!is_light(result.emissive.r) || !is_light(result.emissive.g) ||
+        !is_light(result.emissive.b)) {
+      refuse(source.name, "has a material that gives off a negative or endless amount of light");
+    }
     // A material names a "texture", which names a picture and the rules for
     // reading it. The rules are not read: the renderer has one sampler.
     if (const auto &texture = material.pbrData.baseColorTexture; texture.has_value()) {

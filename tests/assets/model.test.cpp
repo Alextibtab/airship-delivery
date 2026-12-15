@@ -83,7 +83,9 @@ constexpr std::string_view description = R"({
   ],
   "materials": [
     {"name": "Hull", "pbrMetallicRoughness": {"baseColorFactor": [1, 0.5, 0.25, 1],
-                                              "baseColorTexture": {"index": 0}}},
+                                              "baseColorTexture": {"index": 0},
+                                              "metallicFactor": 0, "roughnessFactor": 0.75},
+     "emissiveFactor": [1, 0.5, 0]},
     {"name": "Canvas", "pbrMetallicRoughness": {"baseColorTexture": {"index": 1}}},
     {"name": "Paint", "pbrMetallicRoughness": {"baseColorFactor": [0, 1, 0, 0.5]}}
   ],
@@ -174,6 +176,44 @@ TEST_CASE("A model's materials carry a colour and perhaps a picture", "[assets][
   const ModelMaterial &paint = model.materials[2];
   CHECK(paint.base_colour == glm::vec4{0.0F, 1.0F, 0.0F, 0.5F});
   CHECK(paint.base_colour_image == std::nullopt);
+}
+
+TEST_CASE("A model's materials say how metallic and how rough they are", "[assets][model]") {
+  const Model model = decode_model(model_file(), "test.glb");
+  REQUIRE(model.materials.size() == 3);
+
+  const ModelMaterial &hull = model.materials[0];
+  CHECK(hull.metallic == 0.0F);
+  CHECK(hull.roughness == 0.75F);
+  CHECK(hull.emissive == glm::vec3{1.0F, 0.5F, 0.0F});
+
+  // A material that does not say is fully metallic and fully rough, and gives
+  // off no light. Those are the format's rules, odd as the first one is.
+  const ModelMaterial &canvas = model.materials[1];
+  CHECK(canvas.metallic == 1.0F);
+  CHECK(canvas.roughness == 1.0F);
+  CHECK(canvas.emissive == glm::vec3{0.0F});
+}
+
+TEST_CASE("A material's numbers must be ones the lighting can use", "[assets][model]") {
+  const std::string_view given = R"("metallicFactor": 0, "roughnessFactor": 0.75)";
+  const auto refused_for = [&](std::string_view replacement) {
+    const std::string json = with(given, replacement);
+    CHECK_THROWS_WITH(decode_model(model_file(json), "test.glb"),
+                      ContainsSubstring("test.glb") && ContainsSubstring("material"));
+  };
+  SECTION("more metallic than metal") {
+    refused_for(R"("metallicFactor": 1.5, "roughnessFactor": 0.75)");
+  }
+  SECTION("less rough than a mirror") {
+    refused_for(R"("metallicFactor": 0, "roughnessFactor": -0.25)");
+  }
+  SECTION("giving off negative light") {
+    const std::string json =
+        with(R"("emissiveFactor": [1, 0.5, 0])", R"("emissiveFactor": [1, -0.5, 0])");
+    CHECK_THROWS_WITH(decode_model(model_file(json), "test.glb"),
+                      ContainsSubstring("test.glb") && ContainsSubstring("light"));
+  }
 }
 
 TEST_CASE("A picture no material uses is not decoded", "[assets][model]") {

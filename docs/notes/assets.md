@@ -51,14 +51,14 @@ A glTF model can be a `.gltf` text file with its data in files beside it, or a s
 | Mesh | A list of primitives | The `meshes` list of a `ModelNode` |
 | Node | A named part with a position, turn and size relative to its parent, and perhaps a mesh | `ModelNode`, if it has a mesh |
 | Scene | The nodes at the top of the tree | Where the walk starts |
-| Material | How a surface looks | `ModelMaterial`: base colour and base-colour picture only |
+| Material | How a surface looks | `ModelMaterial`: base colour and its picture, how metallic, how rough, and light given off. No other pictures |
 | Texture, image | A picture and the rules for reading it; the picture's file | `Model::images`, decoded; the rules are not read |
 
 **What comes out.** Every vertex has a position, a normal and a texture coordinate. Every node that has a mesh is listed with one matrix that already includes its parents' transforms, so the parts are a flat list. The tree itself is not kept; it will be when something has to move, such as a propeller.
 
 **Which way round.** glTF's conventions are the game's (docs/PLAN.md, section 7): one unit is one metre, +Y is up, and triangles are anticlockwise seen from the front. The one difference is the front. The glTF standard says the front of a model faces +Z; the game's own models are made with the front towards −Z, the way the camera looks, so that nothing has to be turned when they are placed. The loader leaves a model as it finds it, so one from elsewhere that follows the standard needs half a turn about the upright axis when it is placed. Texture coordinates start at the picture's top left, as ours do.
 
-**Materials.** A material comes out as a base colour and, if it has one, a picture to wrap over the surface (`ModelMaterial`). The colour is real brightness, not sRGB; the picture is decoded as any PNG is and stays sRGB. glTF materials say much more (how metallic, how rough, a bump map), none of which the renderer can draw yet, so it is not read. Every picture in the file must be a PNG stored inside the `.glb`, whether a material uses it or not; only those a material uses for its base colour are decoded.
+**Materials.** A material comes out as a base colour and, if it has one, a picture to wrap over the surface (`ModelMaterial`). The colour is real brightness, not sRGB; the picture is decoded as any PNG is and stays sRGB. It also carries three things as plain numbers: how metallic the surface is and how rough, each from 0 to 1, and any light it gives off. A file that leaves the first two out means 1 for both, which is the format's rule, and a file with either outside 0 to 1 is refused. The renderer does not draw with these yet. glTF materials can say more still (a picture for each of those numbers, a bump map, a picture of where light does not reach), none of which is read. Every picture in the file must be a PNG stored inside the `.glb`, whether a material uses it or not; only those a material uses for its base colour are decoded.
 
 **What is not read yet.** Animation, skins, cameras and lights are ignored. A file is refused, with a message naming it, if it has a mesh without normals, a mesh not made of separate triangles, data kept in another file or written out as text in the description (a `data:` URI), or a need for one of the format's optional extensions.
 
