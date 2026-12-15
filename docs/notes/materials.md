@@ -1,0 +1,39 @@
+# Materials
+
+How the renderer decides what a surface looks like in light. The code is the fragment shader in `shaders/mesh.slang`; the test that holds it to the formulas is `tests/gfx/shading.test.cpp`.
+
+## The idea
+
+Until now a surface had a colour and was simply brighter where it faced the sun ([vulkan.md](vulkan.md), "Sunlight"). That is fine for chalk and does nothing for brass. The model used now is the one nearly every modelling program and engine shares, called *physically based* (PBR) because its parts stand for things that really happen to light. The exact formulas are those of appendix B of the glTF 2.0 specification, so a material set up in Blender should look much the same here.
+
+Light that reaches a surface leaves it in two ways:
+
+- **Diffuse.** Some goes a little way into the stuff, is coloured by it, and comes back out in every direction. This is what the old shading did, and it looks the same from wherever it is seen.
+- **Specular.** The rest bounces off the top like a ball off a wall. Seen from the right place this is a highlight: a picture of the light itself, sharp or blurred.
+
+Three numbers for each material say how much of each there is.
+
+| | What it is | What it does |
+|---|---|---|
+| **Base colour** | The colour of the stuff | For things that are not metal, the colour of the diffuse light. For a metal, the colour of its reflections |
+| **Metallic** | 0 for anything that is not metal, 1 for bare metal | A metal has no diffuse light at all, and reflects most of what reaches it, in its own colour. Anything else reflects about 4% off its top, uncoloured, and the rest is diffuse |
+| **Roughness** | 0 for a mirror, 1 for chalk | How blurred the reflection is. Smooth gives a small, very bright highlight; rough a broad, dim one. The same amount of light is spread wider |
+
+A fourth, **emissive**, is light the surface gives off by itself, such as a lamp's glass. It is simply added.
+
+## The parts of the formula
+
+The specular part is a product of three things, and the shader has a function for each.
+
+- **How many facets face the right way** (`facets_facing`, known as *GGX*). A surface is treated as a landscape of tiny mirrors. One of them sends the sun's light to the eye only if it faces exactly halfway between the two. Roughness says how scattered the mirrors' directions are, and so how many qualify.
+- **How many of those are not hidden** (`facets_visible`, *Smith*). On a rough surface some are in the shadow of their neighbours, or out of the eye's sight behind them.
+- **How much a mirror reflects at this angle** (*Fresnel*, in Schlick's approximation). Everything reflects more at a glancing angle, up to all of it edge-on. It is why a lake is a mirror in the distance and clear at your feet, and why the rims of rounded things look lighter.
+
+## Things worth knowing
+
+- **What the sun's colour means.** `gfx::Sun::colour` is the light seen on a white matt surface facing the sun, so 1 is still a screen's white. The textbook formulas are written in terms of the light arriving, which is π times that; the shader multiplies through, and nothing else in the game has to know.
+- **A highlight is far brighter than white.** A smooth surface squeezes its 4% into a very small patch, where it can be hundreds of times the sun's colour. This is what the renderer's HDR image is for ([tone-mapping.md](tone-mapping.md)). With no curve chosen, a highlight is cut off at white, which is what it would be anyway.
+- **Roughness never quite reaches zero.** The sun here is a single direction, and its reflection in a perfect mirror would be a point of no size and endless brightness. The shader stops at 0.089, the limit the Filament engine uses.
+- **The sky is one colour, for now.** Reflections need something to reflect. Besides the sun there is only `Sun::ambient`, the same from every direction, so a metal out of the sun's highlight shows that flat colour tinted by its own, and looks duller than it should. The shader works out how much of an even glow a surface reflects with a fitted curve (`glow_reflected`, from Karis's "Physically Based Shading on Mobile"). When the surroundings become a picture of the sky, that picture replaces the one colour and the rest of the sums stay.
+- **Old scenes look almost the same.** Something drawn with no word on what it is made of counts as not metal and fully rough. It gains only the faint 4%, which moves the smoke test's expected colours by a few 255ths.
+- **One number for a whole surface.** A material's roughness and metalness are the same all over. glTF can also give a picture for each, and a bump map; those are not read yet ([assets.md](assets.md)).

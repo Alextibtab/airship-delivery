@@ -294,6 +294,8 @@ colour = surface colour × (ambient + sun colour × max(0, n · l))
 - **n · l** is their dot product, which for unit vectors is the cosine of the angle between them: 1 when the surface faces the sun squarely, 0 when it is edge-on, negative when it faces away. Light spread over a tilted surface is thinner in exactly that proportion. Negative values are cut off at 0, since a surface cannot be lit from behind. This is *diffuse* or *Lambert* shading, the simplest model that looks right for matt surfaces.
 - **ambient** stands in for all the light that does not come straight from the sun: the sky, and light bounced off everything else. It is one constant colour added everywhere. Without it the side away from the sun would be black.
 
+That was the whole of it when the sun was added, and it is still most of what a matt surface shows. The shader now also works out what bounces off the top of a surface, which is what makes one thing look like metal and another like cloth: see [materials.md](materials.md).
+
 Things worth knowing about how it is done:
 
 - **Linear light.** Adding and multiplying light only gives the right answer on real brightness, not on sRGB numbers (`docs/notes/assets.md`). Textures are converted when they are read and the window's image converts back when it is written, so the shader's arithmetic is all linear without doing anything itself.

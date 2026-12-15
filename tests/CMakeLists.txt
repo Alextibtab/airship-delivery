@@ -77,6 +77,7 @@ airship_add_test(
     gfx/scene.test.cpp
     gfx/screen.test.cpp
     gfx/shader.test.cpp
+    gfx/shading.test.cpp
     gfx/texture.test.cpp
   LIBRARIES airship::gfx airship::tests_gpu
 )

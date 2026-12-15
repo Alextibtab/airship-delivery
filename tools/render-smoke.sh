@@ -72,12 +72,20 @@ expected_sky="108,166,217"
 # put the points named.
 #
 # Everything is lit by the scene's sun, a default gfx::Sun
-# (src/gfx/frame.cppm). A surface's own colour is multiplied by
+# (src/gfx/frame.cppm). To a first reckoning a surface's own colour is
+# multiplied by
 #   ambient + sun colour * max(0, cosine of the angle between the direction
 #                                 the surface faces and the direction to the sun)
 # in linear light, and the result is encoded as sRGB. The coloured square faces
 # +Z and the textured one +X, for which the cosines are 0.497 and 0.348, and
 # the light comes to (0.623, 0.638, 0.673) and (0.511, 0.530, 0.576).
+#
+# The shader does a little more than that (docs/notes/materials.md): every
+# surface also reflects a few hundredths of the light off its top, uncoloured.
+# Nothing here is metal or smooth, so the colours below are within a few
+# 255ths of that first reckoning, most in the dark and strongly coloured
+# places. They are what the renderer draws; that it follows the formula is
+# checked by tests/gfx/shading.test.cpp, not here.
 #
 # Three points of the coloured square, which check depth:
 #   - (0.25, 0.25, 0): in front of the textured square. Half green and a
@@ -99,8 +107,8 @@ expected_sky="108,166,217"
 # upside down, the corners would be green or yellow.
 # A little slack allows for how different GPUs round.
 square_points=("698,309" "591,403" "693,458" "519,213" "523,279" "563,267" "545,590")
-expected_square=("110,153,114" "148,150,156" "110,80,188" "170,43,45" "65,66,69" "148,150,156"
-  "42,66,180")
+expected_square=("111,153,116" "148,151,156" "111,83,188" "170,51,53" "70,71,74" "148,150,156"
+  "51,71,180")
 square_tolerance=3
 # The placeholder airship, assets/models/airship.glb, placed by the same
 # function. Each part is its material's colour from
@@ -114,10 +122,10 @@ square_tolerance=3
 #   - the gondola's side ("Wood": 0.35, 0.20, 0.10), and
 #   - the top tail fin ("Paint": 0.70, 0.12, 0.10), which faces the same way
 #     as the gondola's side.
-# The expected colours were worked out apart from the renderer, from the model
-# file, the placement and the formula above, and agree with what it draws.
+# The expected colours are what the renderer draws, and are within a few
+# 255ths of the model file's colours under the first reckoning above.
 airship_points=("987,355" "1000,395" "950,438" "1126,290")
-expected_airship=("232,224,202" "185,180,167" "135,105,76" "185,82,76")
+expected_airship=("230,222,202" "183,179,167" "135,107,83" "183,87,84")
 # A point inside the debug panel, which sits in the top left corner. It must not
 # be the sky colour. See Overlay::debug_panel in src/ui/ui.cpp. In a scene
 # other than the starting one, whose sky may be any colour, it must be the panel's

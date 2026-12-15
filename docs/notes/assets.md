@@ -58,7 +58,7 @@ A glTF model can be a `.gltf` text file with its data in files beside it, or a s
 
 **Which way round.** glTF's conventions are the game's (docs/PLAN.md, section 7): one unit is one metre, +Y is up, and triangles are anticlockwise seen from the front. The one difference is the front. The glTF standard says the front of a model faces +Z; the game's own models are made with the front towards −Z, the way the camera looks, so that nothing has to be turned when they are placed. The loader leaves a model as it finds it, so one from elsewhere that follows the standard needs half a turn about the upright axis when it is placed. Texture coordinates start at the picture's top left, as ours do.
 
-**Materials.** A material comes out as a base colour and, if it has one, a picture to wrap over the surface (`ModelMaterial`). The colour is real brightness, not sRGB; the picture is decoded as any PNG is and stays sRGB. It also carries three things as plain numbers: how metallic the surface is and how rough, each from 0 to 1, and any light it gives off. A file that leaves the first two out means 1 for both, which is the format's rule, and a file with either outside 0 to 1 is refused. The renderer does not draw with these yet. glTF materials can say more still (a picture for each of those numbers, a bump map, a picture of where light does not reach), none of which is read. Every picture in the file must be a PNG stored inside the `.glb`, whether a material uses it or not; only those a material uses for its base colour are decoded.
+**Materials.** A material comes out as a base colour and, if it has one, a picture to wrap over the surface (`ModelMaterial`). The colour is real brightness, not sRGB; the picture is decoded as any PNG is and stays sRGB. It also carries three things as plain numbers: how metallic the surface is and how rough, each from 0 to 1, and any light it gives off. A file that leaves the first two out means 1 for both, which is the format's rule, and a file with either outside 0 to 1 is refused. [materials.md](materials.md) says what the renderer does with them. glTF materials can say more still (a picture for each of those numbers, a bump map, a picture of where light does not reach), none of which is read. Every picture in the file must be a PNG stored inside the `.glb`, whether a material uses it or not; only those a material uses for its base colour are decoded.
 
 **What is not read yet.** Animation, skins, cameras and lights are ignored. A file is refused, with a message naming it, if it has a mesh without normals, a mesh not made of separate triangles, data kept in another file or written out as text in the description (a `data:` URI), or a need for one of the format's optional extensions.
 
@@ -104,7 +104,7 @@ The game shows it in a test scene of its own, `--scene detailed-airship` ([scene
 
 ![The detailed airship drawn by the game](../images/airship-mk2-in-game.png)
 
-It is flatter than the sheet because the game uses only each material's base colour: nothing is shiny, nothing glows, and nothing casts a shadow.
+It is still flatter than the sheet. The brass and steel have only a sky of one colour to reflect, the lamp's glow does not spread, and nothing casts a shadow.
 
 ## Looking at a model
 
