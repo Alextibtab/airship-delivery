@@ -13,6 +13,7 @@ export import :pipeline;
 export import :renderer;
 export import :retire;
 export import :scene;
+export import :screen;
 export import :shader;
 export import :swapchain;
 export import :texture;

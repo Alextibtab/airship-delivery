@@ -1,0 +1,78 @@
+export module airship.gfx:screen;
+
+import std;
+import vulkan;
+import :device;
+
+export namespace airship::gfx {
+
+// A full-screen pass draws to the whole of one image while reading another:
+// it is how a finished picture is copied, or changed, on its way from one
+// image to the next. These three pieces are to it what the sampler, the
+// material layout, Material and Pipeline are to drawing a mesh.
+
+// The rules for reading the picture a pass is given. Source and target are
+// the same size, so each pixel drawn reads exactly one pixel: the nearest is
+// taken, nothing is blended, and beyond the edge the edge is repeated.
+[[nodiscard]] vk::raii::Sampler create_screen_sampler(const Device &device);
+
+// Describes what a ScreenSource gives the shader: one picture with its
+// sampler, read by the fragment shader.
+[[nodiscard]] vk::raii::DescriptorSetLayout create_screen_source_layout(const Device &device);
+
+// A picture for a full-screen pass to read: the descriptor set that points at
+// it.
+//
+// The device, the picture behind `view` and the sampler must outlive it, and
+// the GPU must have finished any work that uses it before it is destroyed.
+class ScreenSource {
+public:
+  // `layout` comes from create_screen_source_layout. The picture must be in
+  // the layout for being read by a shader whenever a pass that reads it runs.
+  ScreenSource(const Device &device, vk::DescriptorSetLayout layout, vk::ImageView view,
+               vk::Sampler sampler);
+
+  [[nodiscard]] vk::DescriptorSet set() const { return *m_set; }
+
+private:
+  vk::raii::DescriptorPool m_pool{nullptr};
+  vk::raii::DescriptorSet m_set{nullptr};
+};
+
+// What a ScreenPass is built from.
+struct ScreenPassOptions {
+  // Compiled shader code holding both entry points (see load_spirv).
+  std::span<const std::uint32_t> code;
+  const char *vertex_entry = "vertex_main";
+  const char *fragment_entry = "fragment_main";
+  // The pixel format of the image that will be drawn to.
+  vk::Format target_format = vk::Format::eUndefined;
+  // From create_screen_source_layout. Must outlive the pass.
+  vk::DescriptorSetLayout source_layout;
+};
+
+// The pipeline of a full-screen pass. It has no vertex buffer, no depth test
+// and no blending: one triangle that covers the image, made up by the vertex
+// shader from the corners' numbers (shaders/display.slang explains how).
+//
+// It must be used while drawing to one colour image of target_format, with no
+// depth image.
+class ScreenPass {
+public:
+  // The device must outlive the pass. The shader code is only needed during
+  // construction.
+  ScreenPass(const Device &device, const ScreenPassOptions &options);
+
+  [[nodiscard]] vk::Format target_format() const { return m_target_format; }
+
+  // Fills the image being drawn to, reading `source`. The viewport and the
+  // scissor must have been set.
+  void draw(const vk::raii::CommandBuffer &commands, const ScreenSource &source) const;
+
+private:
+  vk::raii::PipelineLayout m_layout{nullptr};
+  vk::raii::Pipeline m_pipeline{nullptr};
+  vk::Format m_target_format;
+};
+
+} // namespace airship::gfx

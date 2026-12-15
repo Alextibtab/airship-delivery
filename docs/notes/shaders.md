@@ -7,7 +7,7 @@ A shader is a small program that runs on the GPU. Drawing anything needs at leas
 - The **vertex shader** runs once for each corner (vertex) of each triangle and says where on screen that corner is.
 - The **fragment shader** runs once for each pixel a triangle covers and says what colour that pixel is.
 
-Values the vertex shader returns alongside the position, such as a colour, are blended smoothly across the triangle before the fragment shader sees them. `shaders/mesh.slang` is the smallest complete example, with comments, and is what the game currently draws with.
+Values the vertex shader returns alongside the position, such as a colour, are blended smoothly across the triangle before the fragment shader sees them. `shaders/mesh.slang` is a complete example, with comments, and is what the game draws its meshes with. `shaders/display.slang` is the other kind: a shader that fills the whole image, with no mesh at all.
 
 ## Slang and SPIR-V
 
@@ -25,7 +25,7 @@ The Slang compiler, `slangc`, comes from vcpkg (`shader-slang` in `vcpkg.json`, 
 airship_compile_shaders(
   airship_shaders
   OUTPUT_DIRECTORY "${AIRSHIP_SHADER_DIRECTORY}"
-  SOURCES mesh.slang
+  SOURCES display.slang mesh.slang
 )
 ```
 
