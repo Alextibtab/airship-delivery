@@ -61,7 +61,10 @@ void light_colour(const char *label, glm::vec3 &colour) {
   std::array<float, 3> values{colour.r, colour.g, colour.b};
   if (ImGui::ColorEdit3(label, values.data(),
                         ImGuiColorEditFlags_Float | ImGuiColorEditFlags_HDR)) {
-    colour = {values[0], values[1], values[2]};
+    // The flag takes away the lower limit along with the upper one, so a drag
+    // to the left would go below zero. There is no such thing as negative
+    // light, and a tone-mapping curve given some may return anything.
+    colour = glm::max(glm::vec3{values[0], values[1], values[2]}, glm::vec3{0.0F});
   }
 }
 
