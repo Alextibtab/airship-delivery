@@ -10,6 +10,7 @@ export namespace airship::gfx {
 // it is how a finished picture is copied, or changed, on its way from one
 // image to the next. These three pieces are to it what the sampler, the
 // material layout, Material and Pipeline are to drawing a mesh.
+// docs/notes/vulkan.md ("Passes") has the longer explanation.
 
 // The rules for reading the picture a pass is given. Source and target are
 // the same size, so each pixel drawn reads exactly one pixel: the nearest is

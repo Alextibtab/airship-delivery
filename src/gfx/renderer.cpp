@@ -23,10 +23,13 @@ struct LayoutChange {
   // waits for the first to finish before changing the layout.
   vk::AccessFlags2 access_before;
   vk::AccessFlags2 access_after;
-  // The step of drawing that uses the image, and which part of each pixel is
-  // meant. The defaults are for a colour image; a depth image is tested and
-  // written around the fragment shader instead.
-  vk::PipelineStageFlags2 stage = vk::PipelineStageFlagBits2::eColorAttachmentOutput;
+  // The step of drawing that used the image last, and the one that uses it
+  // next. The defaults are for a colour image being drawn to. A depth image is
+  // tested and written around the fragment shader instead, and a picture a
+  // shader reads is used in the fragment shader itself.
+  vk::PipelineStageFlags2 stage_before = vk::PipelineStageFlagBits2::eColorAttachmentOutput;
+  vk::PipelineStageFlags2 stage_after = vk::PipelineStageFlagBits2::eColorAttachmentOutput;
+  // Which part of each pixel is meant.
   vk::ImageAspectFlags aspect = vk::ImageAspectFlagBits::eColor;
 };
 
@@ -37,9 +40,9 @@ struct LayoutChange {
 void change_layout(const vk::raii::CommandBuffer &commands, vk::Image image,
                    const LayoutChange &change) {
   const vk::ImageMemoryBarrier2 barrier{
-      .srcStageMask = change.stage,
+      .srcStageMask = change.stage_before,
       .srcAccessMask = change.access_before,
-      .dstStageMask = change.stage,
+      .dstStageMask = change.stage_after,
       .dstAccessMask = change.access_after,
       .oldLayout = change.from,
       .newLayout = change.to,
@@ -55,6 +58,17 @@ void change_layout(const vk::raii::CommandBuffer &commands, vk::Image image,
 // One opaque white pixel: the texture of anything that has none.
 constexpr std::array white_pixel{std::byte{255}, std::byte{255}, std::byte{255}, std::byte{255}};
 
+// The pipeline that draws the scene's meshes, to the scene's own image.
+Pipeline scene_pipeline(const Device &device, const std::filesystem::path &shader_directory,
+                        vk::DescriptorSetLayout frame_layout,
+                        vk::DescriptorSetLayout material_layout) {
+  const std::vector<std::uint32_t> code = load_spirv(shader_directory / "mesh.spv");
+  return Pipeline{device, PipelineOptions{.code = code,
+                                          .target_format = scene_colour_format,
+                                          .frame_layout = frame_layout,
+                                          .material_layout = material_layout}};
+}
+
 } // namespace
 
 Colour Colour::from_srgb(std::uint8_t red, std::uint8_t green, std::uint8_t blue) {
@@ -64,11 +78,14 @@ Colour Colour::from_srgb(std::uint8_t red, std::uint8_t green, std::uint8_t blue
 Renderer::Renderer(const Device &device, core::Extent size,
                    const std::filesystem::path &shader_directory)
     : m_device{&device}, m_swapchain{device, size}, m_size{size},
-      m_shader_code{load_spirv(shader_directory / "mesh.spv")},
       m_frame_layout{create_frame_layout(device)}, m_sampler{create_sampler(device)},
       m_material_layout{create_material_layout(device)},
       m_white_texture{device, white_pixel, {.extent = {.width = 1, .height = 1}, .mipmaps = false}},
-      m_plain{device, *m_material_layout, m_white_texture, *m_sampler} {
+      m_plain{device, *m_material_layout, m_white_texture, *m_sampler},
+      m_pipeline{scene_pipeline(device, shader_directory, *m_frame_layout, *m_material_layout)},
+      m_display_code{load_spirv(shader_directory / "display.spv")},
+      m_screen_sampler{create_screen_sampler(device)},
+      m_screen_source_layout{create_screen_source_layout(device)} {
   try {
     const vk::raii::Device &handle = device.handle();
     m_pool = vk::raii::CommandPool{
@@ -150,38 +167,50 @@ bool Renderer::draw_frame(Colour clear, const glm::mat4 &view_projection, const 
     // be destroyed now.
     m_device->retired().frames_finished(frames_in_flight - 1);
 
-    // A pipeline only works with images of the format it was built for. This
-    // builds it for the first frame, and again if a rebuilt swapchain came back
-    // with another format. A frame in flight may still be drawing with the old
-    // one, so it is retired and not destroyed here.
-    if (!m_pipeline || m_pipeline->target_format() != m_swapchain.format()) {
-      if (m_pipeline) {
-        m_device->retired().retire(std::move(*m_pipeline));
+    // A pipeline only works with images of the format it was built for. The
+    // pass to the window draws to the swapchain's images, so this builds it
+    // for the first frame, and again if a rebuilt swapchain came back with
+    // another format. A frame in flight may still be drawing with the old one,
+    // so it is retired and not destroyed here.
+    if (!m_to_window || m_to_window->target_format() != m_swapchain.format()) {
+      if (m_to_window) {
+        m_device->retired().retire(std::move(*m_to_window));
       }
-      m_pipeline.emplace(*m_device, PipelineOptions{.code = m_shader_code,
-                                                    .target_format = m_swapchain.format(),
-                                                    .frame_layout = *m_frame_layout,
-                                                    .material_layout = *m_material_layout});
+      m_to_window.emplace(*m_device, ScreenPassOptions{.code = m_display_code,
+                                                       .target_format = m_swapchain.format(),
+                                                       .source_layout = *m_screen_source_layout});
     }
     // The slot's own buffer of frame values. The frame that read it last has
     // finished (the wait above), so it is safe to overwrite, whatever the
     // frame still in flight is doing with the other slot's.
     slot.uniforms.write(FrameConstants::from(view_projection, sun));
 
-    // The depth image has to be the size of the images being drawn to. As with
-    // the pipeline, the old one is retired. Both frames in flight share the
-    // depth image, which is safe because the GPU draws them one after the
-    // other and each clears it first.
-    if (!m_depth || m_depth->extent() != m_swapchain.extent()) {
-      if (m_depth) {
-        m_device->retired().retire(std::move(*m_depth));
+    // What the scene is drawn to has to be the size of the window's images. As
+    // with the pass, the old one is retired. Both frames in flight share it,
+    // which is safe because the GPU draws them one after the other and each
+    // starts by clearing it.
+    const vk::Extent2D extent = m_swapchain.extent();
+    if (!m_target || m_target->colour.extent() != extent) {
+      if (m_target) {
+        m_device->retired().retire(std::move(*m_target));
+        m_target.reset();
       }
-      m_depth.emplace(*m_device, ImageOptions{
-                                     .extent = m_swapchain.extent(),
-                                     .format = depth_format,
-                                     .usage = vk::ImageUsageFlagBits::eDepthStencilAttachment,
-                                     .aspect = vk::ImageAspectFlagBits::eDepth,
-                                 });
+      Image colour{*m_device, ImageOptions{
+                                  .extent = extent,
+                                  .format = scene_colour_format,
+                                  // Drawn to in the first pass and read by a
+                                  // shader in the second.
+                                  .usage = vk::ImageUsageFlagBits::eColorAttachment |
+                                           vk::ImageUsageFlagBits::eSampled,
+                              }};
+      Image depth{*m_device, ImageOptions{
+                                 .extent = extent,
+                                 .format = depth_format,
+                                 .usage = vk::ImageUsageFlagBits::eDepthStencilAttachment,
+                                 .aspect = vk::ImageAspectFlagBits::eDepth,
+                             }};
+      ScreenSource source{*m_device, *m_screen_source_layout, colour.view(), *m_screen_sampler};
+      m_target.emplace(std::move(colour), std::move(depth), std::move(source));
     }
 
     const auto index = m_swapchain.acquire(*slot.image_available);
@@ -192,8 +221,8 @@ bool Renderer::draw_frame(Colour clear, const glm::mat4 &view_projection, const 
     }
     device.resetFences(*slot.done);
 
-    const Swapchain::Image &target = m_swapchain.image(*index);
-    record(slot, target, *m_pipeline, *m_depth, clear, scene, overlay);
+    const Swapchain::Image &window = m_swapchain.image(*index);
+    record(slot, window, *m_target, *m_to_window, clear, scene, overlay);
 
     // Submit: start once the image is available, signal `drawn` when the commands
     // have run, and signal the fence so the next frame to use this slot knows
@@ -206,7 +235,7 @@ bool Renderer::draw_frame(Colour clear, const glm::mat4 &view_projection, const 
     // The stage mask says which work the signal waits for. Left out, it would
     // be "none", and the image could be shown before the commands had finished.
     const vk::SemaphoreSubmitInfo signal{
-        .semaphore = *target.drawn,
+        .semaphore = *window.drawn,
         .stageMask = vk::PipelineStageFlagBits2::eAllCommands,
     };
     m_device->queue().submit2(
@@ -242,37 +271,55 @@ void Renderer::let_everything_finish() {
   m_device->retired().frames_finished(0);
 }
 
-void Renderer::record(const FrameSlot &slot, const Swapchain::Image &target,
-                      const Pipeline &pipeline, const Image &depth, Colour clear,
+void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window,
+                      const SceneTarget &target, const ScreenPass &to_window, Colour clear,
                       const Scene &scene, const DrawOverlay &overlay) {
   const vk::raii::CommandBuffer &commands = slot.commands;
   commands.reset();
   commands.begin(
       vk::CommandBufferBeginInfo{.flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit});
 
-  // "Undefined" as the old layout says the previous contents may be thrown away.
-  change_layout(commands, target.image,
+  // The viewport maps the shader's -1 to 1 coordinates onto the image, and the
+  // scissor cuts off anything outside it. Both are set here and not in the
+  // pipelines, so they simply follow the window's size. Both passes draw to
+  // images of that size, so setting them once serves both.
+  const vk::Extent2D extent = m_swapchain.extent();
+  commands.setViewport(0, vk::Viewport{
+                              .width = static_cast<float>(extent.width),
+                              .height = static_cast<float>(extent.height),
+                              .minDepth = 0.0F,
+                              .maxDepth = 1.0F,
+                          });
+  commands.setScissor(0, vk::Rect2D{.extent = extent});
+
+  // The first pass: the scene, to its own image.
+  //
+  // "Undefined" as the old layout says the previous contents may be thrown
+  // away. The image was last used by the frame before, whose second pass read
+  // it in a fragment shader, and this makes sure that has finished.
+  change_layout(commands, target.colour.handle(),
                 {.from = vk::ImageLayout::eUndefined,
                  .to = vk::ImageLayout::eColorAttachmentOptimal,
-                 .access_before = {},
-                 .access_after = vk::AccessFlagBits2::eColorAttachmentWrite});
-
+                 .access_before = vk::AccessFlagBits2::eShaderSampledRead,
+                 .access_after = vk::AccessFlagBits2::eColorAttachmentWrite,
+                 .stage_before = vk::PipelineStageFlagBits2::eFragmentShader});
   // The depth image is started afresh every frame, so its old contents may be
   // thrown away too.
   const auto depth_stages = vk::PipelineStageFlagBits2::eEarlyFragmentTests |
                             vk::PipelineStageFlagBits2::eLateFragmentTests;
-  change_layout(commands, depth.handle(),
+  change_layout(commands, target.depth.handle(),
                 {.from = vk::ImageLayout::eUndefined,
                  .to = vk::ImageLayout::eDepthAttachmentOptimal,
                  .access_before = vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
                  .access_after = vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
-                 .stage = depth_stages,
+                 .stage_before = depth_stages,
+                 .stage_after = depth_stages,
                  .aspect = vk::ImageAspectFlagBits::eDepth});
 
   // Clearing is not a command of its own: it is what happens to the image when
   // rendering to it begins (the "load operation").
   const vk::RenderingAttachmentInfo colour_attachment{
-      .imageView = *target.view,
+      .imageView = target.colour.view(),
       .imageLayout = vk::ImageLayout::eColorAttachmentOptimal,
       .loadOp = vk::AttachmentLoadOp::eClear,
       .storeOp = vk::AttachmentStoreOp::eStore,
@@ -283,72 +330,68 @@ void Renderer::record(const FrameSlot &slot, const Swapchain::Image &target,
   // anything drawn is nearer. The depths are only needed while the scene is
   // being drawn, so they are not kept afterwards.
   const vk::RenderingAttachmentInfo depth_attachment{
-      .imageView = depth.view(),
+      .imageView = target.depth.view(),
       .imageLayout = vk::ImageLayout::eDepthAttachmentOptimal,
       .loadOp = vk::AttachmentLoadOp::eClear,
       .storeOp = vk::AttachmentStoreOp::eDontCare,
       .clearValue = vk::ClearValue{vk::ClearDepthStencilValue{.depth = 0.0F}},
   };
   commands.beginRendering(vk::RenderingInfo{
-      .renderArea = {.extent = m_swapchain.extent()},
+      .renderArea = {.extent = extent},
       .layerCount = 1,
       .colorAttachmentCount = 1,
       .pColorAttachments = &colour_attachment,
       .pDepthAttachment = &depth_attachment,
   });
-  // The viewport maps the shader's -1 to 1 coordinates onto the image, and the
-  // scissor cuts off anything outside it. Both are set here and not in the
-  // pipeline, so they simply follow the window's size.
-  const vk::Extent2D extent = m_swapchain.extent();
-  commands.setViewport(0, vk::Viewport{
-                              .width = static_cast<float>(extent.width),
-                              .height = static_cast<float>(extent.height),
-                              .minDepth = 0.0F,
-                              .maxDepth = 1.0F,
-                          });
-  commands.setScissor(0, vk::Rect2D{.extent = extent});
-  pipeline.bind(commands);
+  m_pipeline.bind(commands);
   // Bound once: it stays in place while the materials change after it.
-  slot.uniforms.bind(commands, pipeline.layout());
+  slot.uniforms.bind(commands, m_pipeline.layout());
   // Each model in the scene pushes a matrix and a colour for each of its
   // parts, and binds each part's material.
-  scene.draw(commands, pipeline);
+  scene.draw(commands, m_pipeline);
   commands.endRendering();
 
-  // The overlay is drawn last, on top of the finished scene, in a second round
-  // of rendering that keeps the colours ("load") and has no depth image: a
-  // pipeline has to match the images it draws to, and the overlay's pipeline
-  // knows nothing about depth.
+  // The second pass: the scene's picture, to the window's image.
+  //
+  // An image cannot be drawn to and read by a shader in the same layout, so
+  // the scene's is changed from the one to the other. The barrier also puts
+  // the two passes in order: the scene's colours must be completely written
+  // before the second pass reads them.
+  change_layout(commands, target.colour.handle(),
+                {.from = vk::ImageLayout::eColorAttachmentOptimal,
+                 .to = vk::ImageLayout::eShaderReadOnlyOptimal,
+                 .access_before = vk::AccessFlagBits2::eColorAttachmentWrite,
+                 .access_after = vk::AccessFlagBits2::eShaderSampledRead,
+                 .stage_after = vk::PipelineStageFlagBits2::eFragmentShader});
+  change_layout(commands, window.image,
+                {.from = vk::ImageLayout::eUndefined,
+                 .to = vk::ImageLayout::eColorAttachmentOptimal,
+                 .access_before = {},
+                 .access_after = vk::AccessFlagBits2::eColorAttachmentWrite});
+  // Nothing is cleared: the pass writes every pixel, so what the image held
+  // does not matter ("don't care").
+  const vk::RenderingAttachmentInfo window_attachment{
+      .imageView = *window.view,
+      .imageLayout = vk::ImageLayout::eColorAttachmentOptimal,
+      .loadOp = vk::AttachmentLoadOp::eDontCare,
+      .storeOp = vk::AttachmentStoreOp::eStore,
+  };
+  commands.beginRendering(vk::RenderingInfo{
+      .renderArea = {.extent = extent},
+      .layerCount = 1,
+      .colorAttachmentCount = 1,
+      .pColorAttachments = &window_attachment,
+  });
+  to_window.draw(commands, target.source);
+  // The overlay is drawn last, on top of the finished picture, in the same
+  // round of rendering: like the pass before it, it draws to the window's
+  // image alone and knows nothing about depth.
   if (overlay) {
-    // Recording one round of rendering after another does not put them in
-    // order: Vulkan promises nothing between two rounds, even in one command
-    // buffer. This barrier asks for the order. The scene's colours must be
-    // completely written before the overlay's round reads them back (its
-    // "load") and draws over them. The layout does not change; a barrier is
-    // also how one use of an image is made to wait for another.
-    change_layout(commands, target.image,
-                  {.from = vk::ImageLayout::eColorAttachmentOptimal,
-                   .to = vk::ImageLayout::eColorAttachmentOptimal,
-                   .access_before = vk::AccessFlagBits2::eColorAttachmentWrite,
-                   .access_after = vk::AccessFlagBits2::eColorAttachmentRead |
-                                   vk::AccessFlagBits2::eColorAttachmentWrite});
-    const vk::RenderingAttachmentInfo overlay_attachment{
-        .imageView = *target.view,
-        .imageLayout = vk::ImageLayout::eColorAttachmentOptimal,
-        .loadOp = vk::AttachmentLoadOp::eLoad,
-        .storeOp = vk::AttachmentStoreOp::eStore,
-    };
-    commands.beginRendering(vk::RenderingInfo{
-        .renderArea = {.extent = m_swapchain.extent()},
-        .layerCount = 1,
-        .colorAttachmentCount = 1,
-        .pColorAttachments = &overlay_attachment,
-    });
     overlay(*commands, m_swapchain.format());
-    commands.endRendering();
   }
+  commands.endRendering();
 
-  change_layout(commands, target.image,
+  change_layout(commands, window.image,
                 {.from = vk::ImageLayout::eColorAttachmentOptimal,
                  .to = vk::ImageLayout::ePresentSrcKHR,
                  .access_before = vk::AccessFlagBits2::eColorAttachmentWrite,

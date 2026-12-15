@@ -176,6 +176,12 @@ namespace airship::gfx {
 // cannot draw to this format is rejected when the device is chosen.
 inline constexpr vk::Format depth_format = vk::Format::eD32Sfloat;
 
+// The format of the image the scene is drawn to before it is brought to the
+// window: 8 bits each of red, green, blue and alpha, stored sRGB-encoded, the
+// same kind of image as a window's. Every Vulkan GPU can draw to it and read
+// it back in a shader.
+inline constexpr vk::Format scene_colour_format = vk::Format::eR8G8B8A8Srgb;
+
 // Sets up the GPU memory allocator for a device. Defined in memory.cpp.
 [[nodiscard]] void *create_allocator(const vk::raii::Instance &instance,
                                      const vk::raii::PhysicalDevice &gpu,

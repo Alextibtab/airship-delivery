@@ -42,13 +42,30 @@ The GPU runs asynchronously: Vulkan calls queue work and return at once. Three k
 
 1. Take the next frame slot (see "Frames in flight" below) and wait on its fence, because its command buffer is about to be reused.
 2. Acquire a swapchain image. The image may not be ready yet; the slot's semaphore (`image_available`) is signalled when it is.
-3. Record the commands: change the image's layout so it can be drawn to, begin rendering with the "clear" load operation (this is the clear; there is no separate clear command), set the viewport, bind the pipeline and draw the meshes, end rendering, begin it again for the debug overlay to add its own drawing, end rendering, and change the layout again so the image can be shown.
+3. Record the commands, in two passes (see "Passes" below). First the scene, to an image of the renderer's own: change that image's layout so it can be drawn to, begin rendering with the "clear" load operation (this is the clear; there is no separate clear command), bind the pipeline and draw the meshes, end rendering. Then the window's image: change the layouts, begin rendering, copy the scene's picture across, let the debug overlay add its own drawing, end rendering, and change the layout again so the image can be shown.
 4. Submit the command buffer. It waits for `image_available`, and when it finishes it signals the image's own `drawn` semaphore and the slot's fence.
 5. Present the image. Presentation waits for `drawn`, so a half-drawn image is never shown.
 
 An **image layout** is how the GPU arranges an image's memory for one kind of use; drawing to it and showing it need different layouts, and the change between them is requested with a *barrier*.
 
-**Colour.** The swapchain images use an sRGB format when one is offered. The renderer works with linear colour values, which is what lighting maths needs, and the GPU converts to the sRGB encoding that displays expect as it writes each pixel. `Colour::from_srgb` goes the other way for colours that were picked on screen.
+### Passes (`src/gfx/screen.cpp`, `shaders/display.slang`)
+
+The scene is not drawn straight to the window's image. It is drawn to a colour image the renderer owns, and a second step copies that picture to the window's image. Each such step, a round of rendering to some image, is called a **pass**.
+
+For now the second pass changes nothing, and the picture on screen is exactly what it was. The point is what it makes room for. The window's image is the display's: 8 bits a colour, and whatever format the system chose. Light in its real range needs an image with more room, and bringing that to the screen (tone mapping), smoothing edges, and every later effect is a pass that reads one image and writes another. They all need somewhere to stand between the scene and the window.
+
+The pieces:
+
+- **The scene's image** (`Renderer::SceneTarget`). A `gfx::Image` made to be drawn to *and* read by a shader (its two "usages"), the size of the window's images. It is replaced when the size changes, together with the depth image, and the old ones are retired (see "Destroying things later").
+- **A full-screen pass** (`gfx::ScreenPass`). A pipeline with no vertex buffer and no depth test. It draws one triangle large enough to cover the whole image, which the vertex shader makes up from nothing but the corners' numbers, 0, 1 and 2. `shaders/display.slang` shows how, and why one triangle and not two.
+- **Its source** (`gfx::ScreenSource`). The descriptor set that points the shader at the picture to read, exactly as a material points it at a texture.
+- **Layouts.** An image cannot be drawn to and read by a shader in the same layout. So each frame the scene's image goes to the layout for drawing, is drawn to, goes to the layout for reading, and is read. Those barriers also put the two passes in order: Vulkan does not order two rounds of rendering by itself, even when one is recorded straight after the other.
+
+The scene's pipeline now always draws to that image, whose format never changes, so it is built once. It is the pass to the window that has to follow the swapchain's format.
+
+The debug overlay is drawn in the second pass, after the copy: it wants the window's image and no depth image, which is what that pass has.
+
+**Colour.** The swapchain images use an sRGB format when one is offered. The scene's image is sRGB-encoded too, with 8 bits a colour, so for now nothing is lost or gained between the two. The renderer works with linear colour values, which is what lighting maths needs, and the GPU converts to the sRGB encoding that displays expect as it writes each pixel. `Colour::from_srgb` goes the other way for colours that were picked on screen.
 
 ### Frames in flight
 
@@ -75,7 +92,7 @@ The catch is anything the CPU writes afresh every frame. If frame 2 overwrote th
 
 Frame 3 uses the slot frame 1 used, so before touching it `draw_frame` waits on that slot's fence, which is to say for frame 1. It does not wait for frame 2, which is the one still in flight. Dear ImGui keeps its own vertex buffers in turns the same way (`buffer_sets` in `src/ui/ui.cpp`).
 
-Things that are not rewritten every frame are shared by both slots and need nothing special while they exist: the pipeline, the scene's meshes and textures, the depth image. The danger with those is destroying one while a frame in flight still draws with it, which the next section is about.
+Things that are not rewritten every frame are shared by both slots and need nothing special while they exist: the pipelines, the scene's meshes and textures, the images the scene is drawn to. The danger with those is destroying one while a frame in flight still draws with it, which the next section is about.
 
 Two is the usual number. A third frame in flight would hide a slow frame a little better, and would add a frame of delay between a key press and the picture that shows it.
 
@@ -98,7 +115,7 @@ While nothing can be drawn, because the window is minimised or hidden and has no
 What uses it:
 
 - a `gfx::Scene` retires its models when it is destroyed;
-- the renderer retires its pipeline and its depth image when the window's format or size makes it build new ones;
+- the renderer retires what the scene is drawn to when the window's size changes, and the pass to the window when the window's format does, as it builds new ones;
 - the swapchain retires what it replaces, once the display has finished with it too (see "Replacing the swapchain" below).
 
 What still waits for the GPU, on purpose:
@@ -138,7 +155,7 @@ Older graphics APIs let a program change those settings one at a time while draw
 
 A few settings can be left out of the pipeline and supplied while drawing: **dynamic state**. Ours leaves out the viewport (which part of the image the shader's -1 to 1 coordinates map onto) and the scissor (a rectangle outside which nothing is drawn). Both depend on the window's size, and baking them in would mean a new pipeline on every resize.
 
-Because we use dynamic rendering, the pipeline is told the format of the image it will draw to, and it only works with images of that format. The swapchain's format can change when it is rebuilt, so `Renderer` checks each frame and builds the pipeline again if it has. The debug overlay does the same with ImGui's pipeline.
+Because we use dynamic rendering, the pipeline is told the format of the image it will draw to, and it only works with images of that format. The meshes are drawn to the scene's own image, whose format never changes. The swapchain's format can change when it is rebuilt, so for the pass that draws to the window `Renderer` checks each frame and builds that pass again if it has. The debug overlay does the same with ImGui's pipeline.
 
 **Push constants.** A shader often needs a few values that change from one draw to the next, such as where the thing being drawn is. The cheapest way to supply them is as *push constants*: a small block of bytes (at least 128 are guaranteed) recorded in the command buffer next to the draw command. The pipeline's *layout* declares how many bytes there are and which shader stages read them. Ours is `gfx::DrawConstants`, a matrix and a colour (80 bytes), and `shaders/mesh.slang` declares the same struct. Larger or longer-lived data, such as textures and lights, will use other mechanisms later.
 
@@ -184,9 +201,9 @@ Our depth is reversed (see `docs/notes/maths.md`): 1 is the near plane and 0 is 
 
 In the code:
 
-- `gfx::Image` (in `memory.cpp`) is an image with its memory and a *view*, the handle drawing commands take. `Renderer` keeps one as the depth image and makes a new one whenever the swapchain's size changes.
+- `gfx::Image` (in `memory.cpp`) is an image with its memory and a *view*, the handle drawing commands take. `Renderer` keeps one as the depth image, beside the scene's colour image, and makes new ones whenever the swapchain's size changes.
 - Each frame the depth image gets a layout change like the colour image does, and is handed to `beginRendering` next to it.
-- The debug overlay is drawn in a second, separate round of rendering without the depth image. A pipeline must match the images it draws to, and ImGui's pipeline has no notion of depth; a second round is simpler than teaching it one. Vulkan does not order two rounds of rendering by itself, even when one is recorded straight after the other, so a barrier between them says the scene's colours must be finished before the overlay reads them back and draws on top.
+- The debug overlay is not drawn in that round of rendering but in the second pass, which has no depth image. A pipeline must match the images it draws to, and ImGui's pipeline has no notion of depth.
 
 **Model matrices.** The two squares are the same shape in two places. Where a mesh sits in the world is a matrix of its own, the *model matrix*, and the matrix pushed for each draw is `view_projection * model`.
 
