@@ -16,7 +16,8 @@ While the game runs, the debug panel has a list to pick another scene from, with
 | --- | --- |
 | `clear-colour`, `triangle`, `square`, `camera`, `depth`, `texture`, `model` | The stages the renderer went through, oldest first. Each has what the one before it had and one thing more. [renderer-stages.md](renderer-stages.md) describes them. |
 | `sunlight` | Colour, a texture, depth, a model and sunlight in one picture. The scene the game starts in, and the one `tools/render-smoke.sh` checks. |
-| `bright-light` | The latest stage: the same in light far brighter than a screen's white, with an exposure and a tone-mapping curve. |
+| `bright-light` | The same in light far brighter than a screen's white, with an exposure and a tone-mapping curve. |
+| `materials` | The latest stage: rows of balls that differ only in what they are made of, each a tenth rougher or more metallic than the last. |
 | `airship` | The placeholder airship alone, close enough to look round. |
 | `detailed-airship` | The detailed airship alone: many parts, twelve materials, no pictures. |
 
@@ -30,6 +31,7 @@ The scenes live in the module `airship.demo` (`src/demo/`). One scene is a funct
 - **`sky`**: the colour of the background.
 - **`sun`**: where the light comes from and its colours, as the scene starts. The debug panel can change it afterwards.
 - **`camera_position`** and **`camera_target`**: where the scene is first seen from, and the point looked at.
+- **`camera_view`**: how wide the camera's view is, as the angle from its bottom to its top. Sixty degrees unless the scene says otherwise; `materials` uses a narrow one from far away, a long lens, so that the balls at the edge of the picture keep their shape.
 
 `demo::scenes()` is the list: each entry has the name typed on the command line, a title for a menu, a sentence on what the scene is for, and the function that builds it.
 

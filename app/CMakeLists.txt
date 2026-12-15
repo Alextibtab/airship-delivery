@@ -35,7 +35,8 @@ if(BUILD_TESTING)
   set_tests_properties(
     app_lists_its_scenes
     PROPERTIES
-      PASS_REGULAR_EXPRESSION "^clear-colour\ntriangle\n.*\nsunlight\nbright-light\nairship\n"
+      PASS_REGULAR_EXPRESSION
+        "^clear-colour\ntriangle\n.*\nsunlight\nbright-light\nmaterials\nairship\n"
   )
   # Goes round every scene several times over, building each one again.
   add_test(

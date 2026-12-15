@@ -207,6 +207,7 @@ int run(const Options &options) {
   scene::Camera camera;
   camera.position = setup.camera_position;
   camera.look_at(setup.camera_target);
+  camera.vertical_fov = setup.camera_view;
   core::Extent window_size = window.size_in_pixels();
   // For --resize-every: the size to come back to, and which of the two sizes
   // the window was last asked for. In the window system's units, which is
@@ -243,6 +244,7 @@ int run(const Options &options) {
     display = setup.display;
     camera.position = setup.camera_position;
     camera.look_at(setup.camera_target);
+    camera.vertical_fov = setup.camera_view;
     // The controller keeps the direction the camera faces as two angles of
     // its own, so it is started again from the camera's new direction.
     fly = scene::FlyCamera{camera};

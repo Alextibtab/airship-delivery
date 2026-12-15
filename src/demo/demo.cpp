@@ -268,6 +268,110 @@ Setup bright_light(const Resources &resources) {
   return setup;
 }
 
+// A ball a metre across, as rings of points from its top to its bottom, each
+// ring `around` points long, with `rings` bands of triangles between them. The
+// normals point straight out from the middle, so it is shaded as a round thing
+// and not as the flat faces it is made of.
+gfx::ModelSource::Mesh ball(std::uint32_t around, std::uint32_t rings) {
+  gfx::ModelSource::Mesh mesh;
+  // The first point of each ring is made twice, so that every band is a plain
+  // strip of four-cornered pieces, and the top and bottom are whole rings of
+  // points in one place. That wastes a few points and keeps the sums simple.
+  for (std::uint32_t ring = 0; ring <= rings; ++ring) {
+    const float down = glm::pi<float>() * static_cast<float>(ring) / static_cast<float>(rings);
+    for (std::uint32_t step = 0; step <= around; ++step) {
+      const float turn =
+          glm::two_pi<float>() * static_cast<float>(step) / static_cast<float>(around);
+      const glm::vec3 out{std::sin(down) * std::cos(turn), std::cos(down),
+                          std::sin(down) * std::sin(turn)};
+      mesh.vertices.push_back({.position = {0.5F * out.x, 0.5F * out.y, 0.5F * out.z},
+                               .colour = {1.0F, 1.0F, 1.0F},
+                               .normal = {out.x, out.y, out.z}});
+    }
+  }
+  const std::uint32_t row = around + 1;
+  for (std::uint32_t ring = 0; ring < rings; ++ring) {
+    for (std::uint32_t step = 0; step < around; ++step) {
+      const std::uint32_t above = ring * row + step;
+      const std::uint32_t below = above + row;
+      // Two triangles for each piece, anticlockwise seen from outside. At the
+      // top and bottom one of the two has no area, which draws nothing.
+      mesh.indices.insert(mesh.indices.end(),
+                          {above, above + 1, below, below, above + 1, below + 1});
+    }
+  }
+  return mesh;
+}
+
+// A row of the materials scene: one kind of stuff, and how it changes from
+// the left end of the row to the right.
+struct Stuff {
+  glm::vec4 colour;
+  float metallic_from;
+  float metallic_to;
+  float roughness_from;
+  float roughness_to;
+};
+
+// The colours of the three metals are the figures usually quoted for what
+// each reflects head-on, which is what a metal's base colour means.
+constexpr std::array material_rows{
+    // Red paint, white plastic: not metal, from polished to chalky.
+    Stuff{{0.6F, 0.05F, 0.04F, 1.0F}, 0.0F, 0.0F, 0.0F, 1.0F},
+    Stuff{{0.8F, 0.8F, 0.8F, 1.0F}, 0.0F, 0.0F, 0.0F, 1.0F},
+    // Gold, copper, iron: metal, from polished to chalky.
+    Stuff{{1.0F, 0.766F, 0.336F, 1.0F}, 1.0F, 1.0F, 0.0F, 1.0F},
+    Stuff{{0.955F, 0.637F, 0.538F, 1.0F}, 1.0F, 1.0F, 0.0F, 1.0F},
+    Stuff{{0.56F, 0.57F, 0.58F, 1.0F}, 1.0F, 1.0F, 0.0F, 1.0F},
+    // Blue, fairly smooth, from not metal at all to wholly metal.
+    Stuff{{0.1F, 0.25F, 0.6F, 1.0F}, 0.0F, 1.0F, 0.35F, 0.35F},
+};
+// Eleven to a row, so that each is a tenth further along than the last.
+constexpr int material_columns = 11;
+
+// Stage 10: what things are made of (docs/notes/materials.md). Rows of balls,
+// each row one kind of stuff and each ball a tenth further along than the one
+// to its left. Along a row the balls differ in nothing but one number, so
+// what is seen is what the number does.
+Setup materials(const Resources & /*resources*/) {
+  constexpr float apart = 1.25F;
+  constexpr float across = 0.5F * (material_columns - 1);
+  constexpr float down = 0.5F * (static_cast<float>(material_rows.size()) - 1.0F);
+
+  Setup setup;
+  gfx::ModelSource balls;
+  for (std::size_t row = 0; row < material_rows.size(); ++row) {
+    const Stuff &stuff = material_rows[row];
+    for (int column = 0; column < material_columns; ++column) {
+      const float along = static_cast<float>(column) / (material_columns - 1);
+      gfx::ModelSource::Mesh &mesh = balls.meshes.emplace_back(ball(48, 24));
+      mesh.colour = stuff.colour;
+      mesh.metallic = std::lerp(stuff.metallic_from, stuff.metallic_to, along);
+      mesh.roughness = std::lerp(stuff.roughness_from, stuff.roughness_to, along);
+      const glm::vec3 place{apart * (static_cast<float>(column) - across),
+                            apart * (down - static_cast<float>(row)), 0.0F};
+      balls.parts.push_back(
+          {.mesh = balls.meshes.size() - 1, .transform = glm::translate(glm::mat4{1.0F}, place)});
+    }
+  }
+  setup.content.items.push_back({.model = std::move(balls)});
+  setup.sky = clear_sky();
+  // The sun is behind the camera's left shoulder, so each ball's highlight is
+  // on the side that is seen.
+  setup.sun.towards = {-0.5F, 0.6F, 0.65F};
+  // A highlight is many times brighter than white, and a curve lets it fade
+  // out and not end in a flat disc (docs/notes/tone-mapping.md).
+  setup.display.tone_map = gfx::ToneMap::Neutral;
+  // Face on, and to the left of the middle, which puts the balls in the
+  // right-hand two thirds of the window, clear of the debug panel. Seen from
+  // far off through a long lens: an ordinary view from close by would draw
+  // the balls at the edge as eggs.
+  setup.camera_position = {-3.3F, 0.0F, 26.5F};
+  setup.camera_target = {-3.3F, 0.0F, 0.0F};
+  setup.camera_view = glm::radians(25.0F);
+  return setup;
+}
+
 // One model alone, standing on the world's origin with its nose to the north
 // (-Z), seen from ahead of it and to its left. `middle` is the height of the
 // point looked at, and the camera is 34 m from it: right for something about
@@ -335,6 +439,12 @@ constexpr std::array entries{
           .about = "The same in light far brighter than a screen's white, brought into range by "
                    "a tone-mapping curve.",
           .build = bright_light},
+    Entry{.name = "materials",
+          .title = "10. Materials",
+          .about = "Rows of balls, each a tenth further along than the last. Paint, plastic, "
+                   "gold, copper and iron go from polished to chalky; the blue row from not "
+                   "metal to metal.",
+          .build = materials},
     Entry{.name = "airship",
           .title = "Airship",
           .about = "The placeholder airship alone, close enough to look round.",

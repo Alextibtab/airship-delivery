@@ -65,14 +65,17 @@ TEST_CASE("Every scene can be built from the game's files", "[demo]") {
     // A camera cannot look at the point it is standing on, and a sun must be
     // somewhere.
     CHECK(glm::distance(setup.camera_position, setup.camera_target) > 0.1F);
+    // And its view must be an angle a picture can be made with.
+    CHECK(setup.camera_view > glm::radians(1.0F));
+    CHECK(setup.camera_view < glm::radians(170.0F));
     CHECK(glm::length(setup.sun.towards) > 0.0F);
   }
 }
 
 TEST_CASE("The renderer's stages come first in the list, oldest first", "[demo]") {
-  const std::array<std::string_view, 9> stages{"clear-colour", "triangle", "square",
-                                               "camera",       "depth",    "texture",
-                                               "model",        "sunlight", "bright-light"};
+  const std::array<std::string_view, 10> stages{"clear-colour", "triangle", "square", "camera",
+                                                "depth",        "texture",  "model",  "sunlight",
+                                                "bright-light", "materials"};
   const std::span<const demo::Entry> scenes = demo::scenes();
   REQUIRE(scenes.size() >= stages.size());
   for (std::size_t i = 0; i < stages.size(); ++i) {
@@ -156,7 +159,74 @@ TEST_CASE("Each stage has what the one before it had and one thing more", "[demo
     CHECK(setup.sky.blue > 1.0F);
     CHECK(setup.display.tone_map != gfx::ToneMap::Clamp);
   }
-  SECTION("and only the last two have a sun") {
+  SECTION("then balls that differ only in what they are made of") {
+    const demo::Setup setup = build("materials");
+    REQUIRE(setup.content.items.size() == 1);
+    const gfx::ModelSource &balls = setup.content.items[0].model;
+    // Six rows of eleven.
+    REQUIRE(balls.meshes.size() == 66);
+    REQUIRE(balls.parts.size() == 66);
+    const auto close = [](float a, float b) { return std::abs(a - b) < 1e-5F; };
+    for (std::size_t i = 0; i < balls.meshes.size(); ++i) {
+      CAPTURE(i);
+      const std::size_t row = i / 11;
+      const float along = static_cast<float>(i % 11) / 10.0F;
+      const gfx::ModelSource::Mesh &mesh = balls.meshes[i];
+      // A row is one colour, and each ball is a tenth further along it: the
+      // first five rows from polished to chalky, two not metal and three
+      // metal, and the last from not metal to metal.
+      CHECK(mesh.colour == balls.meshes[row * 11].colour);
+      if (row < 5) {
+        CHECK(mesh.metallic == (row < 2 ? 0.0F : 1.0F));
+        CHECK(close(mesh.roughness, along));
+      } else {
+        CHECK(close(mesh.metallic, along));
+        CHECK(mesh.roughness == balls.meshes[row * 11].roughness);
+      }
+      // Each is in a place of its own, a ball's width or more from the rest.
+      REQUIRE(balls.parts[i].mesh == i);
+      const glm::vec3 place{balls.parts[i].transform[3]};
+      for (std::size_t other = 0; other < i; ++other) {
+        CHECK(glm::distance(place, glm::vec3{balls.parts[other].transform[3]}) >= 1.0F);
+      }
+    }
+    // A highlight is brighter than white, so the scene asks for a curve.
+    CHECK(setup.display.tone_map != gfx::ToneMap::Clamp);
+    // Seen through a long lens, where every other stage has an ordinary view.
+    CHECK(setup.camera_view < build("sunlight").camera_view);
+    CHECK(build("sunlight").camera_view == glm::radians(60.0F));
+  }
+  SECTION("and each ball is round, with its outside out") {
+    const gfx::ModelSource::Mesh ball = build("materials").content.items[0].model.meshes[0];
+    const auto at = [&](std::uint32_t index) {
+      const auto &position = ball.vertices.at(index).position;
+      return glm::vec3{position[0], position[1], position[2]};
+    };
+    for (const gfx::Vertex &vertex : ball.vertices) {
+      const glm::vec3 position{vertex.position[0], vertex.position[1], vertex.position[2]};
+      const glm::vec3 normal{vertex.normal[0], vertex.normal[1], vertex.normal[2]};
+      // Half a metre from the middle, facing straight away from it.
+      CHECK(std::abs(glm::length(position) - 0.5F) < 1e-5F);
+      CHECK(glm::distance(normal, 2.0F * position) < 1e-5F);
+    }
+    REQUIRE(ball.indices.size() % 3 == 0);
+    std::size_t with_area = 0;
+    for (std::size_t i = 0; i < ball.indices.size(); i += 3) {
+      const glm::vec3 a = at(ball.indices[i]);
+      const glm::vec3 b = at(ball.indices[i + 1]);
+      const glm::vec3 c = at(ball.indices[i + 2]);
+      const glm::vec3 facing = glm::cross(b - a, c - a);
+      if (glm::length(facing) < 1e-9F) {
+        continue;
+      }
+      ++with_area;
+      // Anticlockwise from outside: the way it faces is away from the middle.
+      CHECK(glm::dot(facing, a + b + c) > 0.0F);
+    }
+    // Two triangles to a piece, less the ones with no area at the two ends.
+    CHECK(with_area == 2 * 48 * 24 - 2 * 48);
+  }
+  SECTION("and only the stages from the eighth on have a sun") {
     for (const std::string_view name :
          {"clear-colour", "triangle", "square", "camera", "depth", "texture", "model"}) {
       CAPTURE(name);
