@@ -372,17 +372,6 @@ int run(const Options &options) {
     // camera does not leap.
     const float seconds = std::min(std::chrono::duration<float>{frame_time}.count(), 0.1F);
     fly.update(camera, controls.take(), seconds);
-    // What moves in the scene moves in real time too, whether it is moved
-    // here or by a shader that is told the time. And by the clock, not by
-    // adding up the cut-short frame times the camera gets: after a long
-    // frame things are where they would have been, and do not fall behind.
-    const float scene_seconds = std::chrono::duration<float>{now - scene_shown}.count();
-    if (setup.animate != nullptr) {
-      setup.animate(scene_seconds, placements);
-      for (std::size_t i = 0; scene && i < placements.size(); ++i) {
-        scene->place(i, placements[i]);
-      }
-    }
 
     // The device is asked for as well as the overlay, though one is never made
     // without the other: the panel reads from the device.
@@ -419,6 +408,22 @@ int run(const Options &options) {
     // drawing for this frame is already decided and does not use the scene.
     if (wanted != shown) {
       show(wanted);
+    }
+
+    // What moves in the scene moves in real time too, whether it is moved
+    // here or by a shader that is told the time. And by the clock, not by
+    // adding up the cut-short frame times the camera gets: after a long
+    // frame things are where they would have been, and do not fall behind.
+    // Worked out here, after any change of scene, so that the time is that of
+    // the scene about to be drawn; and from the clock afresh, since `now` was
+    // read before a scene shown this frame began.
+    const float scene_seconds =
+        std::chrono::duration<float>{std::chrono::steady_clock::now() - scene_shown}.count();
+    if (setup.animate != nullptr) {
+      setup.animate(scene_seconds, placements);
+      for (std::size_t i = 0; scene && i < placements.size(); ++i) {
+        scene->place(i, placements[i]);
+      }
     }
 
     // Drawing waits for the display's refresh, which paces the loop. When nothing
