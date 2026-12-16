@@ -104,8 +104,19 @@ void sun_controls(gfx::Sun &sun) {
 // anything real: far enough to find a faint picture by.
 constexpr float bump_strength_limit = 4.0F;
 void surface_controls(float &bump_strength) {
-  ImGui::SliderFloat("Bumps", &bump_strength, 0.0F, bump_strength_limit, "%.2f times",
-                     ImGuiSliderFlags_AlwaysClamp);
+  // The slider is given a copy, and the copy is kept only if it is a number
+  // in range. Ctrl and click turns a slider into a box to type in, and ImGui
+  // takes "nan" there: its "always clamp" flag compares the value with the
+  // two ends, and something that is not a number is neither below the one
+  // nor above the other. The renderer refuses such a strength by throwing
+  // (gfx::FrameConstants::from), which would end the game over a typing
+  // slip. The slider shows the kept value again on the next frame.
+  float edited = bump_strength;
+  if (ImGui::SliderFloat("Bumps", &edited, 0.0F, bump_strength_limit, "%.2f times",
+                         ImGuiSliderFlags_AlwaysClamp) &&
+      edited >= 0.0F && edited <= bump_strength_limit) {
+    bump_strength = edited;
+  }
   text("0 is flat, 1 as each material was made.");
 }
 
