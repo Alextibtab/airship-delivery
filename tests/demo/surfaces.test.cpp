@@ -220,25 +220,29 @@ TEST_CASE("A made-up surface's pictures join up with themselves at their edges",
 TEST_CASE("A made-up surface without its pictures is the average of them", "[demo][surfaces]") {
   for (const demo::Surface &surface : demo::make_surfaces()) {
     CAPTURE(surface.name);
-    glm::vec3 colour{0.0F};
-    float metallic = 0.0F;
-    float roughness = 0.0F;
+    // Added up as doubles: a float's seven digits are too few for a sum
+    // over this many pixels.
+    glm::dvec3 colour{0.0};
+    double metallic = 0.0;
+    double roughness = 0.0;
     const int size = surface.colours.size.width;
     for (int y = 0; y < size; ++y) {
       for (int x = 0; x < size; ++x) {
         const glm::vec4 stored = pixel(surface.colours, x, y);
-        colour += glm::vec3{light_of(stored.r), light_of(stored.g), light_of(stored.b)};
+        colour += glm::dvec3{light_of(stored.r), light_of(stored.g), light_of(stored.b)};
         // Green is how rough and blue how metallic, as glTF packs them.
         const glm::vec4 numbers = pixel(surface.numbers, x, y);
-        roughness += numbers.g;
-        metallic += numbers.b;
+        roughness += static_cast<double>(numbers.g);
+        metallic += static_cast<double>(numbers.b);
       }
     }
-    const auto count = static_cast<float>(size * size);
-    // To within what rounding each to a byte loses.
-    CHECK(glm::distance(colour / count, surface.colour) < 0.005F);
-    CHECK(std::abs(metallic / count - surface.metallic) < 0.005F);
-    CHECK(std::abs(roughness / count - surface.roughness) < 0.005F);
+    const auto count = static_cast<double>(size) * static_cast<double>(size);
+    // To within what rounding each to a byte loses. That does not average
+    // away where a surface is one colour over most of its picture, as the
+    // plates are: every such pixel is rounded the same way.
+    CHECK(glm::distance(colour / count, glm::dvec3{surface.colour}) < 0.005);
+    CHECK(std::abs(metallic / count - static_cast<double>(surface.metallic)) < 0.005);
+    CHECK(std::abs(roughness / count - static_cast<double>(surface.roughness)) < 0.005);
   }
 }
 

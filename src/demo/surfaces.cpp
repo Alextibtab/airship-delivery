@@ -218,9 +218,13 @@ Surface made_from(const Pattern &pattern, int size) {
   surface.colours.pixels.reserve(4 * spots.size());
   surface.numbers.pixels.reserve(4 * spots.size());
   surface.bumps.pixels.reserve(4 * spots.size());
-  glm::vec3 colour{0.0F};
-  float metallic = 0.0F;
-  float roughness = 0.0F;
+  // Added up as doubles. A float holds about seven digits, and a sum over a
+  // large picture's pixels grows until each number added to it is rounded
+  // to the sum's last digit: at 1024 pixels a side the average came out a
+  // hundredth wrong.
+  glm::dvec3 colour{0.0};
+  double metallic = 0.0;
+  double roughness = 0.0;
   for (int y = 0; y < size; ++y) {
     for (int x = 0; x < size; ++x) {
       const Spot &here = spot(x, y);
@@ -243,15 +247,15 @@ Surface made_from(const Pattern &pattern, int size) {
       surface.bumps.pixels.insert(surface.bumps.pixels.end(),
                                   {as_byte(0.5F * faces.x + 0.5F), as_byte(0.5F * faces.y + 0.5F),
                                    as_byte(0.5F * faces.z + 0.5F), std::byte{255}});
-      colour += here.colour;
-      metallic += here.metallic;
-      roughness += here.roughness;
+      colour += glm::dvec3{here.colour};
+      metallic += static_cast<double>(here.metallic);
+      roughness += static_cast<double>(here.roughness);
     }
   }
-  const auto count = static_cast<float>(spots.size());
-  surface.colour = colour / count;
-  surface.metallic = metallic / count;
-  surface.roughness = roughness / count;
+  const auto count = static_cast<double>(spots.size());
+  surface.colour = glm::vec3{colour / count};
+  surface.metallic = static_cast<float>(metallic / count);
+  surface.roughness = static_cast<float>(roughness / count);
   return surface;
 }
 
