@@ -13,6 +13,14 @@ specification (appendix B), written out here in Python.
 It prints a colour for each point the smoke test looks at. Run it when the
 lighting or the scene changes, and put what it prints in render-smoke.sh. It
 needs only Python's standard library.
+
+The airship is read from its file. The rest of the scene is written out again
+here and is not read from the C++: the camera, the sun, where the airship
+stands, the squares' colours and the texture's, and the points looked at. So
+before running it, bring those in line with what changed: the constants below,
+`moved` and `turned` in airship_triangles, and the lists in main. It works for
+materials that are a plain colour, and stops if the airship has one with a
+picture.
 """
 
 import json
@@ -87,7 +95,7 @@ def to_srgb(light):
     return round(c * 255)
 
 
-def lit(base, metallic, roughness, normal, place):
+def lit(base, metallic, roughness, normal, place, emissive=(0.0, 0.0, 0.0)):
     """The colour on screen of a surface at `place`, in the specification's names."""
     v = unit(sub(EYE, place))
     n = normal if dot(normal, v) >= 0 else scaled(normal, -1.0)  # Seen from behind.
@@ -129,6 +137,8 @@ def lit(base, metallic, roughness, normal, place):
         dielectric = mix(base[i], 1.0, 0.04 * fab[0] + fab[1])
         metal = base[i] * fab[0] + fab[1]
         result[i] += SKY_LIGHT[i] * mix(dielectric, metal, metallic)
+        # What the surface gives off by itself is added to what it reflects.
+        result[i] += emissive[i]
     return ",".join(str(to_srgb(c)) for c in result)
 
 
@@ -193,6 +203,8 @@ def airship_triangles(path):
                 indices = [i[0] for i in accessor(primitive["indices"])]
                 material = gltf["materials"][primitive["material"]]
                 pbr = material.get("pbrMetallicRoughness", {})
+                if "baseColorTexture" in pbr:
+                    sys.exit(f"{material['name']} has a picture, which this cannot work out.")
                 for k in range(0, len(indices), 3):
                     corners = [positions[i] for i in indices[k : k + 3]]
                     faces = [normals[i] for i in indices[k : k + 3]]
@@ -210,6 +222,7 @@ def airship_triangles(path):
                             "base": pbr.get("baseColorFactor", [1, 1, 1, 1])[:3],
                             "metallic": pbr.get("metallicFactor", 1.0),
                             "roughness": pbr.get("roughnessFactor", 1.0),
+                            "emissive": material.get("emissiveFactor", [0.0, 0.0, 0.0]),
                         }
                     )
         for child in node.get("children", []):
@@ -273,7 +286,14 @@ def main():
     for pixel in [(987, 355), (1000, 395), (950, 438), (1126, 290)]:
         _, place, normal, triangle = nearest_hit(pixel, triangles)
         airship.append(
-            lit(triangle["base"], triangle["metallic"], triangle["roughness"], normal, place)
+            lit(
+                triangle["base"],
+                triangle["metallic"],
+                triangle["roughness"],
+                normal,
+                place,
+                triangle["emissive"],
+            )
         )
         print(f"# {pixel[0]},{pixel[1]} is on {triangle['name']}", file=sys.stderr)
     print("expected_airship=(" + " ".join(f'"{colour}"' for colour in airship) + ")")
