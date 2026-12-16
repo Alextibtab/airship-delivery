@@ -55,10 +55,13 @@ Pipeline::Pipeline(const Device &device, const PipelineOptions &options)
     // the vertex shader's inputs.
     const auto binding = vertex_binding();
     const auto attributes = vertex_attributes();
+    // The tangent is the last of them, and is left off the end for a shader
+    // that does not read it.
+    const std::size_t offered = options.tangents ? attributes.size() : attributes.size() - 1;
     const vk::PipelineVertexInputStateCreateInfo vertex_input{
         .vertexBindingDescriptionCount = 1,
         .pVertexBindingDescriptions = &binding,
-        .vertexAttributeDescriptionCount = static_cast<std::uint32_t>(attributes.size()),
+        .vertexAttributeDescriptionCount = static_cast<std::uint32_t>(offered),
         .pVertexAttributeDescriptions = attributes.data(),
     };
     // Every three vertices make one triangle.

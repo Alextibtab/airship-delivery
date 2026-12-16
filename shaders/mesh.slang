@@ -23,10 +23,13 @@ struct VertexOutput {
     // Where on the surface this is, in the world. The fragment shader needs
     // it to know which way the camera is from here.
     float3 world;
+    // The corner's tangent, turned to the world like the normal, with its
+    // fourth number as it came.
+    float4 tangent;
 };
 
 // The pictures of the material being drawn, each together with its sampler
-// (the rules for reading it): bindings 0 and 1 of set 1, the material's set.
+// (the rules for reading it): bindings 0 to 2 of set 1, the material's set.
 // These match gfx::create_material_layout and gfx::MaterialPictures.
 //
 // The surface's colour.
@@ -36,6 +39,11 @@ struct VertexOutput {
 // file is free to keep something else there). Unlike the colour, these
 // numbers are used as stored: the GPU does not treat them as sRGB.
 [[vk::binding(1, 1)]] Sampler2D metal_rough;
+// Which way the surface faces at each place on it, relative to the mesh's own
+// normal: a "normal map". Each colour from 0 to 1 stands for a number from -1
+// to 1. Red is how far the surface leans along the tangent, green along the
+// third direction, and blue is how much it still faces straight out.
+[[vk::binding(2, 1)]] Sampler2D normal_map;
 
 [shader("vertex")]
 VertexOutput vertex_main(VertexInput input) {
@@ -62,6 +70,11 @@ VertexOutput vertex_main(VertexInput input) {
     // fragment shader's rule stand: seen from the "back", turn it round.
     const float side = determinant(turn) < 0.0 ? -1.0 : 1.0;
     output.normal = side * mul(turn, input.normal);
+    // The tangent lies in the surface, and is turned with it. It is turned
+    // round with the normal too, so that the fragment shader's rule for a
+    // surface seen from the "back" (turn all three directions round) gives
+    // back the right ones for a mirrored mesh.
+    output.tangent = float4(side * mul(turn, input.tangent.xyz), input.tangent.w);
     return output;
 }
 
@@ -216,9 +229,28 @@ float4 fragment_main(VertexOutput input, bool is_front : SV_IsFrontFace) : SV_Ta
     // Blending across the triangle leaves the normal slightly short, so it is
     // made one unit long again. Triangles are drawn from both sides; seen
     // from behind, the surface faces the other way.
-    float3 normal = normalize(input.normal);
-    if (!is_front) {
-        normal = -normal;
+    const float3 flat_normal = normalize(input.normal);
+    const float facing = is_front ? 1.0 : -1.0;
+    float3 normal = facing * flat_normal;
+    // A picture of bumps tilts the normal. Its three numbers are measured
+    // along three directions fixed to the surface: the tangent, a third at
+    // right angles to it in the surface, and the normal itself. Blending
+    // across the triangle leaves the tangent not quite at right angles to the
+    // normal, so the part of it along the normal is taken off first. A
+    // material with no such picture sends 0 for the strength, and its mesh
+    // need not have tangents at all, so none of this is done for it.
+    const float strength = draw.material.z;
+    if (strength != 0.0) {
+        const float3 along =
+            normalize(input.tangent.xyz - flat_normal * dot(flat_normal, input.tangent.xyz));
+        const float3 across = cross(flat_normal, along) * input.tangent.w;
+        // The strength exaggerates or softens the lean, not the part that
+        // faces straight out (glTF's rule).
+        const float3 lean = (normal_map.Sample(input.uv).xyz * 2.0 - 1.0) *
+                            float3(strength, strength, 1.0);
+        // Seen from behind, a bump is a dent: the whole answer turns round,
+        // as the plain normal does. Then it is made one unit long again.
+        normal = facing * normalize(lean.x * along + lean.y * across + lean.z * flat_normal);
     }
     // Sample reads the texture at this pixel's place on it. The GPU has
     // already turned the stored sRGB numbers into real brightness, so this

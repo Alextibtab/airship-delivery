@@ -19,10 +19,10 @@ TEST_CASE("A material is made from its pictures, a sampler and the layout", "[gf
 
   {
     // Two from one layout and one sampler, as the renderer does.
-    const Material first{
-        *device, *layout, {.base_colour = texture, .metal_rough = numbers}, *sampler};
-    const Material second{
-        *device, *layout, {.base_colour = texture, .metal_rough = numbers}, *sampler};
+    const MaterialPictures pictures{
+        .base_colour = texture, .metal_rough = numbers, .normal = numbers};
+    const Material first{*device, *layout, pictures, *sampler};
+    const Material second{*device, *layout, pictures, *sampler};
   }
 
   CHECK(*sampler != nullptr);
@@ -38,7 +38,7 @@ TEST_CASE("A pipeline built for the material layout accepts the compiled shader"
   const vk::raii::DescriptorSetLayout layout = create_material_layout(*device);
 
   // The validation layers compare what the shader reads (a uniform buffer at
-  // binding 0 of set 0, textures at bindings 0 and 1 of set 1, a third
+  // binding 0 of set 0, textures at bindings 0 to 2 of set 1, a third
   // vertex input) with what the pipeline provides.
   const Pipeline pipeline{*device,
                           {.code = code,

@@ -66,15 +66,19 @@ std::array<Pipeline, look_count> scene_pipelines(const Device &device,
                                                  vk::DescriptorSetLayout material_layout) {
   const std::vector<std::uint32_t> mesh = load_spirv(shader_directory / "mesh.spv");
   const std::vector<std::uint32_t> effects = load_spirv(shader_directory / "effects.spv");
-  const auto pipeline = [&](std::span<const std::uint32_t> code, const char *fragment_entry) {
+  // Only the shaders that light surfaces apply pictures of bumps, and so
+  // only they read tangents.
+  const auto pipeline = [&](std::span<const std::uint32_t> code, const char *fragment_entry,
+                            bool tangents) {
     return Pipeline{device, PipelineOptions{.code = code,
                                             .fragment_entry = fragment_entry,
+                                            .tangents = tangents,
                                             .target_format = scene_colour_format,
                                             .frame_layout = frame_layout,
                                             .material_layout = material_layout}};
   };
-  return {pipeline(mesh, "fragment_main"), pipeline(effects, "rings_main"),
-          pipeline(effects, "plasma_main")};
+  return {pipeline(mesh, "fragment_main", true), pipeline(effects, "rings_main", false),
+          pipeline(effects, "plasma_main", false)};
 }
 
 } // namespace
@@ -99,7 +103,9 @@ Renderer::Renderer(const Device &device, core::Extent size,
       m_white_texture{device, white_pixel, {.extent = {.width = 1, .height = 1}, .mipmaps = false}},
       m_plain{device,
               *m_material_layout,
-              {.base_colour = m_white_texture, .metal_rough = m_white_texture},
+              {.base_colour = m_white_texture,
+               .metal_rough = m_white_texture,
+               .normal = m_white_texture},
               *m_sampler},
       m_pipelines{scene_pipelines(device, shader_directory, *m_frame_layout, *m_material_layout)},
       m_display_code{load_spirv(shader_directory / "display.spv")},

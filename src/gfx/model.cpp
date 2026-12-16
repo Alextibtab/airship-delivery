@@ -45,6 +45,10 @@ Model::Model(const Device &device, const ModelSource &source, const ModelSurroun
   for (const ModelSource::Mesh &mesh : source.meshes) {
     check(mesh.texture, ColourSpace::Srgb, "its colour");
     check(mesh.metal_rough_texture, ColourSpace::Linear, "how metallic and rough it is");
+    check(mesh.normal_texture, ColourSpace::Linear, "which way its surface faces");
+    if (mesh.normal_texture && !std::isfinite(mesh.normal_scale)) {
+      throw Error{"A model mesh applies its picture of bumps by an amount that is not a number."};
+    }
   }
 
   // Reserved so that each of these vectors gets its memory once. A Material
@@ -61,7 +65,7 @@ Model::Model(const Device &device, const ModelSource &source, const ModelSurroun
   // A material is made for each different set of pictures, not for each
   // mesh: meshes that use the same ones share it. The key is the pictures'
   // indices, with nothing where the white pixel stands in.
-  using Pictures = std::pair<std::optional<std::size_t>, std::optional<std::size_t>>;
+  using Pictures = std::array<std::optional<std::size_t>, 3>;
   std::map<Pictures, std::size_t> made;
   const auto picture = [&](std::optional<std::size_t> texture) -> const Texture & {
     return texture ? m_textures[*texture] : *surroundings.white;
@@ -69,20 +73,24 @@ Model::Model(const Device &device, const ModelSource &source, const ModelSurroun
   for (const ModelSource::Mesh &mesh : source.meshes) {
     m_meshes.emplace_back(device, mesh.vertices, mesh.indices);
     std::optional<std::size_t> material;
-    if (mesh.texture || mesh.metal_rough_texture) {
+    if (mesh.texture || mesh.metal_rough_texture || mesh.normal_texture) {
       const auto [found, is_new] =
-          made.try_emplace(Pictures{mesh.texture, mesh.metal_rough_texture}, m_materials.size());
+          made.try_emplace(Pictures{mesh.texture, mesh.metal_rough_texture, mesh.normal_texture},
+                           m_materials.size());
       if (is_new) {
         m_materials.emplace_back(device, surroundings.material_layout,
                                  MaterialPictures{.base_colour = picture(mesh.texture),
-                                                  .metal_rough = picture(mesh.metal_rough_texture)},
+                                                  .metal_rough = picture(mesh.metal_rough_texture),
+                                                  .normal = picture(mesh.normal_texture)},
                                  surroundings.sampler);
       }
       material = found->second;
     }
     m_surfaces.push_back({
         .colour = mesh.colour,
-        .made_of = {mesh.metallic, mesh.roughness, 0.0F, 0.0F},
+        // With no picture of bumps, none are applied, whatever the mesh says.
+        .made_of = {mesh.metallic, mesh.roughness, mesh.normal_texture ? mesh.normal_scale : 0.0F,
+                    0.0F},
         .emissive = glm::vec4{mesh.emissive, 0.0F},
         .material = material,
         .look = mesh.look,

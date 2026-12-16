@@ -24,6 +24,12 @@ struct PipelineOptions {
   std::span<const std::uint32_t> code;
   const char *vertex_entry = "vertex_main";
   const char *fragment_entry = "fragment_main";
+  // Whether the vertex shader reads the corners' tangents (Vertex::tangent),
+  // which only shaders that apply a picture of bumps do. A pipeline should
+  // offer a shader only the inputs it declares: the validation layers report
+  // one that is offered and not read, since the GPU would fetch it for
+  // nothing. So a shader with no use for tangents says so here.
+  bool tangents = true;
   // The pixel format of the image that will be drawn to.
   vk::Format target_format = vk::Format::eUndefined;
   // What the shaders are given for the whole frame (create_frame_layout) and
@@ -49,7 +55,10 @@ struct DrawConstants {
   glm::vec4 colour{1.0F};
   // What the surface is made of. The first number is how metallic it is, from
   // 0 (not metal) to 1 (bare metal), and the second how rough, from 0 (a
-  // mirror) to 1 (chalk). The other two are padding.
+  // mirror) to 1 (chalk). The third is how strongly the material's picture
+  // of bumps tilts the surface: 1 as the picture says, more to exaggerate,
+  // and 0 for a material with no such picture, which then needs no tangents.
+  // The fourth is padding.
   glm::vec4 material{0.0F, 1.0F, 0.0F, 0.0F};
   // Light the surface gives off by itself: linear red, green and blue, and
   // one of padding.

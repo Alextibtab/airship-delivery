@@ -18,7 +18,10 @@ struct Shared {
   explicit Shared(const Device &device)
       : sampler{create_sampler(device)}, layout{create_material_layout(device)},
         white{device, white_pixel, {.extent = {.width = 1, .height = 1}, .mipmaps = false}},
-        plain{device, *layout, {.base_colour = white, .metal_rough = white}, *sampler} {}
+        plain{device,
+              *layout,
+              {.base_colour = white, .metal_rough = white, .normal = white},
+              *sampler} {}
 
   [[nodiscard]] ModelSurroundings surroundings() const {
     return {.material_layout = *layout, .sampler = *sampler, .white = &white, .plain = &plain};
@@ -172,6 +175,28 @@ TEST_CASE("A model that refers to what it does not have is refused", "[gfx][mode
     CHECK_THROWS_WITH((Model{*device, source, shared.surroundings()}),
                       ContainsSubstring("uses texture 0 for how metallic and rough it is, which "
                                         "needs a texture of plain numbers"));
+  }
+  SECTION("a picture of colours used for bumps") {
+    ModelSource source = two_meshes();
+    source.meshes[0].normal_texture = 0;
+    CHECK_THROWS_WITH((Model{*device, source, shared.surroundings()}),
+                      ContainsSubstring("uses texture 0 for which way its surface faces, which "
+                                        "needs a texture of plain numbers"));
+  }
+  SECTION("a picture of bumps that is not there, or applied by no amount at all") {
+    ModelSource source = two_meshes();
+    source.textures[0].colour_space = ColourSpace::Linear;
+    source.meshes[1].texture = std::nullopt;
+    source.meshes[0].normal_texture = 1;
+    CHECK_THROWS_WITH((Model{*device, source, shared.surroundings()}),
+                      ContainsSubstring("uses texture 1, and the model has 1"));
+    source.meshes[0].normal_texture = 0;
+    source.meshes[0].normal_scale = std::numeric_limits<float>::quiet_NaN();
+    CHECK_THROWS_WITH((Model{*device, source, shared.surroundings()}),
+                      ContainsSubstring("by an amount that is not a number"));
+    // Without the picture the amount means nothing, and is not looked at.
+    source.meshes[0].normal_texture = std::nullopt;
+    CHECK_NOTHROW((Model{*device, source, shared.surroundings()}));
   }
   SECTION("a picture of plain numbers used for colour") {
     ModelSource source = two_meshes();
