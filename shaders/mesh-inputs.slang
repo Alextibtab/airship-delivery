@@ -47,7 +47,6 @@ struct FrameConstants {
     // The sun's light on a surface that faces it squarely.
     float4 sun_colour;
     // The light that reaches every surface whichever way it faces.
-    float4 ambient;
     // Where the camera is, in the world.
     float4 eye;
     // In x, the seconds since what is being shown began, for shaders that

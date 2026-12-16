@@ -56,6 +56,16 @@ struct Surroundings {
   // The light from a direction, which may be any length but zero. +Y is up.
   // Throws Error if the direction has no length or is not finite.
   [[nodiscard]] glm::vec3 towards(glm::vec3 direction) const;
+
+  // Light of one colour from everywhere.
+  [[nodiscard]] static Surroundings even(glm::vec3 colour) {
+    return {.overhead = colour, .horizon = colour, .below = colour};
+  }
+  // The same surroundings, so many times as bright.
+  [[nodiscard]] Surroundings brightened(float times) const {
+    return {.overhead = overhead * times, .horizon = horizon * times, .below = below * times};
+  }
+  [[nodiscard]] bool operator==(const Surroundings &) const = default;
 };
 
 // What a matt surface needs to know of its surroundings: nine numbers for each

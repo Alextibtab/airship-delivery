@@ -259,11 +259,11 @@ TEST_CASE("Each stage has what the one before it had and one thing more", "[demo
       const gfx::Sun sun = build(name).sun;
       // Every surface gets the same light: its own colour is what is seen.
       CHECK(sun.colour == glm::vec3{0.0F});
-      CHECK(sun.ambient == glm::vec3{1.0F});
+      CHECK(sun.surroundings == gfx::Surroundings::even(glm::vec3{1.0F}));
     }
     const demo::Setup last = build("sunlight");
     CHECK(last.sun.colour == gfx::Sun{}.colour);
-    CHECK(last.sun.ambient == gfx::Sun{}.ambient);
+    CHECK(last.sun.surroundings == gfx::Sun{}.surroundings);
     CHECK(last.content.items.size() == build("model").content.items.size());
   }
 }

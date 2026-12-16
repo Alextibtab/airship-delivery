@@ -87,7 +87,6 @@ FrameConstants FrameConstants::from(const View &view, const Sun &sun, const SkyN
       .view_projection = view.view_projection,
       .towards_sun = glm::vec4{*towards, 0.0F},
       .sun_colour = glm::vec4{sun.colour, 0.0F},
-      .ambient = glm::vec4{sun.ambient, 0.0F},
       .eye = glm::vec4{view.eye, 0.0F},
       .time = glm::vec4{view.time, 0.0F, 0.0F, 0.0F},
       .matt_light = matt_light,

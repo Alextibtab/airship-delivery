@@ -166,7 +166,7 @@ gfx::Colour clear_sky() {
 gfx::Sun no_shading() {
   gfx::Sun sun;
   sun.colour = {0.0F, 0.0F, 0.0F};
-  sun.ambient = {1.0F, 1.0F, 1.0F};
+  sun.surroundings = gfx::Surroundings::even({1.0F, 1.0F, 1.0F});
   return sun;
 }
 
@@ -347,7 +347,7 @@ Setup sunlight(const Resources &resources) {
 Setup bright_light(const Resources &resources) {
   Setup setup = sunlight(resources);
   setup.sun.colour *= 8.0F;
-  setup.sun.ambient *= 3.0F;
+  setup.sun.surroundings = setup.sun.surroundings.brightened(3.0F);
   setup.sky.red *= 3.0F;
   setup.sky.green *= 3.0F;
   setup.sky.blue *= 3.0F;

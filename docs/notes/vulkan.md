@@ -116,6 +116,7 @@ What uses it:
 
 - a `gfx::Scene` retires its models when it is destroyed;
 - the renderer retires what the scene is drawn to when the window's size changes, and the pass to the window when the window's format does, as it builds new ones;
+- the renderer retires the light from the surroundings when a frame's surroundings differ from the last one's;
 - the swapchain retires what it replaces, once the display has finished with it too (see "Replacing the swapchain" below).
 
 What still waits for the GPU, on purpose:
@@ -297,7 +298,9 @@ There is one such buffer for each frame slot ("Frames in flight" above). A frame
 - **The picture and its blurred copies**, a `CubeTexture` with a sampler that blends between pixels and between copies. The set's binding 1 points at it, and the shader declares it as a `SamplerCube`. `FrameUniforms::show` points the binding at another sky.
 - **Nine colours for matt surfaces**, which are plain numbers and so ride in `FrameConstants` with everything else, beside the number of the roughest copy.
 
-No shader reads either yet. A shader's declaration of something it does not use is dropped when it is compiled, and a set may offer more than a shader takes.
+Only `mesh.slang` reads them. The effects shaders share the declarations and use neither; a shader's declaration of something it does not use is dropped when it is compiled, and a set may offer more than a shader takes.
+
+When a frame's surroundings differ from the last frame's, the renderer makes a new `SkyLight`. The old one may still be in use by the frame in flight, so it is retired ("Destroying things later" above), and each slot's set is pointed at the new one when that slot's turn next comes, after the wait for the frame that used it last.
 
 ## Lighting (`shaders/mesh.slang`, `src/gfx/frame.cppm`)
 
@@ -314,7 +317,7 @@ colour = surface colour × (ambient + sun colour × max(0, n · l))
 - **n** is the *normal*: the direction the surface faces, one unit long. Each vertex carries one; the model file supplies them.
 - **l** is the direction from the surface towards the sun, also one unit long.
 - **n · l** is their dot product, which for unit vectors is the cosine of the angle between them: 1 when the surface faces the sun squarely, 0 when it is edge-on, negative when it faces away. Light spread over a tilted surface is thinner in exactly that proportion. Negative values are cut off at 0, since a surface cannot be lit from behind. This is *diffuse* or *Lambert* shading, the simplest model that looks right for matt surfaces.
-- **ambient** stands in for all the light that does not come straight from the sun: the sky, and light bounced off everything else. It is one constant colour added everywhere. Without it the side away from the sun would be black.
+- **ambient** (now `Sun::surroundings`) stands in for all the light that does not come straight from the sun: the sky, and light bounced off everything else. It is one constant colour added everywhere. Without it the side away from the sun would be black.
 
 That was the whole of it when the sun was added, and it is still most of what a matt surface shows. The shader now also works out what bounces off the top of a surface, which is what makes one thing look like metal and another like cloth: see [materials.md](materials.md).
 
@@ -324,7 +327,7 @@ Things worth knowing about how it is done:
 - **Normals are turned with the model.** The vertex shader multiplies each normal by the top left three by three part of the model matrix, which holds its turning and scaling but not its movement. That is correct while a model is scaled the same in every direction. Stretching one would need a different matrix (the inverse transpose); nothing is stretched yet. A model that is mirrored (a negative scale) is allowed for: mirroring swaps which side of each triangle the GPU calls the front, so the vertex shader turns the normal round when the matrix's determinant is negative, and the rule in the next point still gives the side that is seen.
 - **Flat or smooth.** The airship's envelope shows its facets because each of its triangles has its own corners, all with the triangle's normal. Shared corners with averaged normals would shade it smoothly. That is decided in the model file, not in the renderer.
 - **Both sides are lit.** Triangles are drawn whichever way they face, and for the back of one the shader turns the normal round (`SV_IsFrontFace`). The GPU decides which side is the front by the order of the corners on screen: anticlockwise is the front. The two test squares had theirs clockwise, which never showed until now.
-- **The sun can be moved.** The debug panel has a "Sun" section: its compass bearing, its height above the horizon, and the colours of the sunlight and the sky light. The two angles are easier to set than a vector's three numbers; `gfx::sky_angles` and `gfx::direction_towards` convert between them (the compass is in `docs/notes/maths.md`).
+- **The sun can be moved.** The debug panel has a "Sun" section: its compass bearing, its height above the horizon, and the colours of the sunlight and the sky light (one colour for the whole of the surroundings). The two angles are easier to set than a vector's three numbers; `gfx::sky_angles` and `gfx::direction_towards` convert between them (the compass is in `docs/notes/maths.md`).
 - **Nothing brighter than white.** The sun and the ambient light add up to 1 at most, because a result above 1 is simply cut off. Bright light that rolls off gracefully needs HDR and tone mapping, which are planned for M2, as are shadows.
 
 ## GPU memory (`src/gfx/memory.cpp`)

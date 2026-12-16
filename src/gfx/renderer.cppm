@@ -5,6 +5,7 @@ import glm;
 import vulkan;
 import airship.core;
 import :device;
+import :environment;
 import :frame;
 import :material;
 import :memory;
@@ -148,6 +149,8 @@ private:
     vk::raii::Fence done;
     // What every draw of the frame shares: the camera's matrix and the sun.
     FrameUniforms uniforms;
+    // Which working-out of the sky's light these point at (m_sky_number).
+    std::uint64_t sky_shown = 0;
   };
 
   // For a frame that cannot be drawn: the window has no images, or none could
@@ -190,9 +193,12 @@ private:
   // How the values every draw of a frame shares are laid out. Each slot has
   // its own copy of the values.
   vk::raii::DescriptorSetLayout m_frame_layout;
-  // The light from the surroundings, which every slot's values point at. Dark
-  // until there is something that lights with it.
+  // The light from the surroundings as the shader needs it, the surroundings
+  // it was worked out from, and how many times it has been worked out. It is
+  // done again only when a frame's surroundings differ from the last one's.
   SkyLight m_sky;
+  Surroundings m_surroundings;
+  std::uint64_t m_sky_number = 0;
   // Declared after the pool, the layout and the sky, which the slots are made
   // from and must be destroyed before.
   std::vector<FrameSlot> m_slots;

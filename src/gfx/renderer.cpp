@@ -200,6 +200,21 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     // The slot's own buffer of frame values. The frame that read it last has
     // finished (the wait above), so it is safe to overwrite, whatever the
     // frame still in flight is doing with the other slot's.
+    // New surroundings need their light worked out again. The old sky may
+    // still be in use by the frame in flight, so it is retired, and each slot
+    // is pointed at the new one when its own turn comes, here, where the
+    // frame that used it last has finished.
+    if (sun.surroundings != m_surroundings) {
+      SkyLight sky{*m_device, sun.surroundings};
+      m_device->retired().retire(std::move(m_sky));
+      m_sky = std::move(sky);
+      m_surroundings = sun.surroundings;
+      ++m_sky_number;
+    }
+    if (slot.sky_shown != m_sky_number) {
+      slot.uniforms.show(m_sky);
+      slot.sky_shown = m_sky_number;
+    }
     slot.uniforms.write(FrameConstants::from(view, sun, m_sky.numbers()));
 
     // What the scene is drawn to has to be the size of the window's images. As

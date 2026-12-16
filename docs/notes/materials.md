@@ -38,8 +38,7 @@ The specular part is a product of three things, and the shader has a function fo
 - **What the sun's colour means.** `gfx::Sun::colour` is the light seen on a white matt surface facing the sun, so 1 is still a screen's white. The textbook formulas are written in terms of the light arriving, which is π times that; the shader multiplies through, and nothing else in the game has to know.
 - **A highlight is far brighter than white.** A smooth surface squeezes its 4% into a very small patch, where it can be hundreds of times the sun's colour. This is what the renderer's HDR image is for ([tone-mapping.md](tone-mapping.md)). With no curve chosen, a highlight is cut off at white, which is what it would be anyway.
 - **Roughness never quite reaches zero.** The sun here is a single direction, and its reflection in a perfect mirror would be a point of no size and endless brightness. The shader stops at 0.089, the limit the Filament engine uses.
-- **The sky is one colour, for now.** Reflections need something to reflect. Besides the sun there is only `Sun::ambient`, the same from every direction, so a metal out of the sun's highlight shows that flat colour tinted by its own, and looks duller than it should. The shader works out how much of an even glow a surface reflects with a fitted curve (`glow_reflected`, from Karis's "Physically Based Shading on Mobile"). When the surroundings become a picture of the sky, that picture replaces the one colour and the rest of the sums stay.
-- **The arithmetic for a picture of the sky is written, and not yet used.** See "Light from the surroundings" below.
+- **The sky is one colour in every scene so far.** Reflections need something to reflect. The shader lights with a picture of the surroundings ("Light from the surroundings" below), but every scene's picture is still one colour from every direction, so a metal out of the sun's highlight shows that flat colour tinted by its own, and looks duller than it should.
 - **Old scenes look almost the same.** Something drawn with no word on what it is made of counts as not metal and fully rough. It gains only the faint 4%, which moves the smoke test's expected colours by a few 255ths.
 - **One number for a whole surface.** A material's roughness and metalness are the same all over. glTF can also give a picture for each, and a bump map; those are not read yet ([assets.md](assets.md)).
 
@@ -47,13 +46,32 @@ The specular part is a product of three things, and the shader has a function fo
 
 The sun is one direction. Everything else that lights a surface, the sky, the ground, a hillside, comes from all round it at once, and lighting with it is called *image-based lighting*: the surroundings are a picture, and the picture is the light.
 
-Adding up a whole picture for every pixel on screen is far too slow, so the adding up is done once, ahead of time, and the shader looks the answers up. `airship.gfx:environment` does that part, on the CPU, and nothing on the GPU reads it yet. There are two answers, because the two parts of a material want different things from the picture.
+Adding up a whole picture for every pixel on screen is far too slow, so the adding up is done once, ahead of time, and the shader looks the answers up. `airship.gfx:environment` does that part, on the CPU. There are two answers, because the two parts of a material want different things from the picture.
 
 - **The picture is a cube** (`CubeImage`). Six square pictures on the inside of a box, looked at from its middle: a *cube map*. A direction picks a point on it, and GPUs can read one directly, which is why it is the usual shape. `cube_direction` and `CubeImage::towards` are the GPU's own rule for which face a direction lands on, forwards and backwards.
 - **The matt part needs nine numbers a colour** (`matt_light`). A matt surface gathers light from the whole half of the world it faces, so it cannot tell fine detail in it: turn the surface a little and what it gathers hardly changes. Light that smooth can be described by a handful of numbers, one for "how bright all round", three for "brighter this way than that", five for the next finer kind of variation. These are *spherical harmonics*, and Ramamoorthi and Hanrahan showed in 2001 that nine are enough. The test here finds them within two hundredths of the full sum for the stand-in sky below. The shader gets the nine and one short sum per pixel.
 - **The shiny part needs the picture, blurred by roughness** (`blurred_by_roughness`). A mirror shows the surroundings sharp. A rougher surface shows them blurred, because its facets point every way and each pixel gathers from a wider patch. So the picture is blurred ahead of time, once for each of several roughnesses, each copy half the size of the last since a blurred picture needs fewer pixels. On the GPU those copies are the mip levels of one cube map (see "Mipmaps" in [vulkan.md](vulkan.md)), and the roughness picks the level. The blur is not any blur: each copy gathers from the directions a surface of that roughness would, by the same GGX rule as above. This is the first half of what Karis called the *split sum*; the second half is `glow_reflected`, which the shader already has.
 
-Until there is a sky to take a picture of, `Surroundings` stands in for one: a colour overhead, one at the horizon and one below, blended by height.
+Until there is a sky to take a picture of, `Surroundings` stands in for one: a colour overhead, one at the horizon and one below, blended by height. A scene's are in `gfx::Sun::surroundings`. The renderer works the two answers out again whenever they change (`gfx::SkyLight`), which costs nothing to speak of while the three colours are the same and a noticeable moment when they are not.
+
+### In the shader
+
+`light_from` in `shaders/mesh.slang` splits the light from the surroundings as it splits the sun's:
+
+```
+matt part   = surface colour × (1 − glow) × light gathered from the half of the world the surface faces
+shiny part  = glow × the surroundings seen in the surface
+```
+
+- **The light gathered** is the nine numbers, added up for the way the surface faces (`matt_light_on`).
+- **The surroundings seen in the surface** are read from the cube map along the direction a mirror would show: the direction to the eye, bounced off the surface (`reflect`). Which blurred copy is read depends on the roughness, and between two copies the GPU blends.
+- **The glow** is how much of an even light from all round a surface of this roughness sends on to the eye at this angle (`glow_reflected`, a curve fitted by Karis in "Physically Based Shading on Mobile").
+
+For a metal there is no matt part, and the glow is tinted by the metal's colour.
+
+Multiplying two things that were each added up alone is not the same as adding up their product, which is what the light really does. It is close, it is what makes this affordable, and it is exact when the surroundings are one colour: then both parts come out as they did when the sky was a single colour, which a test holds the shader to.
+
+A mirror's roughness is not held above 0.089 here as it is for the sun. The surroundings are a picture, not a point, and a perfect mirror simply shows them sharp.
 
 Two things are simpler here than they could be, and will want another look when a real sky arrives:
 

@@ -4,15 +4,16 @@ import std;
 import glm;
 import vulkan;
 import :device;
+import :environment;
 import :memory;
 import :sky_light;
 
 export namespace airship::gfx {
 
-// The one light there is: a sun, far enough away that its rays are parallel,
-// plus the light that arrives from everywhere else. A surface's colour is
-// multiplied by `ambient`, plus `colour` in proportion to how squarely the
-// surface faces the sun. All three colours are linear red, green and blue.
+// The light there is: a sun, far enough away that its rays are parallel, plus
+// the light that arrives from everywhere else, the surroundings. How a surface
+// answers to both is in docs/notes/materials.md. All the colours are linear
+// red, green and blue.
 //
 // The light may be as bright as the scene calls for. What comes out brighter
 // than a screen's white is dealt with as the picture goes to the window
@@ -22,10 +23,12 @@ struct Sun {
   glm::vec3 towards{0.35F, 0.80F, 0.50F};
   // The sun's own light, on a surface that faces it squarely.
   glm::vec3 colour{0.75F, 0.72F, 0.65F};
-  // Light from the sky and the surroundings, which reaches every surface
-  // whichever way it faces. Without it, anything turned away from the sun
-  // would be black.
-  glm::vec3 ambient{0.25F, 0.28F, 0.35F};
+  // Light from the sky and everything else round the scene. Without it,
+  // anything turned away from the sun would be black. One colour from every
+  // direction unless a scene says otherwise. The renderer works out what the
+  // shader needs from these each time they change, which is quick while they
+  // are one colour and takes a moment when they are not (gfx::SkyLight).
+  Surroundings surroundings = Surroundings::even({0.25F, 0.28F, 0.35F});
 };
 
 // A direction in the sky as two angles, in radians, which are easier to set by
@@ -76,7 +79,6 @@ struct FrameConstants {
   // One unit long, pointing towards the sun.
   glm::vec4 towards_sun{0.0F, 1.0F, 0.0F, 0.0F};
   glm::vec4 sun_colour{1.0F};
-  glm::vec4 ambient{0.0F};
   // Where the camera is, in the world: three numbers and one of padding.
   glm::vec4 eye{0.0F};
   // The view's time in the first number, and three of padding.
@@ -88,8 +90,10 @@ struct FrameConstants {
   // roughest: one less than how many there are. Three of padding.
   glm::vec4 roughest_level{0.0F};
 
-  // The constants for a view, a sun and some surroundings. Throws Error if
-  // the sun has no direction.
+  // The constants for a view and a sun, and for the light from the
+  // surroundings as a SkyLight made from them gives it. The surroundings are
+  // not worked out here from `sun`: that needs the GPU. Throws Error if the
+  // sun has no direction.
   [[nodiscard]] static FrameConstants from(const View &view, const Sun &sun,
                                            const SkyNumbers &sky = {});
 };
