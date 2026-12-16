@@ -94,8 +94,8 @@ DisplayConstants DisplayConstants::from(const Display &display) {
 Renderer::Renderer(const Device &device, core::Extent size,
                    const std::filesystem::path &shader_directory)
     : m_device{&device}, m_swapchain{device, size}, m_size{size},
-      m_frame_layout{create_frame_layout(device)}, m_sampler{create_sampler(device)},
-      m_material_layout{create_material_layout(device)},
+      m_frame_layout{create_frame_layout(device)}, m_sky{device, Surroundings{}},
+      m_sampler{create_sampler(device)}, m_material_layout{create_material_layout(device)},
       m_white_texture{device, white_pixel, {.extent = {.width = 1, .height = 1}, .mipmaps = false}},
       m_plain{device, *m_material_layout, m_white_texture, *m_sampler},
       m_pipelines{scene_pipelines(device, shader_directory, *m_frame_layout, *m_material_layout)},
@@ -126,7 +126,7 @@ Renderer::Renderer(const Device &device, core::Extent size,
           // last" passes the first time, when there was none.
           .done = vk::raii::Fence{handle,
                                   vk::FenceCreateInfo{.flags = vk::FenceCreateFlagBits::eSignaled}},
-          .uniforms = FrameUniforms{device, *m_frame_layout},
+          .uniforms = FrameUniforms{device, *m_frame_layout, m_sky},
       });
     }
   } catch (...) {
@@ -200,7 +200,7 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     // The slot's own buffer of frame values. The frame that read it last has
     // finished (the wait above), so it is safe to overwrite, whatever the
     // frame still in flight is doing with the other slot's.
-    slot.uniforms.write(FrameConstants::from(view, sun));
+    slot.uniforms.write(FrameConstants::from(view, sun, m_sky.numbers()));
 
     // What the scene is drawn to has to be the size of the window's images. As
     // with the pass, the old one is retired. Both frames in flight share it,

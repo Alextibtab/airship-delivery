@@ -10,6 +10,9 @@ namespace {
 
 // `[[vk::binding(0, 0)]]` in shaders/mesh.slang: binding 0 of the frame's set.
 constexpr std::uint32_t constants_binding = 0;
+// `[[vk::binding(1, 0)]]` in shaders/mesh-inputs.slang: the picture of the
+// surroundings, a cube map with its sampler.
+constexpr std::uint32_t surroundings_binding = 1;
 
 // The same direction, one unit long; or nothing, if it has no length to speak
 // of (all zeros) or is not made of real numbers.
@@ -71,10 +74,14 @@ SkyAngles sky_angles(glm::vec3 direction) {
   return {.bearing = bearing, .elevation = static_cast<float>(elevation)};
 }
 
-FrameConstants FrameConstants::from(const View &view, const Sun &sun) {
+FrameConstants FrameConstants::from(const View &view, const Sun &sun, const SkyNumbers &sky) {
   const std::optional<glm::vec3> towards = one_unit_long(sun.towards);
   if (!towards) {
     throw Error{"The sun needs a direction: its `towards` has no length."};
+  }
+  std::array<glm::vec4, 9> matt_light{};
+  for (std::size_t i = 0; i < matt_light.size(); ++i) {
+    matt_light[i] = glm::vec4{sky.matt[i], 0.0F};
   }
   return {
       .view_projection = view.view_projection,
@@ -83,6 +90,9 @@ FrameConstants FrameConstants::from(const View &view, const Sun &sun) {
       .ambient = glm::vec4{sun.ambient, 0.0F},
       .eye = glm::vec4{view.eye, 0.0F},
       .time = glm::vec4{view.time, 0.0F, 0.0F, 0.0F},
+      .matt_light = matt_light,
+      .roughest_level =
+          glm::vec4{static_cast<float>(std::max(sky.levels, 1U) - 1U), 0.0F, 0.0F, 0.0F},
   };
 }
 
@@ -95,24 +105,37 @@ vk::raii::DescriptorSetLayout create_frame_layout(const Device &device) {
         // The vertex shader reads the camera, the fragment shader the sun.
         .stageFlags = vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment,
     };
+    const vk::DescriptorSetLayoutBinding surroundings{
+        .binding = surroundings_binding,
+        .descriptorType = vk::DescriptorType::eCombinedImageSampler,
+        .descriptorCount = 1,
+        .stageFlags = vk::ShaderStageFlagBits::eFragment,
+    };
+    const std::array bindings{constants, surroundings};
     return vk::raii::DescriptorSetLayout{
-        device.handle(),
-        vk::DescriptorSetLayoutCreateInfo{.bindingCount = 1, .pBindings = &constants}};
+        device.handle(), vk::DescriptorSetLayoutCreateInfo{
+                             .bindingCount = static_cast<std::uint32_t>(bindings.size()),
+                             .pBindings = bindings.data(),
+                         }};
   } catch (...) {
     rethrow_as_gfx_error("creating the frame layout");
   }
 }
 
-FrameUniforms::FrameUniforms(const Device &device, vk::DescriptorSetLayout layout)
-    : m_buffer{device, sizeof(FrameConstants), vk::BufferUsageFlagBits::eUniformBuffer} {
+FrameUniforms::FrameUniforms(const Device &device, vk::DescriptorSetLayout layout,
+                             const SkyLight &sky)
+    : m_device{&device},
+      m_buffer{device, sizeof(FrameConstants), vk::BufferUsageFlagBits::eUniformBuffer} {
   try {
     // A shader must never read memory nobody has written.
     write(FrameConstants{});
 
     const vk::raii::Device &handle = device.handle();
-    const vk::DescriptorPoolSize size{
-        .type = vk::DescriptorType::eUniformBuffer,
-        .descriptorCount = 1,
+    // One of each kind of thing the set points at.
+    const std::array sizes{
+        vk::DescriptorPoolSize{.type = vk::DescriptorType::eUniformBuffer, .descriptorCount = 1},
+        vk::DescriptorPoolSize{.type = vk::DescriptorType::eCombinedImageSampler,
+                               .descriptorCount = 1},
     };
     m_pool = vk::raii::DescriptorPool{
         handle, vk::DescriptorPoolCreateInfo{
@@ -120,8 +143,8 @@ FrameUniforms::FrameUniforms(const Device &device, vk::DescriptorSetLayout layou
                     // m_set is destroyed.
                     .flags = vk::DescriptorPoolCreateFlagBits::eFreeDescriptorSet,
                     .maxSets = 1,
-                    .poolSizeCount = 1,
-                    .pPoolSizes = &size,
+                    .poolSizeCount = static_cast<std::uint32_t>(sizes.size()),
+                    .pPoolSizes = sizes.data(),
                 }};
     m_set = std::move(vk::raii::DescriptorSets{
         handle, vk::DescriptorSetAllocateInfo{
@@ -130,7 +153,7 @@ FrameUniforms::FrameUniforms(const Device &device, vk::DescriptorSetLayout layou
                     .pSetLayouts = &layout,
                 }}.front());
 
-    // Point the set's one binding at the whole buffer. This is done once: the
+    // Point the set's first binding at the whole buffer. This is done once: the
     // set refers to the buffer, not to what is in it, so writing new values
     // into the buffer each frame is all that is needed afterwards.
     const vk::DescriptorBufferInfo buffer{
@@ -147,9 +170,27 @@ FrameUniforms::FrameUniforms(const Device &device, vk::DescriptorSetLayout layou
             .pBufferInfo = &buffer,
         },
         nullptr);
+    show(sky);
   } catch (...) {
     rethrow_as_gfx_error("creating the frame's uniform buffer");
   }
+}
+
+void FrameUniforms::show(const SkyLight &sky) {
+  const vk::DescriptorImageInfo image{
+      .sampler = sky.sampler(),
+      .imageView = sky.reflections().view(),
+      .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal,
+  };
+  m_device->handle().updateDescriptorSets(
+      vk::WriteDescriptorSet{
+          .dstSet = *m_set,
+          .dstBinding = surroundings_binding,
+          .descriptorCount = 1,
+          .descriptorType = vk::DescriptorType::eCombinedImageSampler,
+          .pImageInfo = &image,
+      },
+      nullptr);
 }
 
 void FrameUniforms::write(const FrameConstants &constants) {

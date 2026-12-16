@@ -53,5 +53,13 @@ struct FrameConstants {
     // In x, the seconds since what is being shown began, for shaders that
     // move. The rest is padding.
     float4 time;
+    // The light from the surroundings on a matt surface: nine colours
+    // (spherical harmonics), each with one number of padding.
+    float4 matt_light[9];
+    // In x, which of the surroundings' blurred copies is the roughest.
+    float4 roughest_level;
 };
 [[vk::binding(0, 0)]] ConstantBuffer<FrameConstants> frame;
+// The picture of the surroundings, read by direction (a cube map). Its mip
+// levels are copies blurred for rougher and rougher surfaces.
+[[vk::binding(1, 0)]] SamplerCube surroundings;
