@@ -17,9 +17,10 @@ struct ModelVertex {
   // (1, 1) its bottom right. Zero if the model has none.
   glm::vec2 uv{};
   // Which way the texture's left-to-right runs on the surface at this corner
-  // (x, y, z, one unit long), and 1 or -1 in w: what a picture of bumps is
-  // laid by (ModelMaterial::normal_image). Zero if the mesh has none, which
-  // only a mesh whose material has such a picture must.
+  // (x, y, z, of any length but none; the shader makes it one unit long),
+  // and 1 or -1 in w: what a picture of bumps is laid by
+  // (ModelMaterial::normal_image). All zero if the mesh has none, which only
+  // a mesh whose material has such a picture must.
   glm::vec4 tangent{};
 };
 
