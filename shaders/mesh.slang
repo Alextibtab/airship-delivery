@@ -253,19 +253,31 @@ float4 fragment_main(VertexOutput input, bool is_front : SV_IsFrontFace) : SV_Ta
     // tangent may be of any length, and is written so that a tangent that is
     // not a number fails it too.
     const float strength = draw.material.z;
-    const float3 in_surface =
-        input.tangent.xyz - flat_normal * dot(flat_normal, input.tangent.xyz);
-    const float left = dot(in_surface, in_surface);
-    if (strength != 0.0 && left > least_tangent_left * dot(input.tangent.xyz, input.tangent.xyz)) {
-        const float3 along = in_surface * rsqrt(left);
-        const float3 across = cross(flat_normal, along) * input.tangent.w;
-        // The strength exaggerates or softens the lean, not the part that
-        // faces straight out (glTF's rule).
-        const float3 lean = (normal_map.Sample(input.uv).xyz * 2.0 - 1.0) *
-                            float3(strength, strength, 1.0);
-        // Seen from behind, a bump is a dent: the whole answer turns round,
-        // as the plain normal does. Then it is made one unit long again.
-        normal = facing * normalize(lean.x * along + lean.y * across + lean.z * flat_normal);
+    if (strength != 0.0) {
+        // The picture is read here, before the tangent is tested, and not
+        // inside that test. To choose which of a picture's smaller copies to
+        // read, the GPU compares this pixel's place on the picture with its
+        // neighbours': pixels are shaded four at a time, two by two, for that
+        // purpose. The comparison means nothing unless all four make the
+        // read. They all agree about the strength, which is one number for
+        // the whole draw; they need not agree about the tangent, which
+        // differs from pixel to pixel.
+        const float3 read = normal_map.Sample(input.uv).xyz;
+        const float3 in_surface =
+            input.tangent.xyz - flat_normal * dot(flat_normal, input.tangent.xyz);
+        const float left = dot(in_surface, in_surface);
+        if (left > least_tangent_left * dot(input.tangent.xyz, input.tangent.xyz)) {
+            const float3 along = in_surface * rsqrt(left);
+            const float3 across = cross(flat_normal, along) * input.tangent.w;
+            // The strength exaggerates or softens the lean, not the part
+            // that faces straight out (glTF's rule).
+            const float3 lean = (read * 2.0 - 1.0) * float3(strength, strength, 1.0);
+            // Seen from behind, a bump is a dent: the whole answer turns
+            // round, as the plain normal does. Then it is made one unit long
+            // again.
+            normal =
+                facing * normalize(lean.x * along + lean.y * across + lean.z * flat_normal);
+        }
     }
     // Sample reads the texture at this pixel's place on it. The GPU has
     // already turned the stored sRGB numbers into real brightness, so this
