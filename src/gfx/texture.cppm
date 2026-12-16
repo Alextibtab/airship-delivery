@@ -3,6 +3,7 @@ export module airship.gfx:texture;
 import std;
 import vulkan;
 import :device;
+import :environment;
 import :memory;
 
 export namespace airship::gfx {
@@ -67,6 +68,46 @@ public:
   // Copies one mip level back from the GPU, in the layout the constructor
   // takes. Stops and waits for the GPU, so it is for tests and debugging.
   [[nodiscard]] std::vector<std::byte> read_back(std::uint32_t level = 0) const;
+
+private:
+  const Device *m_device;
+  Image m_image;
+};
+
+// A number as a GPU stores it in half the usual room: 16 bits, of which 10
+// hold the digits, against a float's 32 and 23. That is three or four decimal
+// digits and a largest value of 65504, which is plenty for light. Numbers too
+// big come out as that largest value, never as infinity, so that one runaway
+// pixel cannot turn a whole blurred picture infinite.
+[[nodiscard]] std::uint16_t half_float(float value);
+[[nodiscard]] float from_half_float(std::uint16_t half);
+
+// A picture of the surroundings on the GPU, which a shader reads by direction:
+// a cube map. Its pixels are light, four half-floats each (R16G16B16A16Sfloat),
+// so they can be brighter than white, and every GPU can blend between them.
+//
+// The same rules as a Texture: the device must outlive it, the GPU must have
+// finished with it before it is destroyed, and making or reading one stops and
+// waits for the GPU on the thread that owns the Device.
+class CubeTexture {
+public:
+  // `levels` are the picture and its smaller copies, each exactly half the
+  // size of the one before, as blurred_by_roughness gives them. Unlike a
+  // Texture's they are not made here by halving: what each holds is the
+  // caller's business. Throws Error if there are none, if one has the wrong
+  // size or number of pixels, or if the memory cannot be had.
+  CubeTexture(const Device &device, std::span<const CubeImage> levels);
+
+  // Shows all six faces and every level, as one cube.
+  [[nodiscard]] vk::ImageView view() const { return m_image.view(); }
+  // How many pixels a side each face of the first level is.
+  [[nodiscard]] std::uint32_t size() const { return m_image.extent().width; }
+  [[nodiscard]] vk::Format format() const { return m_image.format(); }
+  [[nodiscard]] std::uint32_t mip_levels() const { return m_image.mip_levels(); }
+
+  // Copies one level back from the GPU. Stops and waits for the GPU, so it is
+  // for tests and debugging. Throws Error if there is no such level.
+  [[nodiscard]] CubeImage read_back(std::uint32_t level = 0) const;
 
 private:
   const Device *m_device;

@@ -237,6 +237,21 @@ Picture files store colours in sRGB, where the numbers are spaced the way eyes s
 
 The tests show the difference with a picture that is half black and half white. Its one-pixel mip level is 128 as plain numbers, and 188 as sRGB: half the light, which sRGB writes as 188.
 
+### Cube maps
+
+A `CubeTexture` is a picture of everything round a point, which a shader reads with a direction and not a place on a flat picture. It is how the surroundings reach a shader as light ([materials.md](materials.md), "Light from the surroundings").
+
+To Vulkan it is an ordinary image with two things different, both in `Image` (`ImageOptions::cube`):
+
+- **Six layers.** An image can be a stack of pictures of one size, called *array layers*. A cube map is a stack of six, one a face, always in the order +X, -X, +Y, -Y, +Z, -Z.
+- **A flag and a view.** The image is created with `CubeCompatible`, and its view is of type `Cube` and not `2D`. The view is what makes a shader see one cube and not six pictures.
+
+Three more differences from a `Texture`:
+
+- **Its mip levels are given, not made.** A texture's smaller copies are averages of the picture. A cube map of the surroundings holds a differently blurred picture at each level, worked out beforehand, so every level is copied in from the staging buffer: one copy command a level, each taking all six faces at once.
+- **Its pixels are half-floats** (`R16G16B16A16Sfloat`). Light can be far brighter than white, which a byte cannot hold. A full float for each of four channels would be 16 bytes a pixel, and GPUs are not required to blend between such pixels. A *half-float* is the same idea in 16 bits: fewer digits, and a largest value of 65504. Every GPU blends them. C++ has no such type that both our compilers offer, so `half_float` and `from_half_float` in `texture.cpp` convert by hand.
+- **Nothing reads it in a shader yet.** That is the next step.
+
 ### Giving a shader a texture (`src/gfx/material.cpp`)
 
 ![The test texture on one of the squares](../images/texture.png)

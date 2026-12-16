@@ -1,6 +1,7 @@
 module airship.gfx;
 
 import std;
+import glm;
 import vulkan;
 
 namespace airship::gfx {
@@ -21,6 +22,8 @@ struct Transition {
   vk::AccessFlags2 access_after;
   std::uint32_t first_level = 0;
   std::uint32_t level_count = 1;
+  // 6 for a cube map, whose faces are layers.
+  std::uint32_t layer_count = 1;
 };
 
 void transition(const vk::raii::CommandBuffer &commands, vk::Image image,
@@ -38,7 +41,7 @@ void transition(const vk::raii::CommandBuffer &commands, vk::Image image,
       .subresourceRange = {.aspectMask = vk::ImageAspectFlagBits::eColor,
                            .baseMipLevel = change.first_level,
                            .levelCount = change.level_count,
-                           .layerCount = 1},
+                           .layerCount = change.layer_count},
   };
   commands.pipelineBarrier2(
       vk::DependencyInfo{.imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &barrier});
@@ -101,7 +104,199 @@ ImageOptions image_options(std::span<const std::byte> pixels, const TextureOptio
   };
 }
 
+constexpr std::uint32_t cube_faces = 6;
+// Red, green, blue and alpha, two bytes each.
+constexpr std::size_t half_floats_per_pixel = 4;
+
+ImageOptions cube_options(std::span<const CubeImage> levels) {
+  if (levels.empty()) {
+    throw Error{"A cube texture needs at least one level."};
+  }
+  for (std::size_t level = 0; level < levels.size(); ++level) {
+    const std::uint32_t size = level < 32 ? levels[0].size >> level : 0;
+    if (size == 0 || levels[level].size != size ||
+        levels[level].pixels.size() != static_cast<std::size_t>(cube_faces) * size * size) {
+      throw Error{std::format("Level {} of a cube texture {} pixels a side should be {} a side "
+                              "with {} pixels, but is {} a side with {}.",
+                              level, levels[0].size, size,
+                              static_cast<std::size_t>(cube_faces) * size * size,
+                              levels[level].size, levels[level].pixels.size())};
+    }
+  }
+  return {
+      .extent = {.width = levels[0].size, .height = levels[0].size},
+      .format = vk::Format::eR16G16B16A16Sfloat,
+      .usage = vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eTransferDst |
+               vk::ImageUsageFlagBits::eTransferSrc,
+      .mip_levels = static_cast<std::uint32_t>(levels.size()),
+      .cube = true,
+  };
+}
+
+vk::ImageSubresourceLayers cube_level(std::uint32_t level) {
+  return {
+      .aspectMask = vk::ImageAspectFlagBits::eColor, .mipLevel = level, .layerCount = cube_faces};
+}
+
 } // namespace
+
+std::uint16_t half_float(float value) {
+  // A float is a sign, an exponent (which power of two) and digits. So is a
+  // half, with fewer bits for each, and this moves them across, rounding the
+  // digits that do not fit to the nearest, and to the even one on a tie.
+  const auto bits = std::bit_cast<std::uint32_t>(value);
+  const auto sign = static_cast<std::uint16_t>((bits >> 16U) & 0x8000U);
+  const std::uint32_t size = bits & 0x7FFFFFFFU;
+  if (size > 0x7F800000U) {
+    return sign | 0x7E00U; // Not a number stays not a number.
+  }
+  if (size >= 0x477FF000U) {
+    return sign | 0x7BFFU; // 65520 and up, infinity included: the largest half.
+  }
+  if (size <= 0x33000000U) {
+    return sign; // Nearer nothing than the smallest half.
+  }
+  std::uint32_t half = 0;
+  std::uint32_t left_over = 0;
+  std::uint32_t tie = 0;
+  if (size < 0x38800000U) {
+    // Smaller than a half's smallest ordinary number: kept with fewer digits
+    // ("subnormal"), by shifting them down.
+    const std::uint32_t digits = (size & 0x007FFFFFU) | 0x00800000U;
+    const std::uint32_t shift = 126U - (size >> 23U);
+    half = digits >> shift;
+    left_over = digits & ((1U << shift) - 1U);
+    tie = 1U << (shift - 1U);
+  } else {
+    // The exponent is moved to a half's scale and the top ten digits kept.
+    half = (size - 0x38000000U) >> 13U;
+    left_over = size & 0x1FFFU;
+    tie = 0x1000U;
+  }
+  if (left_over > tie || (left_over == tie && (half & 1U) != 0)) {
+    ++half; // If the digits overflow, this carries into the exponent, rightly.
+  }
+  return sign | static_cast<std::uint16_t>(half);
+}
+
+float from_half_float(std::uint16_t half) {
+  const std::uint32_t sign = (half & 0x8000U) << 16U;
+  const std::uint32_t exponent = (half >> 10U) & 0x1FU;
+  const std::uint32_t digits = half & 0x3FFU;
+  if (exponent == 0) {
+    // Nothing, or a subnormal: a whole number of steps of 2 to the power -24.
+    const float size = std::ldexp(static_cast<float>(digits), -24);
+    return sign != 0 ? -size : size;
+  }
+  if (exponent == 31) {
+    return std::bit_cast<float>(sign | 0x7F800000U | (digits << 13U)); // Infinity, or not a number.
+  }
+  return std::bit_cast<float>(sign | ((exponent + 112U) << 23U) | (digits << 13U));
+}
+
+CubeTexture::CubeTexture(const Device &device, std::span<const CubeImage> levels)
+    : m_device{&device}, m_image{device, cube_options(levels)} {
+  // Every level's pixels in one buffer, one after another, and within a level
+  // face after face: the order a copy of six layers at once reads them in.
+  std::vector<std::uint16_t> halves;
+  std::vector<vk::BufferImageCopy> copies;
+  for (std::uint32_t level = 0; level < levels.size(); ++level) {
+    copies.push_back({
+        .bufferOffset = halves.size() * sizeof(std::uint16_t),
+        .imageSubresource = cube_level(level),
+        .imageExtent = {.width = levels[level].size, .height = levels[level].size, .depth = 1},
+    });
+    for (const glm::vec3 pixel : levels[level].pixels) {
+      halves.insert(halves.end(), {half_float(pixel.x), half_float(pixel.y), half_float(pixel.z),
+                                   half_float(1.0F)});
+    }
+  }
+  const std::span<const std::byte> bytes = std::as_bytes(std::span{halves});
+  Buffer staging{device, bytes.size(), vk::BufferUsageFlagBits::eTransferSrc};
+  staging.write(bytes);
+
+  const vk::Image image = m_image.handle();
+  const auto level_count = static_cast<std::uint32_t>(levels.size());
+  run_commands(device, [&](const vk::raii::CommandBuffer &commands) {
+    transition(commands, image,
+               {
+                   .from = vk::ImageLayout::eUndefined,
+                   .to = vk::ImageLayout::eTransferDstOptimal,
+                   .stage_before = vk::PipelineStageFlagBits2::eNone,
+                   .access_before = vk::AccessFlagBits2::eNone,
+                   .stage_after = transfer,
+                   .access_after = vk::AccessFlagBits2::eTransferWrite,
+                   .level_count = level_count,
+                   .layer_count = cube_faces,
+               });
+    commands.copyBufferToImage(staging.handle(), image, vk::ImageLayout::eTransferDstOptimal,
+                               copies);
+    transition(commands, image,
+               {
+                   .from = vk::ImageLayout::eTransferDstOptimal,
+                   .to = vk::ImageLayout::eShaderReadOnlyOptimal,
+                   .stage_before = transfer,
+                   .access_before = vk::AccessFlagBits2::eTransferWrite,
+                   .stage_after = vk::PipelineStageFlagBits2::eFragmentShader,
+                   .access_after = vk::AccessFlagBits2::eShaderSampledRead,
+                   .level_count = level_count,
+                   .layer_count = cube_faces,
+               });
+  });
+}
+
+CubeImage CubeTexture::read_back(std::uint32_t level) const {
+  if (level >= mip_levels()) {
+    throw Error{std::format("Mip level {} was asked for, but the cube texture has {}.", level,
+                            mip_levels())};
+  }
+  const std::uint32_t side = size() >> level;
+  const std::size_t pixel_count = static_cast<std::size_t>(cube_faces) * side * side;
+  Buffer buffer{*m_device, pixel_count * half_floats_per_pixel * sizeof(std::uint16_t),
+                vk::BufferUsageFlagBits::eTransferDst};
+
+  const vk::Image image = m_image.handle();
+  run_commands(*m_device, [&](const vk::raii::CommandBuffer &commands) {
+    transition(commands, image,
+               {
+                   .from = vk::ImageLayout::eShaderReadOnlyOptimal,
+                   .to = vk::ImageLayout::eTransferSrcOptimal,
+                   .stage_before = vk::PipelineStageFlagBits2::eFragmentShader,
+                   .access_before = vk::AccessFlagBits2::eShaderSampledRead,
+                   .stage_after = transfer,
+                   .access_after = vk::AccessFlagBits2::eTransferRead,
+                   .first_level = level,
+                   .layer_count = cube_faces,
+               });
+    commands.copyImageToBuffer(image, vk::ImageLayout::eTransferSrcOptimal, buffer.handle(),
+                               vk::BufferImageCopy{
+                                   .imageSubresource = cube_level(level),
+                                   .imageExtent = {.width = side, .height = side, .depth = 1},
+                               });
+    transition(commands, image,
+               {
+                   .from = vk::ImageLayout::eTransferSrcOptimal,
+                   .to = vk::ImageLayout::eShaderReadOnlyOptimal,
+                   .stage_before = transfer,
+                   .access_before = vk::AccessFlagBits2::eTransferRead,
+                   .stage_after = vk::PipelineStageFlagBits2::eFragmentShader,
+                   .access_after = vk::AccessFlagBits2::eShaderSampledRead,
+                   .first_level = level,
+                   .layer_count = cube_faces,
+               });
+  });
+
+  CubeImage result{.size = side, .pixels = {}};
+  result.pixels.reserve(pixel_count);
+  const std::span<const std::byte> bytes = buffer.bytes();
+  for (std::size_t pixel = 0; pixel < pixel_count; ++pixel) {
+    std::array<std::uint16_t, half_floats_per_pixel> halves{};
+    std::memcpy(halves.data(), &bytes[pixel * sizeof(halves)], sizeof(halves));
+    result.pixels.emplace_back(from_half_float(halves[0]), from_half_float(halves[1]),
+                               from_half_float(halves[2]));
+  }
+  return result;
+}
 
 std::uint32_t full_mip_levels(vk::Extent2D extent) {
   // The number of times the longer side can be halved before reaching one

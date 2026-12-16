@@ -173,13 +173,20 @@ Image::Image(const Device &device, const ImageOptions &options)
   if (options.mip_levels == 0) {
     throw Error{"An image cannot have zero mip levels."};
   }
+  if (options.cube && options.extent.width != options.extent.height) {
+    throw Error{std::format("The faces of a cube are square, but {} by {} was asked for.",
+                            options.extent.width, options.extent.height)};
+  }
+  // A cube map is, to Vulkan, a stack of six ordinary pictures ("array
+  // layers") with a flag that allows them to be looked at as a cube.
+  const std::uint32_t layers = options.cube ? 6 : 1;
   const vk::ImageCreateInfo image{
+      .flags = options.cube ? vk::ImageCreateFlagBits::eCubeCompatible : vk::ImageCreateFlags{},
       .imageType = vk::ImageType::e2D,
       .format = options.format,
       .extent = {.width = options.extent.width, .height = options.extent.height, .depth = 1},
-      // No stack of layers, only the picture and any smaller copies of it.
       .mipLevels = options.mip_levels,
-      .arrayLayers = 1,
+      .arrayLayers = layers,
       .samples = vk::SampleCountFlagBits::e1,
       // Lets the driver arrange the pixels however is fastest for the GPU.
       .tiling = vk::ImageTiling::eOptimal,
@@ -200,15 +207,16 @@ Image::Image(const Device &device, const ImageOptions &options)
   m_allocation = memory;
 
   try {
-    m_view = vk::raii::ImageView{device.handle(),
-                                 vk::ImageViewCreateInfo{
-                                     .image = m_image,
-                                     .viewType = vk::ImageViewType::e2D,
-                                     .format = options.format,
-                                     .subresourceRange = {.aspectMask = options.aspect,
-                                                          .levelCount = options.mip_levels,
-                                                          .layerCount = 1},
-                                 }};
+    m_view = vk::raii::ImageView{
+        device.handle(),
+        vk::ImageViewCreateInfo{
+            .image = m_image,
+            .viewType = options.cube ? vk::ImageViewType::eCube : vk::ImageViewType::e2D,
+            .format = options.format,
+            .subresourceRange = {.aspectMask = options.aspect,
+                                 .levelCount = options.mip_levels,
+                                 .layerCount = layers},
+        }};
   } catch (...) {
     // The destructor does not run for an object whose constructor threw.
     release();

@@ -160,6 +160,32 @@ TEST_CASE("An image can hold smaller copies of itself", "[gfx][memory]") {
   CHECK(device->validation_message_count() == 0);
 }
 
+TEST_CASE("An image can be the six faces of a cube", "[gfx][memory]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const ImageOptions options{.extent = {.width = 8, .height = 8},
+                             .format = vk::Format::eR16G16B16A16Sfloat,
+                             .usage = vk::ImageUsageFlagBits::eSampled,
+                             .mip_levels = 4,
+                             .cube = true};
+
+  {
+    const Image cube{*device, options};
+    CHECK(cube.extent() == vk::Extent2D{.width = 8, .height = 8});
+    CHECK(cube.mip_levels() == 4);
+    CHECK(cube.view() != nullptr);
+    // Six faces of four half-floats a pixel, and the smaller copies: more
+    // than one face's worth, which is all a plain image of this size takes.
+    CHECK(memory_usage(*device).bytes_used >= 6 * 8 * 8 * 8);
+  }
+
+  // The faces of a cube are square.
+  ImageOptions oblong = options;
+  oblong.extent.height = 4;
+  CHECK_THROWS_AS((Image{*device, oblong}), Error);
+  CHECK(memory_usage(*device).allocations == 0);
+  CHECK(device->validation_message_count() == 0);
+}
+
 TEST_CASE("An image with no area is an error", "[gfx][memory]") {
   const auto device = open_device({.validation = Validation::Required});
 
