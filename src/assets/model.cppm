@@ -16,6 +16,11 @@ struct ModelVertex {
   // Where on the texture this corner is: (0, 0) is the picture's top left and
   // (1, 1) its bottom right. Zero if the model has none.
   glm::vec2 uv{};
+  // Which way the texture's left-to-right runs on the surface at this corner
+  // (x, y, z, one unit long), and 1 or -1 in w: what a picture of bumps is
+  // laid by (ModelMaterial::normal_image). Zero if the mesh has none, which
+  // only a mesh whose material has such a picture must.
+  glm::vec4 tangent{};
 };
 
 // A surface made of triangles. Every three indices pick three vertices, which
@@ -30,8 +35,8 @@ struct ModelMesh {
 
 // What a surface looks like, in the terms nearly every modelling program and
 // renderer now share ("physically based", or PBR): a colour, and two numbers
-// for what kind of stuff it is, each with a picture if the file has one. glTF
-// materials can say more than this (a bump map, for one);
+// for what kind of stuff it is, each with a picture if the file has one, and
+// perhaps a picture of bumps. glTF materials can say more than this;
 // docs/notes/assets.md lists what is read.
 struct ModelMaterial {
   std::string name;
@@ -57,6 +62,15 @@ struct ModelMaterial {
   // picture, but what it holds are plain numbers and not colours: whoever
   // draws it must not treat its bytes as sRGB.
   std::optional<std::size_t> metal_rough_image{};
+  // An index into Model::images: a picture of which way the surface faces at
+  // each place on it, relative to the mesh's own normal, which gives a flat
+  // triangle bumps that catch the light (glTF's "normal texture"). Plain
+  // numbers again, not colours. A mesh drawn with such a material has
+  // tangents; a file in which one does not is refused.
+  std::optional<std::size_t> normal_image{};
+  // How strongly that picture tilts the surface: 1 as the picture says.
+  // Means nothing without the picture.
+  float normal_scale = 1.0F;
   // Light the surface gives off by itself, as a lamp's glass does: linear
   // red, green and blue. Black for nearly everything.
   glm::vec3 emissive{0.0F};
@@ -82,10 +96,10 @@ struct Model {
   std::vector<ModelMaterial> materials;
   // The pictures the materials use, decoded, each once however many materials
   // use it. One used as a base colour holds sRGB bytes, as a PNG file does
-  // (docs/notes/assets.md); one used for metal and roughness holds plain
-  // numbers. A picture does not say which it is: the materials that use it
-  // do. Pictures in the file that no material uses in either way are not
-  // decoded.
+  // (docs/notes/assets.md); one used for metal and roughness, or for bumps,
+  // holds plain numbers. A picture does not say which it is: the materials
+  // that use it do. Pictures in the file that no material uses in any of
+  // these ways are not decoded.
   std::vector<Image> images;
 };
 

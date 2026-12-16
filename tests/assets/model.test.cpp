@@ -60,8 +60,11 @@ struct Numbers {
       0x18, 0x00, 0x00, 0x49, 0xc8, 0x09, 0xf7, 0x03, 0xd9, 0x64, 0xf1, 0x00, 0x00,
       0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82, 0x00,
   };
+  // A tangent for each corner of the square, which no mesh uses unless a
+  // test adds it. The last is laid on mirrored.
+  std::array<float, 16> square_tangents{1, 0, 0, 1, 1, 0, 0, 1, 0, 1, 0, 1, 0.6F, 0, 0.8F, -1};
 };
-static_assert(sizeof(Numbers) == 288, "the JSON below gives offsets into this");
+static_assert(sizeof(Numbers) == 352, "the JSON below gives offsets into this");
 
 // A body with a square, and a propeller hanging from it with a triangle. The
 // propeller is moved up one metre, turned a quarter turn about the upright
@@ -99,7 +102,8 @@ constexpr std::string_view description = R"({
     {"bufferView": 3, "componentType": 5123, "count": 6, "type": "SCALAR"},
     {"bufferView": 4, "componentType": 5126, "count": 3, "type": "VEC3",
      "min": [0, 0, 0], "max": [1, 1, 0]},
-    {"bufferView": 5, "componentType": 5126, "count": 3, "type": "VEC3"}
+    {"bufferView": 5, "componentType": 5126, "count": 3, "type": "VEC3"},
+    {"bufferView": 7, "componentType": 5126, "count": 4, "type": "VEC4"}
   ],
   "bufferViews": [
     {"buffer": 0, "byteOffset": 0, "byteLength": 48},
@@ -108,9 +112,10 @@ constexpr std::string_view description = R"({
     {"buffer": 0, "byteOffset": 128, "byteLength": 12},
     {"buffer": 0, "byteOffset": 140, "byteLength": 36},
     {"buffer": 0, "byteOffset": 176, "byteLength": 36},
-    {"buffer": 0, "byteOffset": 212, "byteLength": 75}
+    {"buffer": 0, "byteOffset": 212, "byteLength": 75},
+    {"buffer": 0, "byteOffset": 288, "byteLength": 64}
   ],
-  "buffers": [{"byteLength": 288}]
+  "buffers": [{"byteLength": 352}]
 })";
 
 // The description with one piece of text swapped for another, to damage it.
@@ -247,6 +252,85 @@ TEST_CASE("A material may have a picture of how metallic and how rough it is", "
         decode_model(model_file(with(given, R"("metallicRoughnessTexture": {"index": 2})")),
                      "test.glb"),
         ContainsSubstring("test.glb"));
+  }
+}
+
+TEST_CASE("A material may have a picture of bumps, laid by the mesh's tangents",
+          "[assets][model]") {
+  // The hull gets a bump map, and the square that is drawn with it gets
+  // tangents.
+  const std::string_view attributes = R"("TEXCOORD_0": 2})";
+  const std::string_view with_tangents = R"("TEXCOORD_0": 2, "TANGENT": 6})";
+  const std::string_view emissive = R"("emissiveFactor": [1, 0.5, 0])";
+  const auto bumpy = [&](std::string_view normal_texture) {
+    return with(emissive, std::format(R"("normalTexture": {}, "emissiveFactor": [1, 0.5, 0])",
+                                      normal_texture));
+  };
+
+  SECTION("both are read") {
+    const std::string json =
+        with(attributes, with_tangents, bumpy(R"({"index": 1, "scale": 0.5})"));
+    const Model model = decode_model(model_file(json), "test.glb");
+
+    REQUIRE(model.materials.size() == 3);
+    const ModelMaterial &hull = model.materials[0];
+    // The file's one picture again, decoded once.
+    REQUIRE(model.images.size() == 1);
+    CHECK(hull.normal_image == 0);
+    CHECK(hull.normal_scale == 0.5F);
+    CHECK(hull.base_colour_image == 0);
+    // The others have none, and say the strength that means "as it is".
+    CHECK(model.materials[1].normal_image == std::nullopt);
+    CHECK(model.materials[1].normal_scale == 1.0F);
+
+    REQUIRE(model.meshes[0].vertices.size() == 4);
+    CHECK(model.meshes[0].vertices[0].tangent == glm::vec4{1.0F, 0.0F, 0.0F, 1.0F});
+    CHECK(model.meshes[0].vertices[2].tangent == glm::vec4{0.0F, 1.0F, 0.0F, 1.0F});
+    CHECK(model.meshes[0].vertices[3].tangent == glm::vec4{0.6F, 0.0F, 0.8F, -1.0F});
+    // The triangle has none, and needs none.
+    CHECK(model.meshes[1].vertices[0].tangent == glm::vec4{0.0F});
+  }
+  SECTION("a strength the file leaves out is 1") {
+    const std::string json = with(attributes, with_tangents, bumpy(R"({"index": 0})"));
+    CHECK(decode_model(model_file(json), "test.glb").materials[0].normal_scale == 1.0F);
+  }
+  SECTION("tangents are read whether or not there is a bump map") {
+    const Model model = decode_model(model_file(with(attributes, with_tangents)), "test.glb");
+    CHECK(model.materials[0].normal_image == std::nullopt);
+    CHECK(model.meshes[0].vertices[3].tangent == glm::vec4{0.6F, 0.0F, 0.8F, -1.0F});
+  }
+  SECTION("a bump map on a mesh with no tangents is refused") {
+    CHECK_THROWS_WITH(decode_model(model_file(bumpy(R"({"index": 0})")), "test.glb"),
+                      ContainsSubstring("test.glb") && ContainsSubstring("no tangents"));
+  }
+  SECTION("tangents the bump map could not be laid by are refused") {
+    const std::string json = with(attributes, with_tangents);
+    Numbers no_length;
+    no_length.square_tangents[4] = 0.0F;
+    CHECK_THROWS_WITH(decode_model(model_file(json, no_length), "test.glb"),
+                      ContainsSubstring("test.glb") && ContainsSubstring("tangent"));
+    Numbers neither_way;
+    neither_way.square_tangents[7] = 0.5F;
+    CHECK_THROWS_WITH(decode_model(model_file(json, neither_way), "test.glb"),
+                      ContainsSubstring("test.glb") && ContainsSubstring("tangent"));
+    Numbers not_a_number;
+    not_a_number.square_tangents[9] = std::numeric_limits<float>::quiet_NaN();
+    CHECK_THROWS_WITH(decode_model(model_file(json, not_a_number), "test.glb"),
+                      ContainsSubstring("test.glb") && ContainsSubstring("tangent"));
+  }
+  SECTION("the picture is held to the rules the others are") {
+    const std::string json =
+        with(attributes, with_tangents, bumpy(R"({"index": 0, "texCoord": 1})"));
+    CHECK_THROWS_WITH(decode_model(model_file(json), "test.glb"),
+                      ContainsSubstring("test.glb") &&
+                          ContainsSubstring("second set of texture coordinates"));
+  }
+  SECTION("tangents must be one for each corner") {
+    // The triangle has three corners and is given the square's four tangents.
+    const std::string json =
+        with(R"({"POSITION": 4, "NORMAL": 5})", R"({"POSITION": 4, "NORMAL": 5, "TANGENT": 6})");
+    CHECK_THROWS_WITH(decode_model(model_file(json), "test.glb"),
+                      ContainsSubstring("do not all have the same values"));
   }
 }
 
@@ -400,7 +484,7 @@ TEST_CASE("A damaged model is refused, not followed out of bounds", "[assets][mo
     // The description says there is more data than the file holds, and the
     // triangle's normals are said to be in the part that is not there.
     const std::string longer =
-        with(R"("buffers": [{"byteLength": 288}])", R"("buffers": [{"byteLength": 9000}])");
+        with(R"("buffers": [{"byteLength": 352}])", R"("buffers": [{"byteLength": 9000}])");
     const std::string json = with(R"("byteOffset": 176, "byteLength": 36)",
                                   R"("byteOffset": 176, "byteLength": 3600)", longer);
     CHECK_THROWS_WITH(decode_model(model_file(json), "past.glb"),
@@ -477,7 +561,7 @@ TEST_CASE("A model that claims far more data than it has is refused before any i
               R"("byteOffset": 140, "byteLength": 12000000000000)", json);
   json = with(R"("byteOffset": 176, "byteLength": 36)",
               R"("byteOffset": 176, "byteLength": 12000000000000)", json);
-  json = with(R"("buffers": [{"byteLength": 288}])",
+  json = with(R"("buffers": [{"byteLength": 352}])",
               R"("buffers": [{"byteLength": 13000000000000}])", json);
   CHECK_THROWS_WITH(decode_model(model_file(json), "claims.glb"),
                     ContainsSubstring("refers to data that is not in the file"));

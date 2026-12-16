@@ -51,10 +51,10 @@ A glTF model can be a `.gltf` text file with its data in files beside it, or a s
 | Mesh | A list of primitives | The `meshes` list of a `ModelNode` |
 | Node | A named part with a position, turn and size relative to its parent, and perhaps a mesh | `ModelNode`, if it has a mesh |
 | Scene | The nodes at the top of the tree | Where the walk starts |
-| Material | How a surface looks | `ModelMaterial`: base colour and its picture, how metallic and how rough and the picture of those two, and light given off. No other pictures |
+| Material | How a surface looks | `ModelMaterial`: base colour and its picture, how metallic and how rough and the picture of those two, a picture of bumps, and light given off. No other pictures |
 | Texture, image | A picture and the rules for reading it; the picture's file | `Model::images`, decoded; the rules are not read |
 
-**What comes out.** Every vertex has a position, a normal and a texture coordinate. Every node that has a mesh is listed with one matrix that already includes its parents' transforms, so the parts are a flat list. The tree itself is not kept; it will be when something has to move, such as a propeller.
+**What comes out.** Every vertex has a position, a normal and a texture coordinate, and a tangent if the file gives one. Every node that has a mesh is listed with one matrix that already includes its parents' transforms, so the parts are a flat list. The tree itself is not kept; it will be when something has to move, such as a propeller.
 
 **Which way round.** glTF's conventions are the game's (docs/PLAN.md, section 7): one unit is one metre, +Y is up, and triangles are anticlockwise seen from the front. The one difference is the front. The glTF standard says the front of a model faces +Z; the game's own models are made with the front towards −Z, the way the camera looks, so that nothing has to be turned when they are placed. The loader leaves a model as it finds it, so one from elsewhere that follows the standard needs half a turn about the upright axis when it is placed. Texture coordinates start at the picture's top left, as ours do.
 
@@ -62,7 +62,12 @@ A glTF model can be a `.gltf` text file with its data in files beside it, or a s
 
 A material may also have a picture of those two numbers for each place on the surface (glTF's `metallicRoughnessTexture`; `ModelMaterial::metal_rough_image`): green is how rough and blue how metallic, each multiplied with the material's plain number. It is decoded like any other picture, but what it holds are plain numbers, not colours. Nothing in the picture says so. The material that uses it does, and `demo::model_source`, which hands a loaded model to the renderer, marks each texture by its use (`gfx::ColourSpace`). A picture that one material uses for its colour and another for its numbers becomes two textures.
 
-glTF materials can say more still (a bump map, a picture of where light does not reach, a picture of the light given off), none of which is read. Every picture in the file must be a PNG stored inside the `.glb`, whether a material uses it or not; only those a material uses for its base colour or for its two numbers are decoded.
+A material may have a picture of bumps too (glTF's `normalTexture`; `ModelMaterial::normal_image`, with `normal_scale` for how strongly it is applied): which way the surface faces at each place on it, relative to the mesh's own normal. These are plain numbers as well, and marked so in the same way. Such a picture is laid on the surface by the mesh's **tangents** (glTF's `TANGENT`; `ModelVertex::tangent`): for each corner, which way the picture's left-to-right runs on the surface, and a fourth number, 1 or −1, that says whether it is laid on mirrored. [materials.md](materials.md), "Bumps", has the rest.
+
+- **A mesh with a bump map and no tangents is refused.** The format lets a file leave tangents out and have the reader work them out, by a method that needs a library of its own (MikkTSpace). We do not, yet, as with normals: export the model with tangents. In Blender that is the "Tangents" box under Data → Mesh in the glTF exporter.
+- **A tangent of no length, or whose fourth number is neither 1 nor −1, is refused.** The shader divides by the one and multiplies by the other.
+
+glTF materials can say more still (a picture of where light does not reach, a picture of the light given off), neither of which is read. Every picture in the file must be a PNG stored inside the `.glb`, whether a material uses it or not; only those a material uses in one of the three ways above are decoded.
 
 **What is not read yet.** Animation, skins, cameras and lights are ignored. A file is refused, with a message naming it, if it has a mesh without normals, a mesh not made of separate triangles, data kept in another file or written out as text in the description (a `data:` URI), or a need for one of the format's optional extensions.
 

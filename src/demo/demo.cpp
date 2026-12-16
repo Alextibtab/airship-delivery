@@ -53,6 +53,7 @@ gfx::ModelSource model_source(const assets::Model &model) {
           .colour = {1.0F, 1.0F, 1.0F},
           .uv = {vertex.uv.x, vertex.uv.y},
           .normal = {vertex.normal.x, vertex.normal.y, vertex.normal.z},
+          .tangent = {vertex.tangent.x, vertex.tangent.y, vertex.tangent.z, vertex.tangent.w},
       });
     }
     result.indices = mesh.indices;
@@ -67,6 +68,18 @@ gfx::ModelSource model_source(const assets::Model &model) {
       result.metallic = material.metallic;
       result.roughness = material.roughness;
       result.metal_rough_texture = texture_of(material.metal_rough_image, gfx::ColourSpace::Linear);
+      result.normal_texture = texture_of(material.normal_image, gfx::ColourSpace::Linear);
+      result.normal_scale = material.normal_scale;
+      // The loader refuses a file like this; a model made some other way
+      // might still be one.
+      const bool lacks_tangents =
+          std::ranges::any_of(mesh.vertices, [](const assets::ModelVertex &vertex) {
+            return glm::vec3{vertex.tangent} == glm::vec3{0.0F};
+          });
+      if (result.normal_texture && lacks_tangents) {
+        throw assets::Error{"A mesh's material has a picture of bumps, and the mesh has corners "
+                            "with no tangent to lay it by."};
+      }
       result.emissive = material.emissive;
     }
   }
