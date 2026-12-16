@@ -45,6 +45,17 @@ struct SkyAngles {
 // given. Throws Error if the direction has no length.
 [[nodiscard]] SkyAngles sky_angles(glm::vec3 direction);
 
+// Where a frame is seen from.
+struct View {
+  // Takes a position in the world to clip space: a camera's projection matrix
+  // multiplied by its view matrix (see airship.scene).
+  glm::mat4 view_projection{1.0F};
+  // Where the camera is, in the world. The matrix alone would do to put
+  // things on screen, but how a shiny surface looks depends on where it is
+  // seen from, and the shader needs the place itself for that.
+  glm::vec3 eye{0.0F};
+};
+
 // The values that every draw in a frame shares. They are written once per
 // frame into a small buffer that the shaders read (a "uniform buffer"), where
 // push constants are sent again with every draw. The shader declares the same
@@ -63,10 +74,12 @@ struct FrameConstants {
   glm::vec4 towards_sun{0.0F, 1.0F, 0.0F, 0.0F};
   glm::vec4 sun_colour{1.0F};
   glm::vec4 ambient{0.0F};
+  // Where the camera is, in the world: three numbers and one of padding.
+  glm::vec4 eye{0.0F};
 
-  // The constants for a camera and a sun. Throws Error if the sun has no
+  // The constants for a view and a sun. Throws Error if the sun has no
   // direction.
-  [[nodiscard]] static FrameConstants from(const glm::mat4 &view_projection, const Sun &sun);
+  [[nodiscard]] static FrameConstants from(const View &view, const Sun &sun);
 };
 
 // Describes what FrameUniforms gives the shaders: one uniform buffer, read by

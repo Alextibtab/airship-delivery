@@ -71,16 +71,17 @@ SkyAngles sky_angles(glm::vec3 direction) {
   return {.bearing = bearing, .elevation = static_cast<float>(elevation)};
 }
 
-FrameConstants FrameConstants::from(const glm::mat4 &view_projection, const Sun &sun) {
+FrameConstants FrameConstants::from(const View &view, const Sun &sun) {
   const std::optional<glm::vec3> towards = one_unit_long(sun.towards);
   if (!towards) {
     throw Error{"The sun needs a direction: its `towards` has no length."};
   }
   return {
-      .view_projection = view_projection,
+      .view_projection = view.view_projection,
       .towards_sun = glm::vec4{*towards, 0.0F},
       .sun_colour = glm::vec4{sun.colour, 0.0F},
       .ambient = glm::vec4{sun.ambient, 0.0F},
+      .eye = glm::vec4{view.eye, 0.0F},
   };
 }
 

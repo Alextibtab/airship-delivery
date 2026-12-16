@@ -405,9 +405,10 @@ int run(const Options &options) {
                                      static_cast<float>(window_size.height)) *
                        camera.view()
                  : glm::mat4{1.0F};
-    const bool drawn = renderer && scene &&
-                       renderer->draw_frame(sky, view_projection, sun, display, *scene,
-                                            overlay ? overlay->drawer() : gfx::DrawOverlay{});
+    const bool drawn =
+        renderer && scene &&
+        renderer->draw_frame(sky, {.view_projection = view_projection, .eye = camera.position}, sun,
+                             display, *scene, overlay ? overlay->drawer() : gfx::DrawOverlay{});
     if (drawn) {
       ++drawn_frames;
     } else {

@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 import std;
+import glm;
 import vulkan;
 import airship.gfx;
 import airship.tests.gpu;
@@ -8,10 +9,18 @@ import airship.tests.gpu;
 using namespace airship::gfx;
 using airship::tests::open_device;
 
-TEST_CASE("The draw constants are a 4 by 4 matrix and a colour, all floats", "[gfx][pipeline]") {
+TEST_CASE("The draw constants are a 4 by 4 matrix and three groups of four floats",
+          "[gfx][pipeline]") {
   // The shader declares the same struct and reads these bytes as they are.
-  STATIC_CHECK(sizeof(DrawConstants) == (16 + 4) * sizeof(float));
+  STATIC_CHECK(sizeof(DrawConstants) == (16 + 3 * 4) * sizeof(float));
   STATIC_CHECK(offsetof(DrawConstants, colour) == 16 * sizeof(float));
+  STATIC_CHECK(offsetof(DrawConstants, material) == 20 * sizeof(float));
+  STATIC_CHECK(offsetof(DrawConstants, emissive) == 24 * sizeof(float));
+  // Every Vulkan GPU takes at least 128 bytes of push constants.
+  STATIC_CHECK(sizeof(DrawConstants) <= 128);
+  // Something drawn with no word on what it is made of is not metal and is
+  // as rough as can be.
+  CHECK(DrawConstants{}.material == glm::vec4{0.0F, 1.0F, 0.0F, 0.0F});
   STATIC_CHECK(std::is_trivially_copyable_v<DrawConstants>);
 }
 

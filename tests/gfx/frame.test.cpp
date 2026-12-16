@@ -11,9 +11,10 @@ using namespace airship::gfx;
 using airship::tests::open_device;
 using Catch::Matchers::ContainsSubstring;
 
-TEST_CASE("The frame constants are a matrix and three groups of four floats", "[gfx][frame]") {
+TEST_CASE("The frame constants are a matrix and four groups of four floats", "[gfx][frame]") {
   // The shader declares the same struct and reads these bytes as they are.
-  STATIC_CHECK(sizeof(FrameConstants) == (16 + 3 * 4) * sizeof(float));
+  STATIC_CHECK(sizeof(FrameConstants) == (16 + 4 * 4) * sizeof(float));
+  STATIC_CHECK(offsetof(FrameConstants, eye) == 28 * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, towards_sun) == 16 * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, sun_colour) == 20 * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, ambient) == 24 * sizeof(float));
@@ -27,7 +28,9 @@ TEST_CASE("The sun's direction is made one unit long for the shader", "[gfx][fra
       .ambient = {0.1F, 0.2F, 0.3F},
   };
 
-  const FrameConstants constants = FrameConstants::from(glm::mat4{2.0F}, sun);
+  const FrameConstants constants =
+      FrameConstants::from({.view_projection = glm::mat4{2.0F}, .eye = {7.0F, 8.0F, 9.0F}}, sun);
+  CHECK(constants.eye == glm::vec4{7.0F, 8.0F, 9.0F, 0.0F});
 
   CHECK(constants.view_projection == glm::mat4{2.0F});
   CHECK(glm::distance(constants.towards_sun, glm::vec4{0.0F, 0.6F, 0.8F, 0.0F}) < 1e-6F);
@@ -41,7 +44,7 @@ TEST_CASE("The sun's direction may be very long or very short", "[gfx][frame]") 
   const float longest = std::numeric_limits<float>::max();
   const float shortest = std::numeric_limits<float>::denorm_min();
   const auto towards = [](glm::vec3 direction) {
-    return FrameConstants::from(glm::mat4{1.0F}, Sun{.towards = direction}).towards_sun;
+    return FrameConstants::from({}, Sun{.towards = direction}).towards_sun;
   };
 
   CHECK(towards({1e20F, 0.0F, 0.0F}) == glm::vec4{1.0F, 0.0F, 0.0F, 0.0F});
@@ -113,14 +116,12 @@ TEST_CASE("A direction's sky angles lead back to it", "[gfx][frame]") {
 }
 
 TEST_CASE("A sun with no direction is refused", "[gfx][frame]") {
-  CHECK_THROWS_WITH(FrameConstants::from(glm::mat4{1.0F}, Sun{.towards = {0.0F, 0.0F, 0.0F}}),
+  CHECK_THROWS_WITH(FrameConstants::from({}, Sun{.towards = {0.0F, 0.0F, 0.0F}}),
                     ContainsSubstring("needs a direction"));
   const float not_a_number = std::numeric_limits<float>::quiet_NaN();
-  CHECK_THROWS_AS(FrameConstants::from(glm::mat4{1.0F}, Sun{.towards = {not_a_number, 1.0F, 0.0F}}),
-                  Error);
+  CHECK_THROWS_AS(FrameConstants::from({}, Sun{.towards = {not_a_number, 1.0F, 0.0F}}), Error);
   const float endless = std::numeric_limits<float>::infinity();
-  CHECK_THROWS_AS(FrameConstants::from(glm::mat4{1.0F}, Sun{.towards = {0.0F, endless, 0.0F}}),
-                  Error);
+  CHECK_THROWS_AS(FrameConstants::from({}, Sun{.towards = {0.0F, endless, 0.0F}}), Error);
 }
 
 TEST_CASE("The frame's values live in one small buffer", "[gfx][frame]") {
