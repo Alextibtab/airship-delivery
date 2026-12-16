@@ -87,11 +87,15 @@ struct ImageOptions {
   // before, for viewing it from further away ("mip levels"). 1 is the picture
   // alone.
   std::uint32_t mip_levels = 1;
+  // Six pictures and not one: the faces of a cube, read by direction (a "cube
+  // map", see :environment). The extent is that of one face and must be
+  // square. The view shows all six as one cube.
+  bool cube = false;
 };
 
-// A 2D picture on the GPU, with its memory, and a "view" of it, which is the
-// handle that drawing commands actually take. Unlike a Buffer its memory is on
-// the graphics card itself and cannot be written from the CPU.
+// A 2D picture on the GPU, or the six of a cube map, with its memory, and a "view" of it, which is
+// the handle that drawing commands actually take. Unlike a Buffer its memory is on the graphics
+// card itself and cannot be written from the CPU.
 //
 // The device must outlive the image, and the GPU must have finished any work
 // that uses the image before it is destroyed.
