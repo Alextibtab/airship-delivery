@@ -79,6 +79,7 @@ private:
 // digits and a largest value of 65504, which is plenty for light. Numbers too
 // big come out as that largest value, never as infinity, so that one runaway
 // pixel cannot turn a whole blurred picture infinite.
+inline constexpr float largest_half_float = 65504.0F;
 [[nodiscard]] std::uint16_t half_float(float value);
 [[nodiscard]] float from_half_float(std::uint16_t half);
 
