@@ -57,11 +57,13 @@ Stages 1 to 7 have no shading, because there was none before stage 8. They get i
 
 `depth`, from pull request #50.
 
-![A white square and a coloured square passing through each other](../images/stage-5-depth.png)
+![A white square and a coloured square passing through each other, with cubes going round them](../images/stage-5-depth.png)
 
 **What it shows.** A second, larger square stands across the first and passes through it. Half of each is in front of half of the other, so no order of drawing gets it right. A depth buffer does: it remembers how far away each pixel's surface is and keeps the nearest.
 
 **What to look for.** The coloured square's left half is hidden behind the white one, and its right half is in front. The line where they cross is straight and upright. The white square is drawn second, so without the depth test it would cover the coloured one's near half as well.
+
+Three small cubes go round the squares and through them, tumbling as they go. They were added later, when scenes learned to move ([scenes.md](scenes.md), "Scenes that move"), and belong to this stage alone: the next has the two squares again. The squares show the depth test getting one still picture right. The cubes show it getting right whatever happens to be in front at the moment: a cube's corner comes through a square as a small triangle that grows, and the edge between them is never jagged or late.
 
 ## 6. Texture
 

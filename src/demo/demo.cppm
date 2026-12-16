@@ -42,6 +42,11 @@ struct Setup {
   // from far away is a long lens, which shows things at the edge of the
   // picture in nearly the shape of those in the middle.
   float camera_view = glm::radians(60.0F);
+  // For a scene in which things move: called before every frame with the
+  // seconds since the scene was shown and the placements of content.items,
+  // in their order, to change in place. At no seconds it leaves them as
+  // content has them. Nothing for a scene that stands still.
+  void (*animate)(float seconds, std::span<glm::mat4> placements) = nullptr;
 };
 
 // A scene in the list: what it is called, and how to build it.
