@@ -23,6 +23,14 @@ struct Resources {
 // one is missing or cannot be read.
 [[nodiscard]] Resources load_resources(const std::filesystem::path &asset_directory);
 
+// A model as it was read from a file, in the layout the renderer takes. The
+// renderer does not know about model files, nor the loader about the GPU;
+// this carries the one to the other. The model must outlive what is
+// returned, whose textures point at its pictures. Throws assets::Error if a
+// mesh names a material, or a material a picture, that the model does not
+// have.
+[[nodiscard]] gfx::ModelSource model_source(const assets::Model &model);
+
 // One scene, ready to be shown.
 struct Setup {
   // What is drawn. Its textures point at pixels in the Resources it was built
