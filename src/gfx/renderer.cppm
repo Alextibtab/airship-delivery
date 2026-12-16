@@ -204,9 +204,10 @@ private:
   std::vector<FrameSlot> m_slots;
   // The slot the next frame will use.
   std::size_t m_next_slot = 0;
-  // Every draw reads a texture, because there is one pipeline. A mesh with no
-  // picture of its own uses a single white pixel, which changes nothing when
-  // multiplied in. These are what surroundings() hands out.
+  // Every draw reads its material's pictures, because there is one pipeline.
+  // A mesh that lacks one is given a single white pixel in its place, which
+  // changes nothing when multiplied in. These are what surroundings() hands
+  // out.
   vk::raii::Sampler m_sampler;
   vk::raii::DescriptorSetLayout m_material_layout;
   Texture m_white_texture;

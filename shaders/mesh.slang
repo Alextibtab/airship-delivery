@@ -25,10 +25,17 @@ struct VertexOutput {
     float3 world;
 };
 
-// The texture of the material being drawn, together with its sampler (the
-// rules for reading it): binding 0 of set 1, the material's set. This matches
-// gfx::create_material_layout and gfx::Material::bind.
+// The pictures of the material being drawn, each together with its sampler
+// (the rules for reading it): bindings 0 and 1 of set 1, the material's set.
+// These match gfx::create_material_layout and gfx::MaterialPictures.
+//
+// The surface's colour.
 [[vk::binding(0, 1)]] Sampler2D base_colour;
+// What the surface is made of at each place on it, packed as glTF packs it:
+// green is how rough and blue is how metallic. Red and alpha are not read (a
+// file is free to keep something else there). Unlike the colour, these
+// numbers are used as stored: the GPU does not treat them as sRGB.
+[[vk::binding(1, 1)]] Sampler2D metal_rough;
 
 [shader("vertex")]
 VertexOutput vertex_main(VertexInput input) {
@@ -217,9 +224,14 @@ float4 fragment_main(VertexOutput input, bool is_front : SV_IsFrontFace) : SV_Ta
     // already turned the stored sRGB numbers into real brightness, so this
     // multiplication is of light by light.
     const float4 surface = input.colour * base_colour.Sample(input.uv);
+    // The draw's two numbers times the picture's, as the colour is the
+    // draw's colour times its picture's. A material with no such picture has
+    // a white pixel there, and keeps its numbers.
+    const float4 made_of = metal_rough.Sample(input.uv);
+    const float metallic = draw.material.x * made_of.b;
+    const float roughness = draw.material.y * made_of.g;
     const float3 towards_eye = normalize(frame.eye.xyz - input.world);
-    const float3 lit =
-        light_from(surface.rgb, draw.material.x, draw.material.y, normal, towards_eye);
+    const float3 lit = light_from(surface.rgb, metallic, roughness, normal, towards_eye);
     // What the surface gives off by itself is added on top, whatever the
     // light.
     return float4(lit + draw.emissive.rgb, surface.a);

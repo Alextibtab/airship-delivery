@@ -80,6 +80,22 @@ struct SkySeen {
   }
 };
 
+// What a draw uses in place of the harness's own (Lit, below).
+struct With {
+  // Lights the surface, whatever surroundings the surface says it has.
+  const SkyLight *sky = nullptr;
+  // In place of the plain material, which is white pixels.
+  const Material *material = nullptr;
+  // In place of the square whose corners are all at the pictures' (0, 0).
+  const Mesh *square = nullptr;
+  // A model drawn in place of the square, with its own materials, colour and
+  // numbers. Only how the surface is turned, what lights it and where the eye
+  // is are then taken from the Surface. `pipelines` are what it is drawn with
+  // (Lit::pipelines_for_a_model).
+  const Model *model = nullptr;
+  const std::array<Pipeline, look_count> *pipelines = nullptr;
+};
+
 // Draws a Surface with the mesh shader to a picture of one pixel and reads the
 // light that arrived. The picture holds real numbers, so nothing is cut off at
 // white and nothing is rounded to a 255th.
@@ -108,22 +124,14 @@ struct Lit {
       : device{&gpu}, frame_layout{create_frame_layout(gpu)},
         material_layout{create_material_layout(gpu)}, sampler{create_sampler(gpu)},
         pixel{gpu, white, {.extent = {.width = 1, .height = 1}, .mipmaps = false}},
-        plain{gpu, *material_layout, pixel, *sampler},
+        plain{gpu, *material_layout, {.base_colour = pixel, .metal_rough = pixel}, *sampler},
         pipeline{gpu,
                  {.code = load_spirv(std::filesystem::path{AIRSHIP_SHADER_DIRECTORY} / "mesh.spv"),
                   .target_format = format,
                   .frame_layout = *frame_layout,
                   .material_layout = *material_layout}},
         sky{gpu, surroundings}, uniforms{gpu, *frame_layout, sky},
-        // With no camera matrix, positions are the screen's own: x and y from
-        // -1 to 1 cover it. The corners go anticlockwise as the screen sees
-        // them, y pointing down, so that this is the surface's front.
-        square{gpu,
-               std::array{Vertex{.position = {-1.0F, -1.0F, seen.z}, .colour = {1.0F, 1.0F, 1.0F}},
-                          Vertex{.position = {-1.0F, 1.0F, seen.z}, .colour = {1.0F, 1.0F, 1.0F}},
-                          Vertex{.position = {1.0F, 1.0F, seen.z}, .colour = {1.0F, 1.0F, 1.0F}},
-                          Vertex{.position = {1.0F, -1.0F, seen.z}, .colour = {1.0F, 1.0F, 1.0F}}},
-               std::array<std::uint32_t, 6>{0, 1, 2, 0, 2, 3}},
+        square{square_at(gpu, {0.0F, 0.0F})},
         colour{gpu,
                {.extent = extent,
                 .format = format,
@@ -136,15 +144,44 @@ struct Lit {
                .aspect = vk::ImageAspectFlagBits::eDepth}},
         copy{gpu, 4 * sizeof(float), vk::BufferUsageFlagBits::eTransferDst} {}
 
-  // Under the surface's own surroundings, or under `other_sky` if one is
-  // given, whatever the surface says.
-  [[nodiscard]] glm::vec3 draw(const Surface &surface, const SkyLight *other_sky = nullptr) {
+  // The square that is drawn, every corner of it at one place on the
+  // material's pictures, so that the one pixel drawn reads them exactly
+  // there. With no camera matrix, positions are the screen's own: x and y
+  // from -1 to 1 cover it. The corners go anticlockwise as the screen sees
+  // them, y pointing down, so that this is the surface's front.
+  [[nodiscard]] static std::array<Vertex, 4> corners_at(std::array<float, 2> uv) {
+    const auto corner = [&](float x, float y) {
+      return Vertex{.position = {x, y, seen.z}, .colour = {1.0F, 1.0F, 1.0F}, .uv = uv};
+    };
+    return {corner(-1.0F, -1.0F), corner(-1.0F, 1.0F), corner(1.0F, 1.0F), corner(1.0F, -1.0F)};
+  }
+  static constexpr std::array<std::uint32_t, 6> square_indices{0, 1, 2, 0, 2, 3};
+  [[nodiscard]] static Mesh square_at(const Device &gpu, std::array<float, 2> uv) {
+    return Mesh{gpu, corners_at(uv), square_indices};
+  }
+
+  // A model asks for a pipeline for each Look. The ones it is given here all
+  // light surfaces, which is the only look these tests draw.
+  [[nodiscard]] std::array<Pipeline, look_count> pipelines_for_a_model() const {
+    const auto another = [&] {
+      return Pipeline{
+          *device,
+          {.code = load_spirv(std::filesystem::path{AIRSHIP_SHADER_DIRECTORY} / "mesh.spv"),
+           .target_format = format,
+           .frame_layout = *frame_layout,
+           .material_layout = *material_layout}};
+    };
+    return {another(), another(), another()};
+  }
+
+  // Under the surface's own surroundings unless `with` gives a sky.
+  [[nodiscard]] glm::vec3 draw(const Surface &surface, const With &with = {}) {
     // Every draw waits for the GPU to finish, so the sky can be changed here.
-    if (other_sky == nullptr && surface.sun.surroundings != surroundings) {
+    if (with.sky == nullptr && surface.sun.surroundings != surroundings) {
       surroundings = surface.sun.surroundings;
       sky = SkyLight{*device, surroundings};
     }
-    const SkyLight &lit_by = other_sky != nullptr ? *other_sky : sky;
+    const SkyLight &lit_by = with.sky != nullptr ? *with.sky : sky;
     uniforms.show(lit_by);
     // The square the shader is given covers the screen as it is. Turning it
     // with the draw's matrix would take it off the screen, so the camera's
@@ -207,12 +244,19 @@ struct Lit {
       commands.setScissor(0, vk::Rect2D{.extent = extent});
       pipeline.bind(commands);
       uniforms.bind(commands, pipeline.layout());
-      pipeline.push(commands, {.model = surface.turned,
-                               .colour = glm::vec4{surface.base, 1.0F},
-                               .material = {surface.metallic, surface.roughness, 0.0F, 0.0F},
-                               .emissive = glm::vec4{surface.emissive, 0.0F}});
-      plain.bind(commands, pipeline.layout());
-      square.draw(commands);
+      if (with.model != nullptr) {
+        // Told that some other look is bound, the model binds its own
+        // pipeline for this one, as it would in the middle of a scene.
+        Look bound = Look::Rings;
+        with.model->draw(commands, *with.pipelines, bound, surface.turned);
+      } else {
+        pipeline.push(commands, {.model = surface.turned,
+                                 .colour = glm::vec4{surface.base, 1.0F},
+                                 .material = {surface.metallic, surface.roughness, 0.0F, 0.0F},
+                                 .emissive = glm::vec4{surface.emissive, 0.0F}});
+        (with.material != nullptr ? *with.material : plain).bind(commands, pipeline.layout());
+        (with.square != nullptr ? *with.square : square).draw(commands);
+      }
       commands.endRendering();
       change_layout(colour, vk::ImageAspectFlagBits::eColor,
                     vk::ImageLayout::eColorAttachmentOptimal, vk::ImageLayout::eTransferSrcOptimal,
@@ -390,13 +434,13 @@ TEST_CASE("A mirror shows the part of the surroundings it should", "[gfx][shadin
       mirror.sun.colour = glm::vec3{0.0F};
       CAPTURE(mirrored.x, mirrored.y, mirrored.z, tilt);
 
-      const glm::vec3 drawn = lit.draw(mirror, &coloured);
+      const glm::vec3 drawn = lit.draw(mirror, {.sky = &coloured});
       // By the reference, which reads the same picture back from the GPU.
       CHECK(close(drawn, expected(mirror, seen_sky)));
       // And with no reference at all: whatever a white mirror at this angle
       // makes of white surroundings, it makes the same of these, in their
       // colour. Close and not exact, the picture being sixteen pixels a side.
-      const glm::vec3 of_white = lit.draw(mirror, &white);
+      const glm::vec3 of_white = lit.draw(mirror, {.sky = &white});
       const glm::vec3 wanted = of_white * colour_of(mirrored);
       CHECK(glm::distance(drawn, wanted) < 0.02F);
       CHECK(of_white.g > 0.5F);
@@ -445,7 +489,7 @@ TEST_CASE("The mesh shader lights a surface from its surroundings by the split s
             surface.metallic = metallic;
             surface.roughness = roughness;
             surface.sun.towards = {0.3F, 1.0F, 0.2F};
-            const glm::vec3 drawn = lit.draw(surface, &sky);
+            const glm::vec3 drawn = lit.draw(surface, {.sky = &sky});
             const glm::vec3 wanted = expected(surface, seen_sky);
             INFO("mirrored " << mirrored.x << " " << mirrored.y << " " << mirrored.z << ", tilt "
                              << tilt << ", metallic " << metallic << ", roughness " << roughness);
@@ -518,7 +562,7 @@ TEST_CASE("What is round a surface shows in how it is lit", "[gfx][shading]") {
       Surface surface = showing(faces_towards, 0.0F);
       surface.base = glm::vec3{1.0F};
       surface.sun.colour = glm::vec3{0.0F};
-      const glm::vec3 drawn = lit.draw(surface, &lamp);
+      const glm::vec3 drawn = lit.draw(surface, {.sky = &lamp});
       CAPTURE(faces_towards.x, faces_towards.y, faces_towards.z);
       CHECK(drawn.r >= 0.0F);
       CHECK(drawn.g >= 0.0F);
@@ -599,6 +643,197 @@ TEST_CASE("What a surface is made of shows in how it is lit", "[gfx][shading]") 
     const glm::vec3 unlit = lit.draw(lamp);
     lamp.emissive = {4.0F, 2.0F, 0.5F};
     CHECK(close(lit.draw(lamp), unlit + glm::vec3{4.0F, 2.0F, 0.5F}));
+  }
+  CHECK(device->validation_message_count() == 0);
+}
+
+namespace {
+
+// A material with a picture of what the surface is made of, and a white
+// pixel for its colour.
+struct MadeOf {
+  Texture numbers;
+  Material material;
+
+  // `pixels` holds four bytes for each pixel, row after row from the top:
+  // anything, how rough, how metallic, anything.
+  MadeOf(const Lit &lit, std::span<const std::byte> pixels, vk::Extent2D extent)
+      : numbers{*lit.device, pixels, {.extent = extent, .colour_space = ColourSpace::Linear}},
+        material{*lit.device,
+                 *lit.material_layout,
+                 {.base_colour = lit.pixel, .metal_rough = numbers},
+                 *lit.sampler} {}
+};
+
+// A surface on which both numbers show: coloured, so that metal looks unlike
+// paint; seen from one side with the sun low on the other, so that there is a
+// highlight for roughness to spread; and under a sky of three colours, so
+// that roughness also decides how blurred the reflection is.
+Surface made_of(float metallic, float roughness) {
+  Surface surface;
+  surface.base = {0.9F, 0.5F, 0.2F};
+  surface.metallic = metallic;
+  surface.roughness = roughness;
+  surface.eye = {3.0F, 0.0F, 2.0F};
+  surface.sun.towards = {-3.0F, 0.0F, 1.5F};
+  surface.sun.surroundings = {
+      .overhead = {0.1F, 0.3F, 0.9F}, .horizon = {0.8F, 0.8F, 0.7F}, .below = {0.3F, 0.2F, 0.1F}};
+  return surface;
+}
+
+float as_number(std::byte stored) {
+  return static_cast<float>(std::to_integer<int>(stored)) / 255.0F;
+}
+
+} // namespace
+
+TEST_CASE("A picture says how metallic and how rough each place on a surface is",
+          "[gfx][shading]") {
+  const auto device = open_device({.validation = Validation::Required});
+  Lit lit{*device};
+
+  SECTION("each number is the draw's own times the picture's") {
+    // How rough and how metallic, as bytes. No pair has the two the same, so
+    // that reading them the wrong way round cannot pass, and 128 and 64 are
+    // there because a half and a quarter are what a picture read as colours
+    // would turn into about a fifth and a twentieth.
+    const std::array<std::array<std::byte, 2>, 5> pictures{{
+        {std::byte{255}, std::byte{0}},
+        {std::byte{128}, std::byte{255}},
+        {std::byte{64}, std::byte{191}},
+        {std::byte{0}, std::byte{128}},
+        {std::byte{230}, std::byte{64}},
+    }};
+    for (const auto &[rough, metal] : pictures) {
+      // Red and alpha hold numbers that would be noticed if they were read.
+      const std::array pixel{std::byte{37}, rough, metal, std::byte{11}};
+      const MadeOf made{lit, pixel, {.width = 1, .height = 1}};
+      for (const auto &[metallic, roughness] :
+           {std::pair{1.0F, 1.0F}, std::pair{0.5F, 0.8F}, std::pair{0.0F, 0.3F}}) {
+        const glm::vec3 drawn =
+            lit.draw(made_of(metallic, roughness), {.material = &made.material});
+        // The reference knows nothing of pictures: it is given the numbers
+        // the surface should end up with.
+        const glm::vec3 wanted = expected(
+            made_of(metallic * as_number(metal), roughness * as_number(rough)), SkySeen{lit.sky});
+        CAPTURE(std::to_integer<int>(rough), std::to_integer<int>(metal), metallic, roughness);
+        INFO("drawn " << drawn.r << " " << drawn.g << " " << drawn.b << ", wanted " << wanted.r
+                      << " " << wanted.g << " " << wanted.b);
+        CHECK(close(drawn, wanted));
+      }
+    }
+  }
+  SECTION("the picture's red and alpha are not read") {
+    const std::array none{std::byte{0}, std::byte{128}, std::byte{64}, std::byte{0}};
+    const std::array full{std::byte{255}, std::byte{128}, std::byte{64}, std::byte{255}};
+    const MadeOf without{lit, none, {.width = 1, .height = 1}};
+    const MadeOf with{lit, full, {.width = 1, .height = 1}};
+    CHECK(lit.draw(made_of(1.0F, 1.0F), {.material = &without.material}) ==
+          lit.draw(made_of(1.0F, 1.0F), {.material = &with.material}));
+  }
+  SECTION("it is read at the mesh's own place on it") {
+    // Four pixels, two by two, each a different surface: top left, top
+    // right, bottom left, bottom right.
+    const std::array four{
+        std::byte{0}, std::byte{255}, std::byte{0},   std::byte{0},
+        std::byte{0}, std::byte{128}, std::byte{255}, std::byte{0},
+        std::byte{0}, std::byte{64},  std::byte{128}, std::byte{0},
+        std::byte{0}, std::byte{200}, std::byte{64},  std::byte{0},
+    };
+    const MadeOf made{lit, four, {.width = 2, .height = 2}};
+    for (const std::size_t down : {0U, 1U}) {
+      for (const std::size_t across : {0U, 1U}) {
+        // The middle of a pixel, where blending with its neighbours leaves
+        // it as it is.
+        const Mesh square = Lit::square_at(*device, {0.25F + 0.5F * static_cast<float>(across),
+                                                     0.25F + 0.5F * static_cast<float>(down)});
+        const std::size_t pixel = 4 * (2 * down + across);
+        const glm::vec3 drawn =
+            lit.draw(made_of(1.0F, 1.0F), {.material = &made.material, .square = &square});
+        const glm::vec3 wanted = expected(
+            made_of(as_number(four[pixel + 2]), as_number(four[pixel + 1])), SkySeen{lit.sky});
+        CAPTURE(across, down);
+        INFO("drawn " << drawn.r << " " << drawn.g << " " << drawn.b << ", wanted " << wanted.r
+                      << " " << wanted.g << " " << wanted.b);
+        CHECK(close(drawn, wanted));
+      }
+    }
+  }
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("A model draws each of its meshes with that mesh's own pictures", "[gfx][shading]") {
+  const auto device = open_device({.validation = Validation::Required});
+  Lit lit{*device};
+  const std::array<Pipeline, look_count> pipelines = lit.pipelines_for_a_model();
+  const ModelSurroundings shared{.material_layout = *lit.material_layout,
+                                 .sampler = *lit.sampler,
+                                 .white = &lit.pixel,
+                                 .plain = &lit.plain};
+
+  // One pixel each. The colour is made of bytes that mean the same whether
+  // read as colours or as numbers, so that only the pictures of numbers say
+  // anything about how they were read.
+  const std::array yellow{std::byte{255}, std::byte{255}, std::byte{0}, std::byte{255}};
+  const std::array half_rough_metal{std::byte{0}, std::byte{128}, std::byte{255}, std::byte{0}};
+  const std::array smooth_part_metal{std::byte{0}, std::byte{64}, std::byte{128}, std::byte{0}};
+  const vk::Extent2D one{.width = 1, .height = 1};
+
+  // Every mesh is the same square, and differs in which pictures it has: all
+  // the ways of having or lacking each, and two different pictures of
+  // numbers, so that a mesh given another's material cannot pass.
+  struct Has {
+    std::optional<std::size_t> colour;
+    std::optional<std::size_t> numbers;
+  };
+  const std::array<Has, 6> meshes{{
+      {.colour = std::nullopt, .numbers = std::nullopt},
+      {.colour = 0, .numbers = std::nullopt},
+      {.colour = std::nullopt, .numbers = 1},
+      {.colour = 0, .numbers = 1},
+      {.colour = std::nullopt, .numbers = 2},
+      {.colour = 0, .numbers = 2},
+  }};
+  ModelSource source;
+  source.textures = {
+      TextureSource{.extent = one, .pixels = yellow},
+      TextureSource{.extent = one, .pixels = half_rough_metal, .colour_space = ColourSpace::Linear},
+      TextureSource{
+          .extent = one, .pixels = smooth_part_metal, .colour_space = ColourSpace::Linear},
+  };
+  const auto corners = Lit::corners_at({0.0F, 0.0F});
+  for (const Has &has : meshes) {
+    source.meshes.push_back({
+        .vertices = {corners.begin(), corners.end()},
+        .indices = {Lit::square_indices.begin(), Lit::square_indices.end()},
+        .colour = {0.9F, 0.5F, 0.2F, 1.0F},
+        .texture = has.colour,
+        .metallic = 0.8F,
+        .roughness = 0.9F,
+        .metal_rough_texture = has.numbers,
+    });
+  }
+
+  for (std::size_t mesh = 0; mesh < meshes.size(); ++mesh) {
+    // The whole model each time, with one mesh placed: the others are there
+    // to be mixed up with.
+    source.parts = {{.mesh = mesh}};
+    const Model model{*device, source, shared};
+    CHECK(model.material_count() == 5);
+
+    const glm::vec3 drawn =
+        lit.draw(made_of(0.0F, 0.0F), {.model = &model, .pipelines = &pipelines});
+    const std::span<const std::byte> numbers = meshes[mesh].numbers
+                                                   ? source.textures[*meshes[mesh].numbers].pixels
+                                                   : std::span<const std::byte>{Lit::white};
+    Surface wanted = made_of(0.8F * as_number(numbers[2]), 0.9F * as_number(numbers[1]));
+    wanted.base = glm::vec3{0.9F, 0.5F, 0.2F} *
+                  (meshes[mesh].colour ? glm::vec3{1.0F, 1.0F, 0.0F} : glm::vec3{1.0F});
+    const glm::vec3 reference = expected(wanted, SkySeen{lit.sky});
+    CAPTURE(mesh);
+    INFO("drawn " << drawn.r << " " << drawn.g << " " << drawn.b << ", wanted " << reference.r
+                  << " " << reference.g << " " << reference.b);
+    CHECK(close(drawn, reference));
   }
   CHECK(device->validation_message_count() == 0);
 }

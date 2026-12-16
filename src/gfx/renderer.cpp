@@ -97,7 +97,10 @@ Renderer::Renderer(const Device &device, core::Extent size,
       m_frame_layout{create_frame_layout(device)}, m_sky{device, Surroundings{}},
       m_sampler{create_sampler(device)}, m_material_layout{create_material_layout(device)},
       m_white_texture{device, white_pixel, {.extent = {.width = 1, .height = 1}, .mipmaps = false}},
-      m_plain{device, *m_material_layout, m_white_texture, *m_sampler},
+      m_plain{device,
+              *m_material_layout,
+              {.base_colour = m_white_texture, .metal_rough = m_white_texture},
+              *m_sampler},
       m_pipelines{scene_pipelines(device, shader_directory, *m_frame_layout, *m_material_layout)},
       m_display_code{load_spirv(shader_directory / "display.spv")},
       m_screen_sampler{create_screen_sampler(device)},
@@ -147,7 +150,10 @@ Renderer::~Renderer() {
 }
 
 ModelSurroundings Renderer::surroundings() const {
-  return {.material_layout = *m_material_layout, .sampler = *m_sampler, .plain = &m_plain};
+  return {.material_layout = *m_material_layout,
+          .sampler = *m_sampler,
+          .white = &m_white_texture,
+          .plain = &m_plain};
 }
 
 void Renderer::resize(core::Extent size) {
