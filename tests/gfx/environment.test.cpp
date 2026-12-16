@@ -120,8 +120,14 @@ TEST_CASE("A cube image is read back along the direction it was filled from",
 
   CHECK_THROWS_AS(CubeImage{}.towards({0.0F, 1.0F, 0.0F}), gfx::Error);
   CHECK_THROWS_AS(cube.towards(glm::vec3{0.0F}), gfx::Error);
-  CHECK_THROWS_AS(cube.towards({0.0F, std::numeric_limits<float>::infinity(), 0.0F}), gfx::Error);
-  CHECK_THROWS_AS(cube.towards({std::numeric_limits<float>::quiet_NaN(), 0.0F, 0.0F}), gfx::Error);
+  // Not an ordinary number, in any one of the three places.
+  for (const float odd :
+       {std::numeric_limits<float>::infinity(), -std::numeric_limits<float>::infinity(),
+        std::numeric_limits<float>::quiet_NaN()}) {
+    CHECK_THROWS_AS(cube.towards({odd, 1.0F, 0.5F}), gfx::Error);
+    CHECK_THROWS_AS(cube.towards({1.0F, odd, 0.5F}), gfx::Error);
+    CHECK_THROWS_AS(cube.towards({1.0F, 0.5F, odd}), gfx::Error);
+  }
 }
 
 TEST_CASE("A cube filled from a rule gives the rule back", "[gfx][environment]") {
@@ -158,7 +164,13 @@ TEST_CASE("The plainest surroundings are three colours blended by height", "[gfx
     blue = light.z;
   }
   CHECK_THROWS_AS(sky.towards(glm::vec3{0.0F}), gfx::Error);
-  CHECK_THROWS_AS(sky.towards({0.0F, std::numeric_limits<float>::infinity(), 0.0F}), gfx::Error);
+  for (const float odd :
+       {std::numeric_limits<float>::infinity(), -std::numeric_limits<float>::infinity(),
+        std::numeric_limits<float>::quiet_NaN()}) {
+    CHECK_THROWS_AS(sky.towards({odd, 1.0F, 0.5F}), gfx::Error);
+    CHECK_THROWS_AS(sky.towards({1.0F, odd, 0.5F}), gfx::Error);
+    CHECK_THROWS_AS(sky.towards({1.0F, 0.5F, odd}), gfx::Error);
+  }
   // Very long and very short directions are directions still: their lengths
   // squared do not fit in a float.
   check_close(sky.towards({0.0F, 1.0e20F, 0.0F}), sky.overhead, 1e-6F);

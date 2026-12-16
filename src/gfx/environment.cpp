@@ -7,6 +7,20 @@ namespace airship::gfx {
 
 namespace {
 
+// The size of a direction's largest part, if it is one that can be followed:
+// every part an ordinary number, and not all of them nothing. Each part is
+// asked on its own. Taking the largest first would not do, because "not a
+// number" is neither larger nor smaller than anything and a comparison simply
+// passes it over.
+std::optional<float> largest_part(glm::vec3 direction) {
+  if (!std::isfinite(direction.x) || !std::isfinite(direction.y) || !std::isfinite(direction.z)) {
+    return std::nullopt;
+  }
+  const glm::vec3 size_of = glm::abs(direction);
+  const float largest = std::max({size_of.x, size_of.y, size_of.z});
+  return largest > 0.0F ? std::optional{largest} : std::nullopt;
+}
+
 // How much of the whole sphere of directions is seen through the part of a
 // cube's face from its corner at (-1, -1) out to (a, b), the face being 2
 // across and 1 from the middle of the cube. The share of any rectangle on the
@@ -125,11 +139,10 @@ glm::vec3 CubeImage::towards(glm::vec3 direction) const {
   }
   // The face is the one the direction's largest part points at, and the other
   // two parts, divided by it, are the place on that face.
-  const glm::vec3 size_of = glm::abs(direction);
-  const float largest = std::max({size_of.x, size_of.y, size_of.z});
-  if (!(largest > 0.0F) || !std::isfinite(largest)) {
+  if (!largest_part(direction)) {
     throw Error{"A cube image is read along a direction: this one has no length, or no end."};
   }
+  const glm::vec3 size_of = glm::abs(direction);
   std::size_t face = 0;
   float a = 0.0F;
   float b = 0.0F;
@@ -185,12 +198,11 @@ glm::vec3 Surroundings::towards(glm::vec3 direction) const {
   // Brought to a size near 1 before its length is taken. A length is found by
   // squaring, and the square of a very long or very short direction does not
   // fit in a float though the direction itself does.
-  const glm::vec3 size_of = glm::abs(direction);
-  const float largest = std::max({size_of.x, size_of.y, size_of.z});
-  if (!(largest > 0.0F) || !std::isfinite(largest)) {
+  const std::optional<float> largest = largest_part(direction);
+  if (!largest) {
     throw Error{"Light comes from a direction: this one has no length, or no end."};
   }
-  const glm::vec3 scaled = direction / largest;
+  const glm::vec3 scaled = direction / *largest;
   // How far up or down the direction points, from 0 at the horizon to 1. The
   // square root makes the colour change fastest near the horizon, as a real
   // sky's does, which gives a reflection a horizon to show.
