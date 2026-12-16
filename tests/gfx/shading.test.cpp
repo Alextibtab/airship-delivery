@@ -1137,6 +1137,47 @@ TEST_CASE("A picture of bumps tilts the way each place on a surface faces", "[gf
       }
     }
   }
+  SECTION("where the tangent gives no direction the place is left flat") {
+    // A picture that leans a long way, on a surface that has one and no way
+    // to lay it: no tangent, a tangent along the normal either way and of any
+    // length, and one that is not a number. Each is drawn as if there were no
+    // picture, and none lights the pixel with numbers that are not numbers.
+    const Pixel pixel{std::byte{230}, std::byte{40}, std::byte{180}, std::byte{0}};
+    const Bumps bumps{lit, pixel};
+    const float not_a_number = std::numeric_limits<float>::quiet_NaN();
+    for (const glm::mat4 &turned : {glm::mat4{1.0F}, facing({1.0F, 2.0F, 3.0F})}) {
+      for (const bool matt : {false, true}) {
+        const glm::vec3 flat = lit.draw(surface(matt, 0.0F, turned));
+        for (const Tangent &useless :
+             {Tangent{0.0F, 0.0F, 0.0F, 0.0F}, Tangent{0.0F, 0.0F, 1.0F, 1.0F},
+              Tangent{0.0F, 0.0F, -250.0F, -1.0F}, Tangent{0.0F, 0.0F, 1e-4F, 1.0F},
+              Tangent{not_a_number, 0.0F, 0.0F, 1.0F}}) {
+          CAPTURE(useless[0], useless[2], useless[3], matt, turned[0][0]);
+          const Mesh square{*device, Lit::corners_at({0.0F, 0.0F}, useless), Lit::square_indices};
+          const glm::vec3 drawn = lit.draw(surface(matt, 2.0F, turned),
+                                           {.material = &bumps.material, .square = &square});
+          CHECK(std::isfinite(drawn.r));
+          CHECK(drawn == flat);
+        }
+        // A tangent that leans only a little out of the normal still gives a
+        // direction, and so does a very short one: the picture is laid by
+        // each as by any other.
+        for (const Tangent &steep :
+             {Tangent{0.01F, 0.0F, 1.0F, 1.0F}, Tangent{0.0F, -2.0F, 300.0F, -1.0F},
+              Tangent{1e-4F, 0.0F, 0.0F, 1.0F}}) {
+          CAPTURE(steep[0], steep[1], steep[2], matt, turned[0][0]);
+          const Mesh square{*device, Lit::corners_at({0.0F, 0.0F}, steep), Lit::square_indices};
+          Surface wanted = surface(matt, 0.0F, turned);
+          wanted.tilted = tilted_by(pixel, 2.0F, steep, turned);
+          CHECK(compared(surface(matt, 2.0F, turned), wanted,
+                         {.material = &bumps.material, .square = &square}));
+          CHECK_FALSE(close(lit.draw(surface(matt, 2.0F, turned),
+                                     {.material = &bumps.material, .square = &square}),
+                            flat));
+        }
+      }
+    }
+  }
   SECTION("a material without one needs no tangents") {
     // Tangents that would be no use: none at all, and one along the normal.
     for (const Tangent &useless :

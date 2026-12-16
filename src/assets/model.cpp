@@ -339,10 +339,11 @@ ModelMesh read_mesh(const Source &source, const fastgltf::Primitive &primitive, 
         source.asset, *tangents,
         [&](const fastgltf::math::fvec4 &value, std::size_t i) {
           const glm::vec4 tangent{value.x(), value.y(), value.z(), value.w()};
-          // The shader divides by the length of the first three, and the
-          // fourth only ever says "as it is" or "mirrored". A tangent that
-          // breaks either rule would light its corner with numbers that are
-          // not numbers, which spread to every pixel of its triangles.
+          // The first three are a direction, which nothing is not, and the
+          // fourth only ever says "as it is" or "mirrored". A file that
+          // breaks either rule was made wrongly. The shader would cope, by
+          // leaving the place flat or stretching the bumps, but without a
+          // word; so the file is refused, and says why.
           const float length = glm::length(glm::vec3{tangent});
           if (!(length > 1e-6F) || !std::isfinite(length) ||
               (tangent.w != 1.0F && tangent.w != -1.0F)) {
