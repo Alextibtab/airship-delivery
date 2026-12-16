@@ -224,6 +224,8 @@ void read_materials(const Source &source, Model &model, std::size_t &room) {
         .metallic = static_cast<float>(material.pbrData.metallicFactor),
         .roughness = static_cast<float>(material.pbrData.roughnessFactor),
         .metal_rough_image = std::nullopt,
+        .normal_image = std::nullopt,
+        .normal_scale = 1.0F,
         .emissive = {glow.x(), glow.y(), glow.z()},
     };
     // The format says both run from 0 to 1, and the lighting maths divides by
@@ -243,6 +245,14 @@ void read_materials(const Source &source, Model &model, std::size_t &room) {
     }
     if (const auto &texture = material.pbrData.metallicRoughnessTexture; texture.has_value()) {
       result.metal_rough_image = picture_of(*texture);
+    }
+    if (const auto &texture = material.normalTexture; texture.has_value()) {
+      result.normal_image = picture_of(*texture);
+      result.normal_scale = static_cast<float>(texture->scale);
+      if (!std::isfinite(result.normal_scale)) {
+        refuse(source.name, "has a material whose bump map is applied by an amount that is not "
+                            "a number");
+      }
     }
     take(room, 1, sizeof(ModelMaterial), source.name);
     take(room, material.name.size(), 1, source.name);
@@ -269,6 +279,7 @@ ModelMesh read_mesh(const Source &source, const fastgltf::Primitive &primitive, 
   const auto *const normals = attribute("NORMAL", fastgltf::AccessorType::Vec3, "normals");
   const auto *const uvs =
       attribute("TEXCOORD_0", fastgltf::AccessorType::Vec2, "texture coordinates");
+  const auto *const tangents = attribute("TANGENT", fastgltf::AccessorType::Vec4, "tangents");
   if (positions == nullptr) {
     refuse(name, "has a mesh with no positions");
   }
@@ -277,7 +288,8 @@ ModelMesh read_mesh(const Source &source, const fastgltf::Primitive &primitive, 
   if (normals == nullptr) {
     refuse(name, "has a mesh with no normals; export it with normals");
   }
-  if (normals->count != positions->count || (uvs != nullptr && uvs->count != positions->count)) {
+  if (normals->count != positions->count || (uvs != nullptr && uvs->count != positions->count) ||
+      (tangents != nullptr && tangents->count != positions->count)) {
     refuse(name, "has a mesh whose corners do not all have the same values");
   }
 
@@ -288,6 +300,15 @@ ModelMesh read_mesh(const Source &source, const fastgltf::Primitive &primitive, 
     }
     // Materials are read in the file's order, so the index means the same.
     mesh.material = *primitive.materialIndex;
+    // A bump map says which way the surface leans "to the right across the
+    // picture", and only tangents say which way that is on the mesh. The
+    // format lets a file leave them out and have the reader work them out,
+    // by a method that takes a library of its own (MikkTSpace). We do not,
+    // yet: Blender's exporter can write them.
+    if (source.asset.materials[*primitive.materialIndex].normalTexture.has_value() &&
+        tangents == nullptr) {
+      refuse(name, "has a mesh with a bump map and no tangents; export it with tangents");
+    }
   }
   take(room, positions->count, sizeof(ModelVertex), name);
   mesh.vertices.resize(positions->count);
@@ -311,6 +332,25 @@ ModelMesh read_mesh(const Source &source, const fastgltf::Primitive &primitive, 
     fastgltf::iterateAccessorWithIndex<fvec2>(
         source.asset, *uvs,
         [&](const fvec2 &value, std::size_t i) { mesh.vertices[i].uv = {value.x(), value.y()}; },
+        bytes);
+  }
+  if (tangents != nullptr) {
+    fastgltf::iterateAccessorWithIndex<fastgltf::math::fvec4>(
+        source.asset, *tangents,
+        [&](const fastgltf::math::fvec4 &value, std::size_t i) {
+          const glm::vec4 tangent{value.x(), value.y(), value.z(), value.w()};
+          // The shader divides by the length of the first three, and the
+          // fourth only ever says "as it is" or "mirrored". A tangent that
+          // breaks either rule would light its corner with numbers that are
+          // not numbers, which spread to every pixel of its triangles.
+          const float length = glm::length(glm::vec3{tangent});
+          if (!(length > 1e-6F) || !std::isfinite(length) ||
+              (tangent.w != 1.0F && tangent.w != -1.0F)) {
+            refuse(name, "has a mesh with a tangent that has no length, or whose fourth number "
+                         "is neither 1 nor -1");
+          }
+          mesh.vertices[i].tangent = tangent;
+        },
         bytes);
   }
 

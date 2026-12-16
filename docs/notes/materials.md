@@ -41,7 +41,7 @@ The specular part is a product of three things, and the shader has a function fo
 - **Most scenes' surroundings are still one colour.** Reflections need something to reflect. The shader lights with a picture of the surroundings ("Light from the surroundings" below), and the `materials` scene has one with three colours in it. In the others it is one colour from every direction, as it was before, so a metal there shows that flat colour tinted by its own. A real sky is for M3.
 - **What is reflected is not what is behind.** The window's background is a flat colour that has nothing to do with the surroundings' picture, so a polished ball shows a horizon that is not there to be seen behind it. Drawing the surroundings as the backdrop comes with the sky.
 - **Old scenes look almost the same.** Something drawn with no word on what it is made of counts as not metal and fully rough. It gains only the faint 4%, which moves the smoke test's expected colours by a few 255ths.
-- **Model files cannot give bumps yet.** The renderer can tilt a surface by a picture ("Bumps" below), but the reader of glTF files does not pass one on, nor the tangents it needs ([assets.md](assets.md)). Neither of the game's own models has pictures of any kind.
+- **Nothing shows these yet.** A material's numbers can vary over a surface, and a picture can give it bumps ("Pictures of the numbers" and "Bumps" below), and a glTF file can supply both ([assets.md](assets.md)). But neither of the game's own models has pictures of any kind, and no test scene makes one.
 
 ## Pictures of the numbers
 

@@ -25,7 +25,8 @@ bool refers_only_to_what_it_has(const gfx::ModelSource &model) {
   });
   const bool meshes = std::ranges::all_of(model.meshes, [&](const gfx::ModelSource::Mesh &mesh) {
     return (!mesh.texture || *mesh.texture < model.textures.size()) &&
-           (!mesh.metal_rough_texture || *mesh.metal_rough_texture < model.textures.size());
+           (!mesh.metal_rough_texture || *mesh.metal_rough_texture < model.textures.size()) &&
+           (!mesh.normal_texture || *mesh.normal_texture < model.textures.size());
   });
   return parts && meshes;
 }
@@ -429,7 +430,12 @@ TEST_CASE("A model as read becomes one the renderer takes, with each picture mar
   model.images = {picture(10), picture(20), picture(30)};
   model.materials = {
       // A colour's picture and a picture of numbers.
-      {.name = "Brass", .base_colour_image = 0, .metallic = 0.5F, .metal_rough_image = 1},
+      {.name = "Brass",
+       .base_colour_image = 0,
+       .metallic = 0.5F,
+       .metal_rough_image = 1,
+       .normal_image = 1,
+       .normal_scale = 0.5F},
       // Only numbers, and from the picture the first takes its colour from.
       {.name = "Steel", .roughness = 0.25F, .metal_rough_image = 0},
       // Only a colour, the same one as the first.
@@ -438,6 +444,10 @@ TEST_CASE("A model as read becomes one the renderer takes, with each picture mar
       {.name = "Spare", .base_colour_image = 2},
   };
   model.meshes = {triangle(0), triangle(1), triangle(2), triangle(std::nullopt)};
+  // The brass has a picture of bumps, so its mesh has tangents.
+  for (assets::ModelVertex &vertex : model.meshes[0].vertices) {
+    vertex.tangent = {0.0F, 1.0F, 0.0F, -1.0F};
+  }
   model.nodes = {{.name = "All", .meshes = {0, 1, 2, 3}}};
 
   const gfx::ModelSource source = demo::model_source(model);
@@ -460,11 +470,17 @@ TEST_CASE("A model as read becomes one the renderer takes, with each picture mar
   CHECK(marked(brass.metal_rough_texture) == std::pair{20, gfx::ColourSpace::Linear});
   CHECK(brass.metallic == 0.5F);
   CHECK(brass.roughness == 1.0F);
+  // Its bumps come from the picture its numbers do, and both uses are of
+  // plain numbers, so they share the one texture.
+  CHECK(brass.normal_texture == brass.metal_rough_texture);
+  CHECK(brass.normal_scale == 0.5F);
+  CHECK(brass.vertices[1].tangent == std::array{0.0F, 1.0F, 0.0F, -1.0F});
 
   const gfx::ModelSource::Mesh &steel = source.meshes[1];
   CHECK(steel.texture == std::nullopt);
   CHECK(marked(steel.metal_rough_texture) == std::pair{10, gfx::ColourSpace::Linear});
   CHECK(steel.roughness == 0.25F);
+  CHECK(steel.normal_texture == std::nullopt);
   // The same pixels as the brass's colour, and not the same texture.
   CHECK(steel.metal_rough_texture != brass.texture);
 
@@ -486,6 +502,13 @@ TEST_CASE("A model as read becomes one the renderer takes, with each picture mar
     CHECK_THROWS_AS(demo::model_source(broken), assets::Error);
     broken = model;
     broken.materials[2].base_colour_image = 3;
+    CHECK_THROWS_AS(demo::model_source(broken), assets::Error);
+    broken = model;
+    broken.materials[0].normal_image = 3;
+    CHECK_THROWS_AS(demo::model_source(broken), assets::Error);
+    // Bumps, and a corner with no tangent to lay them by.
+    broken = model;
+    broken.meshes[0].vertices[2].tangent = glm::vec4{0.0F};
     CHECK_THROWS_AS(demo::model_source(broken), assets::Error);
   }
 }
