@@ -41,6 +41,10 @@ public:
   // noticeable moment, more in a debug build. Throws Error if a colour is
   // negative or not an ordinary number.
   SkyLight(const Device &device, const Surroundings &surroundings);
+  // Both constructors take light brighter than 65504 times a screen's white,
+  // the most the cube map's half-floats hold, as exactly that bright, for the
+  // matt light and the reflections alike.
+  //
   // Light from any picture of the surroundings, blurred into `levels` copies.
   // Throws Error as blurred_by_roughness does.
   SkyLight(const Device &device, const CubeImage &surroundings, std::uint32_t levels);

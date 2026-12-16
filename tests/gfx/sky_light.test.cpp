@@ -122,3 +122,44 @@ TEST_CASE("The colours of the surroundings must be light", "[gfx][sky_light]") {
   CHECK(memory_usage(*device).allocations == 0);
   CHECK(device->validation_message_count() == 0);
 }
+
+TEST_CASE("Light too bright for the cube map is taken as the brightest it holds",
+          "[gfx][sky_light]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const glm::vec3 up{0.0F, 1.0F, 0.0F};
+  const glm::vec3 brightest{largest_half_float};
+
+  SECTION("for plain surroundings, one colour or three") {
+    const SkyLight even{*device, Surroundings::even(glm::vec3{1.0e6F})};
+    const SkyLight three{*device, Surroundings{.overhead = glm::vec3{1.0e6F},
+                                               .horizon = glm::vec3{2.0F},
+                                               .below = glm::vec3{1.0F}}};
+    // The reflections stop at the brightest a half-float holds, and the matt
+    // light is that of the same surroundings, not of the brighter ones asked
+    // for: one part of the lighting does not outrun the other.
+    CHECK(even.reflections().read_back(0).towards(up) == brightest);
+    check_close(matt_light_on(even.numbers().matt, up) / largest_half_float, glm::vec3{1.0F},
+                0.001F);
+    CHECK(three.reflections().read_back(0).towards(up).x <= largest_half_float);
+    CHECK(three.numbers().matt == SkyLight{*device, Surroundings{.overhead = brightest,
+                                                                 .horizon = glm::vec3{2.0F},
+                                                                 .below = glm::vec3{1.0F}}}
+                                      .numbers()
+                                      .matt);
+  }
+  SECTION("and for a picture") {
+    const auto lit_from_above = [](float brightness) {
+      return make_cube(
+          8, [=](glm::vec3 from) { return glm::vec3{from.y > 0.0F ? brightness : 1.0F}; });
+    };
+    const SkyLight too_bright{*device, lit_from_above(1.0e6F), 3};
+    const SkyLight as_bright_as_held{*device, lit_from_above(largest_half_float), 3};
+
+    CHECK(too_bright.numbers().matt == as_bright_as_held.numbers().matt);
+    for (std::uint32_t level = 0; level < 3; ++level) {
+      CHECK(too_bright.reflections().read_back(level).pixels ==
+            as_bright_as_held.reflections().read_back(level).pixels);
+    }
+  }
+  CHECK(device->validation_message_count() == 0);
+}

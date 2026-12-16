@@ -13,12 +13,30 @@ bool is_light(glm::vec3 colour) {
          colour.x >= 0.0F && colour.y >= 0.0F && colour.z >= 0.0F;
 }
 
-std::vector<CubeImage> plain_levels_of(const Surroundings &surroundings) {
-  if (!is_light(surroundings.overhead) || !is_light(surroundings.horizon) ||
-      !is_light(surroundings.below)) {
+// Light no brighter than the cube map can hold. The picture is kept as
+// half-floats, which stop at 65504. Brighter light is brought down to that
+// here, before anything is worked out from it, so that the matt light and the
+// reflections are worked out from the same surroundings: left alone, the nine
+// numbers would keep the full brightness and the picture would not.
+glm::vec3 holdable(glm::vec3 light) {
+  return glm::min(light, glm::vec3{largest_half_float});
+}
+
+CubeImage holdable(CubeImage picture) {
+  for (glm::vec3 &pixel : picture.pixels) {
+    pixel = holdable(pixel);
+  }
+  return picture;
+}
+
+std::vector<CubeImage> plain_levels_of(const Surroundings &given) {
+  if (!is_light(given.overhead) || !is_light(given.horizon) || !is_light(given.below)) {
     throw Error{"The colours of the surroundings are light: none can be negative, and each must "
                 "be an ordinary number."};
   }
+  const Surroundings surroundings{.overhead = holdable(given.overhead),
+                                  .horizon = holdable(given.horizon),
+                                  .below = holdable(given.below)};
   if (surroundings.overhead == surroundings.horizon && surroundings.horizon == surroundings.below) {
     // The same from everywhere: every blurred copy is that one colour.
     std::vector<CubeImage> levels;
@@ -65,6 +83,6 @@ SkyLight::SkyLight(const Device &device, const Surroundings &surroundings)
     : SkyLight{device, plain_levels_of(surroundings)} {}
 
 SkyLight::SkyLight(const Device &device, const CubeImage &surroundings, std::uint32_t levels)
-    : SkyLight{device, blurred_by_roughness(surroundings, levels)} {}
+    : SkyLight{device, blurred_by_roughness(holdable(surroundings), levels)} {}
 
 } // namespace airship::gfx
