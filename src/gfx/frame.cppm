@@ -117,8 +117,14 @@ public:
   void write(const FrameConstants &constants);
 
   // Points the shaders at another sky's picture. Like `write`, this happens
-  // at once, so the GPU must have finished every frame that used this. The
-  // sky's numbers are not written here: they are part of the FrameConstants.
+  // at once, so the GPU must have finished every frame that used this. It
+  // asks one thing more than `write` does: commands already recorded with
+  // this bound, and not yet sent to the GPU, are spoiled by it and must be
+  // recorded again. A `write` changes what is in the buffer the set points
+  // at; this changes the set itself, and a command buffer that bound a set
+  // is only good while the set stays as it was. So call it before recording
+  // the frame, as the renderer does. The sky's numbers are not written here:
+  // they are part of the FrameConstants.
   void show(const SkyLight &sky);
 
   // Makes these the frame values that the draw commands recorded after it
