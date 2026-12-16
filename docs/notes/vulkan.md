@@ -302,6 +302,8 @@ There is one such buffer for each frame slot ("Frames in flight" above). A frame
 - **The picture and its blurred copies**, a `CubeTexture` with a sampler that blends between pixels and between copies. The set's binding 1 points at it, and the shader declares it as a `SamplerCube`. `FrameUniforms::show` points the binding at another sky.
 - **Nine colours for matt surfaces**, which are plain numbers and so ride in `FrameConstants` with everything else, beside the number of the roughest copy.
 
+**And so does anything the debug panel changes for every surface at once.** `gfx::View::bump_strength`, the panel's "Bumps" slider ([materials.md](materials.md), "Bumps"), is one number in `FrameConstants` that the fragment shader multiplies each material's own strength by. A new value costs nothing but the copy into the buffer that every frame makes anyway.
+
 Only `mesh.slang` reads them. The effects shaders share the declarations and use neither; a shader's declaration of something it does not use is dropped when it is compiled, and a set may offer more than a shader takes.
 
 When a frame's surroundings differ from the last frame's, the renderer makes a new `SkyLight`. The old one may still be in use by the frame in flight, so it is retired ("Destroying things later" above), and each slot's set is pointed at the new one when that slot's turn next comes, after the wait for the frame that used it last.

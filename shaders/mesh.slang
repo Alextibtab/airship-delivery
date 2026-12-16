@@ -252,7 +252,10 @@ float4 fragment_main(VertexOutput input, bool is_front : SV_IsFrontFace) : SV_Ta
     // left flat. The test is against the tangent's own length, since a
     // tangent may be of any length, and is written so that a tangent that is
     // not a number fails it too.
-    const float strength = draw.material.z;
+    //
+    // The frame's own strength multiplies every material's: the debug
+    // panel's slider, which at 0 draws everything flat.
+    const float strength = draw.material.z * frame.bump_strength.x;
     if (strength != 0.0) {
         // The picture is read here, before the tangent is tested, and not
         // inside that test. To choose which of a picture's smaller copies to

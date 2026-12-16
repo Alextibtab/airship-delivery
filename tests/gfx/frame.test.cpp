@@ -13,7 +13,7 @@ using Catch::Matchers::ContainsSubstring;
 
 TEST_CASE("The frame constants are a matrix and fourteen groups of four floats", "[gfx][frame]") {
   // The shader declares the same struct and reads these bytes as they are.
-  STATIC_CHECK(sizeof(FrameConstants) == (16 + 14 * 4) * sizeof(float));
+  STATIC_CHECK(sizeof(FrameConstants) == (16 + 15 * 4) * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, matt_light) == 32 * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, roughest_level) == 68 * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, eye) == 24 * sizeof(float));
@@ -123,6 +123,27 @@ TEST_CASE("A sun with no direction is refused", "[gfx][frame]") {
   CHECK_THROWS_AS(FrameConstants::from({}, Sun{.towards = {not_a_number, 1.0F, 0.0F}}), Error);
   const float endless = std::numeric_limits<float>::infinity();
   CHECK_THROWS_AS(FrameConstants::from({}, Sun{.towards = {0.0F, endless, 0.0F}}), Error);
+}
+
+TEST_CASE("The frame constants carry how strongly bumps are applied", "[gfx][frame]") {
+  // As each material was made, unless the view says otherwise.
+  CHECK(FrameConstants::from({}, Sun{}).bump_strength == glm::vec4{1.0F, 0.0F, 0.0F, 0.0F});
+  CHECK(FrameConstants{}.bump_strength == glm::vec4{1.0F, 0.0F, 0.0F, 0.0F});
+  CHECK(FrameConstants::from({.bump_strength = 2.5F}, Sun{}).bump_strength ==
+        glm::vec4{2.5F, 0.0F, 0.0F, 0.0F});
+  // None at all is allowed: it draws every surface flat.
+  CHECK(FrameConstants::from({.bump_strength = 0.0F}, Sun{}).bump_strength.x == 0.0F);
+
+  // Below nothing would turn every bump into a dent, and a number that is
+  // not one would light every surface with more of the same.
+  CHECK_THROWS_WITH(FrameConstants::from({.bump_strength = -0.5F}, Sun{}),
+                    ContainsSubstring("bumps"));
+  CHECK_THROWS_AS(
+      FrameConstants::from({.bump_strength = std::numeric_limits<float>::quiet_NaN()}, Sun{}),
+      Error);
+  CHECK_THROWS_AS(
+      FrameConstants::from({.bump_strength = std::numeric_limits<float>::infinity()}, Sun{}),
+      Error);
 }
 
 TEST_CASE("The frame constants carry what the shader needs to know of the sky", "[gfx][frame]") {

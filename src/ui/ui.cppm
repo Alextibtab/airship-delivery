@@ -59,10 +59,11 @@ public:
   void begin_frame();
   // A small window with frame timing and the GPU in use, a list to pick the
   // scene from, and controls that change `sun` (where it is in the sky and the
-  // colours of its light) and `display` (the exposure and the tone-mapping
-  // curve).
-  void debug_panel(const DebugStats &stats, gfx::Sun &sun, gfx::Display &display,
-                   SceneMenu &scenes);
+  // colours of its light), `bump_strength` (what every material's picture of
+  // bumps is applied by: gfx::View::bump_strength) and `display` (the
+  // exposure and the tone-mapping curve).
+  void debug_panel(const DebugStats &stats, gfx::Sun &sun, float &bump_strength,
+                   gfx::Display &display, SceneMenu &scenes);
   void end_frame();
 
   // Draws what was built between begin_frame and end_frame. Pass it to
