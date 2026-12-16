@@ -183,7 +183,7 @@ Positions in a mesh are in metres, relative to the mesh's own origin. The vertex
 
 ### Models (`src/gfx/model.cpp`)
 
-A `gfx::Model` is several meshes that belong together, the textures they use, and a list of *parts*: which mesh goes where. Drawing it is a loop over the parts, and each turn of the loop does the three things any draw needs: push the constants (the part's matrix and its mesh's colour), bind the material (the mesh's texture, or a white pixel if it has none), and draw the mesh.
+A `gfx::Model` is several meshes that belong together, the textures they use, and a list of *parts*: which mesh goes where. Drawing it is a loop over the parts, and each turn of the loop does the three things any draw needs: push the constants (the part's matrix and its mesh's colour), bind the material (the mesh's pictures, with a white pixel for any it lacks), and draw the mesh. A material is made for each different set of pictures, so meshes that use the same ones share it.
 
 Nothing about a model is new to Vulkan; it is bookkeeping over `Mesh`, `Texture` and `Material`. Two choices are worth knowing:
 
@@ -262,18 +262,21 @@ A shader cannot be handed a texture the way it is handed a matrix. Push constant
 | Piece | What it is | Ours |
 | --- | --- | --- |
 | Descriptor | A reference to one GPU object that a shader can read | A texture together with its sampler |
-| Descriptor set | A group of descriptors bound together with one command | `Material`: everything one surface is drawn with |
-| Descriptor set layout | The shape of a set: what kind of thing is at each numbered binding, and which shader stage reads it | `create_material_layout`: binding 0, a texture and sampler, for the fragment shader |
+| Descriptor set | A group of descriptors bound together with one command | `Material`: the pictures one surface is drawn with |
+| Descriptor set layout | The shape of a set: what kind of thing is at each numbered binding, and which shader stage reads it | `create_material_layout`: bindings 0 and 1, each a texture and sampler, for the fragment shader |
 | Set number | Which of the pipeline's sets this is; a pipeline can have several bound at once | 1 (set 0 is the frame's, below) |
 | Descriptor pool | Where sets are allocated from | One small pool inside each `Material`, for now |
 
-The pipeline is built knowing the layout, so it knows what its shaders will be given. Then for each draw: bind the material, push the constants, draw. In the shader the same texture is declared with the same two numbers, binding and set:
+The pipeline is built knowing the layout, so it knows what its shaders will be given. Then for each draw: bind the material, push the constants, draw. In the shader each texture is declared with the same two numbers, binding and set:
 
 ```slang
 [[vk::binding(0, 1)]] Sampler2D base_colour;
+[[vk::binding(1, 1)]] Sampler2D metal_rough;
 ```
 
-There is one pipeline, so every draw reads a texture. Something with no picture of its own is drawn with a single white pixel, and the colour at each corner is multiplied by it unchanged.
+A material holds two pictures (`gfx::MaterialPictures`): the surface's colour, and what it is made of at each place on it ([materials.md](materials.md), "Pictures of the numbers"). A set is filled in once, when the material is made: each binding is pointed at its picture with a *write*, and all the writes go in one call (`updateDescriptorSets`). Binding the set for a draw then hands the shader both at once.
+
+There is one pipeline, so every draw reads both. Something that lacks a picture is given a single white pixel in its place, and what the picture would have been multiplied with is left unchanged. A shader does not have to read everything a set holds: `effects.slang` declares only the first.
 
 A **sampler** is separate from the texture: it is the rules for reading one. Ours blends between neighbouring pixels and between mip levels, repeats the picture beyond its edge, and uses *anisotropic filtering*, which takes several samples along the direction of view so that a surface seen at a shallow angle (the ground from a low-flying airship) stays sharp instead of smearing.
 

@@ -11,6 +11,9 @@ Model::Model(const Device &device, const ModelSource &source, const ModelSurroun
   if (m_plain == nullptr) {
     throw Error{"A model needs the plain material, for its meshes that have no texture."};
   }
+  if (surroundings.white == nullptr) {
+    throw Error{"A model needs the white texture, for the pictures its meshes do not have."};
+  }
   // Checked before anything is copied to the GPU, so that a model that cannot
   // be drawn costs nothing.
   for (const ModelSource::Part &part : source.parts) {
@@ -19,35 +22,80 @@ Model::Model(const Device &device, const ModelSource &source, const ModelSurroun
                               source.meshes.size())};
     }
   }
-  for (const ModelSource::Mesh &mesh : source.meshes) {
-    if (mesh.texture && *mesh.texture >= source.textures.size()) {
-      throw Error{std::format("A model mesh uses texture {}, and the model has {}.", *mesh.texture,
+  // A picture of colours is stored so that the GPU turns its numbers into
+  // real brightness on reading them; one of plain numbers must be left alone.
+  // Using either as the other draws without complaint and looks wrong, so it
+  // is refused here.
+  const auto check = [&](std::optional<std::size_t> texture, ColourSpace wanted,
+                         std::string_view use) {
+    if (!texture) {
+      return;
+    }
+    if (*texture >= source.textures.size()) {
+      throw Error{std::format("A model mesh uses texture {}, and the model has {}.", *texture,
                               source.textures.size())};
     }
+    if (source.textures[*texture].colour_space != wanted) {
+      throw Error{std::format("A model mesh uses texture {} for {}, which needs a texture of {}.",
+                              *texture, use,
+                              wanted == ColourSpace::Srgb ? "colours (ColourSpace::Srgb)"
+                                                          : "plain numbers (ColourSpace::Linear)")};
+    }
+  };
+  for (const ModelSource::Mesh &mesh : source.meshes) {
+    check(mesh.texture, ColourSpace::Srgb, "its colour");
+    check(mesh.metal_rough_texture, ColourSpace::Linear, "how metallic and rough it is");
   }
 
-  // Reserved so that each vector gets its memory once. A Material refers to
-  // its Texture's image on the GPU, not to the Texture object, so the objects
-  // may be moved about freely.
+  // Reserved so that each of these vectors gets its memory once. A Material
+  // refers to its Textures' images on the GPU, not to the Texture objects, so
+  // the objects may be moved about freely.
   m_meshes.reserve(source.meshes.size());
   m_surfaces.reserve(source.meshes.size());
   m_textures.reserve(source.textures.size());
-  m_materials.reserve(source.textures.size());
   for (const TextureSource &texture : source.textures) {
-    m_textures.emplace_back(device, texture.pixels, TextureOptions{.extent = texture.extent});
-    m_materials.emplace_back(device, surroundings.material_layout, m_textures.back(),
-                             surroundings.sampler);
+    m_textures.emplace_back(
+        device, texture.pixels,
+        TextureOptions{.extent = texture.extent, .colour_space = texture.colour_space});
   }
+  // A material is made for each different set of pictures, not for each
+  // mesh: meshes that use the same ones share it. The key is the pictures'
+  // indices, with nothing where the white pixel stands in.
+  using Pictures = std::pair<std::optional<std::size_t>, std::optional<std::size_t>>;
+  std::map<Pictures, std::size_t> made;
+  const auto picture = [&](std::optional<std::size_t> texture) -> const Texture & {
+    return texture ? m_textures[*texture] : *surroundings.white;
+  };
   for (const ModelSource::Mesh &mesh : source.meshes) {
     m_meshes.emplace_back(device, mesh.vertices, mesh.indices);
+    std::optional<std::size_t> material;
+    if (mesh.texture || mesh.metal_rough_texture) {
+      const auto [found, is_new] =
+          made.try_emplace(Pictures{mesh.texture, mesh.metal_rough_texture}, m_materials.size());
+      if (is_new) {
+        m_materials.emplace_back(device, surroundings.material_layout,
+                                 MaterialPictures{.base_colour = picture(mesh.texture),
+                                                  .metal_rough = picture(mesh.metal_rough_texture)},
+                                 surroundings.sampler);
+      }
+      material = found->second;
+    }
     m_surfaces.push_back({
         .colour = mesh.colour,
         .made_of = {mesh.metallic, mesh.roughness, 0.0F, 0.0F},
         .emissive = glm::vec4{mesh.emissive, 0.0F},
-        .material = mesh.texture,
+        .material = material,
         .look = mesh.look,
     });
   }
+}
+
+vk::Format Model::texture_format(std::size_t texture) const {
+  if (texture >= m_textures.size()) {
+    throw Error{
+        std::format("A model of {} textures has no texture {}.", m_textures.size(), texture)};
+  }
+  return m_textures[texture].format();
 }
 
 void Model::draw(const vk::raii::CommandBuffer &commands,

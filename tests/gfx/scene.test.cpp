@@ -19,10 +19,10 @@ struct Shared {
   explicit Shared(const Device &device)
       : sampler{create_sampler(device)}, layout{create_material_layout(device)},
         white{device, white_pixel, {.extent = {.width = 1, .height = 1}, .mipmaps = false}},
-        plain{device, *layout, white, *sampler} {}
+        plain{device, *layout, {.base_colour = white, .metal_rough = white}, *sampler} {}
 
   [[nodiscard]] ModelSurroundings surroundings() const {
-    return {.material_layout = *layout, .sampler = *sampler, .plain = &plain};
+    return {.material_layout = *layout, .sampler = *sampler, .white = &white, .plain = &plain};
   }
 
   static constexpr std::array white_pixel{std::byte{255}, std::byte{255}, std::byte{255},

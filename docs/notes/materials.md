@@ -41,7 +41,16 @@ The specular part is a product of three things, and the shader has a function fo
 - **Most scenes' surroundings are still one colour.** Reflections need something to reflect. The shader lights with a picture of the surroundings ("Light from the surroundings" below), and the `materials` scene has one with three colours in it. In the others it is one colour from every direction, as it was before, so a metal there shows that flat colour tinted by its own. A real sky is for M3.
 - **What is reflected is not what is behind.** The window's background is a flat colour that has nothing to do with the surroundings' picture, so a polished ball shows a horizon that is not there to be seen behind it. Drawing the surroundings as the backdrop comes with the sky.
 - **Old scenes look almost the same.** Something drawn with no word on what it is made of counts as not metal and fully rough. It gains only the faint 4%, which moves the smoke test's expected colours by a few 255ths.
-- **One number for a whole surface.** A material's roughness and metalness are the same all over. glTF can also give a picture for each, and a bump map; those are not read yet ([assets.md](assets.md)).
+- **Model files still give one number for a whole surface.** The renderer can take a picture of the two numbers ("Pictures of the numbers" below), but the reader of glTF files does not pass one on yet, nor a bump map ([assets.md](assets.md)).
+
+## Pictures of the numbers
+
+One roughness for a whole surface makes everything look freshly made. A real brass fitting is polished where hands touch it and dull in the corners; a painted hull is paint in most places and bare metal where it has chipped. So a material can carry a second picture, laid over the mesh the same way as its colour, that gives the two numbers for each place on the surface.
+
+- **How it is packed.** As glTF packs it, so that a file's picture can be used as it is: green is how rough, blue is how metallic. Red and alpha are not read. (Red is left free because many files keep a third thing there, how much of the surroundings' light reaches a crevice, which is not read yet.)
+- **The picture is multiplied with the material's two numbers** (`DrawConstants::material`), in the same way that the colour picture is multiplied with the colour. A material with a picture usually leaves the numbers at 1; one without is given a white pixel, which is 1 everywhere, so it keeps its numbers and nothing else has to know.
+- **It is not a picture of colours.** A colour picture's bytes are sRGB, and the GPU turns them into real brightness as it reads them ([vulkan.md](vulkan.md), "sRGB"). Roughness is a plain number, and that conversion would turn a half into about a fifth. So the texture is made with `ColourSpace::Linear`, which leaves the bytes alone. Nothing would complain if it were not: it would only look too smooth. `gfx::Model` refuses a mesh that uses a texture of colours for numbers, or the other way round, for that reason.
+- **The smaller copies are plain averages.** A distant surface reads a mip level, where each pixel is the average of four ([vulkan.md](vulkan.md), "Mipmaps"). For colour that is right. For roughness it is the usual shortcut and a little wrong: a patch that is half mirror and half chalk does not look like a surface of middling roughness from far away. Nothing here is fine-grained enough for that to show.
 
 ## Light from the surroundings
 

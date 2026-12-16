@@ -34,6 +34,8 @@ struct TextureOptions {
 struct TextureSource {
   vk::Extent2D extent;
   std::span<const std::byte> pixels;
+  // Colours unless it says otherwise.
+  ColourSpace colour_space = ColourSpace::Srgb;
 };
 
 // How many copies ("mip levels") a picture of this size has when halved all

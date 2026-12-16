@@ -14,20 +14,36 @@ export namespace airship::gfx {
 // One sampler serves any number of textures.
 [[nodiscard]] vk::raii::Sampler create_sampler(const Device &device);
 
-// Describes what a Material gives the shaders: one texture with its sampler,
-// read by the fragment shader. A pipeline is built against this description,
-// and every material drawn with that pipeline is made from the same one.
-// docs/notes/vulkan.md ("Giving a shader a texture") explains the parts.
+// Describes what a Material gives the shaders: its pictures, each with the
+// sampler, read by the fragment shader. A pipeline is built against this
+// description, and every material drawn with that pipeline is made from the
+// same one. docs/notes/vulkan.md ("Giving a shader a texture") explains the
+// parts.
 [[nodiscard]] vk::raii::DescriptorSetLayout create_material_layout(const Device &device);
 
-// What a surface is drawn with. For now that is one texture.
+// The pictures a material is made of. All of them are laid over the mesh the
+// same way, by its corners' places on the texture, and each is multiplied
+// with a number sent with the draw (DrawConstants), so one white pixel stands
+// for "no picture": it leaves the number as it is.
+struct MaterialPictures {
+  // The surface's colour. A picture of colours: ColourSpace::Srgb.
+  const Texture &base_colour;
+  // What the surface is made of at each place on it, packed as glTF packs it:
+  // green is how rough and blue is how metallic, each from 0 to 1. Red and
+  // alpha are not read. These are plain numbers, not colours, so the picture
+  // is ColourSpace::Linear; read as a colour, a half would come out as about
+  // a fifth.
+  const Texture &metal_rough;
+};
+
+// What a surface is drawn with: its pictures.
 //
-// The device, texture and sampler must outlive the material, and the GPU must
-// have finished any work that uses it before it is destroyed.
+// The device, textures and sampler must outlive the material, and the GPU
+// must have finished any work that uses it before it is destroyed.
 class Material {
 public:
   // `layout` comes from create_material_layout.
-  Material(const Device &device, vk::DescriptorSetLayout layout, const Texture &texture,
+  Material(const Device &device, vk::DescriptorSetLayout layout, const MaterialPictures &pictures,
            vk::Sampler sampler);
 
   // Makes this the material that the draw commands recorded after it use.

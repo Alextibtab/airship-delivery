@@ -22,6 +22,7 @@ struct ModelSource {
     // and the texture's, so white leaves them as they are.
     glm::vec4 colour{1.0F};
     // An index into `textures`, or nothing for a mesh with no picture on it.
+    // The texture must be one of colours (ColourSpace::Srgb).
     std::optional<std::size_t> texture;
     // What the surface is made of (see DrawConstants): how metallic, from 0
     // to 1, and how rough, from 0 to 1. A mesh that says nothing is not metal
@@ -29,6 +30,12 @@ struct ModelSource {
     // these existed.
     float metallic = 0.0F;
     float roughness = 1.0F;
+    // An index into `textures`: a picture of the two numbers above for each
+    // place on the mesh, green for how rough and blue for how metallic
+    // (MaterialPictures::metal_rough). Each is multiplied with its number
+    // above, so with a picture those are usually left at 1. The texture must
+    // be one of plain numbers (ColourSpace::Linear).
+    std::optional<std::size_t> metal_rough_texture{};
     // Light it gives off by itself: linear red, green and blue.
     glm::vec3 emissive{0.0F};
     // Which shaders draw it.
@@ -53,7 +60,9 @@ struct ModelSurroundings {
   // From create_material_layout and create_sampler.
   vk::DescriptorSetLayout material_layout;
   vk::Sampler sampler;
-  // The material of a mesh that has no texture: one white pixel.
+  // One white pixel: what a mesh is given in place of any picture it lacks.
+  const Texture *white = nullptr;
+  // The material of a mesh that has no pictures at all: `white` for each.
   const Material *plain = nullptr;
 };
 
@@ -64,12 +73,19 @@ struct ModelSurroundings {
 class Model {
 public:
   // Copies everything in `source` to the GPU, waiting for it. Throws Error if
-  // a part names a mesh, or a mesh a texture, that is not there, or if a mesh
-  // or texture cannot be made (see Mesh and Texture).
+  // a part names a mesh, or a mesh a texture, that is not there; if a mesh
+  // uses a texture of colours for numbers or one of numbers for colours; or
+  // if a mesh or texture cannot be made (see Mesh and Texture).
   Model(const Device &device, const ModelSource &source, const ModelSurroundings &surroundings);
 
   [[nodiscard]] std::size_t mesh_count() const { return m_meshes.size(); }
   [[nodiscard]] std::size_t texture_count() const { return m_textures.size(); }
+  // How a texture is stored on the GPU, which says whether it is read as
+  // colours or as plain numbers. Throws Error if there is no such texture.
+  [[nodiscard]] vk::Format texture_format(std::size_t texture) const;
+  // How many materials were made: one for each different set of pictures its
+  // meshes use, not counting the plain one, which is shared.
+  [[nodiscard]] std::size_t material_count() const { return m_materials.size(); }
   [[nodiscard]] std::size_t part_count() const { return m_parts.size(); }
 
   // Records the commands that draw every part. `pipelines` holds one for
@@ -98,7 +114,7 @@ private:
   // One for each mesh, in the same order.
   std::vector<Surface> m_surfaces;
   std::vector<Texture> m_textures;
-  // One for each texture, in the same order.
+  // One for each different set of pictures the meshes use.
   std::vector<Material> m_materials;
   const Material *m_plain;
   std::vector<ModelSource::Part> m_parts;

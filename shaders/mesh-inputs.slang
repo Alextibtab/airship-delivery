@@ -26,7 +26,8 @@ struct DrawConstants {
     // thing being drawn.
     float4 colour;
     // What the surface is made of: how metallic (x) and how rough (y), each
-    // from 0 to 1.
+    // from 0 to 1. Multiplied with the material's picture of the same two,
+    // where it has one.
     float4 material;
     // Light the surface gives off by itself.
     float4 emissive;
@@ -46,7 +47,6 @@ struct FrameConstants {
     float4 towards_sun;
     // The sun's light on a surface that faces it squarely.
     float4 sun_colour;
-    // The light that reaches every surface whichever way it faces.
     // Where the camera is, in the world.
     float4 eye;
     // In x, the seconds since what is being shown began, for shaders that
