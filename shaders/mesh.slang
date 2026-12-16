@@ -31,9 +31,9 @@ struct DrawConstants {
     // thing being drawn.
     float4 colour;
     // What the surface is made of: how metallic (x) and how rough (y), each
-    // from 0 to 1. Not used yet.
+    // from 0 to 1.
     float4 material;
-    // Light the surface gives off by itself. Not used yet.
+    // Light the surface gives off by itself.
     float4 emissive;
 };
 [[vk::push_constant]] DrawConstants draw;
@@ -46,6 +46,9 @@ struct VertexOutput {
     float2 uv;
     // The direction the surface faces, in the world.
     float3 normal;
+    // Where on the surface this is, in the world. The fragment shader needs
+    // it to know which way the camera is from here.
+    float3 world;
 };
 
 // Values that are the same for every draw in a frame. They live in a small
@@ -63,7 +66,7 @@ struct FrameConstants {
     float4 sun_colour;
     // The light that reaches every surface whichever way it faces.
     float4 ambient;
-    // Where the camera is, in the world. Not used yet.
+    // Where the camera is, in the world.
     float4 eye;
 };
 [[vk::binding(0, 0)]] ConstantBuffer<FrameConstants> frame;
@@ -81,9 +84,9 @@ VertexOutput vertex_main(VertexInput input) {
     // direction, which it may only turn.
     const float4 in_world = mul(draw.model, float4(input.position, 1.0));
     output.position = mul(frame.view_projection, in_world);
-    // Done here and not in the fragment shader so that only the vertex shader
-    // needs the push constants. Blending the product across the triangle
-    // gives the same answer as multiplying the blend.
+    output.world = in_world.xyz;
+    // Done here, once a corner, and not once a pixel. Blending the product
+    // across the triangle gives the same answer as multiplying the blend.
     output.colour = float4(input.colour, 1.0) * draw.colour;
     output.uv = input.uv;
     // A direction is turned by the matrix but not moved, so only its top left
@@ -101,17 +104,119 @@ VertexOutput vertex_main(VertexInput input) {
     return output;
 }
 
-// The light falling on a surface that faces along `normal`, as a colour to
-// multiply the surface's own colour by.
+// The lighting below is the "metallic-roughness" model that glTF files are
+// written for, from appendix B of the glTF 2.0 specification, so that a
+// material looks here much as it does in the program that made it.
+// docs/notes/materials.md goes through it in words; the short version:
 //
-// A surface catches most light when it faces the sun squarely and none when
-// it is edge-on or turned away. The dot product of two unit vectors is the
-// cosine of the angle between them, which is exactly that falling-off: 1 when
-// they agree, 0 at a right angle, negative when opposed (and so cut off at 0).
-// This is called diffuse, or Lambert, shading.
-float3 light_on(float3 normal) {
-    const float facing = max(dot(normal, frame.towards_sun.xyz), 0.0);
-    return frame.ambient.rgb + frame.sun_colour.rgb * facing;
+// Light leaves a surface in two ways. Some goes a little way in, is coloured
+// by the stuff and comes back out in every direction ("diffuse"). The rest
+// bounces off the top like a ball off a wall ("specular"), which is what a
+// highlight is. Metals only do the second, and colour it; everything else
+// does mostly the first, with a faint uncoloured second.
+
+static const float pi = 3.14159265;
+
+// A surface that looks smooth is, close up, a landscape of tiny flat facets,
+// each a perfect mirror. One of them sends the sun's light to the eye only if
+// it faces exactly halfway between the two. This says how large a share of
+// the facets do, given how far that halfway direction is from the direction
+// the surface as a whole faces (`facing_halfway` is the cosine of the angle).
+// A smooth surface has nearly all its facets facing one way, so the answer is
+// huge for a small angle and next to nothing otherwise: a small, sharp
+// highlight. A rough one spreads them out: a broad, dim one. The formula is
+// known as GGX, or Trowbridge-Reitz.
+float facets_facing(float facing_halfway, float alpha) {
+    const float a2 = alpha * alpha;
+    const float d = facing_halfway * facing_halfway * (a2 - 1.0) + 1.0;
+    return a2 / (pi * d * d);
+}
+
+// On a rough surface some facets are hidden from the light, or from the eye,
+// by their neighbours. This is the share that are not, already divided by the
+// "4 (N.L) (N.V)" that the full formula ends with, which is how the
+// specification writes it (the Smith "height-correlated" visibility).
+float facets_visible(float facing_sun, float facing_eye, float alpha) {
+    const float a2 = alpha * alpha;
+    const float from_eye = facing_sun * sqrt(a2 + (1.0 - a2) * facing_eye * facing_eye);
+    const float from_sun = facing_eye * sqrt(a2 + (1.0 - a2) * facing_sun * facing_sun);
+    return 0.5 / (from_eye + from_sun);
+}
+
+// How much of a uniform glow from all around a surface bounces off its top:
+// `x` is the share of its head-on reflection, `y` is added to it. The real
+// answer has no formula and is usually looked up in a table worked out in
+// advance; this is a curve fitted to that table, from "Physically Based
+// Shading on Mobile" (Karis, Unreal Engine, 2014), as three.js r150 has it.
+float2 glow_reflected(float roughness, float facing_eye) {
+    const float4 c0 = float4(-1.0, -0.0275, -0.572, 0.022);
+    const float4 c1 = float4(1.0, 0.0425, 1.04, -0.04);
+    const float4 r = roughness * c0 + c1;
+    const float a004 = min(r.x * r.x, exp2(-9.28 * facing_eye)) * r.x + r.y;
+    return float2(-1.04, 1.04) * a004 + r.zw;
+}
+
+// The light that leaves a surface of colour `base` towards the eye. `normal`
+// is the way the surface faces and `towards_eye` the way to the camera, both
+// one unit long.
+float3 light_from(float3 base, float metallic, float roughness, float3 normal,
+                  float3 towards_eye) {
+    // A roughness of zero is a perfect mirror, in which the sun, a single
+    // direction here, would be a highlight of no size and endless brightness.
+    // 0.089 is the lower limit Filament uses, small enough to look polished.
+    roughness = clamp(roughness, 0.089, 1.0);
+    // Squared, because that makes equal steps of roughness look like equal
+    // steps (the specification's rule).
+    const float alpha = roughness * roughness;
+
+    const float3 towards_sun = frame.towards_sun.xyz;
+    // The cosine of the angle between two unit vectors is their dot product:
+    // 1 when they agree, 0 at a right angle, negative when opposed. A surface
+    // turned away from the sun gets none of its light. The eye can end up
+    // just behind a surface where normals are blended across a curved mesh;
+    // the small lower limit keeps the sums below away from zero there.
+    const float facing_sun = saturate(dot(normal, towards_sun));
+    const float facing_eye = max(abs(dot(normal, towards_eye)), 1e-4);
+    // Halfway between the sun and the eye: the way a facet has to face to
+    // bounce the one to the other. If the two are exactly opposite there is
+    // no halfway, and no light arrives from in front anyway.
+    const float3 between = towards_sun + towards_eye;
+    const float3 halfway = dot(between, between) > 1e-8 ? normalize(between) : normal;
+
+    // Every surface reflects more at a glancing angle, up to everything when
+    // seen edge-on, which is why a lake is a mirror far away and clear at
+    // your feet. `glancing` is how far along that this is: 0 head-on, 1
+    // edge-on (Schlick's approximation of Fresnel's equations).
+    const float glancing = pow(1.0 - saturate(dot(towards_eye, halfway)), 5.0);
+    // Head-on, things that are not metal reflect about 4% of the light
+    // whatever colour they are; a metal reflects most of it, in its own
+    // colour.
+    const float plain_top = lerp(0.04, 1.0, glancing);
+    const float3 metal_top = lerp(base, float3(1.0), glancing);
+
+    // The sun. Sun::colour is the light on a white surface facing it, so the
+    // light arriving is pi times that, and the diffuse part's division by pi
+    // has already been done: both sides here are multiplied through by pi.
+    float3 sun = float3(0.0);
+    if (facing_sun > 0.0) {
+        const float highlight = pi * facets_facing(saturate(dot(normal, halfway)), alpha) *
+                                facets_visible(facing_sun, facing_eye, alpha);
+        const float3 not_metal = lerp(base, float3(highlight), plain_top);
+        const float3 metal = metal_top * highlight;
+        sun = frame.sun_colour.rgb * facing_sun * lerp(not_metal, metal, metallic);
+    }
+
+    // The sky and everything else, for now one colour from every direction.
+    // The same split as for the sun, with the highlight replaced by how much
+    // of an even glow bounces off the top. When the surroundings become a
+    // picture of the sky, this is the part that will read it.
+    const float2 glow = glow_reflected(roughness, facing_eye);
+    const float plain_glow = 0.04 * glow.x + glow.y;
+    const float3 not_metal = lerp(base, float3(1.0), plain_glow);
+    const float3 metal = base * glow.x + glow.y;
+    const float3 surroundings = frame.ambient.rgb * lerp(not_metal, metal, metallic);
+
+    return sun + surroundings;
 }
 
 [shader("fragment")]
@@ -127,5 +232,10 @@ float4 fragment_main(VertexOutput input, bool is_front : SV_IsFrontFace) : SV_Ta
     // already turned the stored sRGB numbers into real brightness, so this
     // multiplication is of light by light.
     const float4 surface = input.colour * base_colour.Sample(input.uv);
-    return float4(surface.rgb * light_on(normal), surface.a);
+    const float3 towards_eye = normalize(frame.eye.xyz - input.world);
+    const float3 lit =
+        light_from(surface.rgb, draw.material.x, draw.material.y, normal, towards_eye);
+    // What the surface gives off by itself is added on top, whatever the
+    // light.
+    return float4(lit + draw.emissive.rgb, surface.a);
 }
