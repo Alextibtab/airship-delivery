@@ -213,7 +213,10 @@ glm::vec3 expected(const Surface &surface) {
 // it, so there the last digit of an angle moves the answer in the third.
 bool close(glm::vec3 a, glm::vec3 b) {
   for (int i = 0; i < 3; ++i) {
-    if (std::abs(a[i] - b[i]) > 1e-4F + 0.01F * std::abs(b[i])) {
+    // Written so that a number that is not one fails: every comparison with
+    // it is false, and "not within" would wrongly pass.
+    const bool within = std::abs(a[i] - b[i]) <= 1e-4F + 0.01F * std::abs(b[i]);
+    if (!within || !std::isfinite(a[i]) || !std::isfinite(b[i])) {
       return false;
     }
   }
@@ -248,6 +251,17 @@ TEST_CASE("The mesh shader lights a surface as the glTF specification says", "[g
     }
   }
   CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("A colour that is not a number is never close to one that is", "[gfx][shading]") {
+  const float nothing = std::numeric_limits<float>::quiet_NaN();
+  const float endless = std::numeric_limits<float>::infinity();
+  const glm::vec3 colour{0.5F, 0.25F, 1.0F};
+  CHECK(close(colour, colour));
+  CHECK_FALSE(close({nothing, 0.25F, 1.0F}, colour));
+  CHECK_FALSE(close(colour, {0.5F, nothing, 1.0F}));
+  CHECK_FALSE(close({0.5F, 0.25F, endless}, {0.5F, 0.25F, endless}));
+  CHECK_FALSE(close({0.6F, 0.25F, 1.0F}, colour));
 }
 
 TEST_CASE("What a surface is made of shows in how it is lit", "[gfx][shading]") {

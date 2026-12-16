@@ -81,11 +81,15 @@ expected_sky="108,166,217"
 # the light comes to (0.623, 0.638, 0.673) and (0.511, 0.530, 0.576).
 #
 # The shader does a little more than that (docs/notes/materials.md): every
-# surface also reflects a few hundredths of the light off its top, uncoloured.
-# Nothing here is metal or smooth, so the colours below are within a few
-# 255ths of that first reckoning, most in the dark and strongly coloured
-# places. They are what the renderer draws; that it follows the formula is
-# checked by tests/gfx/shading.test.cpp, not here.
+# surface also reflects a few hundredths of the light off its top, uncoloured,
+# and how much depends on where it is seen from. Nothing here is metal or
+# smooth, so the colours below are within a few 255ths of that first
+# reckoning, most in the dark and strongly coloured places.
+#
+# The expected colours are not copied from what the renderer drew.
+# tools/smoke-colours.py works them out apart from it, from this scene, the
+# camera, the airship's file and the full formula, and prints the two lists
+# below. Run it again when the lighting or the scene changes.
 #
 # Three points of the coloured square, which check depth:
 #   - (0.25, 0.25, 0): in front of the textured square. Half green and a
@@ -107,8 +111,8 @@ expected_sky="108,166,217"
 # upside down, the corners would be green or yellow.
 # A little slack allows for how different GPUs round.
 square_points=("698,309" "591,403" "693,458" "519,213" "523,279" "563,267" "545,590")
-expected_square=("111,153,116" "148,151,156" "111,83,188" "170,51,53" "70,71,74" "148,150,156"
-  "51,71,180")
+expected_square=("111,153,116" "148,151,157" "112,83,188" "170,51,53" "69,71,73" "148,151,156"
+  "50,71,180")
 square_tolerance=3
 # The placeholder airship, assets/models/airship.glb, placed by the same
 # function. Each part is its material's colour from
@@ -122,10 +126,10 @@ square_tolerance=3
 #   - the gondola's side ("Wood": 0.35, 0.20, 0.10), and
 #   - the top tail fin ("Paint": 0.70, 0.12, 0.10), which faces the same way
 #     as the gondola's side.
-# The expected colours are what the renderer draws, and are within a few
-# 255ths of the model file's colours under the first reckoning above.
+# The expected colours come from tools/smoke-colours.py, which finds the
+# triangle of the model file behind each point and lights it by the formula.
 airship_points=("987,355" "1000,395" "950,438" "1126,290")
-expected_airship=("230,222,202" "183,179,167" "135,107,83" "183,87,84")
+expected_airship=("231,222,202" "183,179,168" "135,107,83" "183,87,84")
 # A point inside the debug panel, which sits in the top left corner. It must not
 # be the sky colour. See Overlay::debug_panel in src/ui/ui.cpp. In a scene
 # other than the starting one, whose sky may be any colour, it must be the panel's
