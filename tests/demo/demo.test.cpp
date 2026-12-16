@@ -189,6 +189,14 @@ TEST_CASE("Each stage has what the one before it had and one thing more", "[demo
     const demo::Setup setup = build("materials");
     REQUIRE(setup.content.items.size() == 1);
     const gfx::ModelSource &balls = setup.content.items[0].model;
+    // With surroundings that differ by height, for the balls to reflect:
+    // bluest overhead, brightest at the horizon, darkest below.
+    const gfx::Surroundings &round = setup.sun.surroundings;
+    CHECK(round != gfx::Surroundings::even(round.horizon));
+    CHECK(round.overhead.z > 2.0F * round.overhead.x);
+    CHECK(round.horizon.y > round.overhead.y);
+    CHECK(round.horizon.y > round.below.y);
+    CHECK(round.below.x > round.below.z);
     // Six rows of eleven.
     REQUIRE(balls.meshes.size() == 66);
     REQUIRE(balls.parts.size() == 66);

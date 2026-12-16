@@ -447,6 +447,13 @@ Setup materials(const Resources & /*resources*/) {
   // The sun is behind the camera's left shoulder, so each ball's highlight is
   // on the side that is seen.
   setup.sun.towards = {-0.5F, 0.6F, 0.65F};
+  // Something for the balls to reflect: blue overhead, pale at the horizon and
+  // dull earth below. A polished ball shows the three as bands; a rough one
+  // shows them run together. Not a sky for the game, only one with enough in
+  // it to tell a reflection by.
+  setup.sun.surroundings = {.overhead = {0.16F, 0.30F, 0.62F},
+                            .horizon = {0.58F, 0.62F, 0.66F},
+                            .below = {0.17F, 0.14F, 0.11F}};
   // A highlight is many times brighter than white, and a curve lets it fade
   // out and not end in a flat disc (docs/notes/tone-mapping.md).
   setup.display.tone_map = gfx::ToneMap::Neutral;

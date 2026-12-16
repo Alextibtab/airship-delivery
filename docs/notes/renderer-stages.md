@@ -113,7 +113,7 @@ Stages 1 to 8 are drawn through the same two passes with no curve and no exposur
 
 ## 10. Materials
 
-`materials`, from pull requests #136, #138 and #140, which taught the shader what a surface is made of ([materials.md](materials.md)), and the one that added this scene.
+`materials`, from pull requests #136, #138 and #140, which taught the shader what a surface is made of ([materials.md](materials.md)), the one that added this scene, and those that lit it from its surroundings.
 
 ![Six rows of eleven balls, each row one kind of stuff](../images/stage-10-materials.png)
 
@@ -125,4 +125,4 @@ Stages 1 to 8 are drawn through the same two passes with no curve and no exposur
 | 3, 4, 5 | Gold, copper, iron: metal | Roughness from 0 to 1 |
 | 6 | Blue, roughness 0.35 | Metallic from 0 to 1 |
 
-**What to look for.** Along the first five rows the sun's highlight starts as a point and spreads until it is gone. In the top two it is the sun's own colour laid over the paint; in the metals it is the metal's colour, and there is nothing under it but the sky's reflection, which for now is one flat colour and makes them duller than they should be. Along the last row the blue under the highlight drains away as the ball turns to metal. The scene uses a tone-mapping curve, since a highlight is far brighter than white, and a long lens, so that the balls at the edges are not drawn as eggs. Fly round them: a highlight moves with the eye, which the matt shading of stage 8 never did.
+**What to look for.** Along the first five rows the sun's highlight starts as a point and spreads until it is gone. In the top two it is the sun's own colour laid over the paint; in the metals it is the metal's colour, and there is nothing under it but the reflection of the surroundings: blue above, a pale horizon, earth below. A polished ball shows the three as bands, and along the row they run together until the roughest shows only a wash of each. The painted balls show the same reflection faintly, laid over their own colour, strongest at their rims. Along the last row the blue under the highlight drains away as the ball turns to metal. The scene uses a tone-mapping curve, since a highlight is far brighter than white, and a long lens, so that the balls at the edges are not drawn as eggs. Fly round them: a highlight moves with the eye, which the matt shading of stage 8 never did, and so does the reflection. The panel's three sky colours change what is reflected as they are dragged.

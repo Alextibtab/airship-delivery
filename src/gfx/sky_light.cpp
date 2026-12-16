@@ -46,9 +46,7 @@ std::vector<CubeImage> plain_levels_of(const Surroundings &given) {
     }
     return levels;
   }
-  return blurred_by_roughness(
-      make_cube(SkyLight::plain_size, [&](glm::vec3 from) { return surroundings.towards(from); }),
-      SkyLight::plain_levels);
+  return blurred_by_roughness(surroundings, SkyLight::plain_size, SkyLight::plain_levels);
 }
 
 vk::raii::Sampler create_cube_sampler(const Device &device) {

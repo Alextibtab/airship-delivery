@@ -87,12 +87,11 @@ void sun_controls(gfx::Sun &sun) {
         {.bearing = glm::radians(bearing), .elevation = glm::radians(height)});
   }
   light_colour("Sunlight", sun.colour);
-  // One colour for the whole of the surroundings.
-  glm::vec3 sky = sun.surroundings.horizon;
-  light_colour("Sky light", sky);
-  if (sky != sun.surroundings.horizon) {
-    sun.surroundings = gfx::Surroundings::even(sky);
-  }
+  // The light from everything else round the scene: three colours, blended by
+  // height. The renderer works out its lighting again when one changes.
+  light_colour("Sky overhead", sun.surroundings.overhead);
+  light_colour("Sky at horizon", sun.surroundings.horizon);
+  light_colour("From below", sun.surroundings.below);
   text("Bearing 0 is north (-Z), 90 east (+X).");
   text("1 is a screen's white. Light may be brighter.");
 }
