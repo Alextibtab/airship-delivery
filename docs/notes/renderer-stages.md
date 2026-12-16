@@ -111,7 +111,7 @@ Stages 1 to 8 are drawn through the same two passes with no curve and no exposur
 
 ## 10. Materials
 
-`materials`, from the pull requests that taught the shader what a surface is made of ([materials.md](materials.md)) and the one that added this scene.
+`materials`, from pull requests #136, #138 and #140, which taught the shader what a surface is made of ([materials.md](materials.md)), and the one that added this scene.
 
 ![Six rows of eleven balls, each row one kind of stuff](../images/stage-10-materials.png)
 
