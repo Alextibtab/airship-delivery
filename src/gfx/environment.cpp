@@ -7,13 +7,25 @@ namespace airship::gfx {
 
 namespace {
 
+// How much of the whole sphere of directions is seen through the part of a
+// cube's face from its corner at (-1, -1) out to (a, b), the face being 2
+// across and 1 from the middle of the cube. The share of any rectangle on the
+// face comes from four of these, as an area does from four corners.
+float share_out_to(float a, float b) {
+  return std::atan2(a * b, std::sqrt(a * a + b * b + 1.0F));
+}
+
 // How much of the whole sphere of directions one pixel of a cube's face takes
-// up, where `a` and `b` are the pixel's place on the face from -1 to 1. Pixels
-// in a face's corners look outwards at a slant and cover less than those in
-// its middle. The six faces' pixels add up to the whole sphere, 4 pi.
-float solid_angle(float a, float b, std::uint32_t size) {
+// up: pixel (x, y) of a face `size` pixels a side. Pixels in a face's corners
+// look outwards at a slant and take up less than those in its middle. This is
+// exact, so the six faces' pixels add up to the whole sphere, 4 pi, however
+// few of them there are.
+float solid_angle(std::uint32_t x, std::uint32_t y, std::uint32_t size) {
   const float side = 2.0F / static_cast<float>(size);
-  return side * side / std::pow(a * a + b * b + 1.0F, 1.5F);
+  const float left = static_cast<float>(x) * side - 1.0F;
+  const float top = static_cast<float>(y) * side - 1.0F;
+  return share_out_to(left, top) - share_out_to(left + side, top) - share_out_to(left, top + side) +
+         share_out_to(left + side, top + side);
 }
 
 // The nine shapes the light is measured against, each a simple expression in
@@ -114,6 +126,10 @@ glm::vec3 CubeImage::towards(glm::vec3 direction) const {
   // The face is the one the direction's largest part points at, and the other
   // two parts, divided by it, are the place on that face.
   const glm::vec3 size_of = glm::abs(direction);
+  const float largest = std::max({size_of.x, size_of.y, size_of.z});
+  if (!(largest > 0.0F) || !std::isfinite(largest)) {
+    throw Error{"A cube image is read along a direction: this one has no length, or no end."};
+  }
   std::size_t face = 0;
   float a = 0.0F;
   float b = 0.0F;
@@ -166,14 +182,19 @@ CubeImage make_cube(std::uint32_t size, const std::function<glm::vec3(glm::vec3)
 }
 
 glm::vec3 Surroundings::towards(glm::vec3 direction) const {
-  const float length = glm::length(direction);
-  if (!(length > 0.0F)) {
-    throw Error{"Light comes from a direction: this one has no length."};
+  // Brought to a size near 1 before its length is taken. A length is found by
+  // squaring, and the square of a very long or very short direction does not
+  // fit in a float though the direction itself does.
+  const glm::vec3 size_of = glm::abs(direction);
+  const float largest = std::max({size_of.x, size_of.y, size_of.z});
+  if (!(largest > 0.0F) || !std::isfinite(largest)) {
+    throw Error{"Light comes from a direction: this one has no length, or no end."};
   }
+  const glm::vec3 scaled = direction / largest;
   // How far up or down the direction points, from 0 at the horizon to 1. The
   // square root makes the colour change fastest near the horizon, as a real
   // sky's does, which gives a reflection a horizon to show.
-  const float up = direction.y / length;
+  const float up = scaled.y / glm::length(scaled);
   return up >= 0.0F ? glm::mix(horizon, overhead, std::sqrt(up))
                     : glm::mix(horizon, below, std::sqrt(-up));
 }
@@ -191,7 +212,7 @@ MattLight matt_light(const CubeImage &surroundings) {
         const float u = (static_cast<float>(x) + 0.5F) / static_cast<float>(size);
         const float v = (static_cast<float>(y) + 0.5F) / static_cast<float>(size);
         const std::array<float, 9> shapes = harmonics(cube_direction(face, u, v));
-        const float share = solid_angle(2.0F * u - 1.0F, 2.0F * v - 1.0F, size);
+        const float share = solid_angle(x, y, size);
         for (std::size_t i = 0; i < light.size(); ++i) {
           light[i] += surroundings.at(face, x, y) * (shapes[i] * share);
         }
@@ -229,7 +250,11 @@ std::vector<CubeImage> blurred_by_roughness(const CubeImage &surroundings, std::
       surroundings.pixels.size() != CubeImage::faces * surroundings.size * surroundings.size) {
     throw Error{"A cube image with no pixels cannot be blurred."};
   }
-  if ((surroundings.size >> (levels - 1)) == 0) {
+  // The number of times a size can be halved before nothing is left is the
+  // number of binary digits it has. Asked this way, and not by halving it
+  // `levels` times to see, because shifting a number by more places than it
+  // has is not defined.
+  if (levels > static_cast<std::uint32_t>(std::bit_width(surroundings.size))) {
     throw Error{std::format("A cube {} pixels a side cannot be halved into {} levels.",
                             surroundings.size, levels)};
   }

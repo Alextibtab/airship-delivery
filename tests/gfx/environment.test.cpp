@@ -112,7 +112,16 @@ TEST_CASE("A cube image is read back along the direction it was filled from",
   // Half way between two pixels is half way between their values.
   check_close(cube.towards(gfx::cube_direction(2, 0.5F, 0.375F)), {2.0F, 1.5F, 1.0F}, 1e-4F);
 
+  // Very long and very short directions are directions still.
+  check_close(cube.towards(gfx::cube_direction(3, 0.375F, 0.625F) * 1.0e30F), cube.at(3, 1, 2),
+              1e-4F);
+  check_close(cube.towards(gfx::cube_direction(3, 0.375F, 0.625F) * 1.0e-30F), cube.at(3, 1, 2),
+              1e-4F);
+
   CHECK_THROWS_AS(CubeImage{}.towards({0.0F, 1.0F, 0.0F}), gfx::Error);
+  CHECK_THROWS_AS(cube.towards(glm::vec3{0.0F}), gfx::Error);
+  CHECK_THROWS_AS(cube.towards({0.0F, std::numeric_limits<float>::infinity(), 0.0F}), gfx::Error);
+  CHECK_THROWS_AS(cube.towards({std::numeric_limits<float>::quiet_NaN(), 0.0F, 0.0F}), gfx::Error);
 }
 
 TEST_CASE("A cube filled from a rule gives the rule back", "[gfx][environment]") {
@@ -149,6 +158,14 @@ TEST_CASE("The plainest surroundings are three colours blended by height", "[gfx
     blue = light.z;
   }
   CHECK_THROWS_AS(sky.towards(glm::vec3{0.0F}), gfx::Error);
+  CHECK_THROWS_AS(sky.towards({0.0F, std::numeric_limits<float>::infinity(), 0.0F}), gfx::Error);
+  // Very long and very short directions are directions still: their lengths
+  // squared do not fit in a float.
+  check_close(sky.towards({0.0F, 1.0e20F, 0.0F}), sky.overhead, 1e-6F);
+  check_close(sky.towards({0.0F, 1.0e-30F, 0.0F}), sky.overhead, 1e-6F);
+  check_close(sky.towards({0.0F, -1.0e-30F, 0.0F}), sky.below, 1e-6F);
+  check_close(sky.towards({1.0e25F, 0.0F, -1.0e25F}), sky.horizon, 1e-6F);
+  check_close(sky.towards({3.0e-25F, 4.0e-25F, 0.0F}), sky.towards({3.0F, 4.0F, 0.0F}), 1e-6F);
 
   // One colour all round is light that is the same from everywhere.
   const gfx::Surroundings even{
@@ -166,6 +183,16 @@ TEST_CASE("In even surroundings a matt surface is their colour whichever way it 
 
   for (const glm::vec3 normal : some_normals) {
     check_close(gfx::matt_light_on(light, normal), colour, 0.002F);
+  }
+  // However few pixels the cube has, down to one a face: each pixel counts
+  // for exactly its share of the sphere.
+  for (const std::uint32_t size : {1U, 2U, 3U}) {
+    CAPTURE(size);
+    const gfx::MattLight coarse =
+        gfx::matt_light(gfx::make_cube(size, [&](glm::vec3) { return colour; }));
+    for (const glm::vec3 normal : some_normals) {
+      check_close(gfx::matt_light_on(coarse, normal), colour, 1e-4F);
+    }
   }
 }
 
@@ -293,6 +320,13 @@ TEST_CASE("The surroundings are blurred more for each step of roughness", "[gfx]
     CHECK(gfx::blurred_by_roughness(sharp, 6).back().size == 1);
     CHECK_THROWS_AS(gfx::blurred_by_roughness(sharp, 7), gfx::Error);
     CHECK_THROWS_AS(gfx::blurred_by_roughness(sharp, 0), gfx::Error);
+    // More levels than a number has binary digits, where halving it that
+    // many times is not even defined.
+    CHECK_THROWS_AS(gfx::blurred_by_roughness(sharp, 32), gfx::Error);
+    CHECK_THROWS_AS(gfx::blurred_by_roughness(sharp, 33), gfx::Error);
+    CHECK_THROWS_AS(gfx::blurred_by_roughness(sharp, 64), gfx::Error);
+    CHECK_THROWS_AS(gfx::blurred_by_roughness(sharp, std::numeric_limits<std::uint32_t>::max()),
+                    gfx::Error);
     CHECK_THROWS_AS(gfx::blurred_by_roughness(CubeImage{}, 3), gfx::Error);
   }
 }

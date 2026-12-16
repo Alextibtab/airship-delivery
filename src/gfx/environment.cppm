@@ -30,7 +30,8 @@ struct CubeImage {
   }
 
   // The light from a direction, which may be any length but zero: blended
-  // from the four pixels nearest it on the face it points at.
+  // from the four pixels nearest it on the face it points at. Throws Error if
+  // the cube has no pixels, or the direction has no length or is not finite.
   [[nodiscard]] glm::vec3 towards(glm::vec3 direction) const;
 };
 
@@ -53,6 +54,7 @@ struct Surroundings {
   glm::vec3 below{0.0F};
 
   // The light from a direction, which may be any length but zero. +Y is up.
+  // Throws Error if the direction has no length or is not finite.
   [[nodiscard]] glm::vec3 towards(glm::vec3 direction) const;
 };
 
