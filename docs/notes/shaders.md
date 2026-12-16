@@ -46,3 +46,14 @@ In a folder called `shaders` next to the game's executable: `build/<preset>/app/
 ## Loading them
 
 `gfx::load_spirv(path)` reads a `.spv` file into 32-bit words. It rejects a file that is plainly something else: one whose size cannot be a SPIR-V file's, or that does not start with the SPIR-V marker. It does not check the rest, so it will not notice a shader file that was cut short or damaged. `gfx::create_shader_module(device, words)` hands the words to the driver, which is entitled to assume they are valid SPIR-V; the only files we give it are the ones the build compiled. The tests in `tests/gfx/shader.test.cpp` do exactly this with every compiled shader in the folder, with the validation layers on, so a shader that uses something the device has not switched on fails a test. That is how we found that Slang's output needs the "shader draw parameters" feature (see `vulkan.md`).
+
+## Sharing between files, and more than one look
+
+`shaders/mesh-inputs.slang` is not a shader. It holds what every shader that draws meshes is given (the corners, the values sent with each draw, the values for the whole frame), and `mesh.slang` and `effects.slang` each read it in with `#include "mesh-inputs.slang"`, which is the same as having its text written there. It is not in the `SOURCES` list, since nothing is compiled from it alone; a change to it recompiles both, by the list of files the compiler writes.
+
+`effects.slang` holds one vertex shader and two fragment shaders, `rings_main` and `plasma_main`: the moving colours of the first two test scenes ([renderer-stages.md](renderer-stages.md)). Which shaders run is part of what a pipeline is, so each is a pipeline of its own. A mesh says which it is drawn with by its `gfx::Look`, the renderer builds one pipeline for each, and a model binds a part's pipeline when it differs from the one already bound. The frame's values stay bound across the change, because every one of these pipelines was built against the same description of them.
+
+Two things were learnt the hard way:
+
+- **A vertex shader must use every value the mesh gives it.** The pipeline is told all four fields of `gfx::Vertex`, and the validation layers warn about any the vertex shader ignores. So `effects.slang` does something modest with the two it had no need of: the mesh's picture shows through the effect, and a surface seen nearly edge-on is drawn a little darker.
+- **Time comes from the frame's values** (`FrameConstants::time`, set from `gfx::View::time`): the seconds since the scene was shown. A shader has no clock of its own, and no memory of the last frame.

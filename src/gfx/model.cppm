@@ -31,6 +31,8 @@ struct ModelSource {
     float roughness = 1.0F;
     // Light it gives off by itself: linear red, green and blue.
     glm::vec3 emissive{0.0F};
+    // Which shaders draw it.
+    Look look = Look::Lit;
   };
   // One mesh, placed. A mesh can be placed more than once.
   struct Part {
@@ -70,10 +72,15 @@ public:
   [[nodiscard]] std::size_t texture_count() const { return m_textures.size(); }
   [[nodiscard]] std::size_t part_count() const { return m_parts.size(); }
 
-  // Records the commands that draw every part with `pipeline`, which must be
-  // the pipeline bound at that point. `placement` is where the model is in the
-  // world: it takes the model's own space to world space.
-  void draw(const vk::raii::CommandBuffer &commands, const Pipeline &pipeline,
+  // Records the commands that draw every part. `pipelines` holds one for
+  // each Look, in the enum's order, and `bound` says which of them is bound
+  // at that point; a part with another look binds its own and says so there.
+  // The pipelines must have been built against the same frame layout, so
+  // that the frame's values stay in place from one to the next. `placement`
+  // is where the model is in the world: it takes the model's own space to
+  // world space.
+  void draw(const vk::raii::CommandBuffer &commands,
+            std::span<const Pipeline, look_count> pipelines, Look &bound,
             const glm::mat4 &placement) const;
 
 private:
@@ -84,6 +91,7 @@ private:
     glm::vec4 emissive;
     // An index into m_materials, or nothing for the plain material.
     std::optional<std::size_t> material;
+    Look look;
   };
 
   std::vector<Mesh> m_meshes;

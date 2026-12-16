@@ -24,6 +24,28 @@ TEST_CASE("The draw constants are a 4 by 4 matrix and three groups of four float
   STATIC_CHECK(std::is_trivially_copyable_v<DrawConstants>);
 }
 
+TEST_CASE("A pipeline builds from each of the effects shader's fragment shaders",
+          "[gfx][pipeline]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const auto code = load_spirv(std::filesystem::path{AIRSHIP_SHADER_DIRECTORY} / "effects.spv");
+  const vk::raii::DescriptorSetLayout frame_layout = create_frame_layout(*device);
+  const vk::raii::DescriptorSetLayout material_layout = create_material_layout(*device);
+
+  // One for each Look that is not Lit. The file's one vertex shader serves both.
+  for (const char *const entry : {"rings_main", "plasma_main"}) {
+    CAPTURE(entry);
+    const Pipeline pipeline{*device,
+                            {.code = code,
+                             .fragment_entry = entry,
+                             .target_format = vk::Format::eR16G16B16A16Sfloat,
+                             .frame_layout = *frame_layout,
+                             .material_layout = *material_layout}};
+    CHECK(pipeline.target_format() == vk::Format::eR16G16B16A16Sfloat);
+  }
+  CHECK(look_count == 3);
+  CHECK(device->validation_message_count() == 0);
+}
+
 TEST_CASE("A pipeline builds from the compiled mesh shader", "[gfx][pipeline]") {
   const auto device = open_device({.validation = Validation::Required});
   const auto code = load_spirv(std::filesystem::path{AIRSHIP_SHADER_DIRECTORY} / "mesh.spv");

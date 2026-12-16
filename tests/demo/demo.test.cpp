@@ -108,6 +108,16 @@ TEST_CASE("Each stage has what the one before it had and one thing more", "[demo
     CHECK(mesh.vertices.size() == 3);
     CHECK(mesh.indices.size() == 3);
     CHECK(std::ranges::all_of(mesh.indices, [](std::uint32_t index) { return index < 3; }));
+    // Its corners are pure red, green and blue, which the shader that sets
+    // its colours moving relies on to know where on the triangle a pixel is.
+    CHECK(mesh.look == gfx::Look::Rings);
+    std::array<float, 3> sum{};
+    for (const gfx::Vertex &corner : mesh.vertices) {
+      CHECK(std::ranges::count(corner.colour, 1.0F) == 1);
+      CHECK(std::ranges::count(corner.colour, 0.0F) == 2);
+      std::ranges::transform(sum, corner.colour, sum.begin(), std::plus{});
+    }
+    CHECK(sum == std::array{1.0F, 1.0F, 1.0F});
     CHECK(setup.camera_position.x == 0.0F);
     CHECK(setup.camera_position.y == 0.0F);
   }
@@ -117,7 +127,21 @@ TEST_CASE("Each stage has what the one before it had and one thing more", "[demo
     const gfx::ModelSource::Mesh &mesh = setup.content.items[0].model.meshes.front();
     CHECK(mesh.vertices.size() == 4);
     CHECK(mesh.indices.size() == 6);
+    CHECK(mesh.look == gfx::Look::Plasma);
     CHECK(setup.camera_position == build("triangle").camera_position);
+  }
+  SECTION("and from there on everything is drawn by the shader that lights it") {
+    for (const demo::Entry &entry : demo::scenes()) {
+      if (entry.name == "triangle" || entry.name == "square") {
+        continue;
+      }
+      CAPTURE(entry.name);
+      for (const gfx::SceneSource::Item &item : entry.build(files).content.items) {
+        CHECK(std::ranges::all_of(item.model.meshes, [](const gfx::ModelSource::Mesh &mesh) {
+          return mesh.look == gfx::Look::Lit;
+        }));
+      }
+    }
   }
   SECTION("then the camera moves to one side") {
     const demo::Setup setup = build("camera");

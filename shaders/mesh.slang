@@ -8,35 +8,9 @@
 // returns, such as the colour here, are blended smoothly across the triangle
 // before the fragment shader sees them.
 
-// One corner as it arrives from the vertex buffer. The numbered locations are
-// how the pipeline matches these to the fields of gfx::Vertex (see
-// vertex_attributes in src/gfx/mesh.cpp); the two must be changed together.
-struct VertexInput {
-    [[vk::location(0)]] float3 position;
-    [[vk::location(1)]] float3 colour;
-    // Where on the texture this corner is: (0, 0) is the picture's top left
-    // and (1, 1) its bottom right.
-    [[vk::location(2)]] float2 uv;
-    // The direction the surface faces at this corner, one unit long.
-    [[vk::location(3)]] float3 normal;
-};
-
-// Values that can change with every draw. They are sent along with the draw
-// command ("push constants") and must match gfx::DrawConstants in
-// src/gfx/pipeline.cppm.
-struct DrawConstants {
-    // Takes a position on the mesh to its place in the world.
-    float4x4 model;
-    // Multiplied with every corner's own colour: the colour of the whole
-    // thing being drawn.
-    float4 colour;
-    // What the surface is made of: how metallic (x) and how rough (y), each
-    // from 0 to 1.
-    float4 material;
-    // Light the surface gives off by itself.
-    float4 emissive;
-};
-[[vk::push_constant]] DrawConstants draw;
+// What both of this file's shaders are given: the corners, the values sent
+// with each draw and the values for the whole frame.
+#include "mesh-inputs.slang"
 
 struct VertexOutput {
     // SV_Position marks the value the GPU uses as the corner's position, in
@@ -50,26 +24,6 @@ struct VertexOutput {
     // it to know which way the camera is from here.
     float3 world;
 };
-
-// Values that are the same for every draw in a frame. They live in a small
-// buffer that is written once per frame (a "uniform buffer"), and must match
-// gfx::FrameConstants in src/gfx/frame.cppm. ConstantBuffer is the shader's
-// name for a uniform buffer. The two numbers are the binding and the set:
-// binding 0 of set 0, the frame's set.
-struct FrameConstants {
-    // Takes a position in the world to clip space.
-    float4x4 view_projection;
-    // The light (gfx::Sun). Each is three numbers; the fourth is padding.
-    // One unit long, pointing from the scene towards the sun.
-    float4 towards_sun;
-    // The sun's light on a surface that faces it squarely.
-    float4 sun_colour;
-    // The light that reaches every surface whichever way it faces.
-    float4 ambient;
-    // Where the camera is, in the world.
-    float4 eye;
-};
-[[vk::binding(0, 0)]] ConstantBuffer<FrameConstants> frame;
 
 // The texture of the material being drawn, together with its sampler (the
 // rules for reading it): binding 0 of set 1, the material's set. This matches

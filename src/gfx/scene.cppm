@@ -55,9 +55,11 @@ public:
   // more than leaving them still. Throws Error if there is no such item.
   void place(std::size_t item, const glm::mat4 &placement);
 
-  // Records the commands that draw every model with `pipeline`, which must be
-  // the pipeline bound at that point.
-  void draw(const vk::raii::CommandBuffer &commands, const Pipeline &pipeline) const;
+  // Records the commands that draw every model. `pipelines` holds one for
+  // each Look, in the enum's order, and the one for Look::Lit must be the
+  // pipeline bound at that point.
+  void draw(const vk::raii::CommandBuffer &commands,
+            std::span<const Pipeline, look_count> pipelines) const;
 
 private:
   struct Item {

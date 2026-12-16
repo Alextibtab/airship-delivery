@@ -8,6 +8,17 @@ import :device;
 export namespace airship::gfx {
 
 // What a Pipeline is built from.
+// Which shaders a mesh is drawn with. Everything in the game is Lit; the
+// others are the moving colours of the first test scenes
+// (shaders/effects.slang), which take no notice of the light. Each is a
+// pipeline of its own, since which shaders run is part of what a pipeline is.
+enum class Look : std::uint8_t {
+  Lit = 0,
+  Rings = 1,
+  Plasma = 2,
+};
+inline constexpr std::size_t look_count = 3;
+
 struct PipelineOptions {
   // Compiled shader code holding both entry points (see load_spirv).
   std::span<const std::uint32_t> code;
