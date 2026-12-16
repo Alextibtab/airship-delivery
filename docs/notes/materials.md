@@ -21,6 +21,10 @@ Three numbers for each material say how much of each there is.
 
 A fourth, **emissive**, is light the surface gives off by itself, such as a lamp's glass. It is simply added.
 
+The `materials` test scene (`--scene materials`) lays the numbers out: each row is one kind of stuff, and each ball is a tenth further along than the one to its left. The top five rows go from polished to chalky, two of them not metal and three metal; the last goes from not metal to metal.
+
+![Six rows of eleven balls, each row one kind of stuff](../images/stage-10-materials.png)
+
 ## The parts of the formula
 
 The specular part is a product of three things, and the shader has a function for each.

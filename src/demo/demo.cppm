@@ -37,6 +37,11 @@ struct Setup {
   // Where the camera starts, and the point it starts by looking at.
   glm::vec3 camera_position{0.0F};
   glm::vec3 camera_target{0.0F};
+  // How much the camera takes in: the angle from the bottom of its view to
+  // the top, in radians. Sixty degrees is an ordinary view. A small angle
+  // from far away is a long lens, which shows things at the edge of the
+  // picture in nearly the shape of those in the middle.
+  float camera_view = glm::radians(60.0F);
 };
 
 // A scene in the list: what it is called, and how to build it.

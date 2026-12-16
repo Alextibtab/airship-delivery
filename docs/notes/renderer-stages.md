@@ -1,6 +1,6 @@
 # The renderer, stage by stage
 
-The first nine test scenes are the stages the renderer went through, oldest first. Each has what the one before it had and one thing more, so going down the list in the debug panel replays how it was built:
+The first ten test scenes are the stages the renderer went through, oldest first. Each has what the one before it had and one thing more, so going down the list in the debug panel replays how it was built:
 
 ```sh
 ./build/dev/app/airship-delivery --scene triangle
@@ -108,3 +108,19 @@ Stages 1 to 7 have no shading, because there was none before stage 8. They get i
 ![The scene with each of the four curves](../images/tone-mapping-curves.png)
 
 Stages 1 to 8 are drawn through the same two passes with no curve and no exposure, which changes nothing in them.
+
+## 10. Materials
+
+`materials`, from pull requests #136, #138 and #140, which taught the shader what a surface is made of ([materials.md](materials.md)), and the one that added this scene.
+
+![Six rows of eleven balls, each row one kind of stuff](../images/stage-10-materials.png)
+
+**What it shows.** Sixty-six balls that differ only in the numbers of their materials, each a tenth further along its row than the one to its left:
+
+| Row | Stuff | Left to right |
+| --- | --- | --- |
+| 1, 2 | Red paint, white plastic: not metal | Roughness from 0 to 1 |
+| 3, 4, 5 | Gold, copper, iron: metal | Roughness from 0 to 1 |
+| 6 | Blue, roughness 0.35 | Metallic from 0 to 1 |
+
+**What to look for.** Along the first five rows the sun's highlight starts as a point and spreads until it is gone. In the top two it is the sun's own colour laid over the paint; in the metals it is the metal's colour, and there is nothing under it but the sky's reflection, which for now is one flat colour and makes them duller than they should be. Along the last row the blue under the highlight drains away as the ball turns to metal. The scene uses a tone-mapping curve, since a highlight is far brighter than white, and a long lens, so that the balls at the edges are not drawn as eggs. Fly round them: a highlight moves with the eye, which the matt shading of stage 8 never did.
