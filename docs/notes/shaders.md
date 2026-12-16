@@ -55,5 +55,5 @@ In a folder called `shaders` next to the game's executable: `build/<preset>/app/
 
 Two things were learnt the hard way:
 
-- **A vertex shader must use every value the mesh gives it.** The pipeline is told all four fields of `gfx::Vertex`, and the validation layers warn about any the vertex shader ignores. So `effects.slang` does something modest with the two it had no need of: the mesh's picture shows through the effect, and a surface seen nearly edge-on is drawn a little darker.
+- **A vertex shader must use every value the pipeline offers it.** The validation layers warn about any it ignores. A pipeline offers the first four fields of `gfx::Vertex` always, so `effects.slang` does something modest with the two it had no need of: the mesh's picture shows through the effect, and a surface seen nearly edge-on is drawn a little darker. The fifth field, the tangent, is offered only if the pipeline is told its shader reads it (`PipelineOptions::tangents`), which of ours only `mesh.slang` does.
 - **Time comes from the frame's values** (`FrameConstants::time`, set from `gfx::View::time`): the seconds since the scene was shown. A shader has no clock of its own, and no memory of the last frame.

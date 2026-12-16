@@ -14,6 +14,10 @@ struct VertexInput {
     [[vk::location(2)]] float2 uv;
     // The direction the surface faces at this corner, one unit long.
     [[vk::location(3)]] float3 normal;
+    // Which way "to the right across the texture" is on the surface, one
+    // unit long, and in w, 1 or -1: whether the third direction of the three
+    // is cross(normal, tangent) or its opposite. For a picture of bumps.
+    [[vk::location(4)]] float4 tangent;
 };
 
 // Values that can change with every draw. They are sent along with the draw
@@ -27,7 +31,8 @@ struct DrawConstants {
     float4 colour;
     // What the surface is made of: how metallic (x) and how rough (y), each
     // from 0 to 1. Multiplied with the material's picture of the same two,
-    // where it has one.
+    // where it has one. In z, how strongly the material's picture of bumps
+    // tilts the surface, which is 0 for a material without one.
     float4 material;
     // Light the surface gives off by itself.
     float4 emissive;

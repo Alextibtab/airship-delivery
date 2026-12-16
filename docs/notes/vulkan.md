@@ -168,7 +168,7 @@ Because we use dynamic rendering, the pipeline is told the format of the image i
 
 A **mesh** is a shape made of triangles. It lives on the GPU as two buffers:
 
-- The **vertex buffer** holds each distinct corner once, as a `gfx::Vertex`: a position, a colour, a place on the texture and a normal (the direction the surface faces there).
+- The **vertex buffer** holds each distinct corner once, as a `gfx::Vertex`: a position, a colour, a place on the texture, a normal (the direction the surface faces there) and a tangent (which way the texture runs across the surface there; [materials.md](materials.md), "Bumps").
 - The **index buffer** holds three numbers per triangle, each naming a corner by its place in the vertex buffer.
 
 The square above is four vertices and six indices (`0 1 2` and `2 3 0`). The two triangles share the corners on one diagonal, and with indices those corners are stored once and run through the vertex shader once. In a real model a corner is typically shared by six triangles, so this saves most of the work.
@@ -263,7 +263,7 @@ A shader cannot be handed a texture the way it is handed a matrix. Push constant
 | --- | --- | --- |
 | Descriptor | A reference to one GPU object that a shader can read | A texture together with its sampler |
 | Descriptor set | A group of descriptors bound together with one command | `Material`: the pictures one surface is drawn with |
-| Descriptor set layout | The shape of a set: what kind of thing is at each numbered binding, and which shader stage reads it | `create_material_layout`: bindings 0 and 1, each a texture and sampler, for the fragment shader |
+| Descriptor set layout | The shape of a set: what kind of thing is at each numbered binding, and which shader stage reads it | `create_material_layout`: bindings 0 to 2, each a texture and sampler, for the fragment shader |
 | Set number | Which of the pipeline's sets this is; a pipeline can have several bound at once | 1 (set 0 is the frame's, below) |
 | Descriptor pool | Where sets are allocated from | One small pool inside each `Material`, for now |
 
@@ -272,11 +272,12 @@ The pipeline is built knowing the layout, so it knows what its shaders will be g
 ```slang
 [[vk::binding(0, 1)]] Sampler2D base_colour;
 [[vk::binding(1, 1)]] Sampler2D metal_rough;
+[[vk::binding(2, 1)]] Sampler2D normal_map;
 ```
 
-A material holds two pictures (`gfx::MaterialPictures`): the surface's colour, and what it is made of at each place on it ([materials.md](materials.md), "Pictures of the numbers"). A set is filled in once, when the material is made: each binding is pointed at its picture with a *write*, and all the writes go in one call (`updateDescriptorSets`). Binding the set for a draw then hands the shader both at once.
+A material holds three pictures (`gfx::MaterialPictures`): the surface's colour, what it is made of at each place on it, and which way it faces there ([materials.md](materials.md), "Pictures of the numbers" and "Bumps"). A set is filled in once, when the material is made: each binding is pointed at its picture with a *write*, and all the writes go in one call (`updateDescriptorSets`). Binding the set for a draw then hands the shader both at once.
 
-There is one pipeline, so every draw reads both. Something that lacks a picture is given a single white pixel in its place, and what the picture would have been multiplied with is left unchanged. A shader does not have to read everything a set holds: `effects.slang` declares only the first.
+There is one pipeline, so every draw is given all three. Something that lacks a picture is given a single white pixel in its place. For the first two, what the picture would have been multiplied with is left unchanged; the third is not read at all unless the draw says how strongly to apply it. A shader does not have to read everything a set holds: `effects.slang` declares only the first.
 
 A **sampler** is separate from the texture: it is the rules for reading one. Ours blends between neighbouring pixels and between mip levels, repeats the picture beyond its edge, and uses *anisotropic filtering*, which takes several samples along the direction of view so that a surface seen at a shallow angle (the ground from a low-flying airship) stays sharp instead of smearing.
 

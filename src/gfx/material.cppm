@@ -34,6 +34,15 @@ struct MaterialPictures {
   // is ColourSpace::Linear; read as a colour, a half would come out as about
   // a fifth.
   const Texture &metal_rough;
+  // Which way the surface faces at each place on it, to give a flat triangle
+  // bumps, scratches and seams that catch the light (a "normal map"). Red,
+  // green and blue from 0 to 1 stand for a direction's three parts from -1
+  // to 1: along the mesh's tangent, along the third direction (see
+  // Vertex::tangent), and straight out of the surface. So a flat place is a
+  // pale blue, about (0.5, 0.5, 1). Plain numbers: ColourSpace::Linear. It
+  // is read only when the draw says how strongly to apply it
+  // (DrawConstants::material), so the white pixel can stand in here too.
+  const Texture &normal;
 };
 
 // What a surface is drawn with: its pictures.

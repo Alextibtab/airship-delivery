@@ -18,6 +18,9 @@ struct Surface {
   glm::vec3 base{0.8F, 0.5F, 0.2F};
   float metallic = 0.0F;
   float roughness = 1.0F;
+  // How strongly the material's picture of bumps is applied
+  // (DrawConstants::material): none, unless a test has such a picture.
+  float bumps = 0.0F;
   glm::vec3 emissive{0.0F};
   // Dark surroundings unless a test says otherwise.
   Sun sun{
@@ -26,6 +29,10 @@ struct Surface {
   // Turns the surface, and the point of it that is looked at, to face another
   // way. The eye and the sun stay where they are.
   glm::mat4 turned{1.0F};
+  // For the reference only, which knows nothing of pictures: the way the
+  // surface faces at the point looked at, in the world, once a picture of
+  // bumps has tilted it. Nothing means the way the flat surface faces.
+  std::optional<glm::vec3> tilted{};
 
   [[nodiscard]] glm::vec3 seen() const;
   [[nodiscard]] glm::vec3 faces() const;
@@ -40,6 +47,9 @@ glm::vec3 Surface::seen() const {
   return glm::vec3{turned * glm::vec4{::seen, 1.0F}};
 }
 glm::vec3 Surface::faces() const {
+  if (tilted) {
+    return *tilted;
+  }
   return glm::normalize(glm::vec3{turned * glm::vec4{::faces, 0.0F}});
 }
 
@@ -68,6 +78,73 @@ struct SkySeen {
     }
   }
 
+  // Where on a cube a direction points: which face, and how far across it
+  // and down it, each from 0 to 1. This is the GPU's rule for reading a cube
+  // map (the Vulkan specification's "Cube Map Face Selection"), written out
+  // here and not taken from cube_direction, which is the same rule backwards.
+  struct Place {
+    std::size_t face{};
+    float u{};
+    float v{};
+  };
+  [[nodiscard]] static Place place_of(glm::vec3 direction) {
+    const glm::vec3 size = glm::abs(direction);
+    const bool positive = [&] {
+      if (size.x >= size.y && size.x >= size.z) {
+        return direction.x > 0.0F;
+      }
+      return size.y >= size.z ? direction.y > 0.0F : direction.z > 0.0F;
+    }();
+    Place place;
+    float a = 0.0F;
+    float b = 0.0F;
+    if (size.x >= size.y && size.x >= size.z) {
+      place.face = positive ? 0 : 1;
+      a = (positive ? -direction.z : direction.z) / size.x;
+      b = -direction.y / size.x;
+    } else if (size.y >= size.z) {
+      place.face = positive ? 2 : 3;
+      a = direction.x / size.y;
+      b = (positive ? direction.z : -direction.z) / size.y;
+    } else {
+      place.face = positive ? 4 : 5;
+      a = (positive ? direction.x : -direction.x) / size.z;
+      b = -direction.y / size.z;
+    }
+    place.u = (a + 1.0F) / 2.0F;
+    place.v = (b + 1.0F) / 2.0F;
+    return place;
+  }
+
+  // One copy of the surroundings as the GPU reads it along `direction`:
+  // blended from the four pixels round that point, by how near each is. Near
+  // the edge of a face some of the four lie on the face next door, which is
+  // what keeps the edges from showing. Such a pixel is found by carrying on
+  // across this face's plane to where its middle would be and asking which
+  // pixel of the cube lies that way. (CubeImage::towards stops at the edge
+  // instead, which is a different answer over much of a small face.)
+  [[nodiscard]] static glm::vec3 blended(const CubeImage &image, glm::vec3 direction) {
+    const auto size = static_cast<float>(image.size);
+    const auto last = static_cast<float>(image.size - 1);
+    const Place place = place_of(direction);
+    const float across = place.u * size - 0.5F;
+    const float down = place.v * size - 0.5F;
+    const float left = std::floor(across);
+    const float top = std::floor(down);
+    const auto pixel = [&](float x, float y) {
+      Place at{.face = place.face, .u = (x + 0.5F) / size, .v = (y + 0.5F) / size};
+      if (x < 0.0F || x > last || y < 0.0F || y > last) {
+        at = place_of(cube_direction(at.face, at.u, at.v));
+      }
+      return image.at(at.face, static_cast<std::uint32_t>(std::clamp(at.u * size, 0.0F, last)),
+                      static_cast<std::uint32_t>(std::clamp(at.v * size, 0.0F, last)));
+    };
+    return glm::mix(
+        glm::mix(pixel(left, top), pixel(left + 1.0F, top), across - left),
+        glm::mix(pixel(left, top + 1.0F), pixel(left + 1.0F, top + 1.0F), across - left),
+        down - top);
+  }
+
   // The surroundings as a surface of this roughness shows them along
   // `direction`: from the blurred copy for that roughness, or blended from
   // the two it falls between.
@@ -75,7 +152,7 @@ struct SkySeen {
     const float level = std::clamp(roughness, 0.0F, 1.0F) * static_cast<float>(levels.size() - 1);
     const auto sharper = static_cast<std::size_t>(level);
     const std::size_t blurrier = std::min(sharper + 1, levels.size() - 1);
-    return glm::mix(levels[sharper].towards(direction), levels[blurrier].towards(direction),
+    return glm::mix(blended(levels[sharper], direction), blended(levels[blurrier], direction),
                     level - static_cast<float>(sharper));
   }
 };
@@ -124,7 +201,10 @@ struct Lit {
       : device{&gpu}, frame_layout{create_frame_layout(gpu)},
         material_layout{create_material_layout(gpu)}, sampler{create_sampler(gpu)},
         pixel{gpu, white, {.extent = {.width = 1, .height = 1}, .mipmaps = false}},
-        plain{gpu, *material_layout, {.base_colour = pixel, .metal_rough = pixel}, *sampler},
+        plain{gpu,
+              *material_layout,
+              {.base_colour = pixel, .metal_rough = pixel, .normal = pixel},
+              *sampler},
         pipeline{gpu,
                  {.code = load_spirv(std::filesystem::path{AIRSHIP_SHADER_DIRECTORY} / "mesh.spv"),
                   .target_format = format,
@@ -149,13 +229,18 @@ struct Lit {
   // there. With no camera matrix, positions are the screen's own: x and y
   // from -1 to 1 cover it. The corners go anticlockwise as the screen sees
   // them, y pointing down, so that this is the surface's front.
-  [[nodiscard]] static std::array<Vertex, 4> corners_at(std::array<float, 2> uv) {
+  [[nodiscard]] static std::array<Vertex, 4>
+  corners_at(std::array<float, 2> uv, std::array<float, 4> tangent = {1.0F, 0.0F, 0.0F, 1.0F}) {
     const auto corner = [&](float x, float y) {
-      return Vertex{.position = {x, y, seen.z}, .colour = {1.0F, 1.0F, 1.0F}, .uv = uv};
+      return Vertex{
+          .position = {x, y, seen.z}, .colour = {1.0F, 1.0F, 1.0F}, .uv = uv, .tangent = tangent};
     };
     return {corner(-1.0F, -1.0F), corner(-1.0F, 1.0F), corner(1.0F, 1.0F), corner(1.0F, -1.0F)};
   }
   static constexpr std::array<std::uint32_t, 6> square_indices{0, 1, 2, 0, 2, 3};
+  // The same square with its corners in the other order, which the GPU takes
+  // for its back.
+  static constexpr std::array<std::uint32_t, 6> back_indices{0, 2, 1, 0, 3, 2};
   [[nodiscard]] static Mesh square_at(const Device &gpu, std::array<float, 2> uv) {
     return Mesh{gpu, corners_at(uv), square_indices};
   }
@@ -250,10 +335,11 @@ struct Lit {
         Look bound = Look::Rings;
         with.model->draw(commands, *with.pipelines, bound, surface.turned);
       } else {
-        pipeline.push(commands, {.model = surface.turned,
-                                 .colour = glm::vec4{surface.base, 1.0F},
-                                 .material = {surface.metallic, surface.roughness, 0.0F, 0.0F},
-                                 .emissive = glm::vec4{surface.emissive, 0.0F}});
+        pipeline.push(commands,
+                      {.model = surface.turned,
+                       .colour = glm::vec4{surface.base, 1.0F},
+                       .material = {surface.metallic, surface.roughness, surface.bumps, 0.0F},
+                       .emissive = glm::vec4{surface.emissive, 0.0F}});
         (with.material != nullptr ? *with.material : plain).bind(commands, pipeline.layout());
         (with.square != nullptr ? *with.square : square).draw(commands);
       }
@@ -661,7 +747,7 @@ struct MadeOf {
       : numbers{*lit.device, pixels, {.extent = extent, .colour_space = ColourSpace::Linear}},
         material{*lit.device,
                  *lit.material_layout,
-                 {.base_colour = lit.pixel, .metal_rough = numbers},
+                 {.base_colour = lit.pixel, .metal_rough = numbers, .normal = lit.pixel},
                  *lit.sampler} {}
 };
 
@@ -683,6 +769,44 @@ Surface made_of(float metallic, float roughness) {
 
 float as_number(std::byte stored) {
   return static_cast<float>(std::to_integer<int>(stored)) / 255.0F;
+}
+
+// A material with a picture of bumps, and a white pixel for its others.
+struct Bumps {
+  Texture picture;
+  Material material;
+
+  // One pixel: how far the surface leans along the tangent, along the third
+  // direction, and how much it faces straight out, each from 0 for -1 to 255
+  // for 1; then anything.
+  Bumps(const Lit &lit, std::span<const std::byte> pixel)
+      : picture{*lit.device,
+                pixel,
+                {.extent = {.width = 1, .height = 1}, .colour_space = ColourSpace::Linear}},
+        material{*lit.device,
+                 *lit.material_layout,
+                 {.base_colour = lit.pixel, .metal_rough = lit.pixel, .normal = picture},
+                 *lit.sampler} {}
+};
+
+// The way the harness's square faces in the world once a pixel of a picture
+// of bumps has tilted it, worked out from what the glTF 2.0 specification
+// says the numbers mean (section 3.9.3 for the picture and its strength,
+// 3.7.2.1 for the tangent and the third direction) and not from the shader.
+glm::vec3 tilted_by(std::span<const std::byte> pixel, float strength, std::array<float, 4> tangent,
+                    const glm::mat4 &turned) {
+  const glm::vec3 normal = faces;
+  // A tangent need not be at right angles to the normal when it arrives.
+  const glm::vec3 given{tangent[0], tangent[1], tangent[2]};
+  const glm::vec3 t = glm::normalize(given - normal * glm::dot(normal, given));
+  const glm::vec3 bitangent = glm::cross(normal, t) * tangent[3];
+  const glm::vec3 stored{as_number(pixel[0]), as_number(pixel[1]), as_number(pixel[2])};
+  const glm::vec3 scaled = (stored * 2.0F - 1.0F) * glm::vec3{strength, strength, 1.0F};
+  const glm::vec3 on_the_mesh =
+      glm::normalize(scaled.x * t + scaled.y * bitangent + scaled.z * normal);
+  // None of the tests' matrices stretches, so a direction is turned by the
+  // matrix as it is.
+  return glm::normalize(glm::mat3{turned} * on_the_mesh);
 }
 
 } // namespace
@@ -777,22 +901,29 @@ TEST_CASE("A model draws each of its meshes with that mesh's own pictures", "[gf
   const std::array yellow{std::byte{255}, std::byte{255}, std::byte{0}, std::byte{255}};
   const std::array half_rough_metal{std::byte{0}, std::byte{128}, std::byte{255}, std::byte{0}};
   const std::array smooth_part_metal{std::byte{0}, std::byte{64}, std::byte{128}, std::byte{0}};
+  const std::array leaning_along{std::byte{200}, std::byte{128}, std::byte{220}, std::byte{0}};
+  const std::array leaning_across{std::byte{128}, std::byte{60}, std::byte{230}, std::byte{0}};
   const vk::Extent2D one{.width = 1, .height = 1};
 
-  // Every mesh is the same square, and differs in which pictures it has: all
-  // the ways of having or lacking each, and two different pictures of
-  // numbers, so that a mesh given another's material cannot pass.
+  // Every mesh is the same square, and differs in which pictures it has:
+  // ways of having or lacking each, and two different pictures of each kind
+  // of numbers, so that a mesh given another's material cannot pass.
   struct Has {
-    std::optional<std::size_t> colour;
-    std::optional<std::size_t> numbers;
+    std::optional<std::size_t> colour{};
+    std::optional<std::size_t> numbers{};
+    std::optional<std::size_t> bumps{};
   };
-  const std::array<Has, 6> meshes{{
-      {.colour = std::nullopt, .numbers = std::nullopt},
-      {.colour = 0, .numbers = std::nullopt},
-      {.colour = std::nullopt, .numbers = 1},
+  const std::array<Has, 10> meshes{{
+      {},
+      {.colour = 0},
+      {.numbers = 1},
       {.colour = 0, .numbers = 1},
-      {.colour = std::nullopt, .numbers = 2},
+      {.numbers = 2},
       {.colour = 0, .numbers = 2},
+      {.bumps = 3},
+      {.colour = 0, .numbers = 1, .bumps = 3},
+      {.numbers = 1, .bumps = 4},
+      {.colour = 0, .numbers = 2, .bumps = 4},
   }};
   ModelSource source;
   source.textures = {
@@ -800,6 +931,8 @@ TEST_CASE("A model draws each of its meshes with that mesh's own pictures", "[gf
       TextureSource{.extent = one, .pixels = half_rough_metal, .colour_space = ColourSpace::Linear},
       TextureSource{
           .extent = one, .pixels = smooth_part_metal, .colour_space = ColourSpace::Linear},
+      TextureSource{.extent = one, .pixels = leaning_along, .colour_space = ColourSpace::Linear},
+      TextureSource{.extent = one, .pixels = leaning_across, .colour_space = ColourSpace::Linear},
   };
   const auto corners = Lit::corners_at({0.0F, 0.0F});
   for (const Has &has : meshes) {
@@ -811,6 +944,10 @@ TEST_CASE("A model draws each of its meshes with that mesh's own pictures", "[gf
         .metallic = 0.8F,
         .roughness = 0.9F,
         .metal_rough_texture = has.numbers,
+        .normal_texture = has.bumps,
+        // Every mesh says this. Those with no picture of bumps must be
+        // drawn flat all the same.
+        .normal_scale = 0.75F,
     });
   }
 
@@ -819,7 +956,7 @@ TEST_CASE("A model draws each of its meshes with that mesh's own pictures", "[gf
     // to be mixed up with.
     source.parts = {{.mesh = mesh}};
     const Model model{*device, source, shared};
-    CHECK(model.material_count() == 5);
+    CHECK(model.material_count() == 9);
 
     const glm::vec3 drawn =
         lit.draw(made_of(0.0F, 0.0F), {.model = &model, .pipelines = &pipelines});
@@ -829,11 +966,191 @@ TEST_CASE("A model draws each of its meshes with that mesh's own pictures", "[gf
     Surface wanted = made_of(0.8F * as_number(numbers[2]), 0.9F * as_number(numbers[1]));
     wanted.base = glm::vec3{0.9F, 0.5F, 0.2F} *
                   (meshes[mesh].colour ? glm::vec3{1.0F, 1.0F, 0.0F} : glm::vec3{1.0F});
+    if (const std::optional<std::size_t> bumps = meshes[mesh].bumps) {
+      wanted.tilted =
+          tilted_by(source.textures[*bumps].pixels, 0.75F, corners.front().tangent, wanted.turned);
+    }
     const glm::vec3 reference = expected(wanted, SkySeen{lit.sky});
     CAPTURE(mesh);
     INFO("drawn " << drawn.r << " " << drawn.g << " " << drawn.b << ", wanted " << reference.r
                   << " " << reference.g << " " << reference.b);
     CHECK(close(drawn, reference));
+  }
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("A picture of bumps tilts the way each place on a surface faces", "[gfx][shading]") {
+  const auto device = open_device({.validation = Validation::Required});
+  Lit lit{*device};
+  const auto compared = [&](const Surface &drawn_as, const Surface &wanted_as, const With &with) {
+    const glm::vec3 drawn = lit.draw(drawn_as, with);
+    const glm::vec3 wanted = expected(wanted_as, SkySeen{lit.sky});
+    // Unscoped, so that it is still there when the check that called this
+    // fails.
+    UNSCOPED_INFO("drawn " << drawn.r << " " << drawn.g << " " << drawn.b << ", wanted " << wanted.r
+                           << " " << wanted.g << " " << wanted.b);
+    return close(drawn, wanted);
+  };
+  // Two surfaces, each of which shows a tilt in its own way, both under a sky
+  // of three colours. The first is part metal and fairly smooth, so the
+  // sun's highlight moves and the reflection is of another part of the sky.
+  // The second is matt, where the light gathered depends on which way the
+  // surface faces.
+  const auto surface = [](bool matt, float strength, const glm::mat4 &turned = glm::mat4{1.0F}) {
+    Surface result = matt ? made_of(0.0F, 1.0F) : made_of(0.3F, 0.5F);
+    result.bumps = strength;
+    result.turned = turned;
+    return result;
+  };
+  using Pixel = std::array<std::byte, 4>;
+  using Tangent = std::array<float, 4>;
+
+  SECTION("as the picture's numbers say, whichever way the tangent runs") {
+    const std::array<Pixel, 4> pixels{{
+        // Flat, or as near as a byte comes to a half.
+        {std::byte{128}, std::byte{128}, std::byte{255}, std::byte{0}},
+        {std::byte{200}, std::byte{128}, std::byte{220}, std::byte{0}},
+        {std::byte{128}, std::byte{60}, std::byte{230}, std::byte{0}},
+        {std::byte{90}, std::byte{190}, std::byte{200}, std::byte{255}},
+    }};
+    const std::array<Tangent, 5> tangents{{
+        {1.0F, 0.0F, 0.0F, 1.0F},
+        // The picture laid on mirrored.
+        {1.0F, 0.0F, 0.0F, -1.0F},
+        {0.0F, 1.0F, 0.0F, 1.0F},
+        {0.6F, -0.8F, 0.0F, -1.0F},
+        // Not at right angles to the normal, as one blended across a curved
+        // triangle is not.
+        {0.8F, 0.0F, 0.6F, 1.0F},
+    }};
+    for (const Tangent &tangent : tangents) {
+      const Mesh square{*device, Lit::corners_at({0.0F, 0.0F}, tangent), Lit::square_indices};
+      for (const Pixel &pixel : pixels) {
+        const Bumps bumps{lit, pixel};
+        for (const float strength : {1.0F, 0.5F, 2.0F}) {
+          for (const glm::mat4 &turned : {glm::mat4{1.0F}, facing({1.0F, 2.0F, 3.0F})}) {
+            for (const bool matt : {false, true}) {
+              Surface wanted = surface(matt, 0.0F, turned);
+              wanted.tilted = tilted_by(pixel, strength, tangent, turned);
+              CAPTURE(tangent[0], tangent[1], tangent[2], tangent[3], strength, matt,
+                      std::to_integer<int>(pixel[0]), std::to_integer<int>(pixel[1]),
+                      std::to_integer<int>(pixel[2]), turned[0][0]);
+              CHECK(compared(surface(matt, strength, turned), wanted,
+                             {.material = &bumps.material, .square = &square}));
+            }
+          }
+        }
+      }
+    }
+  }
+  SECTION("red leans it along the tangent and green along the third direction") {
+    // No reference here: only which way is which. A matt surface is
+    // brightest facing the sun, so one that leans towards the sun is brighter
+    // than the flat one and one that leans away is darker.
+    const auto brightness = [&](std::uint8_t red, std::uint8_t green, glm::vec3 sun,
+                                const Tangent &tangent) {
+      const Pixel pixel{std::byte{red}, std::byte{green}, std::byte{220}, std::byte{0}};
+      const Bumps bumps{lit, pixel};
+      const Mesh square{*device, Lit::corners_at({0.0F, 0.0F}, tangent), Lit::square_indices};
+      Surface matt;
+      matt.bumps = 1.0F;
+      matt.sun.towards = sun;
+      return lit.draw(matt, {.material = &bumps.material, .square = &square}).r;
+    };
+    const Tangent along_x{1.0F, 0.0F, 0.0F, 1.0F};
+    const Tangent mirrored{1.0F, 0.0F, 0.0F, -1.0F};
+    const glm::vec3 from_plus_x{1.0F, 0.0F, 1.0F};
+    const glm::vec3 from_plus_y{0.0F, 1.0F, 1.0F};
+    // The tangent is +X here, so red above a half leans the surface to +X.
+    CHECK(brightness(200, 128, from_plus_x, along_x) >
+          1.1F * brightness(128, 128, from_plus_x, along_x));
+    CHECK(brightness(56, 128, from_plus_x, along_x) <
+          0.9F * brightness(128, 128, from_plus_x, along_x));
+    // The surface faces +Z, and cross(+Z, +X) is +Y: green above a half
+    // leans it to +Y, unless the tangent's fourth number says the picture is
+    // mirrored, when it leans it to -Y.
+    CHECK(brightness(128, 200, from_plus_y, along_x) >
+          1.1F * brightness(128, 128, from_plus_y, along_x));
+    CHECK(brightness(128, 200, from_plus_y, mirrored) <
+          0.9F * brightness(128, 128, from_plus_y, mirrored));
+    // And red does nothing for a sun to one side of it.
+    CHECK(close(glm::vec3{brightness(200, 128, from_plus_y, along_x)},
+                glm::vec3{brightness(56, 128, from_plus_y, along_x)}));
+  }
+  SECTION("on a mirrored mesh, and seen from behind") {
+    const Pixel pixel{std::byte{200}, std::byte{60}, std::byte{220}, std::byte{0}};
+    const Tangent tangent{0.6F, 0.8F, 0.0F, 1.0F};
+    const Bumps bumps{lit, pixel};
+    // The square with its corners the other way round, which is how the GPU
+    // sees one that a matrix has mirrored, or one looked at from behind.
+    const Mesh back{*device, Lit::corners_at({0.0F, 0.0F}, tangent), Lit::back_indices};
+    const With with{.material = &bumps.material, .square = &back};
+    const glm::mat4 turn = facing({1.0F, 2.0F, 3.0F});
+
+    // Mirrored: every direction on the mesh goes where the matrix sends it,
+    // the bumps with the rest.
+    const glm::mat4 mirror = turn * glm::scale(glm::mat4{1.0F}, glm::vec3{-1.0F, 1.0F, 1.0F});
+    for (const bool matt : {false, true}) {
+      CAPTURE(matt);
+      Surface mirrored = surface(matt, 0.0F, mirror);
+      mirrored.tilted = tilted_by(pixel, 1.0F, tangent, mirror);
+      CHECK(compared(surface(matt, 1.0F, mirror), mirrored, with));
+
+      // From behind: a bump is a dent, so the tilted direction turns round
+      // whole. The sun is put behind too, to light that side.
+      Surface behind = surface(matt, 0.0F, turn);
+      behind.tilted = -tilted_by(pixel, 1.0F, tangent, turn);
+      behind.sun.towards = -behind.sun.towards;
+      Surface drawn = surface(matt, 1.0F, turn);
+      drawn.sun.towards = behind.sun.towards;
+      CHECK(compared(drawn, behind, with));
+    }
+  }
+  SECTION("it is read at the mesh's own place on it") {
+    // Two pixels by two, each leaning another way: top left, top right,
+    // bottom left, bottom right.
+    const std::array four{
+        std::byte{200}, std::byte{128}, std::byte{220}, std::byte{0},
+        std::byte{128}, std::byte{200}, std::byte{220}, std::byte{0},
+        std::byte{60},  std::byte{128}, std::byte{220}, std::byte{0},
+        std::byte{128}, std::byte{60},  std::byte{220}, std::byte{0},
+    };
+    const Texture picture{
+        *device, four, {.extent = {.width = 2, .height = 2}, .colour_space = ColourSpace::Linear}};
+    const Material material{*device,
+                            *lit.material_layout,
+                            {.base_colour = lit.pixel, .metal_rough = lit.pixel, .normal = picture},
+                            *lit.sampler};
+    const Tangent tangent{1.0F, 0.0F, 0.0F, 1.0F};
+    for (const std::size_t down : {0U, 1U}) {
+      for (const std::size_t across : {0U, 1U}) {
+        const Mesh square{*device,
+                          Lit::corners_at({0.25F + 0.5F * static_cast<float>(across),
+                                           0.25F + 0.5F * static_cast<float>(down)},
+                                          tangent),
+                          Lit::square_indices};
+        Surface wanted = surface(true, 0.0F);
+        wanted.tilted = tilted_by(std::span{four}.subspan(4 * (2 * down + across), 4), 1.0F,
+                                  tangent, wanted.turned);
+        CAPTURE(across, down);
+        CHECK(compared(surface(true, 1.0F), wanted, {.material = &material, .square = &square}));
+      }
+    }
+  }
+  SECTION("a material without one needs no tangents") {
+    // Tangents that would be no use: none at all, and one along the normal.
+    for (const Tangent &useless :
+         {Tangent{0.0F, 0.0F, 0.0F, 0.0F}, Tangent{0.0F, 0.0F, 1.0F, 1.0F}}) {
+      const Mesh square{*device, Lit::corners_at({0.0F, 0.0F}, useless), Lit::square_indices};
+      const glm::vec3 drawn = lit.draw(surface(false, 0.0F), {.square = &square});
+      CHECK(std::isfinite(drawn.r));
+      CHECK(drawn == lit.draw(surface(false, 0.0F)));
+    }
+    // And a picture applied by no amount changes nothing.
+    const Pixel pixel{std::byte{200}, std::byte{60}, std::byte{220}, std::byte{0}};
+    const Bumps bumps{lit, pixel};
+    CHECK(lit.draw(surface(false, 0.0F), {.material = &bumps.material}) ==
+          lit.draw(surface(false, 0.0F)));
   }
   CHECK(device->validation_message_count() == 0);
 }

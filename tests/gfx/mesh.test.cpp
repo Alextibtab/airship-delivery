@@ -20,11 +20,11 @@ constexpr std::array square{
 
 } // namespace
 
-TEST_CASE("A vertex is eleven floats with no padding", "[gfx][mesh]") {
-  // Position and colour, three each, two for the place on the texture, and
-  // three for the normal. The pipeline and the shader both rely on this
-  // layout.
-  STATIC_CHECK(sizeof(Vertex) == 11 * sizeof(float));
+TEST_CASE("A vertex is fifteen floats with no padding", "[gfx][mesh]") {
+  // Position and colour, three each, two for the place on the texture, three
+  // for the normal and four for the tangent. The pipeline and the shader
+  // both rely on this layout.
+  STATIC_CHECK(sizeof(Vertex) == 15 * sizeof(float));
   STATIC_CHECK(std::is_trivially_copyable_v<Vertex>);
 }
 

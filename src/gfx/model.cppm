@@ -36,6 +36,14 @@ struct ModelSource {
     // above, so with a picture those are usually left at 1. The texture must
     // be one of plain numbers (ColourSpace::Linear).
     std::optional<std::size_t> metal_rough_texture{};
+    // An index into `textures`: a picture of which way the surface faces at
+    // each place on the mesh (MaterialPictures::normal). A mesh that has one
+    // must give its vertices tangents. The texture must be one of plain
+    // numbers (ColourSpace::Linear).
+    std::optional<std::size_t> normal_texture{};
+    // How strongly that picture tilts the surface: 1 as the picture says.
+    // Means nothing without the picture.
+    float normal_scale = 1.0F;
     // Light it gives off by itself: linear red, green and blue.
     glm::vec3 emissive{0.0F};
     // Which shaders draw it.
@@ -102,7 +110,8 @@ public:
 private:
   struct Surface {
     glm::vec4 colour;
-    // How metallic, how rough, and two of padding: DrawConstants::material.
+    // How metallic, how rough, how strongly its picture of bumps is applied,
+    // and one of padding: DrawConstants::material.
     glm::vec4 made_of;
     glm::vec4 emissive;
     // An index into m_materials, or nothing for the plain material.

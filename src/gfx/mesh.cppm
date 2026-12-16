@@ -23,6 +23,17 @@ struct Vertex {
   // light. The default faces +Z, which suits a flat shape drawn in the XY
   // plane.
   std::array<float, 3> normal{0.0F, 0.0F, 1.0F};
+  // Which way "to the right across the texture" is on the surface at this
+  // corner, one unit long (its "tangent"), and a fourth number, 1 or -1.
+  // Together with the normal these say how a picture of bumps is laid on the
+  // surface: its red tilts the surface along the tangent, and its green
+  // along a third direction at right angles to both, which is
+  // cross(normal, tangent) times the fourth number. That number is -1 where
+  // the picture is laid on mirrored, as it often is on one half of a
+  // symmetrical model. Only a mesh whose material has such a picture needs
+  // these (MaterialPictures::normal). The default suits a flat shape drawn
+  // in the XY plane with its texture the right way up.
+  std::array<float, 4> tangent{1.0F, 0.0F, 0.0F, 1.0F};
 };
 
 // A shape made of triangles, held in two buffers on the GPU. The vertex buffer
@@ -57,7 +68,8 @@ namespace airship::gfx {
 
 // "Binding" 0 is the one vertex buffer a mesh has: how far apart its vertices are.
 [[nodiscard]] vk::VertexInputBindingDescription vertex_binding();
-// One entry per field of Vertex: where in the vertex it is and what it holds.
-[[nodiscard]] std::array<vk::VertexInputAttributeDescription, 4> vertex_attributes();
+// One entry per field of Vertex, in the fields' order: where in the vertex it
+// is and what it holds.
+[[nodiscard]] std::array<vk::VertexInputAttributeDescription, 5> vertex_attributes();
 
 } // namespace airship::gfx

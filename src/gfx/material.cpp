@@ -8,10 +8,11 @@ namespace airship::gfx {
 namespace {
 
 // A binding number is how the shader and this code refer to the same thing:
-// `[[vk::binding(0, 1)]]` and `[[vk::binding(1, 1)]]` in shaders/mesh.slang.
+// `[[vk::binding(0, 1)]]` to `[[vk::binding(2, 1)]]` in shaders/mesh.slang.
 constexpr std::uint32_t base_colour_binding = 0;
 constexpr std::uint32_t metal_rough_binding = 1;
-constexpr std::uint32_t picture_count = 2;
+constexpr std::uint32_t normal_binding = 2;
+constexpr std::uint32_t picture_count = 3;
 
 // "Combined" because the texture and its sampler travel as one item.
 constexpr auto texture_type = vk::DescriptorType::eCombinedImageSampler;
@@ -55,7 +56,8 @@ vk::raii::DescriptorSetLayout create_material_layout(const Device &device) {
       };
     };
     const std::array<vk::DescriptorSetLayoutBinding, picture_count> pictures{
-        picture_at(base_colour_binding), picture_at(metal_rough_binding)};
+        picture_at(base_colour_binding), picture_at(metal_rough_binding),
+        picture_at(normal_binding)};
     return vk::raii::DescriptorSetLayout{
         device.handle(), vk::DescriptorSetLayoutCreateInfo{.bindingCount = picture_count,
                                                            .pBindings = pictures.data()}};
@@ -95,6 +97,9 @@ Material::Material(const Device &device, vk::DescriptorSetLayout layout,
         vk::DescriptorImageInfo{.sampler = sampler,
                                 .imageView = pictures.metal_rough.view(),
                                 .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal},
+        vk::DescriptorImageInfo{.sampler = sampler,
+                                .imageView = pictures.normal.view(),
+                                .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal},
     };
     const auto write = [&](std::uint32_t binding, const vk::DescriptorImageInfo &image) {
       return vk::WriteDescriptorSet{
@@ -105,9 +110,10 @@ Material::Material(const Device &device, vk::DescriptorSetLayout layout,
           .pImageInfo = &image,
       };
     };
-    handle.updateDescriptorSets(
-        std::array{write(base_colour_binding, images[0]), write(metal_rough_binding, images[1])},
-        nullptr);
+    handle.updateDescriptorSets(std::array{write(base_colour_binding, images[0]),
+                                           write(metal_rough_binding, images[1]),
+                                           write(normal_binding, images[2])},
+                                nullptr);
   } catch (...) {
     rethrow_as_gfx_error("creating a material");
   }
