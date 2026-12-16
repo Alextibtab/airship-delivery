@@ -385,6 +385,41 @@ TEST_CASE("Each blurred copy is the picture as a surface that rough reflects it"
   }
 }
 
+TEST_CASE("Plain surroundings are blurred the quick way to the same answer", "[gfx][environment]") {
+  const gfx::Surroundings sky{.overhead = {0.10F, 0.25F, 0.70F},
+                              .horizon = {0.60F, 0.65F, 0.70F},
+                              .below = {0.12F, 0.10F, 0.08F}};
+  const auto rule = [&](glm::vec3 from) { return sky.towards(from); };
+
+  const std::vector<CubeImage> quick = gfx::blurred_by_roughness(sky, 32, 5);
+  const std::vector<CubeImage> slow = gfx::blurred_by_roughness(gfx::make_cube(32, rule), 5);
+
+  REQUIRE(quick.size() == slow.size());
+  CHECK(quick[0].pixels == slow[0].pixels);
+  for (std::size_t level = 1; level < quick.size(); ++level) {
+    CAPTURE(level);
+    REQUIRE(quick[level].size == slow[level].size);
+    // Close and not the same: the slow way reads a picture of the sky, which
+    // is a little blurred already, and the quick way the sky itself.
+    float furthest = 0.0F;
+    for (std::size_t pixel = 0; pixel < quick[level].pixels.size(); ++pixel) {
+      furthest =
+          std::max(furthest, glm::distance(quick[level].pixels[pixel], slow[level].pixels[pixel]));
+    }
+    CHECK(furthest < 0.02F);
+  }
+  // It is the same all the way round, as the sky is.
+  check_close(quick[2].towards({1.0F, 0.4F, 0.0F}), quick[2].towards({0.0F, 0.4F, -1.0F}), 0.01F);
+  // And still bluer above than below, however rough.
+  CHECK(quick[4].towards({0.0F, 1.0F, 0.0F}).z > quick[4].towards({0.0F, -1.0F, 0.0F}).z + 0.1F);
+
+  CHECK(gfx::blurred_by_roughness(sky, 32, 6).back().size == 1);
+  CHECK_THROWS_AS(gfx::blurred_by_roughness(sky, 32, 0), gfx::Error);
+  CHECK_THROWS_AS(gfx::blurred_by_roughness(sky, 32, 7), gfx::Error);
+  CHECK_THROWS_AS(gfx::blurred_by_roughness(sky, 0, 1), gfx::Error);
+  CHECK_THROWS_AS(gfx::blurred_by_roughness(sky, 32, 40), gfx::Error);
+}
+
 TEST_CASE("The roughest copy is close to what a matt surface would gather", "[gfx][environment]") {
   // At a roughness of 1 the facets point every way, and the blurred picture
   // is nearly the light gathered from a whole half of the world. Not the same

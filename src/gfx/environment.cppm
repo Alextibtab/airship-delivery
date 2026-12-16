@@ -92,4 +92,13 @@ using MattLight = std::array<glm::vec3, 9>;
 [[nodiscard]] std::vector<CubeImage> blurred_by_roughness(const CubeImage &surroundings,
                                                           std::uint32_t levels);
 
+// The same for plain surroundings, as a cube `size` pixels a side, and found
+// far faster: plain surroundings are the same all the way round, so the
+// blurring need only be done once for each height and not once for each
+// pixel. Quick enough to do again while a colour is being dragged in the
+// debug panel. Throws Error on the same conditions, and if a direction's
+// light cannot be had (Surroundings::towards).
+[[nodiscard]] std::vector<CubeImage> blurred_by_roughness(const Surroundings &surroundings,
+                                                          std::uint32_t size, std::uint32_t levels);
+
 } // namespace airship::gfx

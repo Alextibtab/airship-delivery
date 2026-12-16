@@ -37,8 +37,8 @@ public:
 
   // Light from plain surroundings. When all three of their colours are the
   // same nothing is blurred, since light that is the same from everywhere
-  // looks the same however blurred; that is quick. Otherwise it takes a
-  // noticeable moment, more in a debug build. Throws Error if a colour is
+  // looks the same however blurred. Otherwise the blurring takes a moment,
+  // under a tenth of a second in a debug build. Throws Error if a colour is
   // negative or not an ordinary number.
   SkyLight(const Device &device, const Surroundings &surroundings);
   // Both constructors take light brighter than 65504 times a screen's white,

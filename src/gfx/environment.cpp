@@ -77,7 +77,11 @@ glm::vec2 spread(std::uint32_t index, std::uint32_t count) {
 // way, the likelier a direction the more it counts. The facets are spread as
 // the shader's are (GGX), and the eye is taken to be looking straight along
 // the reflection, which is the usual simplification.
-glm::vec3 blurred(const CubeImage &surroundings, glm::vec3 mirror, float roughness) {
+//
+// `light` is asked what arrives from a direction, so that this serves a
+// picture of the surroundings and a rule for them alike.
+template <typename Light>
+glm::vec3 blurred(const Light &light, glm::vec3 mirror, float roughness) {
   // Enough that a hard edge between light and dark comes out within a few
   // hundredths of the true answer (the test compares it with the sum done the
   // other way round); a third as many did not.
@@ -103,11 +107,11 @@ glm::vec3 blurred(const CubeImage &surroundings, glm::vec3 mirror, float roughne
     const glm::vec3 from = 2.0F * glm::dot(mirror, facet) * facet - mirror;
     const float facing = glm::dot(mirror, from);
     if (facing > 0.0F) {
-      total += surroundings.towards(from) * facing;
+      total += light(from) * facing;
       weight += facing;
     }
   }
-  return weight > 0.0F ? total / weight : surroundings.towards(mirror);
+  return weight > 0.0F ? total / weight : light(mirror);
 }
 
 } // namespace
@@ -276,7 +280,45 @@ std::vector<CubeImage> blurred_by_roughness(const CubeImage &surroundings, std::
   for (std::uint32_t level = 1; level < levels; ++level) {
     const float roughness = static_cast<float>(level) / static_cast<float>(levels - 1);
     result.push_back(make_cube(surroundings.size >> level, [&](glm::vec3 direction) {
-      return blurred(surroundings, direction, roughness);
+      return blurred([&](glm::vec3 from) { return surroundings.towards(from); }, direction,
+                     roughness);
+    }));
+  }
+  return result;
+}
+
+std::vector<CubeImage> blurred_by_roughness(const Surroundings &surroundings, std::uint32_t size,
+                                            std::uint32_t levels) {
+  if (levels == 0) {
+    throw Error{"The blurred copies of the surroundings need at least one level."};
+  }
+  if (levels > static_cast<std::uint32_t>(std::bit_width(size))) {
+    throw Error{
+        std::format("A cube {} pixels a side cannot be halved into {} levels.", size, levels)};
+  }
+  const auto light = [&](glm::vec3 from) { return surroundings.towards(from); };
+  std::vector<CubeImage> result;
+  result.reserve(levels);
+  result.push_back(make_cube(size, light));
+  for (std::uint32_t level = 1; level < levels; ++level) {
+    const float roughness = static_cast<float>(level) / static_cast<float>(levels - 1);
+    // Plain surroundings are the same all the way round, and so is any blur
+    // of them: what is seen depends only on how high the direction points.
+    // So the blur is worked out for a run of heights from straight down to
+    // straight up, a few dozen sums and not one for every pixel, and each
+    // pixel takes its answer from between the two heights nearest its own.
+    constexpr std::size_t heights = 65;
+    std::array<glm::vec3, heights> at_height{};
+    for (std::size_t i = 0; i < heights; ++i) {
+      const float height = 2.0F * static_cast<float>(i) / static_cast<float>(heights - 1) - 1.0F;
+      const glm::vec3 direction{std::sqrt(std::max(0.0F, 1.0F - height * height)), height, 0.0F};
+      at_height[i] = blurred(light, direction, roughness);
+    }
+    result.push_back(make_cube(size >> level, [&](glm::vec3 direction) {
+      const float place =
+          std::clamp((direction.y + 1.0F) * 0.5F, 0.0F, 1.0F) * static_cast<float>(heights - 1);
+      const auto below = std::min(static_cast<std::size_t>(place), heights - 2);
+      return glm::mix(at_height[below], at_height[below + 1], place - static_cast<float>(below));
     }));
   }
   return result;
