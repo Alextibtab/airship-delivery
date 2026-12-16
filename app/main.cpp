@@ -214,6 +214,9 @@ int run(const Options &options) {
   // And how the picture is brought to the screen, which the panel can change
   // too.
   gfx::Display display = setup.display;
+  // What every picture of bumps is applied by: as each was made, until the
+  // panel's slider says otherwise.
+  float bump_strength = 1.0F;
 
   // The scene also says where it is first seen from.
   scene::Camera camera;
@@ -240,7 +243,8 @@ int run(const Options &options) {
   // Replaces the scene being shown with another from the list. Nothing waits
   // for the GPU: the old scene's models are retired, to be destroyed once the
   // frames that drew them have finished (gfx::DeletionQueue). The sky, the
-  // sun, the display and the camera start again as the new scene has them.
+  // sun, the display and the camera start again as the new scene has them,
+  // and bumps are as they were made again.
   const auto show = [&](std::size_t index) {
     say_drawn();
     drawn_frames = 0;
@@ -255,6 +259,7 @@ int run(const Options &options) {
     sky = setup.sky;
     sun = setup.sun;
     display = setup.display;
+    bump_strength = 1.0F;
     camera.position = setup.camera_position;
     camera.look_at(setup.camera_target);
     camera.vertical_fov = setup.camera_view;
@@ -390,7 +395,7 @@ int run(const Options &options) {
               .gpu_memory = gfx::memory_usage(*device),
               .camera_position = camera.position,
           },
-          sun, display, menu);
+          sun, bump_strength, display, menu);
       overlay->end_frame();
       wanted = menu.current;
     }
@@ -436,12 +441,14 @@ int run(const Options &options) {
                                      static_cast<float>(window_size.height)) *
                        camera.view()
                  : glm::mat4{1.0F};
-    const bool drawn =
-        renderer && scene &&
-        renderer->draw_frame(
-            sky,
-            {.view_projection = view_projection, .eye = camera.position, .time = scene_seconds},
-            sun, display, *scene, overlay ? overlay->drawer() : gfx::DrawOverlay{});
+    const bool drawn = renderer && scene &&
+                       renderer->draw_frame(sky,
+                                            {.view_projection = view_projection,
+                                             .eye = camera.position,
+                                             .time = scene_seconds,
+                                             .bump_strength = bump_strength},
+                                            sun, display, *scene,
+                                            overlay ? overlay->drawer() : gfx::DrawOverlay{});
     if (drawn) {
       ++drawn_frames;
     } else {

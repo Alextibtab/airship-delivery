@@ -139,6 +139,7 @@ The pictures are not files. They are worked out when the scene is first built (`
 
 **What to look for.**
 
+- **Drag "Bumps", under "Surfaces" in the panel.** At 0 the lower balls lose their rivets, dents and edges and keep their colours and their patches of metal: that is the picture of bumps taken away and the other two left. Past 1 the bumps deepen, to four times at the end of the slider. ([materials.md](materials.md), "Bumps", has a picture of three settings.)
 - **The two rows are the same balls.** Every bump is drawn on a smooth ball: the outline of a lower ball against the sky is as round as the one above it. Only the light across it differs.
 - **Rivets and grooves.** Each rivet is a small polished dome, so it shows what a ball in stage 10 does: sky on its upper side, earth on its lower, and a glint on the side towards the sun. If the earth were on top, or the glint on the far side, one of the picture's two directions would be the wrong way round, and the rivets would be dents.
 - **Chipped paint.** The sun's highlight is the pale colour of the sun on the paint and takes the steel's own colour where the paint has gone, and the bare steel mirrors the sky where the paint only has a sheen: one ball, two kinds of stuff, which is what the picture of metal and roughness is for.

@@ -171,6 +171,8 @@ struct With {
   // (Lit::pipelines_for_a_model).
   const Model *model = nullptr;
   const std::array<Pipeline, look_count> *pipelines = nullptr;
+  // What the frame applies every material's bumps by (View::bump_strength).
+  float bump_strength = 1.0F;
 };
 
 // Draws a Surface with the mesh shader to a picture of one pixel and reads the
@@ -272,9 +274,10 @@ struct Lit {
     // with the draw's matrix would take it off the screen, so the camera's
     // matrix turns it back: where it is drawn is unchanged, and where the
     // shader thinks it is in the world, and which way it faces, are turned.
-    uniforms.write(
-        FrameConstants::from({.view_projection = glm::inverse(surface.turned), .eye = surface.eye},
-                             surface.sun, lit_by.numbers()));
+    uniforms.write(FrameConstants::from({.view_projection = glm::inverse(surface.turned),
+                                         .eye = surface.eye,
+                                         .bump_strength = with.bump_strength},
+                                        surface.sun, lit_by.numbers()));
     run_commands(*device, [&](const vk::raii::CommandBuffer &commands) {
       const auto change_layout =
           [&](const Image &image, vk::ImageAspectFlags aspect, vk::ImageLayout from,
@@ -1042,6 +1045,45 @@ TEST_CASE("A picture of bumps tilts the way each place on a surface faces", "[gf
         }
       }
     }
+  }
+  SECTION("as strongly as the material and the frame say between them") {
+    // The frame's strength multiplies the material's: a surface drawn with
+    // the two is the one the glTF rules give for their product.
+    const Pixel pixel{std::byte{90}, std::byte{190}, std::byte{200}, std::byte{255}};
+    const Tangent tangent{0.6F, -0.8F, 0.0F, -1.0F};
+    const Mesh square{*device, Lit::corners_at({0.0F, 0.0F}, tangent), Lit::square_indices};
+    const Bumps bumps{lit, pixel};
+    const glm::mat4 turned = facing({1.0F, 2.0F, 3.0F});
+    for (const float of_material : {1.0F, 0.5F}) {
+      for (const float of_frame : {0.25F, 1.0F, 2.0F, 4.0F}) {
+        for (const bool matt : {false, true}) {
+          Surface wanted = surface(matt, 0.0F, turned);
+          wanted.tilted = tilted_by(pixel, of_material * of_frame, tangent, turned);
+          CAPTURE(of_material, of_frame, matt);
+          CHECK(compared(
+              surface(matt, of_material, turned), wanted,
+              {.material = &bumps.material, .square = &square, .bump_strength = of_frame}));
+        }
+      }
+    }
+    // A frame that applies them by nothing draws the surface flat: the same
+    // light, to the last bit, as with no picture of bumps at all.
+    for (const bool matt : {false, true}) {
+      CAPTURE(matt);
+      const glm::vec3 flat = lit.draw(surface(matt, 0.0F, turned), {.square = &square});
+      const glm::vec3 bumpy =
+          lit.draw(surface(matt, 1.0F, turned), {.material = &bumps.material, .square = &square});
+      const glm::vec3 pressed_flat =
+          lit.draw(surface(matt, 1.0F, turned),
+                   {.material = &bumps.material, .square = &square, .bump_strength = 0.0F});
+      CHECK(pressed_flat == flat);
+      // Which is not what the picture gives when it is applied.
+      CHECK_FALSE(close(bumpy, flat));
+    }
+    // And a surface with no such picture is the same whatever the frame says.
+    const Surface plain = surface(false, 0.0F, turned);
+    CHECK(lit.draw(plain, {.square = &square, .bump_strength = 4.0F}) ==
+          lit.draw(plain, {.square = &square}));
   }
   SECTION("red leans it along the tangent and green along the third direction") {
     // No reference here: only which way is which. A matt surface is

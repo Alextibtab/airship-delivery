@@ -60,6 +60,12 @@ struct View {
   glm::vec3 eye{0.0F};
   // The seconds since whatever is being shown began, for shaders that move.
   float time = 0.0F;
+  // What every material's picture of bumps is applied by, on top of the
+  // material's own strength (ModelSource::Mesh::normal_scale): 1 leaves each
+  // as it was made, 0 draws every surface flat, and more than 1 exaggerates.
+  // Not something a scene has: it is for looking at what the pictures do,
+  // from the debug panel. Not below nothing.
+  float bump_strength = 1.0F;
 };
 
 // The values that every draw in a frame shares. They are written once per
@@ -89,11 +95,14 @@ struct FrameConstants {
   // In the first number, which of the surroundings' blurred copies is the
   // roughest: one less than how many there are. Three of padding.
   glm::vec4 roughest_level{0.0F};
+  // The view's bump_strength in the first number, and three of padding.
+  glm::vec4 bump_strength{1.0F, 0.0F, 0.0F, 0.0F};
 
   // The constants for a view and a sun, and for the light from the
   // surroundings as a SkyLight made from them gives it. The surroundings are
   // not worked out here from `sun`: that needs the GPU. Throws Error if the
-  // sun has no direction.
+  // sun has no direction, or the view's bump_strength is below nothing or
+  // not a number.
   [[nodiscard]] static FrameConstants from(const View &view, const Sun &sun,
                                            const SkyNumbers &sky = {});
 };

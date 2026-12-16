@@ -62,6 +62,9 @@ struct FrameConstants {
     float4 matt_light[9];
     // In x, which of the surroundings' blurred copies is the roughest.
     float4 roughest_level;
+    // In x, what every material's bumps are applied by, on top of the
+    // material's own strength: 1 unless the debug panel says otherwise.
+    float4 bump_strength;
 };
 [[vk::binding(0, 0)]] ConstantBuffer<FrameConstants> frame;
 // The picture of the surroundings, read by direction (a cube map). Its mip

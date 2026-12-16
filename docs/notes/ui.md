@@ -44,6 +44,8 @@ The slider draws itself showing the value as it is now, and if the mouse is drag
 
 `sun_controls` in `src/ui/ui.cpp` shows the sun's direction as two angles, though the renderer wants a vector. It converts the vector to angles to show them, and converts back only on a frame when a slider moved. Converting both ways every frame would let rounding errors build up.
 
+The panel's other sections work the same way, each on a value that `app/main.cpp` keeps and hands to the renderer with the next frame: "Surfaces" has one slider, for how strongly every material's picture of bumps is applied ([materials.md](materials.md), "Bumps"), and "Display" has the exposure and the tone-mapping curve ([tone-mapping.md](tone-mapping.md)).
+
 ## The two backends
 
 ImGui itself knows nothing about windows or graphics. It ships small "backends" for that, and we use two: one feeds it input from SDL3, the other draws its triangles with Vulkan.

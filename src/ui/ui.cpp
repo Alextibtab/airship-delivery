@@ -96,6 +96,30 @@ void sun_controls(gfx::Sun &sun) {
   text("1 is a screen's white. Light may be brighter.");
 }
 
+// What every material's picture of bumps is applied by, for seeing what the
+// pictures do (docs/notes/materials.md, "Bumps"). It changes nothing in a
+// scene with no such pictures.
+//
+// The slider stops at four times, which is well past where bumps look like
+// anything real: far enough to find a faint picture by.
+constexpr float bump_strength_limit = 4.0F;
+void surface_controls(float &bump_strength) {
+  // The slider is given a copy, and the copy is kept only if it is a number
+  // in range. Ctrl and click turns a slider into a box to type in, and ImGui
+  // takes "nan" there: its "always clamp" flag compares the value with the
+  // two ends, and something that is not a number is neither below the one
+  // nor above the other. The renderer refuses such a strength by throwing
+  // (gfx::FrameConstants::from), which would end the game over a typing
+  // slip. The slider shows the kept value again on the next frame.
+  float edited = bump_strength;
+  if (ImGui::SliderFloat("Bumps", &edited, 0.0F, bump_strength_limit, "%.2f times",
+                         ImGuiSliderFlags_AlwaysClamp) &&
+      edited >= 0.0F && edited <= bump_strength_limit) {
+    bump_strength = edited;
+  }
+  text("0 is flat, 1 as each material was made.");
+}
+
 // The exposure, and the curve that brings light brighter than a screen's
 // white into range (docs/notes/tone-mapping.md).
 void display_controls(gfx::Display &display) {
@@ -246,8 +270,8 @@ void Overlay::begin_frame() {
   ImGui::NewFrame();
 }
 
-void Overlay::debug_panel(const DebugStats &stats, gfx::Sun &sun, gfx::Display &display,
-                          SceneMenu &scenes) {
+void Overlay::debug_panel(const DebugStats &stats, gfx::Sun &sun, float &bump_strength,
+                          gfx::Display &display, SceneMenu &scenes) {
   ImGui::SetNextWindowPos(ImVec2{12.0F, 12.0F}, ImGuiCond_FirstUseEver);
   if (ImGui::Begin("Debug", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
     const double frames_per_second =
@@ -275,6 +299,9 @@ void Overlay::debug_panel(const DebugStats &stats, gfx::Sun &sun, gfx::Display &
     // A heading that folds away what is under it, open to begin with.
     if (ImGui::CollapsingHeader("Sun", ImGuiTreeNodeFlags_DefaultOpen)) {
       sun_controls(sun);
+    }
+    if (ImGui::CollapsingHeader("Surfaces", ImGuiTreeNodeFlags_DefaultOpen)) {
+      surface_controls(bump_strength);
     }
     if (ImGui::CollapsingHeader("Display", ImGuiTreeNodeFlags_DefaultOpen)) {
       display_controls(display);

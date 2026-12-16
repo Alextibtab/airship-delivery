@@ -79,6 +79,10 @@ FrameConstants FrameConstants::from(const View &view, const Sun &sun, const SkyN
   if (!towards) {
     throw Error{"The sun needs a direction: its `towards` has no length."};
   }
+  // Written so that a number that is not one fails it too.
+  if (!(view.bump_strength >= 0.0F) || !std::isfinite(view.bump_strength)) {
+    throw Error{"How strongly bumps are applied must be a number, and not below nothing."};
+  }
   std::array<glm::vec4, 9> matt_light{};
   for (std::size_t i = 0; i < matt_light.size(); ++i) {
     matt_light[i] = glm::vec4{sky.matt[i], 0.0F};
@@ -92,6 +96,7 @@ FrameConstants FrameConstants::from(const View &view, const Sun &sun, const SkyN
       .matt_light = matt_light,
       .roughest_level =
           glm::vec4{static_cast<float>(std::max(sky.levels, 1U) - 1U), 0.0F, 0.0F, 0.0F},
+      .bump_strength = glm::vec4{view.bump_strength, 0.0F, 0.0F, 0.0F},
   };
 }
 
