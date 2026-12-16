@@ -3,6 +3,7 @@
 
 import std;
 import glm;
+import airship.assets;
 import airship.demo;
 import airship.gfx;
 
@@ -23,7 +24,8 @@ bool refers_only_to_what_it_has(const gfx::ModelSource &model) {
     return part.mesh < model.meshes.size();
   });
   const bool meshes = std::ranges::all_of(model.meshes, [&](const gfx::ModelSource::Mesh &mesh) {
-    return !mesh.texture || *mesh.texture < model.textures.size();
+    return (!mesh.texture || *mesh.texture < model.textures.size()) &&
+           (!mesh.metal_rough_texture || *mesh.metal_rough_texture < model.textures.size());
   });
   return parts && meshes;
 }
@@ -405,4 +407,85 @@ TEST_CASE("The detailed airship scene is made of many more parts", "[demo]") {
   };
   // A part of the model with several materials is a draw for each.
   CHECK(parts("detailed-airship") > 2 * parts("airship"));
+}
+
+TEST_CASE("A model as read becomes one the renderer takes, with each picture marked by its use",
+          "[demo][model]") {
+  // Three pictures of one pixel, told apart by their first byte.
+  const auto picture = [](std::uint8_t marked) {
+    return assets::Image{.size = {.width = 1, .height = 1},
+                         .pixels = {std::byte{marked}, std::byte{0}, std::byte{0}, std::byte{255}}};
+  };
+  const auto triangle = [](std::optional<std::size_t> material) {
+    return assets::ModelMesh{
+        .vertices = {{.position = {0.0F, 0.0F, 0.0F}, .normal = {0.0F, 0.0F, 1.0F}},
+                     {.position = {1.0F, 0.0F, 0.0F}, .normal = {0.0F, 0.0F, 1.0F}},
+                     {.position = {0.0F, 1.0F, 0.0F}, .normal = {0.0F, 0.0F, 1.0F}}},
+        .indices = {0, 1, 2},
+        .material = material,
+    };
+  };
+  assets::Model model;
+  model.images = {picture(10), picture(20), picture(30)};
+  model.materials = {
+      // A colour's picture and a picture of numbers.
+      {.name = "Brass", .base_colour_image = 0, .metallic = 0.5F, .metal_rough_image = 1},
+      // Only numbers, and from the picture the first takes its colour from.
+      {.name = "Steel", .roughness = 0.25F, .metal_rough_image = 0},
+      // Only a colour, the same one as the first.
+      {.name = "Paint", .base_colour = {0.0F, 1.0F, 0.0F, 1.0F}, .base_colour_image = 0},
+      // Nothing uses this one, nor the third picture, which only it uses.
+      {.name = "Spare", .base_colour_image = 2},
+  };
+  model.meshes = {triangle(0), triangle(1), triangle(2), triangle(std::nullopt)};
+  model.nodes = {{.name = "All", .meshes = {0, 1, 2, 3}}};
+
+  const gfx::ModelSource source = demo::model_source(model);
+
+  REQUIRE(source.meshes.size() == 4);
+  REQUIRE(source.parts.size() == 4);
+  CHECK(refers_only_to_what_it_has(source));
+  // A texture for each picture in each way it is used, and none for a
+  // picture no mesh's material uses: the first as colours, the second as
+  // numbers, and the first again as numbers.
+  REQUIRE(source.textures.size() == 3);
+  const auto marked = [&](std::optional<std::size_t> texture) {
+    REQUIRE(texture.has_value());
+    return std::pair{std::to_integer<int>(source.textures[*texture].pixels[0]),
+                     source.textures[*texture].colour_space};
+  };
+
+  const gfx::ModelSource::Mesh &brass = source.meshes[0];
+  CHECK(marked(brass.texture) == std::pair{10, gfx::ColourSpace::Srgb});
+  CHECK(marked(brass.metal_rough_texture) == std::pair{20, gfx::ColourSpace::Linear});
+  CHECK(brass.metallic == 0.5F);
+  CHECK(brass.roughness == 1.0F);
+
+  const gfx::ModelSource::Mesh &steel = source.meshes[1];
+  CHECK(steel.texture == std::nullopt);
+  CHECK(marked(steel.metal_rough_texture) == std::pair{10, gfx::ColourSpace::Linear});
+  CHECK(steel.roughness == 0.25F);
+  // The same pixels as the brass's colour, and not the same texture.
+  CHECK(steel.metal_rough_texture != brass.texture);
+
+  const gfx::ModelSource::Mesh &paint = source.meshes[2];
+  CHECK(paint.texture == brass.texture);
+  CHECK(paint.metal_rough_texture == std::nullopt);
+  CHECK(paint.colour == glm::vec4{0.0F, 1.0F, 0.0F, 1.0F});
+
+  // A mesh with no material is drawn plain, as before.
+  CHECK(source.meshes[3].texture == std::nullopt);
+  CHECK(source.meshes[3].metal_rough_texture == std::nullopt);
+
+  SECTION("a model that refers to what it does not have is refused") {
+    assets::Model broken = model;
+    broken.meshes[0].material = 4;
+    CHECK_THROWS_AS(demo::model_source(broken), assets::Error);
+    broken = model;
+    broken.materials[0].metal_rough_image = 3;
+    CHECK_THROWS_AS(demo::model_source(broken), assets::Error);
+    broken = model;
+    broken.materials[2].base_colour_image = 3;
+    CHECK_THROWS_AS(demo::model_source(broken), assets::Error);
+  }
 }

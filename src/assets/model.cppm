@@ -30,8 +30,9 @@ struct ModelMesh {
 
 // What a surface looks like, in the terms nearly every modelling program and
 // renderer now share ("physically based", or PBR): a colour, and two numbers
-// for what kind of stuff it is. glTF materials can say more than this (a bump
-// map, a picture for each number); docs/notes/assets.md lists what is read.
+// for what kind of stuff it is, each with a picture if the file has one. glTF
+// materials can say more than this (a bump map, for one);
+// docs/notes/assets.md lists what is read.
 struct ModelMaterial {
   std::string name;
   // Red, green, blue and alpha as real brightness (linear, not sRGB), each
@@ -39,7 +40,7 @@ struct ModelMaterial {
   glm::vec4 base_colour{1.0F};
   // An index into Model::images: the picture wrapped over the surface, placed
   // by the vertices' texture coordinates.
-  std::optional<std::size_t> base_colour_image;
+  std::optional<std::size_t> base_colour_image{};
   // Whether the surface is metal: 0 for everything that is not (paint, wood,
   // cloth, glass), 1 for bare metal. In between is for a blend of the two,
   // such as rust on steel, and is rarely right for a whole surface. A file
@@ -49,6 +50,13 @@ struct ModelMaterial {
   // to 1, chalk. It decides whether a light's reflection is a sharp glint or
   // a broad sheen. A file that does not say means 1.
   float roughness = 1.0F;
+  // An index into Model::images: a picture of the two numbers above for each
+  // place on the surface, laid over it as the colour's picture is. Its green
+  // is how rough and its blue how metallic, and each is multiplied with the
+  // number above. Red and alpha mean nothing here. It is decoded like any
+  // picture, but what it holds are plain numbers and not colours: whoever
+  // draws it must not treat its bytes as sRGB.
+  std::optional<std::size_t> metal_rough_image{};
   // Light the surface gives off by itself, as a lamp's glass does: linear
   // red, green and blue. Black for nearly everything.
   glm::vec3 emissive{0.0F};
@@ -72,9 +80,12 @@ struct Model {
   // The parts that have something to draw, parents before their children.
   std::vector<ModelNode> nodes;
   std::vector<ModelMaterial> materials;
-  // The pictures the materials use, decoded. Their bytes are sRGB, as in a PNG
-  // file (docs/notes/assets.md). Pictures in the file that no material uses as
-  // its base colour are not decoded.
+  // The pictures the materials use, decoded, each once however many materials
+  // use it. One used as a base colour holds sRGB bytes, as a PNG file does
+  // (docs/notes/assets.md); one used for metal and roughness holds plain
+  // numbers. A picture does not say which it is: the materials that use it
+  // do. Pictures in the file that no material uses in either way are not
+  // decoded.
   std::vector<Image> images;
 };
 

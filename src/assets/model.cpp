@@ -181,6 +181,39 @@ void read_materials(const Source &source, Model &model, std::size_t &room) {
   }
   // For each picture in the file, where it went in model.images.
   std::vector<std::optional<std::size_t>> decoded(asset.images.size());
+  // A material names a "texture", which names a picture and the rules for
+  // reading it. The rules are not read: the renderer has one sampler. This
+  // gives the picture's place in model.images, decoding it if this is its
+  // first use.
+  const auto picture_of = [&](const fastgltf::TextureInfo &texture) {
+    if (texture.texCoordIndex != 0) {
+      refuse(source.name, "has a material that uses a second set of texture coordinates, "
+                          "which is not read");
+    }
+    if (texture.textureIndex >= asset.textures.size()) {
+      refuse_damaged(source.name);
+    }
+    const auto &image = asset.textures[texture.textureIndex].imageIndex;
+    if (!image.has_value()) {
+      refuse(source.name, "has a texture whose picture is not a PNG");
+    }
+    if (*image >= asset.images.size()) {
+      refuse_damaged(source.name);
+    }
+    if (!decoded[*image].has_value()) {
+      Image picture = decode_image(image_bytes(source, asset.images[*image]),
+                                   std::format("Picture {} in {}", *image, source.name));
+      // A PNG can unpack to thousands of times its size in the file, so a
+      // model's pictures count too. This one is counted once it is decoded,
+      // which is when its size is known; decode_image has its own limit on
+      // what a single picture may be.
+      take(room, 1, sizeof(Image), source.name);
+      take(room, picture.pixels.size(), 1, source.name);
+      decoded[*image] = model.images.size();
+      model.images.push_back(std::move(picture));
+    }
+    return *decoded[*image];
+  };
   for (const fastgltf::Material &material : asset.materials) {
     const auto &colour = material.pbrData.baseColorFactor;
     const auto &glow = material.emissiveFactor;
@@ -190,6 +223,7 @@ void read_materials(const Source &source, Model &model, std::size_t &room) {
         .base_colour_image = std::nullopt,
         .metallic = static_cast<float>(material.pbrData.metallicFactor),
         .roughness = static_cast<float>(material.pbrData.roughnessFactor),
+        .metal_rough_image = std::nullopt,
         .emissive = {glow.x(), glow.y(), glow.z()},
     };
     // The format says both run from 0 to 1, and the lighting maths divides by
@@ -204,36 +238,11 @@ void read_materials(const Source &source, Model &model, std::size_t &room) {
         !is_light(result.emissive.b)) {
       refuse(source.name, "has a material that gives off a negative or endless amount of light");
     }
-    // A material names a "texture", which names a picture and the rules for
-    // reading it. The rules are not read: the renderer has one sampler.
     if (const auto &texture = material.pbrData.baseColorTexture; texture.has_value()) {
-      if (texture->texCoordIndex != 0) {
-        refuse(source.name, "has a material that uses a second set of texture coordinates, "
-                            "which is not read");
-      }
-      if (texture->textureIndex >= asset.textures.size()) {
-        refuse_damaged(source.name);
-      }
-      const auto &image = asset.textures[texture->textureIndex].imageIndex;
-      if (!image.has_value()) {
-        refuse(source.name, "has a texture whose picture is not a PNG");
-      }
-      if (*image >= asset.images.size()) {
-        refuse_damaged(source.name);
-      }
-      if (!decoded[*image].has_value()) {
-        decoded[*image] = model.images.size();
-        Image picture = decode_image(image_bytes(source, asset.images[*image]),
-                                     std::format("Picture {} in {}", *image, source.name));
-        // A PNG can unpack to thousands of times its size in the file, so a
-        // model's pictures count too. This one is counted once it is decoded,
-        // which is when its size is known; decode_image has its own limit on
-        // what a single picture may be.
-        take(room, 1, sizeof(Image), source.name);
-        take(room, picture.pixels.size(), 1, source.name);
-        model.images.push_back(std::move(picture));
-      }
-      result.base_colour_image = decoded[*image];
+      result.base_colour_image = picture_of(*texture);
+    }
+    if (const auto &texture = material.pbrData.metallicRoughnessTexture; texture.has_value()) {
+      result.metal_rough_image = picture_of(*texture);
     }
     take(room, 1, sizeof(ModelMaterial), source.name);
     take(room, material.name.size(), 1, source.name);

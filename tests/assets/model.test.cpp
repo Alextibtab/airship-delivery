@@ -195,6 +195,61 @@ TEST_CASE("A model's materials say how metallic and how rough they are", "[asset
   CHECK(canvas.emissive == glm::vec3{0.0F});
 }
 
+TEST_CASE("A material may have a picture of how metallic and how rough it is", "[assets][model]") {
+  SECTION("beside its numbers and its colour's picture") {
+    // The hull takes both of its pictures from the file's one, which is
+    // still decoded once. A picture does not say what it is used for; the
+    // material does.
+    const std::string json =
+        with(R"("metallicFactor": 0, "roughnessFactor": 0.75)",
+             R"("metallicFactor": 0.5, "metallicRoughnessTexture": {"index": 1})");
+    const Model model = decode_model(model_file(json), "test.glb");
+
+    REQUIRE(model.materials.size() == 3);
+    REQUIRE(model.images.size() == 1);
+    const ModelMaterial &hull = model.materials[0];
+    CHECK(hull.base_colour_image == 0);
+    CHECK(hull.metal_rough_image == 0);
+    // The numbers are kept as well, to be multiplied with the picture's.
+    CHECK(hull.metallic == 0.5F);
+    CHECK(hull.roughness == 1.0F);
+    // The others have none.
+    CHECK(model.materials[1].metal_rough_image == std::nullopt);
+    CHECK(model.materials[2].metal_rough_image == std::nullopt);
+  }
+  SECTION("with no picture for its colour") {
+    // Only the paint has a picture now, and only for its numbers. That is
+    // enough for it to be decoded.
+    const std::string json =
+        with(R"("baseColorFactor": [0, 1, 0, 0.5])",
+             R"("baseColorFactor": [0, 1, 0, 0.5], "metallicRoughnessTexture": {"index": 0})",
+             with(R"("baseColorTexture": {"index": 1})", R"("baseColorFactor": [1, 1, 1, 1])",
+                  with(R"("baseColorTexture": {"index": 0},)", "")));
+    const Model model = decode_model(model_file(json), "test.glb");
+
+    REQUIRE(model.materials.size() == 3);
+    REQUIRE(model.images.size() == 1);
+    CHECK(model.materials[0].base_colour_image == std::nullopt);
+    CHECK(model.materials[2].base_colour_image == std::nullopt);
+    CHECK(model.materials[2].metal_rough_image == 0);
+    CHECK(model.images[0].pixel(1, 0) == Image::Pixel{0, 255, 0, 255});
+  }
+  SECTION("it is held to the rules the colour's picture is") {
+    const std::string_view given = R"("metallicFactor": 0, "roughnessFactor": 0.75)";
+    // A second set of texture coordinates is not read.
+    CHECK_THROWS_WITH(
+        decode_model(
+            model_file(with(given, R"("metallicRoughnessTexture": {"index": 0, "texCoord": 1})")),
+            "test.glb"),
+        ContainsSubstring("test.glb") && ContainsSubstring("second set of texture coordinates"));
+    // A texture that is not in the file.
+    CHECK_THROWS_WITH(
+        decode_model(model_file(with(given, R"("metallicRoughnessTexture": {"index": 2})")),
+                     "test.glb"),
+        ContainsSubstring("test.glb"));
+  }
+}
+
 TEST_CASE("A material's numbers must be ones the lighting can use", "[assets][model]") {
   const std::string_view given = R"("metallicFactor": 0, "roughnessFactor": 0.75)";
   const auto refused_for = [&](std::string_view replacement) {

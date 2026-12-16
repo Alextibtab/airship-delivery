@@ -7,22 +7,42 @@ namespace airship::demo {
 
 namespace {
 
-// The renderer does not know about image and model files, nor the loaders
-// about the GPU. These two functions carry what was loaded from one to the
-// other.
-
 // The pixels are not copied: the image must outlive what is returned.
-gfx::TextureSource texture_source(const assets::Image &image) {
+gfx::TextureSource texture_source(const assets::Image &image,
+                                  gfx::ColourSpace colour_space = gfx::ColourSpace::Srgb) {
   return {
       .extent = {.width = static_cast<std::uint32_t>(image.size.width),
                  .height = static_cast<std::uint32_t>(image.size.height)},
       .pixels = image.pixels,
+      .colour_space = colour_space,
   };
 }
 
-// The model must outlive what is returned, because of its textures.
+} // namespace
+
 gfx::ModelSource model_source(const assets::Model &model) {
   gfx::ModelSource source;
+  // A picture in the file does not say whether it holds colours or plain
+  // numbers; the material that uses it does. The renderer has to be told,
+  // because it stores the two differently. So a texture is made for each
+  // picture in each way it is used: nearly always one, and two for a picture
+  // that one material takes its colour from and another its roughness.
+  std::map<std::pair<std::size_t, gfx::ColourSpace>, std::size_t> made;
+  const auto texture_of = [&](std::optional<std::size_t> image,
+                              gfx::ColourSpace as) -> std::optional<std::size_t> {
+    if (!image) {
+      return std::nullopt;
+    }
+    if (*image >= model.images.size()) {
+      throw assets::Error{std::format("A material uses picture {}, and the model has {}.", *image,
+                                      model.images.size())};
+    }
+    const auto [found, is_new] = made.try_emplace({*image, as}, source.textures.size());
+    if (is_new) {
+      source.textures.push_back(texture_source(model.images[*image], as));
+    }
+    return found->second;
+  };
   for (const assets::ModelMesh &mesh : model.meshes) {
     gfx::ModelSource::Mesh &result = source.meshes.emplace_back();
     result.vertices.reserve(mesh.vertices.size());
@@ -37,16 +57,18 @@ gfx::ModelSource model_source(const assets::Model &model) {
     }
     result.indices = mesh.indices;
     if (const std::optional<std::size_t> index = mesh.material) {
+      if (*index >= model.materials.size()) {
+        throw assets::Error{std::format("A mesh uses material {}, and the model has {}.", *index,
+                                        model.materials.size())};
+      }
       const assets::ModelMaterial &material = model.materials[*index];
       result.colour = material.base_colour;
-      result.texture = material.base_colour_image;
+      result.texture = texture_of(material.base_colour_image, gfx::ColourSpace::Srgb);
       result.metallic = material.metallic;
       result.roughness = material.roughness;
+      result.metal_rough_texture = texture_of(material.metal_rough_image, gfx::ColourSpace::Linear);
       result.emissive = material.emissive;
     }
-  }
-  for (const assets::Image &image : model.images) {
-    source.textures.push_back(texture_source(image));
   }
   // A node can hold several meshes; each is a part of its own.
   for (const assets::ModelNode &node : model.nodes) {
@@ -56,6 +78,8 @@ gfx::ModelSource model_source(const assets::Model &model) {
   }
   return source;
 }
+
+namespace {
 
 // The first triangle: a metre wide and a metre tall, upright at the world's
 // origin and facing +Z, with a colour at each corner. Positions are in metres
