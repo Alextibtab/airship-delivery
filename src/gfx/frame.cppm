@@ -5,6 +5,7 @@ import glm;
 import vulkan;
 import :device;
 import :memory;
+import :sky_light;
 
 export namespace airship::gfx {
 
@@ -80,14 +81,22 @@ struct FrameConstants {
   glm::vec4 eye{0.0F};
   // The view's time in the first number, and three of padding.
   glm::vec4 time{0.0F};
+  // The light from the surroundings on a matt surface: nine colours, each
+  // three numbers and one of padding (SkyNumbers::matt).
+  std::array<glm::vec4, 9> matt_light{};
+  // In the first number, which of the surroundings' blurred copies is the
+  // roughest: one less than how many there are. Three of padding.
+  glm::vec4 roughest_level{0.0F};
 
-  // The constants for a view and a sun. Throws Error if the sun has no
-  // direction.
-  [[nodiscard]] static FrameConstants from(const View &view, const Sun &sun);
+  // The constants for a view, a sun and some surroundings. Throws Error if
+  // the sun has no direction.
+  [[nodiscard]] static FrameConstants from(const View &view, const Sun &sun,
+                                           const SkyNumbers &sky = {});
 };
 
 // Describes what FrameUniforms gives the shaders: one uniform buffer, read by
-// both shaders. A pipeline is built against this description.
+// both shaders, and the picture of the surroundings, read by the fragment
+// shader. A pipeline is built against this description.
 [[nodiscard]] vk::raii::DescriptorSetLayout create_frame_layout(const Device &device);
 
 // The buffer that holds a frame's FrameConstants, and the descriptor set that
@@ -98,18 +107,26 @@ struct FrameConstants {
 // uses it before it is destroyed.
 class FrameUniforms {
 public:
-  // `layout` comes from create_frame_layout.
-  FrameUniforms(const Device &device, vk::DescriptorSetLayout layout);
+  // `layout` comes from create_frame_layout. `sky` is the light from the
+  // surroundings that the shaders are pointed at, and must outlive this or be
+  // replaced with `show` before it goes.
+  FrameUniforms(const Device &device, vk::DescriptorSetLayout layout, const SkyLight &sky);
 
   // Replaces the values. The copy happens at once, so the GPU must have
   // finished every frame that read the old ones.
   void write(const FrameConstants &constants);
+
+  // Points the shaders at another sky's picture. Like `write`, this happens
+  // at once, so the GPU must have finished every frame that used this. The
+  // sky's numbers are not written here: they are part of the FrameConstants.
+  void show(const SkyLight &sky);
 
   // Makes these the frame values that the draw commands recorded after it
   // see. `pipeline_layout` is that of the pipeline they are drawn with.
   void bind(const vk::raii::CommandBuffer &commands, vk::PipelineLayout pipeline_layout) const;
 
 private:
+  const Device *m_device;
   Buffer m_buffer;
   vk::raii::DescriptorPool m_pool{nullptr};
   vk::raii::DescriptorSet m_set{nullptr};

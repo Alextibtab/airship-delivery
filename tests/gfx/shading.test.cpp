@@ -44,6 +44,7 @@ struct Lit {
   Texture pixel;
   Material plain;
   Pipeline pipeline;
+  SkyLight sky;
   FrameUniforms uniforms;
   Mesh square;
   Image colour;
@@ -60,7 +61,7 @@ struct Lit {
                   .target_format = format,
                   .frame_layout = *frame_layout,
                   .material_layout = *material_layout}},
-        uniforms{gpu, *frame_layout},
+        sky{gpu, Surroundings{}}, uniforms{gpu, *frame_layout, sky},
         // With no camera matrix, positions are the screen's own: x and y from
         // -1 to 1 cover it. The corners go anticlockwise as the screen sees
         // them, y pointing down, so that this is the surface's front.

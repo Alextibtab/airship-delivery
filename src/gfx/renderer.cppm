@@ -13,6 +13,7 @@ import :model;
 import :pipeline;
 import :scene;
 import :screen;
+import :sky_light;
 import :swapchain;
 import :texture;
 
@@ -189,8 +190,11 @@ private:
   // How the values every draw of a frame shares are laid out. Each slot has
   // its own copy of the values.
   vk::raii::DescriptorSetLayout m_frame_layout;
-  // Declared after the pool and the layout, which the slots are made from and
-  // must be destroyed before.
+  // The light from the surroundings, which every slot's values point at. Dark
+  // until there is something that lights with it.
+  SkyLight m_sky;
+  // Declared after the pool, the layout and the sky, which the slots are made
+  // from and must be destroyed before.
   std::vector<FrameSlot> m_slots;
   // The slot the next frame will use.
   std::size_t m_next_slot = 0;

@@ -11,9 +11,11 @@ using namespace airship::gfx;
 using airship::tests::open_device;
 using Catch::Matchers::ContainsSubstring;
 
-TEST_CASE("The frame constants are a matrix and five groups of four floats", "[gfx][frame]") {
+TEST_CASE("The frame constants are a matrix and fifteen groups of four floats", "[gfx][frame]") {
   // The shader declares the same struct and reads these bytes as they are.
-  STATIC_CHECK(sizeof(FrameConstants) == (16 + 5 * 4) * sizeof(float));
+  STATIC_CHECK(sizeof(FrameConstants) == (16 + 15 * 4) * sizeof(float));
+  STATIC_CHECK(offsetof(FrameConstants, matt_light) == 36 * sizeof(float));
+  STATIC_CHECK(offsetof(FrameConstants, roughest_level) == 72 * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, eye) == 28 * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, time) == 32 * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, towards_sun) == 16 * sizeof(float));
@@ -126,13 +128,44 @@ TEST_CASE("A sun with no direction is refused", "[gfx][frame]") {
   CHECK_THROWS_AS(FrameConstants::from({}, Sun{.towards = {0.0F, endless, 0.0F}}), Error);
 }
 
+TEST_CASE("The frame constants carry what the shader needs to know of the sky", "[gfx][frame]") {
+  SkyNumbers sky{.matt = {}, .levels = 5};
+  for (std::size_t i = 0; i < sky.matt.size(); ++i) {
+    const auto n = static_cast<float>(i);
+    sky.matt[i] = {n, n + 0.25F, n + 0.5F};
+  }
+
+  const FrameConstants constants = FrameConstants::from({}, Sun{}, sky);
+
+  for (std::size_t i = 0; i < sky.matt.size(); ++i) {
+    CHECK(glm::vec3{constants.matt_light[i]} == sky.matt[i]);
+    CHECK(constants.matt_light[i].w == 0.0F);
+  }
+  // The roughest of five copies is number 4, counting from 0.
+  CHECK(constants.roughest_level == glm::vec4{4.0F, 0.0F, 0.0F, 0.0F});
+
+  // With no sky given there is no light from it, and one copy, number 0.
+  const FrameConstants none = FrameConstants::from({}, Sun{});
+  CHECK(none.matt_light == std::array<glm::vec4, 9>{});
+  CHECK(none.roughest_level.x == 0.0F);
+  CHECK(FrameConstants::from({}, Sun{}, SkyNumbers{.matt = {}, .levels = 0}).roughest_level.x ==
+        0.0F);
+}
+
 TEST_CASE("The frame's values live in one small buffer", "[gfx][frame]") {
   const auto device = open_device({.validation = Validation::Required});
   const vk::raii::DescriptorSetLayout layout = create_frame_layout(*device);
+  const SkyLight sky{*device, Surroundings{}};
+  const SkyLight another_sky{*device, Surroundings{.overhead = glm::vec3{1.0F},
+                                                   .horizon = glm::vec3{1.0F},
+                                                   .below = glm::vec3{1.0F}}};
   const auto before = memory_usage(*device).allocations;
 
   {
-    FrameUniforms frame{*device, *layout};
+    FrameUniforms frame{*device, *layout, sky};
+    CHECK(memory_usage(*device).allocations == before + 1);
+    // Pointed at another sky, with nothing made or freed.
+    frame.show(another_sky);
     CHECK(memory_usage(*device).allocations == before + 1);
 
     // Written every frame, with nothing made or freed.
