@@ -1,6 +1,6 @@
 # The renderer, stage by stage
 
-The first ten test scenes are the stages the renderer went through, oldest first. Each has what the one before it had and one thing more, so going down the list in the debug panel replays how it was built:
+The first eleven test scenes are the stages the renderer went through, oldest first. Each has what the one before it had and one thing more, so going down the list in the debug panel replays how it was built:
 
 ```sh
 ./build/dev/app/airship-delivery --scene triangle
@@ -126,3 +126,21 @@ Stages 1 to 8 are drawn through the same two passes with no curve and no exposur
 | 6 | Blue, roughness 0.35 | Metallic from 0 to 1 |
 
 **What to look for.** Along the first five rows the sun's highlight starts as a point and spreads until it is gone. In the top two it is the sun's own colour laid over the paint; in the metals it is the metal's colour, and there is nothing under it but the reflection of the surroundings: blue above, a pale horizon, earth below. A polished ball shows the three as bands, and along the row they run together until the roughest shows only a wash of each. The painted balls show the same reflection faintly, laid over their own colour, strongest at their rims. Along the last row the blue under the highlight drains away as the ball turns to metal. The scene uses a tone-mapping curve, since a highlight is far brighter than white, and a long lens, so that the balls at the edges are not drawn as eggs. Fly round them: a highlight moves with the eye, which the matt shading of stage 8 never did, and so does the reflection. The panel's three sky colours change what is reflected as they are dragged.
+
+## 11. Surface pictures
+
+`surface-pictures`, from the pull requests that let a material's numbers and the way it faces come from pictures ([materials.md](materials.md), "Pictures of the numbers" and "Bumps"), and the one that added this scene.
+
+![Four balls each of one plain material, and below each the same material with its pictures](../images/stage-11-surface-pictures.png)
+
+**What it shows.** Four made-up materials, left to right: riveted iron plates, hammered copper, steel under chipped blue paint, and planks. Each is on two balls. The upper one is drawn as every ball of stage 10 is, with one colour, one metallic and one roughness all over: the averages of the material's pictures. The lower one is drawn with the pictures: one of its colour, one of how metallic and how rough it is at each place, and one of its bumps. The balls are lit and seen exactly as in stage 10.
+
+The pictures are not files. They are worked out when the scene is first built (`src/demo/surfaces.cpp`), since the game has no model with pictures like these yet; [materials.md](materials.md), "Made-up surfaces", says how. They are stand-ins to test the renderer with, not a look for the game.
+
+**What to look for.**
+
+- **The two rows are the same balls.** Every bump is drawn on a smooth ball: the outline of a lower ball against the sky is as round as the one above it. Only the light across it differs.
+- **Rivets and grooves.** Each rivet is a small polished dome, so it shows what a ball in stage 10 does: sky on its upper side, earth on its lower, and a glint on the side towards the sun. If the earth were on top, or the glint on the far side, one of the picture's two directions would be the wrong way round, and the rivets would be dents.
+- **Chipped paint.** The sun's highlight is the pale colour of the sun on the paint and takes the steel's own colour where the paint has gone, and the bare steel mirrors the sky where the paint only has a sheen: one ball, two kinds of stuff, which is what the picture of metal and roughness is for.
+- **Hammered copper.** The upper ball has one highlight. The lower has one in every dent that faces the right way, because each dent is a small bowl with a spot of its own that faces half way between the sun and the eye.
+- **Planks.** Not metal anywhere and rough everywhere, so the pictures change little but the colour and the shading at the gaps. Bumps on a matt surface are a quieter thing than on a polished one.

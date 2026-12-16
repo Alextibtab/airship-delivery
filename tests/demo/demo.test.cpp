@@ -76,9 +76,9 @@ TEST_CASE("Every scene can be built from the game's files", "[demo]") {
 }
 
 TEST_CASE("The renderer's stages come first in the list, oldest first", "[demo]") {
-  const std::array<std::string_view, 10> stages{"clear-colour", "triangle", "square", "camera",
-                                                "depth",        "texture",  "model",  "sunlight",
-                                                "bright-light", "materials"};
+  const std::array<std::string_view, 11> stages{
+      "clear-colour", "triangle", "square",       "camera",    "depth",           "texture",
+      "model",        "sunlight", "bright-light", "materials", "surface-pictures"};
   const std::span<const demo::Entry> scenes = demo::scenes();
   REQUIRE(scenes.size() >= stages.size());
   for (std::size_t i = 0; i < stages.size(); ++i) {
@@ -263,6 +263,72 @@ TEST_CASE("Each stage has what the one before it had and one thing more", "[demo
     // Two triangles to a piece, less the ones with no area at the two ends.
     CHECK(with_area == 2 * 48 * 24 - 2 * 48);
   }
+  SECTION("and has a picture's place at each corner, and which way the picture runs there") {
+    const gfx::ModelSource::Mesh ball = build("materials").content.items[0].model.meshes[0];
+    const auto position = [&](std::uint32_t index) {
+      const auto &at = ball.vertices.at(index).position;
+      return glm::vec3{at[0], at[1], at[2]};
+    };
+    const auto place = [&](std::uint32_t index) {
+      const auto &uv = ball.vertices.at(index).uv;
+      return glm::vec2{uv[0], uv[1]};
+    };
+    glm::vec2 least{1.0F};
+    glm::vec2 most{0.0F};
+    for (const gfx::Vertex &vertex : ball.vertices) {
+      const glm::vec3 normal{vertex.normal[0], vertex.normal[1], vertex.normal[2]};
+      const glm::vec3 tangent{vertex.tangent[0], vertex.tangent[1], vertex.tangent[2]};
+      // One unit long, and lying in the surface.
+      CHECK(std::abs(glm::length(tangent) - 1.0F) < 1e-5F);
+      CHECK(std::abs(glm::dot(tangent, normal)) < 1e-5F);
+      // Not mirrored anywhere.
+      CHECK(vertex.tangent[3] == 1.0F);
+      least = glm::min(least, glm::vec2{vertex.uv[0], vertex.uv[1]});
+      most = glm::max(most, glm::vec2{vertex.uv[0], vertex.uv[1]});
+    }
+    // The whole picture, once.
+    CHECK(least == glm::vec2{0.0F});
+    CHECK(most == glm::vec2{1.0F});
+
+    std::size_t checked = 0;
+    for (std::size_t i = 0; i < ball.indices.size(); i += 3) {
+      const std::array corners{ball.indices[i], ball.indices[i + 1], ball.indices[i + 2]};
+      const glm::vec3 edge_1 = position(corners[1]) - position(corners[0]);
+      const glm::vec3 edge_2 = position(corners[2]) - position(corners[0]);
+      const glm::vec3 faces = glm::cross(edge_1, edge_2);
+      if (glm::length(faces) < 1e-9F) {
+        continue;
+      }
+      // Which way the picture's left-to-right and its top-to-bottom run
+      // across this triangle, from where its corners are on the ball and
+      // where they are on the picture: the two directions that, taken as
+      // far as the corners' places on the picture differ, give its edges.
+      const glm::vec2 across_1 = place(corners[1]) - place(corners[0]);
+      const glm::vec2 across_2 = place(corners[2]) - place(corners[0]);
+      const float scale = 1.0F / (across_1.x * across_2.y - across_2.x * across_1.y);
+      const glm::vec3 rightwards =
+          glm::normalize(scale * (edge_1 * across_2.y - edge_2 * across_1.y));
+      const glm::vec3 downwards =
+          glm::normalize(scale * (edge_2 * across_1.x - edge_1 * across_2.x));
+      // Seen from outside, the picture is the right way round: its
+      // left-to-right, then its bottom-to-top, then out of the ball, turn
+      // the way x, y and z do.
+      CHECK(glm::dot(glm::cross(rightwards, -downwards), faces) > 0.0F);
+      for (const std::uint32_t corner : corners) {
+        const gfx::Vertex &vertex = ball.vertices.at(corner);
+        const glm::vec3 normal{vertex.normal[0], vertex.normal[1], vertex.normal[2]};
+        const glm::vec3 tangent{vertex.tangent[0], vertex.tangent[1], vertex.tangent[2]};
+        // The tangent is the picture's left-to-right, to within the turn
+        // from one corner to the next (a forty-eighth of the way round).
+        CHECK(glm::dot(tangent, rightwards) > 0.98F);
+        // And the other direction a picture of bumps is laid by, which the
+        // shader makes from the normal and the tangent, is up the picture.
+        CHECK(glm::dot(vertex.tangent[3] * glm::cross(normal, tangent), -downwards) > 0.98F);
+      }
+      ++checked;
+    }
+    CHECK(checked == 2 * 48 * 24 - 2 * 48);
+  }
   SECTION("and only the stages from the eighth on have a sun") {
     for (const std::string_view name :
          {"clear-colour", "triangle", "square", "camera", "depth", "texture", "model"}) {
@@ -277,6 +343,110 @@ TEST_CASE("Each stage has what the one before it had and one thing more", "[demo
     CHECK(last.sun.surroundings == gfx::Sun{}.surroundings);
     CHECK(last.content.items.size() == build("model").content.items.size());
   }
+}
+
+TEST_CASE("The surface pictures stage shows each made-up surface plain and with its pictures",
+          "[demo]") {
+  const demo::Resources files = resources();
+  const demo::Setup setup = demo::find_scene("surface-pictures")->build(files);
+  const std::array<demo::Surface, demo::surface_count> surfaces = demo::make_surfaces();
+
+  REQUIRE(setup.content.items.size() == 1);
+  const gfx::ModelSource &balls = setup.content.items[0].model;
+  REQUIRE(balls.meshes.size() == 2 * surfaces.size());
+  REQUIRE(balls.parts.size() == 2 * surfaces.size());
+  REQUIRE(balls.textures.size() == 3 * surfaces.size());
+  CHECK(refers_only_to_what_it_has(balls));
+
+  const auto shows = [](const gfx::TextureSource &texture, const assets::Image &picture,
+                        gfx::ColourSpace as) {
+    return texture.colour_space == as &&
+           texture.extent.width == static_cast<std::uint32_t>(picture.size.width) &&
+           texture.extent.height == static_cast<std::uint32_t>(picture.size.height) &&
+           std::ranges::equal(texture.pixels, picture.pixels);
+  };
+  const auto place_of = [&](std::size_t part) { return glm::vec3{balls.parts[part].transform[3]}; };
+  const auto size_of = [&](std::size_t part) { return balls.parts[part].transform[0][0]; };
+
+  for (std::size_t i = 0; i < surfaces.size(); ++i) {
+    const demo::Surface &surface = surfaces[i];
+    CAPTURE(surface.name);
+    REQUIRE(balls.parts[2 * i].mesh == 2 * i);
+    REQUIRE(balls.parts[2 * i + 1].mesh == 2 * i + 1);
+    const gfx::ModelSource::Mesh &plain = balls.meshes[2 * i];
+    const gfx::ModelSource::Mesh &pictured = balls.meshes[2 * i + 1];
+
+    // One has no pictures, and is all over what the surface is on average.
+    CHECK(plain.texture == std::nullopt);
+    CHECK(plain.metal_rough_texture == std::nullopt);
+    CHECK(plain.normal_texture == std::nullopt);
+    CHECK(plain.colour == glm::vec4{surface.colour, 1.0F});
+    CHECK(plain.metallic == surface.metallic);
+    CHECK(plain.roughness == surface.roughness);
+
+    // The other has all three of the surface's pictures, each marked as
+    // what it holds: colours, and two of plain numbers.
+    REQUIRE(pictured.texture);
+    REQUIRE(pictured.metal_rough_texture);
+    REQUIRE(pictured.normal_texture);
+    CHECK(shows(balls.textures[*pictured.texture], surface.colours, gfx::ColourSpace::Srgb));
+    CHECK(shows(balls.textures[*pictured.metal_rough_texture], surface.numbers,
+                gfx::ColourSpace::Linear));
+    CHECK(shows(balls.textures[*pictured.normal_texture], surface.bumps, gfx::ColourSpace::Linear));
+    // Nothing of its own is laid over them: the pictures are multiplied
+    // with these, and the bumps are as deep as their picture says.
+    CHECK(pictured.colour == glm::vec4{1.0F});
+    CHECK(pictured.metallic == 1.0F);
+    CHECK(pictured.roughness == 1.0F);
+    CHECK(pictured.normal_scale == 1.0F);
+    CHECK(plain.emissive == glm::vec3{0.0F});
+    CHECK(pictured.emissive == glm::vec3{0.0F});
+
+    // The two are one shape, and differ in nothing but their materials.
+    CHECK(plain.indices == pictured.indices);
+    REQUIRE(plain.vertices.size() == pictured.vertices.size());
+    glm::vec2 most{0.0F};
+    for (std::size_t corner = 0; corner < plain.vertices.size(); ++corner) {
+      REQUIRE(plain.vertices[corner].position == pictured.vertices[corner].position);
+      REQUIRE(plain.vertices[corner].normal == pictured.vertices[corner].normal);
+      const gfx::Vertex &vertex = pictured.vertices[corner];
+      // A picture of bumps needs a tangent at every corner.
+      REQUIRE(glm::length(glm::vec3{vertex.tangent[0], vertex.tangent[1], vertex.tangent[2]}) >
+              0.99F);
+      most = glm::max(most, glm::vec2{vertex.uv[0], vertex.uv[1]});
+    }
+    // The pictures go round the ball more than once, and twice as many
+    // times round as down, which keeps them square at its middle.
+    CHECK(most.y > 1.0F);
+    CHECK(most.x == 2.0F * most.y);
+
+    // Plain above, pictured straight below, the same size and clear of
+    // each other, and each surface to the right of the one before.
+    const glm::vec3 above = place_of(2 * i);
+    const glm::vec3 below = place_of(2 * i + 1);
+    CHECK(above.x == below.x);
+    CHECK(above.z == below.z);
+    CHECK(size_of(2 * i) == size_of(2 * i + 1));
+    CHECK(above.y - below.y > size_of(2 * i));
+    if (i > 0) {
+      CHECK(above.x - place_of(2 * i - 2).x > size_of(2 * i));
+    }
+  }
+
+  // Lit and looked at as the balls of the stage before are, so that the two
+  // can be compared.
+  const demo::Setup before = demo::find_scene("materials")->build(files);
+  CHECK(setup.sun.towards == before.sun.towards);
+  CHECK(setup.sun.colour == before.sun.colour);
+  CHECK(setup.sun.surroundings == before.sun.surroundings);
+  CHECK(setup.display.tone_map == before.display.tone_map);
+  CHECK(setup.camera_position == before.camera_position);
+  CHECK(setup.camera_target == before.camera_target);
+  CHECK(setup.camera_view == before.camera_view);
+
+  // Built again, it shows the same pictures: they are made once and kept.
+  const demo::Setup again = demo::find_scene("surface-pictures")->build(files);
+  CHECK(again.content.items[0].model.textures[0].pixels.data() == balls.textures[0].pixels.data());
 }
 
 TEST_CASE("The depth stage's cubes go round and through the squares", "[demo]") {

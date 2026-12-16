@@ -35,7 +35,9 @@ struct Resources {
 // One scene, ready to be shown.
 struct Setup {
   // What is drawn. Its textures point at pixels in the Resources it was built
-  // from, which must stay where they are until a gfx::Scene has been made.
+  // from, which must stay where they are until a gfx::Scene has been made,
+  // or at pictures the scene worked out, which it keeps for as long as the
+  // program runs.
   gfx::SceneSource content;
   // The colour of the background.
   gfx::Colour sky;

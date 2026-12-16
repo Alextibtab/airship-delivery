@@ -409,9 +409,19 @@ gfx::ModelSource::Mesh ball(std::uint32_t around, std::uint32_t rings) {
           glm::two_pi<float>() * static_cast<float>(step) / static_cast<float>(around);
       const glm::vec3 out{std::sin(down) * std::cos(turn), std::cos(down),
                           std::sin(down) * std::sin(turn)};
-      mesh.vertices.push_back({.position = {0.5F * out.x, 0.5F * out.y, 0.5F * out.z},
-                               .colour = {1.0F, 1.0F, 1.0F},
-                               .normal = {out.x, out.y, out.z}});
+      // A picture is wrapped round the ball like a map of the world round a
+      // globe: its top edge gathered at the top of the ball, its width going
+      // once round. Seen from outside, the way `turn` grows is to the left,
+      // so the picture's left-to-right runs against it; that way it is not
+      // mirrored, and the tangent's fourth number is 1.
+      const float round = static_cast<float>(step) / static_cast<float>(around);
+      mesh.vertices.push_back({
+          .position = {0.5F * out.x, 0.5F * out.y, 0.5F * out.z},
+          .colour = {1.0F, 1.0F, 1.0F},
+          .uv = {1.0F - round, static_cast<float>(ring) / static_cast<float>(rings)},
+          .normal = {out.x, out.y, out.z},
+          .tangent = {std::sin(turn), 0.0F, -std::cos(turn), 1.0F},
+      });
     }
   }
   const std::uint32_t row = around + 1;
@@ -508,6 +518,69 @@ Setup materials(const Resources & /*resources*/) {
 // (-Z), seen from ahead of it and to its left. `middle` is the height of the
 // point looked at, and the camera is 34 m from it: right for something about
 // 30 m long.
+// How many times a surface's pictures are repeated round a ball and from its
+// top to its bottom. Twice as many round as down, since a ball is twice as
+// far round as it is from top to bottom, which keeps the pictures square at
+// its middle.
+constexpr glm::vec2 surface_repeats{4.0F, 2.0F};
+
+Setup surface_pictures(const Resources &resources) {
+  // Worked out the first time this scene is built, since only this scene
+  // uses them and they take a moment to make, and then kept for as long as
+  // the program runs: a gfx::TextureSource points at its pixels and does not
+  // copy them, so they must outlast the Setup. (`static` inside a function
+  // means exactly that: made once, when the line is first reached.)
+  static const std::array<Surface, surface_count> surfaces = make_surfaces();
+  constexpr float apart = 2.9F;
+  constexpr float size = 2.5F;
+  constexpr float across = 0.5F * (static_cast<float>(surface_count) - 1.0F);
+
+  Setup setup;
+  gfx::ModelSource balls;
+  gfx::ModelSource::Mesh round = ball(96, 48);
+  for (gfx::Vertex &corner : round.vertices) {
+    corner.uv = {corner.uv[0] * surface_repeats.x, corner.uv[1] * surface_repeats.y};
+  }
+  for (std::size_t column = 0; column < surface_count; ++column) {
+    const Surface &surface = surfaces[column];
+    const std::size_t first_texture = balls.textures.size();
+    balls.textures.push_back(texture_source(surface.colours));
+    balls.textures.push_back(texture_source(surface.numbers, gfx::ColourSpace::Linear));
+    balls.textures.push_back(texture_source(surface.bumps, gfx::ColourSpace::Linear));
+
+    // Above: the surface as one colour and one pair of numbers must draw it.
+    gfx::ModelSource::Mesh &plain = balls.meshes.emplace_back(round);
+    plain.colour = glm::vec4{surface.colour, 1.0F};
+    plain.metallic = surface.metallic;
+    plain.roughness = surface.roughness;
+    // Below: the same with its pictures. Each picture is multiplied with the
+    // mesh's own colour and numbers, which are therefore white and 1.
+    gfx::ModelSource::Mesh &pictured = balls.meshes.emplace_back(round);
+    pictured.texture = first_texture;
+    pictured.metallic = 1.0F;
+    pictured.roughness = 1.0F;
+    pictured.metal_rough_texture = first_texture + 1;
+    pictured.normal_texture = first_texture + 2;
+
+    const float x = apart * (static_cast<float>(column) - across);
+    const auto placed = [&](float y) {
+      return glm::scale(glm::translate(glm::mat4{1.0F}, glm::vec3{x, y, 0.0F}), glm::vec3{size});
+    };
+    balls.parts.push_back({.mesh = balls.meshes.size() - 2, .transform = placed(0.5F * apart)});
+    balls.parts.push_back({.mesh = balls.meshes.size() - 1, .transform = placed(-0.5F * apart)});
+  }
+  setup.content.items.push_back({.model = std::move(balls)});
+  // Lit and seen as the balls of the stage before are, for the same reasons.
+  const Setup before = materials(resources);
+  setup.sky = before.sky;
+  setup.sun = before.sun;
+  setup.display = before.display;
+  setup.camera_position = before.camera_position;
+  setup.camera_target = before.camera_target;
+  setup.camera_view = before.camera_view;
+  return setup;
+}
+
 Setup model_alone(const assets::Model &model, float middle) {
   Setup setup;
   setup.content.items.push_back({.model = model_source(model)});
@@ -580,6 +653,12 @@ constexpr std::array entries{
                    "gold, copper and iron go from polished to chalky; the blue row from not "
                    "metal to metal.",
           .build = materials},
+    Entry{.name = "surface-pictures",
+          .title = "11. Surface pictures",
+          .about = "Four made-up materials on balls. Above, each as one colour and one pair of "
+                   "numbers all over; below, with pictures of its colour, of what it is made "
+                   "of and of its bumps.",
+          .build = surface_pictures},
     Entry{.name = "airship",
           .title = "Airship",
           .about = "The placeholder airship alone, close enough to look round.",
