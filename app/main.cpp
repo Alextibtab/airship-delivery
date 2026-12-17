@@ -395,7 +395,7 @@ int run(const Options &options) {
               .gpu_memory = gfx::memory_usage(*device),
               .camera_position = camera.position,
           },
-          sun, bump_strength, display, menu);
+          camera.vertical_fov, sun, bump_strength, display, menu);
       overlay->end_frame();
       wanted = menu.current;
     }
