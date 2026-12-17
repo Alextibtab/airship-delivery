@@ -381,17 +381,17 @@ glm::vec3 expected(const Surface &surface, const SkySeen &sky) {
   // A picture of bumps can tilt a surface until a mirror in it would show
   // what is behind the surface itself. What is mirrored then goes by a
   // normal turned back towards the surface as it lies, until the mirrored
-  // direction clears it (Cycles' ensure_valid_specular_reflection), and
-  // counts as having bounced once more on the way out. The shader works the
-  // turn out in one step; here it is found by halving, so that a slip in
-  // the algebra shows. The matt light goes by the tilted normal as it is.
+  // direction clears it (Cycles' ensure_valid_specular_reflection). The
+  // shader works the turn out in one step; here it is found by halving, so
+  // that a slip in the algebra shows. The matt light goes by the tilted
+  // normal as it is.
+  //
+  // The side of the surface that counts is the one the tilted surface is on:
+  // seen from behind, both turn round.
+  const glm::dvec3 lies{glm::dot(surface.lies(), n) < 0.0F ? -surface.lies() : surface.lies()};
+  const glm::dvec3 eye{v};
   glm::vec3 s = n;
-  float again = 0.0F;
   if (surface.tilted) {
-    // The side of the surface that counts is the one the tilted surface is
-    // on: seen from behind, both turn round.
-    const glm::dvec3 lies{glm::dot(surface.lies(), n) < 0.0F ? -surface.lies() : surface.lies()};
-    const glm::dvec3 eye{v};
     const glm::dvec3 tilted{n};
     const auto height = [&](const glm::dvec3 &normal) {
       return glm::dot(2.0 * glm::dot(normal, eye) * normal - eye, lies);
@@ -400,7 +400,6 @@ glm::vec3 expected(const Surface &surface, const SkySeen &sky) {
     const double clear = std::min(0.9 * std::max(glm::dot(eye, lies), 0.0), 0.01);
     const glm::dvec3 across = tilted - glm::dot(tilted, lies) * lies;
     if (height(tilted) < clear && glm::length(across) > 1e-6) {
-      again = static_cast<float>(std::clamp(-2.0 * height(tilted), 0.0, 1.0));
       const glm::dvec3 sideways = glm::normalize(across);
       const auto at = [&](double angle) {
         return std::cos(angle) * lies + std::sin(angle) * sideways;
@@ -418,9 +417,27 @@ glm::vec3 expected(const Surface &surface, const SkySeen &sky) {
   const float s_l = glm::dot(s, l);
   const float s_v = std::abs(glm::dot(s, v));
   const float s_h = glm::dot(s, h);
-  // What a second bounce leaves: the share reflected head-on, once more.
-  const float dielectric_again = glm::mix(1.0F, 0.04F, again);
-  const glm::vec3 metal_again = glm::mix(glm::vec3{1.0F}, base, again);
+  // A rough surface mirrors a spread of directions, and a tilted one keeps
+  // only the part of the spread that clears the surface as it lies. A facet
+  // that leans by an angle turns what it mirrors by twice that, so the part
+  // above a plane is the facets that lean towards it by less than half the
+  // mirrored direction's angle above it. Of GGX's facets, with the roughness
+  // squared for a width, the share that lean less than an angle one way is
+  //     1/2 + 1/2 sin(atan(tan(angle) / width)).
+  // The blurred copy of the surroundings was made for a surface that faces
+  // the way the turned-back normal does, so what is kept is the share above
+  // the surface over the share above that normal's own plane.
+  float kept = 1.0F;
+  if (surface.tilted) {
+    const double width = std::pow(std::clamp(static_cast<double>(surface.roughness), 0.0, 1.0), 2);
+    const glm::dvec3 shiny{s};
+    const glm::dvec3 shown = 2.0 * glm::dot(shiny, eye) * shiny - eye;
+    const auto above = [&](const glm::dvec3 &plane) {
+      const double half = 0.5 * std::asin(std::clamp(glm::dot(shown, plane), -1.0, 1.0));
+      return 0.5 + 0.5 * std::sin(std::atan2(std::tan(half), width));
+    };
+    kept = static_cast<float>(std::clamp(above(lies) / above(shiny), 0.0, 1.0));
+  }
 
   // The specular part times the cosine of its own normal, and the diffuse
   // part times the cosine of its own.
@@ -434,9 +451,8 @@ glm::vec3 expected(const Surface &surface, const SkySeen &sky) {
   const float fresnel_w = std::pow(1.0F - std::abs(glm::dot(v, h)), 5.0F);
   const glm::vec3 diffuse = base / pi * std::max(n_l, 0.0F);
   const float dielectric_fresnel = 0.04F + (1.0F - 0.04F) * fresnel_w;
-  const glm::vec3 dielectric_sun =
-      glm::mix(diffuse, glm::vec3{specular * dielectric_again}, dielectric_fresnel);
-  const glm::vec3 metal_sun = (base + (1.0F - base) * fresnel_w) * specular * metal_again;
+  const glm::vec3 dielectric_sun = glm::mix(diffuse, glm::vec3{specular}, dielectric_fresnel);
+  const glm::vec3 metal_sun = (base + (1.0F - base) * fresnel_w) * specular;
   // Sun::colour is the light on a white surface that faces the sun, which is
   // the light arriving divided by pi.
   const glm::vec3 from_sun =
@@ -456,11 +472,11 @@ glm::vec3 expected(const Surface &surface, const SkySeen &sky) {
   const glm::vec2 fab = glm::vec2{-1.04F, 1.04F} * a004 + glm::vec2{r.z, r.w};
   const glm::vec3 gathered = matt_light_on(sky.matt, n);
   const glm::vec3 mirrored = 2.0F * glm::dot(s, v) * s - v;
-  const glm::vec3 seen_in_it = sky.reflected(mirrored, surface.roughness);
+  const glm::vec3 seen_in_it = sky.reflected(mirrored, surface.roughness) * kept;
   const float dielectric_glow = 0.04F * fab.x + fab.y;
   const glm::vec3 dielectric =
-      base * (1.0F - dielectric_glow) * gathered + dielectric_glow * dielectric_again * seen_in_it;
-  const glm::vec3 metal = (base * fab.x + fab.y) * metal_again * seen_in_it;
+      base * (1.0F - dielectric_glow) * gathered + dielectric_glow * seen_in_it;
+  const glm::vec3 metal = (base * fab.x + fab.y) * seen_in_it;
   const glm::vec3 from_surroundings = glm::mix(dielectric, metal, surface.metallic);
 
   return from_sun + from_surroundings + surface.emissive;
@@ -1146,7 +1162,8 @@ TEST_CASE("A picture of bumps tilts the way each place on a surface faces", "[gf
       // And it is the surroundings just above the surface, the way the
       // picture leans it: red leans it along the tangent. Whatever a white
       // mirror at this angle makes of white surroundings, it makes the same
-      // of these, in their colour.
+      // of these, in their colour. (A mirror has no spread to lose a part
+      // of.)
       const glm::vec3 of_white = lit.draw(
           white_mirror(30.0F), {.sky = &white, .material = &bumps.material, .square = &square});
       const glm::vec3 along = glm::normalize(glm::vec3{tangent[0], tangent[1], 0.0F});
@@ -1156,16 +1173,28 @@ TEST_CASE("A picture of bumps tilts the way each place on a surface faces", "[gf
       CHECK(close(at_the_limit, of_white * shown));
     }
 
-    // How much of it. Under surroundings of one colour, with no sun, a rough
-    // metal sends on the same share of them whichever way it faces: at a
-    // roughness of 1 the fitted curve for the share has no angle left in it.
-    // So the light from a tilted surface over the light from a flat one is
-    // what the second bounce leaves, and nothing else. With the eye straight
-    // in front, a surface tilted by an angle mirrors a direction whose
-    // height above it is cos(2 angle), which is 2 cos(angle)^2 - 1. Below a
-    // hundredth it has bounced again: by twice as much as it is below
-    // nothing, and wholly by a half. A second bounce off a metal leaves its
-    // colour's share, never nothing.
+    // How much of it. A rough surface mirrors a spread of directions, and
+    // the part of the spread that would come through the surface is left
+    // out. Under surroundings of one colour, with no sun, a metal at a
+    // roughness of 1 sends on the same share of them whichever way it faces
+    // (the fitted curve for the share has no angle left in it), so the light
+    // from a tilted surface over the light from a flat one is the part kept,
+    // and nothing else.
+    //
+    // At a roughness of 1 the facets lean every way alike, and of those the
+    // share that lean less than an angle one way is 1/2 + 1/2 sin(angle). A
+    // facet turns what it mirrors by twice its lean, so the share of the
+    // spread above a plane is that of half the mirrored direction's angle
+    // above the plane. The copy of the surroundings that is read was blurred
+    // for a surface facing the way the normal does, so the part kept is the
+    // share above the surface over the share above the normal's own plane.
+    //
+    // With the eye straight in front, a surface tilted by an angle mirrors a
+    // direction cos(2 angle) above the surface, which is 2 cos(angle)^2 - 1,
+    // and cos(angle) above its own plane. Past the limit the normal is
+    // turned back until the first is a hundredth, and then the cosine of
+    // its own tilt is that of half the angle between the eye and what it
+    // mirrors: the root of (1 + 0.01) / 2.
     const auto rough_metal = [](float strength) {
       Surface result = made_of(1.0F, 1.0F);
       result.bumps = strength;
@@ -1174,16 +1203,21 @@ TEST_CASE("A picture of bumps tilts the way each place on a surface faces", "[gf
       result.sun.surroundings = Surroundings::even(glm::vec3{0.9F, 0.7F, 0.5F});
       return result;
     };
-    const glm::vec3 base = rough_metal(0.0F).base;
-    const auto left_of = [&](const Pixel &pixel, float strength) {
+    const auto above = [](float height) {
+      return 0.5F + 0.5F * std::sin(0.5F * std::asin(height));
+    };
+    const auto past_the_limit = [&](const Pixel &pixel, float strength) {
       const float cosine = cosine_of(pixel, strength);
-      const float height = 2.0F * cosine * cosine - 1.0F;
-      const float again = height < 0.01F ? std::clamp(-2.0F * height, 0.0F, 1.0F) : 0.0F;
-      return glm::mix(glm::vec3{1.0F}, base, again);
+      return 2.0F * cosine * cosine - 1.0F < 0.01F;
+    };
+    const auto kept_by = [&](const Pixel &pixel, float strength) {
+      const float cosine = cosine_of(pixel, strength);
+      return past_the_limit(pixel, strength) ? above(0.01F) / above(std::sqrt(0.5F * 1.01F))
+                                             : above(2.0F * cosine * cosine - 1.0F) / above(cosine);
     };
     const glm::vec3 flat = lit.draw(rough_metal(0.0F));
     REQUIRE(flat.r > 0.1F);
-    int bounced = 0;
+    int turned = 0;
     for (const Pixel &pixel :
          {leaning, Pixel{std::byte{128}, std::byte{40}, std::byte{200}, std::byte{0}},
           Pixel{std::byte{70}, std::byte{180}, std::byte{240}, std::byte{0}}}) {
@@ -1192,22 +1226,24 @@ TEST_CASE("A picture of bumps tilts the way each place on a surface faces", "[gf
            {Tangent{1.0F, 0.0F, 0.0F, 1.0F}, Tangent{0.6F, -0.8F, 0.0F, -1.0F}}) {
         const Mesh square{*device, Lit::corners_at({0.0F, 0.0F}, tangent), Lit::square_indices};
         for (const float strength : Strengths{0.5F, 1.0F, 1.5F, 2.0F, 4.0F, 30.0F}) {
-          const glm::vec3 left = left_of(pixel, strength);
-          bounced += left.b < 0.9F ? 1 : 0;
+          const float kept = kept_by(pixel, strength);
+          turned += past_the_limit(pixel, strength) ? 1 : 0;
           CAPTURE(std::to_integer<int>(pixel[0]), std::to_integer<int>(pixel[1]), tangent[0],
-                  strength, left.b);
+                  strength, kept);
           const glm::vec3 drawn =
               lit.draw(rough_metal(strength), {.material = &bumps.material, .square = &square});
-          CHECK(close(drawn, flat * left));
-          // Whatever the tilt, nothing goes dark.
-          CHECK(drawn.r > 0.8F * flat.r);
+          CHECK(close(drawn, flat * kept));
+          // Whatever the tilt, nothing goes dark: no less than a half is
+          // ever kept, since a direction along the surface has half its
+          // spread above it.
+          CHECK(drawn.r > 0.5F * flat.r);
         }
       }
     }
     // Enough of them were tilted far enough to tell.
-    CHECK(bounced >= 12);
+    CHECK(turned >= 12);
     // Seen from behind, the back of the surface is the side that counts, and
-    // the same tilt leaves the same share. (The square with its corners the
+    // the same tilt keeps the same part. (The square with its corners the
     // other way round is how the GPU sees one looked at from behind, and the
     // eye is put behind it to match.)
     const Bumps bumps{lit, leaning};
@@ -1218,10 +1254,12 @@ TEST_CASE("A picture of bumps tilts the way each place on a surface faces", "[gf
       Surface behind = rough_metal(strength);
       behind.eye = {0.0F, 0.0F, -5.0F};
       CHECK(close(lit.draw(behind, {.material = &bumps.material, .square = &back}),
-                  flat * left_of(leaning, strength)));
+                  flat * kept_by(leaning, strength)));
     }
-    CHECK(left_of(leaning, 1.0F) == glm::vec3{1.0F});
-    CHECK(left_of(leaning, 4.0F) == base);
+    // The numbers themselves: a surface the picture does not tilt keeps
+    // everything, and one turned back keeps 0.5025 / 0.6925.
+    CHECK(kept_by(leaning, 0.0F) == 1.0F);
+    CHECK(std::abs(kept_by(leaning, 30.0F) - 0.7256F) < 0.0005F);
   }
   SECTION("as strongly as the material and the frame say between them") {
     // The frame's strength multiplies the material's: a surface drawn with

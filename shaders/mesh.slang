@@ -157,8 +157,6 @@ float3 matt_light_on(float3 n) {
 // The way a bumped surface faces for what it mirrors. `normal` is the way it
 // faces once a picture of bumps has tilted it, `smooth` the way it faced
 // before, and `towards_eye` the way to the camera, all one unit long.
-// `again` comes back as how much of what it mirrors has bounced a second
-// time, from 0 to 1 (below).
 //
 // A picture of bumps only changes which way a surface is taken to face. The
 // surface itself stays where it was, so a dent has no wall. Tilt it far
@@ -166,14 +164,12 @@ float3 matt_light_on(float3 n) {
 // object: a steep dent in a copper ball would show the ground under the
 // ball, as though the ball were not in the way.
 //
-// In a real dent that light is not lost. It meets the far wall and comes out
-// again, a bounce later. Renderers that follow rays see exactly that;
-// several that do not (Cycles, Iray, Blender's EEVEE until 3.6) do the
-// nearest cheap thing, which is done here: turn the normal back towards the
-// smooth surface, just far enough that the mirrored direction clears it.
-// The other common answer, fading such a reflection to black (Filament,
-// Godot), was tried here first and turns a dented metal into black pits,
-// which no real one is.
+// What is done about it is what Blender's Cycles does when it is given such
+// a picture, and Iray, and Blender's EEVEE until 3.6: turn the normal back
+// towards the smooth surface, just far enough that the mirrored direction
+// clears it. The other answer written about, fading such a reflection to
+// black (Filament's notes, Godot), was tried here first and turns a dented
+// metal into black pits, which no real one is.
 //
 // The sums are Cycles' rule (ensure_valid_specular_reflection), worked out
 // again. Everything happens in the plane that holds `smooth` and `normal`;
@@ -193,8 +189,7 @@ float3 matt_light_on(float3 n) {
 // itself: there the least height is nine tenths of the eye's own. At the rim
 // of a curved mesh, where blended normals lean past the eye, the eye is
 // taken to be level with the surface and not behind it.
-float3 turned_back(float3 normal, float3 smooth, float3 towards_eye, out float again) {
-    again = 0.0;
+float3 turned_back(float3 normal, float3 smooth, float3 towards_eye) {
     const float3 mirrored = reflect(-towards_eye, normal);
     const float height = dot(mirrored, smooth);
     const float eye_up = max(dot(towards_eye, smooth), 0.0);
@@ -207,16 +202,6 @@ float3 turned_back(float3 normal, float3 smooth, float3 towards_eye, out float a
     if (left < 1e-12) {
         return normal;
     }
-    // The light took a second bounce off the dent's far wall to get out, and
-    // a second share was taken by the material: almost all of it by paint,
-    // and by a metal its own colour again, which is why the inside of a
-    // copper pot is a deeper orange than its outside. How much of the light
-    // went that way is not known here. It is taken to be none where the
-    // mirrored direction just touches the surface and all of it by the time
-    // the direction is 30 degrees under, whose sine is a half: a guess, made
-    // to look right beside a picture of the same dents traced as real
-    // shapes (docs/notes/materials.md).
-    again = saturate(-2.0 * height);
     const float3 sideways = across * rsqrt(left);
     const float eye_along = dot(towards_eye, sideways);
     const float a = max(eye_along * eye_along + eye_up * eye_up, 1e-8);
@@ -226,13 +211,53 @@ float3 turned_back(float3 normal, float3 smooth, float3 towards_eye, out float a
     return sqrt(1.0 - up * up) * sideways + up * smooth;
 }
 
+// How much of a blurred reflection comes from above a plane, from 0 to 1.
+// `height` is how far above the plane the mirrored direction points (1
+// straight out of it, 0 along it) and `alpha` the roughness squared.
+//
+// A rough surface mirrors a spread of directions round the mirrored one,
+// because its tiny facets lean every way. A facet that leans by an angle
+// turns what it mirrors by twice that, so the facets that mirror something
+// below the plane are those that lean towards it by more than half the
+// mirrored direction's own angle above it. How the facets lean is the same
+// spread the sun's highlight is drawn with (GGX), and the share of them that
+// lean less than a slope x one way is
+//     1/2 + 1/2 * x / sqrt(alpha^2 + x^2).
+// With x the tangent of half the angle, which is height / (1 + cosine):
+// everything, for a mirror or a direction well above the plane; a half, for
+// a direction along it.
+float share_above(float height, float alpha) {
+    const float slope = height / (1.0 + sqrt(saturate(1.0 - height * height)));
+    return 0.5 + 0.5 * slope / sqrt(max(alpha * alpha + slope * slope, 1e-12));
+}
+
+// How much of the surroundings' reflection a bumped surface keeps, once its
+// normal has been turned back (`shiny`). The reflection that is looked up
+// for it is a blurred copy of the surroundings, blurred as for a surface
+// that really faced that way: everything above `shiny`'s own plane. But the
+// surface lies along `smooth`, and the part of the spread below that plane
+// would have to come through the object. Cycles drops that part, ray by
+// ray. Here it is estimated: the share above the one plane over the share
+// above the other, so that a surface its bumps do not tilt keeps
+// everything, as one with no bumps does. A rough surface whose normal has
+// been turned back as far as it goes mirrors a direction along the surface
+// and keeps little more than half; a mirror has no spread and keeps all.
+float reflection_kept(float3 shiny, float3 smooth, float3 towards_eye, float roughness) {
+    const float alpha = saturate(roughness) * saturate(roughness);
+    const float3 mirrored = reflect(-towards_eye, shiny);
+    const float over_surface = share_above(dot(mirrored, smooth), alpha);
+    const float over_its_own = share_above(dot(mirrored, shiny), alpha);
+    return saturate(over_surface / max(over_its_own, 1e-4));
+}
+
 // The light that leaves a surface of colour `base` towards the eye. `normal`
 // is the way the surface faces and `towards_eye` the way to the camera, both
-// one unit long. `shiny` is the way it faces for what it mirrors, and `again`
-// how much of that has bounced twice (turned_back, above): `normal` itself
-// and none, for a surface with no bumps.
+// one unit long. `shiny` is the way it faces for what it mirrors
+// (turned_back, above) and `kept` how much of the surroundings' reflection
+// gets through (reflection_kept): `normal` itself and all of it, for a
+// surface with no bumps.
 float3 light_from(float3 base, float metallic, float roughness, float3 normal, float3 shiny,
-                  float3 towards_eye, float again) {
+                  float3 towards_eye, float kept) {
     // Which of the surroundings' blurred copies a surface this rough
     // reflects: the first for a mirror, the last for the roughest.
     const float blurred_copy = saturate(roughness) * frame.roughest_level.x;
@@ -272,10 +297,6 @@ float3 light_from(float3 base, float metallic, float roughness, float3 normal, f
     // colour.
     const float plain_top = lerp(0.04, 1.0, glancing);
     const float3 metal_top = lerp(base, float3(1.0), glancing);
-    // What a second bounce leaves of the light that took one: the same
-    // shares again, head-on.
-    const float plain_again = lerp(1.0, 0.04, again);
-    const float3 metal_again = lerp(float3(1.0), base, again);
 
     // The sun. Sun::colour is the light on a white surface facing it, so the
     // light arriving is pi times that, and the diffuse part's division by pi
@@ -286,9 +307,9 @@ float3 light_from(float3 base, float metallic, float roughness, float3 normal, f
                     facets_visible(facing_sun, facing_eye, alpha) * facing_sun;
     }
     const float3 sun =
-        frame.sun_colour.rgb * lerp(lerp(base * matt_facing_sun,
-                                         float3(highlight * plain_again), plain_top),
-                                    metal_top * highlight * metal_again, metallic);
+        frame.sun_colour.rgb *
+        lerp(lerp(base * matt_facing_sun, float3(highlight), plain_top), metal_top * highlight,
+             metallic);
 
     // The sky and everything else round the scene. The same split as for the
     // sun. The matt part is the light gathered from the whole half of the
@@ -300,12 +321,11 @@ float3 light_from(float3 base, float metallic, float roughness, float3 normal, f
     // the two answers multiplied: the "split sum".)
     const float3 matt = matt_light_on(normal);
     const float3 mirrored = reflect(-towards_eye, shiny);
-    const float3 seen_in_it = surroundings.SampleLevel(mirrored, blurred_copy).rgb;
+    const float3 seen_in_it = surroundings.SampleLevel(mirrored, blurred_copy).rgb * kept;
     const float2 glow = glow_reflected(roughness, facing_eye);
     const float plain_glow = 0.04 * glow.x + glow.y;
-    const float3 not_metal =
-        base * (1.0 - plain_glow) * matt + plain_glow * plain_again * seen_in_it;
-    const float3 metal = (base * glow.x + glow.y) * metal_again * seen_in_it;
+    const float3 not_metal = base * (1.0 - plain_glow) * matt + plain_glow * seen_in_it;
+    const float3 metal = (base * glow.x + glow.y) * seen_in_it;
     const float3 from_surroundings = lerp(not_metal, metal, metallic);
 
     return sun + from_surroundings;
@@ -320,11 +340,10 @@ float4 fragment_main(VertexOutput input, bool is_front : SV_IsFrontFace) : SV_Ta
     const float facing = is_front ? 1.0 : -1.0;
     float3 normal = facing * flat_normal;
     const float3 towards_eye = normalize(frame.eye.xyz - input.world);
-    // The way the surface faces for what it mirrors, and how much of that
-    // has bounced twice: as it faces and none, unless a picture of bumps
-    // tilts the surface below (turned_back, above).
+    // The way the surface faces for what it mirrors: as it faces, unless a
+    // picture of bumps tilts the surface below (turned_back, above).
     float3 shiny = normal;
-    float again = 0.0;
+    bool tilted = false;
     // A picture of bumps tilts the normal. Its three numbers are measured
     // along three directions fixed to the surface: the tangent, a third at
     // right angles to it in the surface, and the normal itself. Blending
@@ -369,7 +388,8 @@ float4 fragment_main(VertexOutput input, bool is_front : SV_IsFrontFace) : SV_Ta
             // again.
             normal =
                 facing * normalize(lean.x * along + lean.y * across + lean.z * flat_normal);
-            shiny = turned_back(normal, facing * flat_normal, towards_eye, again);
+            shiny = turned_back(normal, facing * flat_normal, towards_eye);
+            tilted = true;
         }
     }
     // Sample reads the texture at this pixel's place on it. The GPU has
@@ -382,7 +402,13 @@ float4 fragment_main(VertexOutput input, bool is_front : SV_IsFrontFace) : SV_Ta
     const float4 made_of = metal_rough.Sample(input.uv);
     const float metallic = draw.material.x * made_of.b;
     const float roughness = draw.material.y * made_of.g;
-    const float3 lit = light_from(surface.rgb, metallic, roughness, normal, shiny, towards_eye, again);
+    // Only a tilted surface is asked how much of its reflection it keeps:
+    // one that is not keeps all of it, to the last bit.
+    float kept = 1.0;
+    if (tilted) {
+        kept = reflection_kept(shiny, facing * flat_normal, towards_eye, roughness);
+    }
+    const float3 lit = light_from(surface.rgb, metallic, roughness, normal, shiny, towards_eye, kept);
     // What the surface gives off by itself is added on top, whatever the
     // light.
     return float4(lit + draw.emissive.rgb, surface.a);
