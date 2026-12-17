@@ -78,6 +78,24 @@ bool number_slider(const char *label, float &value, float least, float most, con
   return true;
 }
 
+// How wide the camera sees. A narrow view is a long lens: things far apart
+// in depth come out nearly the same size, which makes a scene look flat and
+// is hard to judge distance by from close to. A wide one exaggerates depth,
+// and stretches whatever is near the edge of the window. Neither is wrong,
+// and what the game will use is not decided, so the scene says what it opens
+// with and this changes it from there.
+//
+// Shown in degrees, since that is how a field of view is usually given, and
+// written back only on a frame the slider moved, so that turning radians
+// into degrees and back does not let rounding creep in.
+void camera_controls(float &vertical_fov) {
+  float degrees = glm::degrees(vertical_fov);
+  if (number_slider("Field of view", degrees, 15.0F, 110.0F, "%.0f degrees")) {
+    vertical_fov = glm::radians(degrees);
+  }
+  text("From the bottom of the view to the top.");
+}
+
 // A control for a colour of light. The three numbers are linear, as the
 // renderer uses them, not the sRGB numbers of a colour picker, and 1 is a
 // screen's white. Light may be brighter than that, which the "HDR" flag
@@ -287,8 +305,8 @@ void Overlay::begin_frame() {
   ImGui::NewFrame();
 }
 
-void Overlay::debug_panel(const DebugStats &stats, gfx::Sun &sun, float &bump_strength,
-                          gfx::Display &display, SceneMenu &scenes) {
+void Overlay::debug_panel(const DebugStats &stats, float &vertical_fov, gfx::Sun &sun,
+                          float &bump_strength, gfx::Display &display, SceneMenu &scenes) {
   ImGui::SetNextWindowPos(ImVec2{12.0F, 12.0F}, ImGuiCond_FirstUseEver);
   if (ImGui::Begin("Debug", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
     const double frames_per_second =
@@ -314,6 +332,9 @@ void Overlay::debug_panel(const DebugStats &stats, gfx::Sun &sun, float &bump_st
     ImGui::Separator();
     scene_chooser(scenes);
     // A heading that folds away what is under it, open to begin with.
+    if (ImGui::CollapsingHeader("Camera", ImGuiTreeNodeFlags_DefaultOpen)) {
+      camera_controls(vertical_fov);
+    }
     if (ImGui::CollapsingHeader("Sun", ImGuiTreeNodeFlags_DefaultOpen)) {
       sun_controls(sun);
     }

@@ -32,7 +32,7 @@ The scenes live in the module `airship.demo` (`src/demo/`). One scene is a funct
 - **`sky`**: the colour of the background.
 - **`sun`**: where the light comes from and its colours, as the scene starts. The debug panel can change it afterwards.
 - **`camera_position`** and **`camera_target`**: where the scene is first seen from, and the point looked at.
-- **`camera_view`**: how wide the camera's view is, as the angle from its bottom to its top. Sixty degrees unless the scene says otherwise; `materials` uses a narrow one from far away, a long lens, so that the balls at the edge of the picture keep their shape.
+- **`camera_view`**: how wide the camera's view is, as the angle from its bottom to its top. Sixty degrees unless the scene says otherwise; `materials` uses a narrow one from far away, a long lens, so that the balls at the edge of the picture keep their shape. The panel's "Field of view" slider changes it while the scene is shown ([ui.md](ui.md), "Field of view").
 
 - **`animate`**: for a scene in which things move, a function that says where everything is at a given moment. See "Scenes that move" below. Most scenes leave it out and stand still.
 
