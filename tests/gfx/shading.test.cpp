@@ -387,16 +387,21 @@ glm::vec3 expected(const Surface &surface, const SkySeen &sky) {
   // normal as it is.
   //
   // The side of the surface that counts is the one the tilted surface is on:
-  // seen from behind, both turn round.
-  const glm::dvec3 lies{glm::dot(surface.lies(), n) < 0.0F ? -surface.lies() : surface.lies()};
+  // seen from behind, both turn round. And an eye that is behind that side
+  // of the surface, as it can be at the rim of a curved mesh, is taken to be
+  // level with it: the surface is tipped towards the eye until it is.
   const glm::dvec3 eye{v};
+  const glm::dvec3 lies = [&] {
+    const glm::dvec3 sided{glm::dot(surface.lies(), n) < 0.0F ? -surface.lies() : surface.lies()};
+    const double behind = glm::dot(sided, eye);
+    return behind < 0.0 ? glm::normalize(sided - behind * eye) : sided;
+  }();
   glm::vec3 s = n;
   if (surface.tilted) {
     const glm::dvec3 tilted{n};
     const auto height = [&](const glm::dvec3 &normal) {
       return glm::dot(2.0 * glm::dot(normal, eye) * normal - eye, lies);
     };
-    // The eye is in front of the surface in every test here.
     const double clear = std::min(0.9 * std::max(glm::dot(eye, lies), 0.0), 0.01);
     const glm::dvec3 across = tilted - glm::dot(tilted, lies) * lies;
     if (height(tilted) < clear && glm::length(across) > 1e-6) {
@@ -1260,6 +1265,79 @@ TEST_CASE("A picture of bumps tilts the way each place on a surface faces", "[gf
     // everything, and one turned back keeps 0.5025 / 0.6925.
     CHECK(kept_by(leaning, 0.0F) == 1.0F);
     CHECK(std::abs(kept_by(leaning, 30.0F) - 0.7256F) < 0.0005F);
+
+    // An eye behind the surface that can still see it. At the rim of a
+    // curved mesh the blended normal leans past the camera while the
+    // triangle still faces it; here the eye is put below a square that is
+    // drawn facing the screen whatever the eye. The surface is taken to be
+    // tipped until the eye is level with it, and the rules go on from there:
+    // the same as the reference, for pictures that lean towards the eye and
+    // away from it.
+    const Mesh level{*device, Lit::corners_at({0.0F, 0.0F}, {1.0F, 0.0F, 0.0F, 1.0F}),
+                     Lit::square_indices};
+    // The two surfaces of the other sections, and a rough metal, which is
+    // nearly all reflection of the surroundings and shows how much is kept.
+    const auto one_of = [&](int which, float strength) {
+      Surface result = which == 2 ? made_of(1.0F, 1.0F) : surface(which == 1, strength);
+      result.bumps = strength;
+      return result;
+    };
+    const auto as_the_reference = [&](const Pixel &pixel, glm::vec3 eye) {
+      const Bumps under{lit, pixel};
+      bool alike = true;
+      for (const float strength : Strengths{1.0F, 4.0F, 30.0F}) {
+        for (const int which : {0, 1, 2}) {
+          Surface drawn = one_of(which, strength);
+          drawn.eye = eye;
+          Surface wanted = one_of(which, 0.0F);
+          wanted.eye = eye;
+          wanted.tilted = tilted_by(pixel, strength, {1.0F, 0.0F, 0.0F, 1.0F}, glm::mat4{1.0F});
+          UNSCOPED_INFO("strength " << strength << ", surface " << which);
+          alike = compared(drawn, wanted, {.material = &under.material, .square = &level}) && alike;
+        }
+      }
+      return alike;
+    };
+    // The eye is on the sun's side: opposite the sun, the direction half
+    // way between the two, which the highlight goes by, is the difference
+    // of two nearly equal numbers and no fair thing to compare.
+    const Pixel towards{std::byte{56}, std::byte{128}, std::byte{220}, std::byte{0}};
+    const Pixel away{std::byte{200}, std::byte{128}, std::byte{220}, std::byte{0}};
+    const Pixel hardly_any{std::byte{128}, std::byte{128}, std::byte{255}, std::byte{0}};
+    for (const Pixel &pixel : {towards, away, hardly_any}) {
+      for (const float below : {0.02F, 0.3F, 1.2F}) {
+        CAPTURE(std::to_integer<int>(pixel[0]), below);
+        CHECK(as_the_reference(pixel, {-3.0F, 0.0F, seen.z - below}));
+      }
+    }
+    // The same with the eye in front and the tilt across the line to it,
+    // from high up and from nearly along the surface. Then the eye has
+    // little part in the plane the normal is turned in, which the other
+    // checks, with the eye in that plane, do not try.
+    const Pixel to_one_side{std::byte{128}, std::byte{200}, std::byte{220}, std::byte{0}};
+    const Pixel to_the_other{std::byte{120}, std::byte{56}, std::byte{220}, std::byte{0}};
+    for (const Pixel &pixel : {to_one_side, to_the_other}) {
+      for (const float above_it : {2.0F, 0.4F, 0.05F}) {
+        CAPTURE(std::to_integer<int>(pixel[0]), std::to_integer<int>(pixel[1]), above_it);
+        CHECK(as_the_reference(pixel, {4.0F, 0.0F, seen.z + above_it}));
+      }
+    }
+    // And a picture that tilts such a place by next to nothing changes next
+    // to nothing: a polished metal under surroundings of one colour, seen
+    // from a hair behind, is as bright with it as without. (Before the
+    // surface was tipped, a lean of half a degree towards the eye turned
+    // what it mirrored right round and took two fifths of the light.)
+    const Pixel hardly{std::byte{129}, std::byte{128}, std::byte{255}, std::byte{0}};
+    const Bumps barely{lit, hardly};
+    Surface polished = made_of(1.0F, 0.05F);
+    polished.eye = {5.0F, 0.0F, seen.z - 0.005F};
+    polished.sun.colour = glm::vec3{0.0F};
+    polished.sun.surroundings = Surroundings::even(glm::vec3{0.9F, 0.7F, 0.5F});
+    const glm::vec3 without = lit.draw(polished, {.square = &level});
+    polished.bumps = 1.0F;
+    const glm::vec3 with_it = lit.draw(polished, {.material = &barely.material, .square = &level});
+    REQUIRE(without.r > 0.1F);
+    CHECK(close(with_it, without));
   }
   SECTION("as strongly as the material and the frame say between them") {
     // The frame's strength multiplies the material's: a surface drawn with

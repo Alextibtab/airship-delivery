@@ -154,9 +154,33 @@ float3 matt_light_on(float3 n) {
     return max(light, float3(0.0));
 }
 
+// The surface as it lay before its bumps, for the two rules below: the way
+// it faced, `smooth`, unless the eye is behind that.
+//
+// The eye can be behind the smooth surface and still see it. Across a
+// triangle of a curved mesh the normal is blended from the corners', and at
+// the rim of a ball the blend leans past the camera while the triangle
+// itself still faces it. Both rules below ask what is above the surface and
+// what is below it as the eye sees it, and for an eye that is itself below
+// there is no good answer: left alone, the first rule turned a reflection
+// right round there, for a tilt of next to nothing. So the surface is
+// tipped towards the eye until the eye is level with it, which takes the
+// eye's own part out of `smooth`. A blended normal is an estimate in the
+// first place, and one that has the surface facing away from a camera that
+// can see it is out by at least that much.
+float3 level_with(float3 smooth, float3 towards_eye) {
+    const float behind = dot(smooth, towards_eye);
+    if (behind >= 0.0) {
+        return smooth;
+    }
+    const float3 tipped = smooth - behind * towards_eye;
+    return tipped * rsqrt(max(dot(tipped, tipped), 1e-8));
+}
+
 // The way a bumped surface faces for what it mirrors. `normal` is the way it
-// faces once a picture of bumps has tilted it, `smooth` the way it faced
-// before, and `towards_eye` the way to the camera, all one unit long.
+// faces once a picture of bumps has tilted it, `smooth` the surface as it
+// lay before (level_with, above), and `towards_eye` the way to the camera,
+// all one unit long.
 //
 // A picture of bumps only changes which way a surface is taken to face. The
 // surface itself stays where it was, so a dent has no wall. Tilt it far
@@ -183,15 +207,19 @@ float3 matt_light_on(float3 n) {
 // the least height wanted and taking the largest tilt that gives it,
 //     cos(2t) = (eye_up * clear - eye_along * sqrt(a - clear^2)) / a,
 // and the cosine of the tilt itself follows from cos(2t) = 2 cos(t)^2 - 1.
+// The three lengths are divided by sqrt(a) first, which leaves the answer
+// as it was and `a` as 1: seen along the surface and across the tilt, the
+// eye has next to no part in the plane, and the sum has to hold there too.
+// With no part in the plane to speak of, every tilt mirrors the eye to a
+// direction along the surface, and the normal is left alone.
 //
 // `clear` is a hundredth, so the mirrored direction just misses the surface.
 // A camera that looks along the surface cannot ask for more than it gets
-// itself: there the least height is nine tenths of the eye's own. At the rim
-// of a curved mesh, where blended normals lean past the eye, the eye is
-// taken to be level with the surface and not behind it.
+// itself: there the least height is nine tenths of the eye's own.
 float3 turned_back(float3 normal, float3 smooth, float3 towards_eye) {
     const float3 mirrored = reflect(-towards_eye, normal);
     const float height = dot(mirrored, smooth);
+    // Never less than nothing, but for rounding: level_with saw to that.
     const float eye_up = max(dot(towards_eye, smooth), 0.0);
     const float clear = min(0.9 * eye_up, 0.01);
     if (height >= clear) {
@@ -204,9 +232,15 @@ float3 turned_back(float3 normal, float3 smooth, float3 towards_eye) {
     }
     const float3 sideways = across * rsqrt(left);
     const float eye_along = dot(towards_eye, sideways);
-    const float a = max(eye_along * eye_along + eye_up * eye_up, 1e-8);
-    const float twice =
-        (eye_up * clear - eye_along * sqrt(max(a - clear * clear, 0.0))) / a;
+    const float a = eye_along * eye_along + eye_up * eye_up;
+    if (a < 1e-12) {
+        return normal;
+    }
+    const float in_plane = rsqrt(a);
+    const float along = eye_along * in_plane;
+    const float above = eye_up * in_plane;
+    const float least = clear * in_plane;
+    const float twice = above * least - along * sqrt(saturate(1.0 - least * least));
     const float up = sqrt(saturate(0.5 + 0.5 * twice));
     return sqrt(1.0 - up * up) * sideways + up * smooth;
 }
@@ -228,20 +262,31 @@ float3 turned_back(float3 normal, float3 smooth, float3 towards_eye) {
 // a direction along it.
 float share_above(float height, float alpha) {
     const float slope = height / (1.0 + sqrt(saturate(1.0 - height * height)));
-    return 0.5 + 0.5 * slope / sqrt(max(alpha * alpha + slope * slope, 1e-12));
+    // The floor is only there for a mirror and a direction exactly along
+    // the plane, which would divide nothing by nothing: a half.
+    return 0.5 + 0.5 * slope / sqrt(max(alpha * alpha + slope * slope, 1e-30));
 }
 
-// How much of the surroundings' reflection a bumped surface keeps, once its
-// normal has been turned back (`shiny`). The reflection that is looked up
-// for it is a blurred copy of the surroundings, blurred as for a surface
-// that really faced that way: everything above `shiny`'s own plane. But the
-// surface lies along `smooth`, and the part of the spread below that plane
-// would have to come through the object. Cycles drops that part, ray by
-// ray. Here it is estimated: the share above the one plane over the share
-// above the other, so that a surface its bumps do not tilt keeps
-// everything, as one with no bumps does. A rough surface whose normal has
-// been turned back as far as it goes mirrors a direction along the surface
-// and keeps little more than half; a mirror has no spread and keeps all.
+// How much a bumped surface's reflection of the surroundings is dimmed, once
+// its normal has been turned back (`shiny`): 1 for not at all.
+//
+// A rough surface mirrors a spread of directions, and the part of the
+// spread below the surface as it lies (`smooth`) would have to come through
+// the object. Cycles follows a ray for each direction and drops those.
+// That cannot be done here. The reflection is one read of a copy of the
+// surroundings that was blurred ahead of time round the mirrored direction,
+// with whatever lies below the surface blurred into it, and a read cannot
+// be taken apart again. So the whole read is dimmed by an estimate of how
+// much of the spread is above the surface. Nothing is removed: where the
+// surroundings below a surface are much brighter than those above it, some
+// of that brightness still shows in a rough dent.
+//
+// The estimate is the share above the surface over the share above the
+// normal's own plane. Dividing by the second is what makes a surface its
+// bumps do not tilt keep everything, as one with no bumps does. A rough
+// surface whose normal has been turned back as far as it goes mirrors a
+// direction along the surface and keeps little more than half; a mirror
+// has no spread and keeps all.
 float reflection_kept(float3 shiny, float3 smooth, float3 towards_eye, float roughness) {
     const float alpha = saturate(roughness) * saturate(roughness);
     const float3 mirrored = reflect(-towards_eye, shiny);
@@ -341,8 +386,10 @@ float4 fragment_main(VertexOutput input, bool is_front : SV_IsFrontFace) : SV_Ta
     float3 normal = facing * flat_normal;
     const float3 towards_eye = normalize(frame.eye.xyz - input.world);
     // The way the surface faces for what it mirrors: as it faces, unless a
-    // picture of bumps tilts the surface below (turned_back, above).
+    // picture of bumps tilts the surface below (turned_back, above). `lies`
+    // is the surface as it lay before that, to tell above it from below.
     float3 shiny = normal;
+    float3 lies = normal;
     bool tilted = false;
     // A picture of bumps tilts the normal. Its three numbers are measured
     // along three directions fixed to the surface: the tangent, a third at
@@ -388,7 +435,8 @@ float4 fragment_main(VertexOutput input, bool is_front : SV_IsFrontFace) : SV_Ta
             // again.
             normal =
                 facing * normalize(lean.x * along + lean.y * across + lean.z * flat_normal);
-            shiny = turned_back(normal, facing * flat_normal, towards_eye);
+            lies = level_with(facing * flat_normal, towards_eye);
+            shiny = turned_back(normal, lies, towards_eye);
             tilted = true;
         }
     }
@@ -406,7 +454,7 @@ float4 fragment_main(VertexOutput input, bool is_front : SV_IsFrontFace) : SV_Ta
     // one that is not keeps all of it, to the last bit.
     float kept = 1.0;
     if (tilted) {
-        kept = reflection_kept(shiny, facing * flat_normal, towards_eye, roughness);
+        kept = reflection_kept(shiny, lies, towards_eye, roughness);
     }
     const float3 lit = light_from(surface.rgb, metallic, roughness, normal, shiny, towards_eye, kept);
     // What the surface gives off by itself is added on top, whatever the
