@@ -51,6 +51,33 @@ void text(std::string_view line) {
   ImGui::TextUnformatted(line.data(), line.data() + line.size());
 }
 
+// A slider for a number that must stay a number in its range. It returns
+// true on the frame its value was changed, as ImGui's own does.
+//
+// Ctrl and click turns a slider into a box to type in, and ImGui takes any
+// text there that C's own reading of numbers takes, which includes "nan".
+// Its "always clamp" flag does not help: it compares the value with the two
+// ends, and something that is not a number is neither below the one nor
+// above the other. What comes of it depends on where the value goes: a sun
+// with no direction and a bump strength that is not a number are refused by
+// the renderer with an exception (gfx::FrameConstants::from), which would
+// end the game over a typing slip.
+//
+// So the slider is given a copy, and the copy is kept only if it passes the
+// test that the clamp should have been. The slider shows the kept value
+// again on the next frame.
+bool number_slider(const char *label, float &value, float least, float most, const char *format) {
+  float edited = value;
+  if (!ImGui::SliderFloat(label, &edited, least, most, format, ImGuiSliderFlags_AlwaysClamp)) {
+    return false;
+  }
+  if (!(edited >= least && edited <= most)) {
+    return false;
+  }
+  value = edited;
+  return true;
+}
+
 // A control for a colour of light. The three numbers are linear, as the
 // renderer uses them, not the sRGB numbers of a colour picker, and 1 is a
 // screen's white. Light may be brighter than that, which the "HDR" flag
@@ -61,6 +88,11 @@ void light_colour(const char *label, glm::vec3 &colour) {
   std::array<float, 3> values{colour.r, colour.g, colour.b};
   if (ImGui::ColorEdit3(label, values.data(),
                         ImGuiColorEditFlags_Float | ImGuiColorEditFlags_HDR)) {
+    // A number typed in may be "nan" or "inf" (see number_slider). Neither is
+    // an amount of light, and the colour is left as it was.
+    if (!std::ranges::all_of(values, [](float value) { return std::isfinite(value); })) {
+      return;
+    }
     // The flag takes away the lower limit along with the upper one, so a drag
     // to the left would go below zero. There is no such thing as negative
     // light, and a tone-mapping curve given some may return anything.
@@ -76,12 +108,10 @@ void sun_controls(gfx::Sun &sun) {
   const gfx::SkyAngles angles = gfx::sky_angles(sun.towards);
   float bearing = glm::degrees(angles.bearing);
   float height = glm::degrees(angles.elevation);
-  // Typing a number in (Ctrl and click) could otherwise go outside the range.
-  constexpr ImGuiSliderFlags clamp = ImGuiSliderFlags_AlwaysClamp;
-  bool moved = ImGui::SliderFloat("Bearing", &bearing, 0.0F, 360.0F, "%.0f degrees", clamp);
+  bool moved = number_slider("Bearing", bearing, 0.0F, 360.0F, "%.0f degrees");
   // Stops short of straight overhead, where the bearing means nothing and
   // would be lost.
-  moved |= ImGui::SliderFloat("Height", &height, 0.0F, 89.0F, "%.0f degrees", clamp);
+  moved |= number_slider("Height", height, 0.0F, 89.0F, "%.0f degrees");
   if (moved) {
     sun.towards = gfx::direction_towards(
         {.bearing = glm::radians(bearing), .elevation = glm::radians(height)});
@@ -104,27 +134,14 @@ void sun_controls(gfx::Sun &sun) {
 // anything real: far enough to find a faint picture by.
 constexpr float bump_strength_limit = 4.0F;
 void surface_controls(float &bump_strength) {
-  // The slider is given a copy, and the copy is kept only if it is a number
-  // in range. Ctrl and click turns a slider into a box to type in, and ImGui
-  // takes "nan" there: its "always clamp" flag compares the value with the
-  // two ends, and something that is not a number is neither below the one
-  // nor above the other. The renderer refuses such a strength by throwing
-  // (gfx::FrameConstants::from), which would end the game over a typing
-  // slip. The slider shows the kept value again on the next frame.
-  float edited = bump_strength;
-  if (ImGui::SliderFloat("Bumps", &edited, 0.0F, bump_strength_limit, "%.2f times",
-                         ImGuiSliderFlags_AlwaysClamp) &&
-      edited >= 0.0F && edited <= bump_strength_limit) {
-    bump_strength = edited;
-  }
+  number_slider("Bumps", bump_strength, 0.0F, bump_strength_limit, "%.2f times");
   text("0 is flat, 1 as each material was made.");
 }
 
 // The exposure, and the curve that brings light brighter than a screen's
 // white into range (docs/notes/tone-mapping.md).
 void display_controls(gfx::Display &display) {
-  ImGui::SliderFloat("Exposure", &display.exposure_stops, -6.0F, 6.0F, "%+.1f stops",
-                     ImGuiSliderFlags_AlwaysClamp);
+  number_slider("Exposure", display.exposure_stops, -6.0F, 6.0F, "%+.1f stops");
   // In the order of gfx::ToneMap's numbers.
   constexpr std::array<const char *, 4> curves{"None (cut off at white)", "Reinhard",
                                                "ACES (filmic)", "Neutral"};

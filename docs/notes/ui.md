@@ -44,6 +44,8 @@ The slider draws itself showing the value as it is now, and if the mouse is drag
 
 `sun_controls` in `src/ui/ui.cpp` shows the sun's direction as two angles, though the renderer wants a vector. It converts the vector to angles to show them, and converts back only on a frame when a slider moved. Converting both ways every frame would let rounding errors build up.
 
+**A typed value is checked before it is kept.** Ctrl and click turns a slider into a box to type a number in. ImGui reads what is typed with C's own function for reading numbers, which takes "nan" and "inf" as well as digits, and its "always clamp" flag does not catch the first: clamping compares the value with the two ends of the range, and something that is not a number is neither below one nor above the other. Left alone, a "nan" typed for the sun's height would give the sun no direction, which the renderer refuses with an exception, and the game would end over a typing slip. So `number_slider` in `src/ui/ui.cpp` hands ImGui a copy of the value and keeps the copy only if it is inside the range, and every slider in the panel is one of those. The colour controls have no range to be inside, since light may be as bright as it likes, so `light_colour` keeps a typed colour only if all three numbers are finite.
+
 The panel's other sections work the same way, each on a value that `app/main.cpp` keeps and hands to the renderer with the next frame: "Surfaces" has one slider, for how strongly every material's picture of bumps is applied ([materials.md](materials.md), "Bumps"), and "Display" has the exposure and the tone-mapping curve ([tone-mapping.md](tone-mapping.md)).
 
 ## The two backends
