@@ -154,11 +154,36 @@ float3 matt_light_on(float3 n) {
     return max(light, float3(0.0));
 }
 
+// How much of the surroundings' reflection a bumped surface keeps: 1 for all
+// of it, 0 for none. `normal` is the way the surface faces once a picture of
+// bumps has tilted it, `smooth` the way it faced before, and `towards_eye`
+// the way to the camera, all one unit long.
+//
+// A picture of bumps only changes which way a surface is taken to face. The
+// surface itself stays where it was, so a dent has no wall. Tilt it far
+// enough and the direction a mirror in it would show runs back through the
+// object: a steep dent in a copper ball shows the ground under the ball, as
+// though the ball were not in the way. Nothing here knows what is really in
+// the way, so the reflection is faded out as its direction sinks below the
+// surface as it lay before the bumps, and is gone when it points straight
+// in. It is a guess, and a cheap one, at what the dent's own wall would
+// hide ("horizon occlusion": Russell 2015, in the form Filament uses, the
+// square of one plus the dot product).
+//
+// A mirror in the surface before its bumps always shows what is in front of
+// it, so only a tilted surface is ever asked.
+float reflection_kept(float3 normal, float3 smooth, float3 towards_eye) {
+    const float3 mirrored = reflect(-towards_eye, normal);
+    const float above = saturate(1.0 + dot(mirrored, smooth));
+    return above * above;
+}
+
 // The light that leaves a surface of colour `base` towards the eye. `normal`
 // is the way the surface faces and `towards_eye` the way to the camera, both
-// one unit long.
+// one unit long. `kept` is how much of the surroundings' reflection gets
+// through (reflection_kept, above): all of it for a surface with no bumps.
 float3 light_from(float3 base, float metallic, float roughness, float3 normal,
-                  float3 towards_eye) {
+                  float3 towards_eye, float kept) {
     // Which of the surroundings' blurred copies a surface this rough
     // reflects: the first for a mirror, the last for the roughest.
     const float blurred_copy = saturate(roughness) * frame.roughest_level.x;
@@ -218,7 +243,7 @@ float3 light_from(float3 base, float metallic, float roughness, float3 normal,
     // the two answers multiplied: the "split sum".)
     const float3 matt = matt_light_on(normal);
     const float3 mirrored = reflect(-towards_eye, normal);
-    const float3 seen_in_it = surroundings.SampleLevel(mirrored, blurred_copy).rgb;
+    const float3 seen_in_it = surroundings.SampleLevel(mirrored, blurred_copy).rgb * kept;
     const float2 glow = glow_reflected(roughness, facing_eye);
     const float plain_glow = 0.04 * glow.x + glow.y;
     const float3 not_metal = base * (1.0 - plain_glow) * matt + plain_glow * seen_in_it;
@@ -236,6 +261,10 @@ float4 fragment_main(VertexOutput input, bool is_front : SV_IsFrontFace) : SV_Ta
     const float3 flat_normal = normalize(input.normal);
     const float facing = is_front ? 1.0 : -1.0;
     float3 normal = facing * flat_normal;
+    const float3 towards_eye = normalize(frame.eye.xyz - input.world);
+    // How much of the surroundings' reflection is kept: all of it, unless a
+    // picture of bumps tilts the surface below.
+    float kept = 1.0;
     // A picture of bumps tilts the normal. Its three numbers are measured
     // along three directions fixed to the surface: the tangent, a third at
     // right angles to it in the surface, and the normal itself. Blending
@@ -280,6 +309,7 @@ float4 fragment_main(VertexOutput input, bool is_front : SV_IsFrontFace) : SV_Ta
             // again.
             normal =
                 facing * normalize(lean.x * along + lean.y * across + lean.z * flat_normal);
+            kept = reflection_kept(normal, facing * flat_normal, towards_eye);
         }
     }
     // Sample reads the texture at this pixel's place on it. The GPU has
@@ -292,8 +322,7 @@ float4 fragment_main(VertexOutput input, bool is_front : SV_IsFrontFace) : SV_Ta
     const float4 made_of = metal_rough.Sample(input.uv);
     const float metallic = draw.material.x * made_of.b;
     const float roughness = draw.material.y * made_of.g;
-    const float3 towards_eye = normalize(frame.eye.xyz - input.world);
-    const float3 lit = light_from(surface.rgb, metallic, roughness, normal, towards_eye);
+    const float3 lit = light_from(surface.rgb, metallic, roughness, normal, towards_eye, kept);
     // What the surface gives off by itself is added on top, whatever the
     // light.
     return float4(lit + draw.emissive.rgb, surface.a);

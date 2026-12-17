@@ -36,6 +36,8 @@ struct Surface {
 
   [[nodiscard]] glm::vec3 seen() const;
   [[nodiscard]] glm::vec3 faces() const;
+  // The way the surface lies, whatever a picture of bumps makes of it.
+  [[nodiscard]] glm::vec3 lies() const;
 };
 
 // Before it is turned, the surface lies in the plane z = 0.5 and faces +Z;
@@ -46,11 +48,11 @@ constexpr glm::vec3 faces{0.0F, 0.0F, 1.0F};
 glm::vec3 Surface::seen() const {
   return glm::vec3{turned * glm::vec4{::seen, 1.0F}};
 }
-glm::vec3 Surface::faces() const {
-  if (tilted) {
-    return *tilted;
-  }
+glm::vec3 Surface::lies() const {
   return glm::normalize(glm::vec3{turned * glm::vec4{::faces, 0.0F}});
+}
+glm::vec3 Surface::faces() const {
+  return tilted ? *tilted : lies();
 }
 
 // A turn that takes +Z, the way the surface faces to begin with, to `towards`.
@@ -411,7 +413,19 @@ glm::vec3 expected(const Surface &surface, const SkySeen &sky) {
   const glm::vec2 fab = glm::vec2{-1.04F, 1.04F} * a004 + glm::vec2{r.z, r.w};
   const glm::vec3 gathered = matt_light_on(sky.matt, n);
   const glm::vec3 mirrored = 2.0F * glm::dot(n, v) * n - v;
-  const glm::vec3 seen_in_it = sky.reflected(mirrored, surface.roughness);
+  // A picture of bumps can tilt a surface until a mirror in it would show
+  // what is behind the surface itself. The reflection is faded out as its
+  // direction sinks below the surface as it lies, by the rule in "Physically
+  // Based Rendering in Filament" ("Horizon specular occlusion"), in its
+  // names. Only a tilted surface is asked, and the side of it that counts is
+  // the one the tilted surface is on: seen from behind, both turn round.
+  float kept = 1.0F;
+  if (surface.tilted) {
+    const glm::vec3 lies = glm::dot(surface.lies(), n) < 0.0F ? -surface.lies() : surface.lies();
+    const float horizon = std::min(1.0F + glm::dot(mirrored, lies), 1.0F);
+    kept = std::max(horizon, 0.0F) * horizon;
+  }
+  const glm::vec3 seen_in_it = sky.reflected(mirrored, surface.roughness) * kept;
   const float dielectric_glow = 0.04F * fab.x + fab.y;
   const glm::vec3 dielectric =
       base * (1.0F - dielectric_glow) * gathered + dielectric_glow * seen_in_it;
@@ -1045,6 +1059,75 @@ TEST_CASE("A picture of bumps tilts the way each place on a surface faces", "[gf
         }
       }
     }
+  }
+  SECTION("and a mirror tilted to show what is behind the surface shows less of it") {
+    // Worked out with no reference. Under surroundings that are one colour
+    // all round, with no sun, a rough metal sends on the same share of them
+    // whichever way it faces: at a roughness of 1 the fitted curve for the
+    // share has no angle left in it. So the light from a tilted surface,
+    // over the light from a flat one, is the fading and nothing else.
+    //
+    // The eye is straight in front. A surface tilted by an angle mirrors a
+    // direction twice that angle from where it lay, whose dot product with
+    // it is cos(2 angle), which is 2 cos(angle)^2 - 1. One more than that,
+    // squared, is what is kept: 4 cos(angle)^4, and all of it up to 45
+    // degrees, where the mirror still shows what is in front.
+    const auto rough_metal = [](float strength) {
+      Surface result = made_of(1.0F, 1.0F);
+      result.bumps = strength;
+      result.eye = {0.0F, 0.0F, 5.0F};
+      result.sun.colour = glm::vec3{0.0F};
+      result.sun.surroundings = Surroundings::even(glm::vec3{0.9F, 0.7F, 0.5F});
+      return result;
+    };
+    const glm::vec3 flat = lit.draw(rough_metal(0.0F));
+    REQUIRE(flat.r > 0.1F);
+    const auto kept_of = [](const Pixel &pixel, float strength) {
+      const glm::vec2 lean =
+          strength * (glm::vec2{as_number(pixel[0]), as_number(pixel[1])} * 2.0F - 1.0F);
+      const float out = as_number(pixel[2]) * 2.0F - 1.0F;
+      const float cosine = out / std::sqrt(glm::dot(lean, lean) + out * out);
+      return std::min(1.0F, 4.0F * std::pow(cosine, 4.0F));
+    };
+    int faded = 0;
+    for (const Pixel &pixel :
+         {Pixel{std::byte{200}, std::byte{128}, std::byte{220}, std::byte{0}},
+          Pixel{std::byte{128}, std::byte{40}, std::byte{200}, std::byte{0}},
+          Pixel{std::byte{70}, std::byte{180}, std::byte{240}, std::byte{0}}}) {
+      const Bumps bumps{lit, pixel};
+      for (const Tangent &tangent :
+           {Tangent{1.0F, 0.0F, 0.0F, 1.0F}, Tangent{0.6F, -0.8F, 0.0F, -1.0F}}) {
+        const Mesh square{*device, Lit::corners_at({0.0F, 0.0F}, tangent), Lit::square_indices};
+        for (const float strength : {0.5F, 1.0F, 2.0F, 4.0F, 30.0F}) {
+          const float kept = kept_of(pixel, strength);
+          faded += kept < 0.9F ? 1 : 0;
+          CAPTURE(std::to_integer<int>(pixel[0]), std::to_integer<int>(pixel[1]), tangent[0],
+                  strength, kept);
+          const glm::vec3 drawn =
+              lit.draw(rough_metal(strength), {.material = &bumps.material, .square = &square});
+          CHECK(close(drawn, flat * kept));
+        }
+      }
+    }
+    // Enough of them were tilted far enough to tell.
+    CHECK(faded >= 12);
+    // Seen from behind, the back of the surface is the side that counts, and
+    // the same tilt keeps the same share. (The square with its corners the
+    // other way round is how the GPU sees one looked at from behind, and the
+    // eye is put behind it to match.)
+    const Pixel pixel{std::byte{200}, std::byte{128}, std::byte{220}, std::byte{0}};
+    const Tangent tangent{1.0F, 0.0F, 0.0F, 1.0F};
+    const Bumps bumps{lit, pixel};
+    const Mesh back{*device, Lit::corners_at({0.0F, 0.0F}, tangent), Lit::back_indices};
+    for (const float strength : {1.0F, 2.0F, 4.0F}) {
+      CAPTURE(strength);
+      Surface behind = rough_metal(strength);
+      behind.eye = {0.0F, 0.0F, -5.0F};
+      CHECK(close(lit.draw(behind, {.material = &bumps.material, .square = &back}),
+                  flat * kept_of(pixel, strength)));
+    }
+    CHECK(kept_of(pixel, 1.0F) == 1.0F);
+    CHECK(kept_of(pixel, 4.0F) < 0.1F);
   }
   SECTION("as strongly as the material and the frame say between them") {
     // The frame's strength multiplies the material's: a surface drawn with
