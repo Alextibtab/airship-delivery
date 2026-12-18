@@ -179,6 +179,9 @@ struct With {
   // (Lit::cast), and how far from the eye shadows reach.
   const SunView *shadows = nullptr;
   float reach = 1000.0F;
+  // And how many of the map's pixels wide the soft edge of its shadows is
+  // (Cascade::edge).
+  std::uint32_t edge = narrowest_edge;
   // The way the frame's camera looks, which the reach is measured along.
   // Unless given, straight at the place looked at.
   std::optional<glm::vec3> ahead = std::nullopt;
@@ -387,7 +390,7 @@ struct Lit {
                            shadow_pixels);
     } else if (with.shadows != nullptr) {
       // One map, covering everything out to the reach.
-      const Cascade whole{.from = 0.1F, .to = with.reach, .sun = *with.shadows};
+      const Cascade whole{.from = 0.1F, .to = with.reach, .sun = *with.shadows, .edge = with.edge};
       constants = shadowed(constants, with.ahead.value_or(surface.seen() - surface.eye),
                            std::span{&whole, 1}, shadow_pixels);
     }
@@ -1673,49 +1676,84 @@ SceneSource sheets(std::span<const Sheet> all) {
   return source;
 }
 
+// What the reads a map pixel apart that make up a soft edge count for, middle
+// read in the middle, for an edge 3, 5 or 7 of the map's pixels wide: Ignacio
+// Castano's weights ("Shadow Mapping Summary", 2013).
+std::vector<double> edge_reads(std::uint32_t edge) {
+  switch (edge) {
+  case 3:
+    return {1.0, 2.0, 1.0};
+  case 5:
+    return {1.0, 3.0, 4.0, 3.0, 1.0};
+  case 7:
+    return {1.0, 5.0, 12.0, 16.0, 12.0, 5.0, 1.0};
+  default:
+    throw std::logic_error{"There is no soft edge that many pixels wide."};
+  }
+}
+
 // How much of the sun reaches a place, worked out from what the map holds and
-// not as the shader does it. The shader makes four reads, each of which the
-// sampler blends from four pixels; here the sixteen pixels are taken one by
-// one. Along each side of the map, with the place `past` of the way from one
-// corner between pixels to the next, the four pixels round it count for
-// 1 - past, 2 - past, 1 + past and past: the place's share of a strip three
-// pixels wide, each pixel shared out with its neighbour by how near it is.
+// not as the shader does it, for a soft edge `edge` of the map's pixels wide.
+// The shader makes a few reads, each placed between two pixels so that the
+// sampler blends them in the shares wanted. Here every read is made where
+// it belongs, a pixel apart, 9, 25 or 49 of them, and each is blended by
+// hand from the four pixels round it: with the place `past` of the way from
+// one pixel's middle to the next, by 1 - past and past each way.
 float sun_reaching(std::span<const float> depths, const SunView &sun, glm::vec3 place,
-                   glm::vec3 facing_way, glm::vec3 towards_sun) {
+                   glm::vec3 facing_way, glm::vec3 towards_sun,
+                   std::uint32_t edge = narrowest_edge) {
   const auto pixels = static_cast<float>(Lit::shadow_pixels);
   const glm::vec3 sunward = glm::normalize(towards_sun);
-  // The place is moved off its surface by one pixel's width for a surface
-  // edge-on to the sun, and not at all for one that faces it.
+  const std::vector<double> reads = edge_reads(edge);
+  // How many reads there are to either side of the middle one.
+  const int reach = static_cast<int>(edge) / 2;
+  // The place is moved off its surface, for a surface edge-on to the sun,
+  // by one pixel's width for each read to either side, and not at all for a
+  // surface that faces the sun.
   const float facing = std::clamp(glm::dot(facing_way, sunward), 0.0F, 1.0F);
-  const glm::vec3 lifted = place + facing_way * (std::sqrt(1.0F - facing * facing) * sun.pixel);
+  const glm::vec3 lifted = place + facing_way * (static_cast<float>(reach) *
+                                                 std::sqrt(1.0F - facing * facing) * sun.pixel);
   const glm::vec4 on_map = sun.world_to_map * glm::vec4{lifted, 1.0F};
   const float depth = std::clamp(on_map.z, 0.0F, 1.0F);
   const glm::vec2 at = (glm::vec2{on_map} * 0.5F + 0.5F) * pixels;
   const glm::vec2 corner = glm::floor(at + 0.5F);
-  const glm::vec2 past = at + 0.5F - corner;
-  const auto counts = [](float along) {
-    return std::array{1.0F - along, 2.0F - along, 1.0F + along, along};
+  const glm::dvec2 past{at + 0.5F - corner};
+  // Whether the sun reaches the place as far as one pixel of the map knows.
+  const auto reaches = [&](int x, int y) {
+    const bool on_the_map = x >= 0 && y >= 0 && x < static_cast<int>(Lit::shadow_pixels) &&
+                            y < static_cast<int>(Lit::shadow_pixels);
+    // Off the map there is nothing nearer the sun than anything.
+    const float held =
+        on_the_map
+            ? depths[static_cast<std::size_t>(y) * Lit::shadow_pixels + static_cast<std::size_t>(x)]
+            : 0.0F;
+    return depth >= held;
   };
-  const std::array<float, 4> across = counts(past.x);
-  const std::array<float, 4> down = counts(past.y);
-  float share = 0.0F;
-  for (int row = 0; row < 4; ++row) {
-    for (int column = 0; column < 4; ++column) {
-      const int x = static_cast<int>(corner.x) - 2 + column;
-      const int y = static_cast<int>(corner.y) - 2 + row;
-      const bool on_the_map = x >= 0 && y >= 0 && x < static_cast<int>(Lit::shadow_pixels) &&
-                              y < static_cast<int>(Lit::shadow_pixels);
-      // Off the map there is nothing nearer the sun than anything.
-      const float held = on_the_map ? depths[static_cast<std::size_t>(y) * Lit::shadow_pixels +
-                                             static_cast<std::size_t>(x)]
-                                    : 0.0F;
-      if (depth >= held) {
-        share +=
-            across.at(static_cast<std::size_t>(column)) * down.at(static_cast<std::size_t>(row));
+  // The pixel whose middle the place is at or just past, each way.
+  const int near_x = static_cast<int>(corner.x) - 1;
+  const int near_y = static_cast<int>(corner.y) - 1;
+  // Added up alongside what there was to add, so that a place every pixel
+  // agrees about comes to exactly 0 or 1.
+  double lit = 0.0;
+  double all = 0.0;
+  for (int down = -reach; down <= reach; ++down) {
+    for (int across = -reach; across <= reach; ++across) {
+      const double read = reads.at(static_cast<std::size_t>(across + reach)) *
+                          reads.at(static_cast<std::size_t>(down + reach));
+      // The four pixels round the read, and the share of it each has.
+      for (const int step_y : {0, 1}) {
+        for (const int step_x : {0, 1}) {
+          const double counts =
+              read * (step_x == 0 ? 1.0 - past.x : past.x) * (step_y == 0 ? 1.0 - past.y : past.y);
+          all += counts;
+          if (reaches(near_x + across + step_x, near_y + down + step_y)) {
+            lit += counts;
+          }
+        }
       }
     }
   }
-  return share / 16.0F;
+  return static_cast<float>(lit / all);
 }
 
 // The surface these tests look at, and the two answers a shadow lies
@@ -1768,10 +1806,15 @@ TEST_CASE("A surface in the sun's map does not shade itself", "[gfx][shading][sh
       const SunView sun = sun_view({.centre = glm::dvec3{seen} + radius * off, .radius = radius},
                                    shaded.surface.sun.towards, Lit::shadow_pixels, 5.0F);
       const std::vector<float> depths = lit.cast(scene, sun);
-      CHECK(sun_reaching(depths, sun, seen, faces, shaded.sunward) == 1.0F);
-      const glm::vec3 drawn = lit.draw(shaded.surface, {.shadows = &sun});
-      INFO("drawn " << drawn.r << " " << drawn.g << " " << drawn.b);
-      CHECK(close(drawn, shaded.in_the_sun));
+      // With every width of soft edge: a wider one reads the map further
+      // from the place, where the surface is nearer the sun or further.
+      for (const std::uint32_t edge : {3U, 5U, 7U}) {
+        CAPTURE(edge);
+        CHECK(sun_reaching(depths, sun, seen, faces, shaded.sunward, edge) == 1.0F);
+        const glm::vec3 drawn = lit.draw(shaded.surface, {.shadows = &sun, .edge = edge});
+        INFO("drawn " << drawn.r << " " << drawn.g << " " << drawn.b);
+        CHECK(close(drawn, shaded.in_the_sun));
+      }
     }
   }
   CHECK(device->validation_message_count() == 0);
@@ -1791,45 +1834,55 @@ TEST_CASE("The edge of a shadow is as soft as the map's pixels say", "[gfx][shad
   // place looked at, with one edge passing near the ray to that place: the
   // edge is `clear` to the side of it, and runs at `angle` across the map.
   // From well over the place to well clear of it, in steps of a third of a
-  // map pixel.
-  int between = 0;
-  float least = 1.0F;
-  float most = 0.0F;
-  for (const float angle : {0.0F, 0.5F, 1.1F}) {
-    const glm::vec3 out = std::cos(angle) * shaded.beside + std::sin(angle) * shaded.above;
-    const glm::vec3 along = -std::sin(angle) * shaded.beside + std::cos(angle) * shaded.above;
-    for (int step = -14; step <= 14; ++step) {
-      const float clear = static_cast<float>(step) * 0.31F * sun.pixel;
-      CAPTURE(angle, step);
-      const Sheet cover{.middle = seen + shaded.sunward + (3.0F + clear) * out,
-                        .across = 3.0F * out,
-                        .up = 3.0F * along};
-      const Scene scene{*device, sheets({{shaded.itself, cover}}), lit.model_surroundings()};
-      const std::vector<float> depths = lit.cast(scene, sun);
-      const float share = sun_reaching(depths, sun, seen, faces, shaded.sunward);
-      const glm::vec3 drawn = lit.draw(shaded.surface, {.shadows = &sun});
-      INFO("share " << share << ", drawn " << drawn.r << " " << drawn.g << " " << drawn.b);
-      CHECK(close(drawn, shaded.with_share(share)));
-      least = std::min(least, share);
-      most = std::max(most, share);
-      between += share > 0.1F && share < 0.9F ? 1 : 0;
-      // Well inside the shadow it is whole, and well clear of it there is
-      // none. "Well" is under four pixels: two for the pixels that are
-      // read, one for the place being moved off its surface before it is
-      // looked up, and most of one for where a slanting edge falls among
-      // the map's pixels.
-      if (step <= -12) {
-        CHECK(share == 0.0F);
-      }
-      if (step >= 12) {
-        CHECK(share == 1.0F);
+  // map pixel, for a soft edge of each width there is.
+  std::array<int, 3> between_for{};
+  for (const std::uint32_t edge : {3U, 5U, 7U}) {
+    const int reach = static_cast<int>(edge) / 2;
+    // Well inside the shadow it is whole, and well clear of it there is
+    // none. "Well" for the narrowest edge is under four pixels: two for the
+    // pixels that are read, one for the place being moved off its surface
+    // before it is looked up, and most of one for where a slanting edge
+    // falls among the map's pixels. Each width more reads one pixel more to
+    // either side and moves the place one pixel more.
+    const int well = 12 + 7 * (reach - 1);
+    int between = 0;
+    float least = 1.0F;
+    float most = 0.0F;
+    for (const float angle : {0.0F, 0.5F, 1.1F}) {
+      const glm::vec3 out = std::cos(angle) * shaded.beside + std::sin(angle) * shaded.above;
+      const glm::vec3 along = -std::sin(angle) * shaded.beside + std::cos(angle) * shaded.above;
+      for (int step = -well - 2; step <= well + 2; ++step) {
+        const float clear = static_cast<float>(step) * 0.31F * sun.pixel;
+        CAPTURE(edge, angle, step);
+        const Sheet cover{.middle = seen + shaded.sunward + (3.0F + clear) * out,
+                          .across = 3.0F * out,
+                          .up = 3.0F * along};
+        const Scene scene{*device, sheets({{shaded.itself, cover}}), lit.model_surroundings()};
+        const std::vector<float> depths = lit.cast(scene, sun);
+        const float share = sun_reaching(depths, sun, seen, faces, shaded.sunward, edge);
+        const glm::vec3 drawn = lit.draw(shaded.surface, {.shadows = &sun, .edge = edge});
+        INFO("share " << share << ", drawn " << drawn.r << " " << drawn.g << " " << drawn.b);
+        CHECK(close(drawn, shaded.with_share(share)));
+        least = std::min(least, share);
+        most = std::max(most, share);
+        between += share > 0.1F && share < 0.9F ? 1 : 0;
+        if (step <= -well) {
+          CHECK(share == 0.0F);
+        }
+        if (step >= well) {
+          CHECK(share == 1.0F);
+        }
       }
     }
+    // All of it was seen: full shadow, none, and a good many steps between.
+    CHECK(least == 0.0F);
+    CHECK(most == 1.0F);
+    CHECK(between >= 12);
+    between_for.at(static_cast<std::size_t>(reach - 1)) = between;
   }
-  // All of it was seen: full shadow, none, and a good many steps between.
-  CHECK(least == 0.0F);
-  CHECK(most == 1.0F);
-  CHECK(between >= 12);
+  // And a wider edge is wider: more of the steps fall within it.
+  CHECK(between_for[1] > between_for[0]);
+  CHECK(between_for[2] > between_for[1]);
   CHECK(device->validation_message_count() == 0);
 }
 
@@ -2043,38 +2096,54 @@ TEST_CASE("Each map's shadows have edges as soft as its own pixels say", "[gfx][
   const glm::vec3 out = std::cos(0.5F) * shaded.beside + std::sin(0.5F) * shaded.above;
   const glm::vec3 along = -std::sin(0.5F) * shaded.beside + std::cos(0.5F) * shaded.above;
   int between = 0;
-  // The map that is read is the second of two, then the first of two.
-  for (const bool read_second : {true, false}) {
-    for (const SunView *read : {&coarse, &fine}) {
-      const SunView &other = read == &coarse ? fine : coarse;
-      // The edge of a sheet goes by the place in steps of a third of a pixel
-      // of the map that is read, as in the test of one map's edge.
-      for (int step = -9; step <= 9; step += 3) {
-        CAPTURE(read_second, read->pixel, step);
-        const float clear = static_cast<float>(step) * 0.31F * read->pixel;
-        const Sheet cover{.middle = seen + shaded.sunward + (3.0F + clear) * out,
-                          .across = 3.0F * out,
-                          .up = 3.0F * along};
-        const Scene scene{*device, sheets({{shaded.itself, cover}}), lit.model_surroundings()};
-        // What the map that is read holds, whichever place in the stack it
-        // is drawn to, and from that what should reach the place.
-        const std::vector<float> depths = lit.cast(scene, *read);
-        const float share = sun_reaching(depths, *read, seen, faces, shaded.sunward);
-        const std::array<SunView, 2> suns{read_second ? other : *read, read_second ? *read : other};
-        lit.cast_each(scene, suns);
-        // The place is past the first map's stretch, or well within it.
-        const float first_to = read_second ? 0.5F * away : 2.0F * away;
-        const std::array<Cascade, 2> maps{
-            Cascade{.from = 0.1F, .to = first_to, .sun = suns[0]},
-            Cascade{.from = 0.9F * first_to, .to = reach, .sun = suns[1]}};
-        const glm::vec3 drawn = lit.draw(shaded.surface, {.maps = maps});
-        INFO("share " << share << ", drawn " << drawn.r << " " << drawn.g << " " << drawn.b);
-        CHECK(close(drawn, shaded.with_share(share)));
-        between += share > 0.1F && share < 0.9F ? 1 : 0;
+  // How many of its pixels wide each map's soft edge is, the map that is
+  // read first: every map is read with its own width too, and not the
+  // other's.
+  struct Widths {
+    std::uint32_t read;
+    std::uint32_t other;
+  };
+  for (const Widths edges : {Widths{3, 3}, Widths{3, 7}, Widths{7, 3}, Widths{5, 3}}) {
+    // The map that is read is the second of two, then the first of two.
+    for (const bool read_second : {true, false}) {
+      for (const SunView *read : {&coarse, &fine}) {
+        const SunView &other = read == &coarse ? fine : coarse;
+        // The edge of a sheet goes by the place in steps of a third of a
+        // pixel of the map that is read, as in the test of one map's edge.
+        for (int step = -9; step <= 9; step += 3) {
+          CAPTURE(edges.read, edges.other, read_second, read->pixel, step);
+          const float clear = static_cast<float>(step) * 0.31F * read->pixel;
+          const Sheet cover{.middle = seen + shaded.sunward + (3.0F + clear) * out,
+                            .across = 3.0F * out,
+                            .up = 3.0F * along};
+          const Scene scene{*device, sheets({{shaded.itself, cover}}), lit.model_surroundings()};
+          // What the map that is read holds, whichever place in the stack
+          // it is drawn to, and from that what should reach the place.
+          const std::vector<float> depths = lit.cast(scene, *read);
+          const float share = sun_reaching(depths, *read, seen, faces, shaded.sunward, edges.read);
+          const std::array<SunView, 2> suns{read_second ? other : *read,
+                                            read_second ? *read : other};
+          lit.cast_each(scene, suns);
+          // The place is past the first map's stretch, or well within it.
+          const float first_to = read_second ? 0.5F * away : 2.0F * away;
+          const std::array<Cascade, 2> maps{
+              Cascade{.from = 0.1F,
+                      .to = first_to,
+                      .sun = suns[0],
+                      .edge = read_second ? edges.other : edges.read},
+              Cascade{.from = 0.9F * first_to,
+                      .to = reach,
+                      .sun = suns[1],
+                      .edge = read_second ? edges.read : edges.other}};
+          const glm::vec3 drawn = lit.draw(shaded.surface, {.maps = maps});
+          INFO("share " << share << ", drawn " << drawn.r << " " << drawn.g << " " << drawn.b);
+          CHECK(close(drawn, shaded.with_share(share)));
+          between += share > 0.1F && share < 0.9F ? 1 : 0;
+        }
       }
     }
   }
   // Some of what was seen was the edge itself, where the pixels' size tells.
-  CHECK(between >= 8);
+  CHECK(between >= 32);
   CHECK(device->validation_message_count() == 0);
 }

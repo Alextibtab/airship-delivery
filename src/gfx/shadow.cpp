@@ -275,15 +275,30 @@ std::vector<float> cascade_ends(const Shadows &shadows) {
   return ends;
 }
 
+std::uint32_t edge_pixels(float soft, float pixel) {
+  // Each written as "not (valid)", so that a NaN is refused as well.
+  if (!(soft >= 0.0F && std::isfinite(soft))) {
+    throw Error{std::format("A shadow's edge cannot be {} metres wide.", soft)};
+  }
+  if (!(pixel > 0.0F && std::isfinite(pixel))) {
+    throw Error{std::format("A shadow map's pixels cannot be {} metres across.", pixel)};
+  }
+  for (std::uint32_t edge = narrowest_edge; edge < widest_edge; edge += 2) {
+    if (static_cast<float>(edge) * pixel >= soft) {
+      return edge;
+    }
+  }
+  return widest_edge;
+}
+
 std::vector<Cascade> cascades(const View &view, const Shadows &shadows, glm::vec3 towards_sun,
                               std::uint32_t pixels) {
   std::vector<Cascade> result;
   float from = shadows.nearest;
   for (const float to : cascade_ends(shadows)) {
+    const SunView sun = sun_view(ball_round(view, from, to), towards_sun, pixels, shadows.casters);
     result.push_back(
-        {.from = from,
-         .to = to,
-         .sun = sun_view(ball_round(view, from, to), towards_sun, pixels, shadows.casters)});
+        {.from = from, .to = to, .sun = sun, .edge = edge_pixels(shadows.soft, sun.pixel)});
     // The next starts this much before this one stops, and never nearer
     // than the nearest shadow there is.
     from = std::max(shadows.nearest, to * (1.0F - shadows.overlap));
@@ -315,6 +330,13 @@ FrameConstants shadowed(FrameConstants constants, glm::vec3 ahead, std::span<con
     constants.map_pixel[which] = maps[map].sun.pixel;
     constants.map_from[which] = maps[map].from;
     constants.map_to[which] = maps[map].to;
+    const std::uint32_t edge = maps[map].edge;
+    if (edge < narrowest_edge || edge > widest_edge || edge % 2 == 0) {
+      throw Error{std::format("A shadow's edge is {}, {} or {} of its map's pixels wide; one "
+                              "was given {}.",
+                              narrowest_edge, narrowest_edge + 2, widest_edge, edge)};
+    }
+    constants.map_edge[which] = static_cast<float>(edge);
   }
   const float farthest = maps.back().to;
   constants.shadow = {static_cast<float>(maps.size()), static_cast<float>(pixels),

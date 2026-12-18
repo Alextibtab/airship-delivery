@@ -80,6 +80,14 @@ struct Shadows {
   // one can be blended into the next and no line shows where they meet: the
   // last fifth, as Bevy has it. From 0 up to, and not, 1.
   float overlap = 0.2F;
+  // How wide the soft edge of a shadow is, in metres, wherever a map can
+  // make it so. A map's edge is always a whole odd number of its own pixels
+  // wide, from three to seven (gfx::edge_pixels): the nearest map's pixels
+  // are under a centimetre across, and from close to an edge three of them
+  // wide shows each one as a step. Asking for a width in the world gives
+  // the near maps wider edges than the far ones, and shadows about as soft
+  // wherever they are. Not below nothing; 0 asks for the narrowest.
+  float soft = 0.1F;
 };
 
 struct View {
@@ -153,6 +161,9 @@ struct FrameConstants {
   glm::vec4 map_pixel{0.0F};
   glm::vec4 map_from{0.0F};
   glm::vec4 map_to{0.0F};
+  // For each map in turn: how many of its pixels wide the soft edge of its
+  // shadows is (Cascade::edge).
+  glm::vec4 map_edge{0.0F};
 
   // The constants for a view and a sun, and for the light from the
   // surroundings as a SkyLight made from them gives it. The surroundings are

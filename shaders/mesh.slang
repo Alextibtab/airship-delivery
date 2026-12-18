@@ -98,7 +98,8 @@ static const float least_tangent_left = 1e-6;
 // How far a place is moved off its surface, along the way the surface faces,
 // before it is looked up on the sun's map (sun_reaching, below): this many
 // widths of a map pixel for a surface edge-on to the sun, and less the more
-// squarely it faces the sun.
+// squarely it faces the sun. That is for the narrowest soft edge; a wider
+// one moves it further (sun_reaching_by).
 static const float shadow_lift = 1.0;
 
 // A surface that looks smooth is, close up, a landscape of tiny flat facets,
@@ -301,41 +302,75 @@ float reflection_kept(float3 shiny, float3 smooth, float3 towards_eye, float rou
     return saturate(over_surface / max(over_its_own, 1e-4));
 }
 
+// A shadow's soft edge is made of reads of the sun's map one map pixel apart,
+// each counted by a weight: the more reads to either side, the wider the
+// edge. These are the weights along one side of the map, middle read in the
+// middle, for edges three, five and seven pixels wide, and what each row adds
+// up to. Along both sides at once a read counts for the two weights
+// multiplied. They are Ignacio Castano's ("Shadow Mapping Summary", 2013):
+// Filament ships the first as its default, and Bevy and Unity the second.
+static const float edge_weights[3][7] = {
+    {0.0, 0.0, 1.0, 2.0, 1.0, 0.0, 0.0},
+    {0.0, 1.0, 3.0, 4.0, 3.0, 1.0, 0.0},
+    {1.0, 5.0, 12.0, 16.0, 12.0, 5.0, 1.0}};
+static const float edge_weights_sum[3] = {4.0, 12.0, 52.0};
+
+// The weight of the read `at` map pixels from the middle one, for an edge
+// that reaches `reach` reads to either side of it: none beyond that.
+float edge_weight(int reach, int at) {
+    return abs(at) > reach ? 0.0 : edge_weights[reach - 1][at + 3];
+}
+
 // How much of what the sun's map holds round a place on it is no nearer the
 // sun than `depth`: 1 if all of it, 0 if none. `on_map` runs from 0 to 1
-// across the map.
+// across the map, and `reach` is 1, 2 or 3 for a soft edge three, five or
+// seven of the map's pixels wide.
 //
 // One read of the map compares the four pixels round a place and blends the
 // four answers (the map's sampler does that), which softens an edge over one
-// pixel. This makes four such reads, placed and weighted so that together
-// they are the sixteen pixels round the place, weighted to fall away from
-// the middle like a small tent: an edge three pixels soft for the price of
-// four reads. The placing is Ignacio Castano's ("Shadow Mapping Summary", 2013),
-// which Filament ships as its default and Bevy in the next size up.
-float lit_share(float2 on_map, float depth, float map) {
+// pixel. A wider edge is several such reads a pixel apart, weighted to fall
+// away from the middle. Made one by one that is 9, 25 or 49 reads. But two
+// reads next to each other can be had for the price of one: a single read
+// made between the two, nearer the one that is to count for more, is blended
+// by the sampler in just the shares wanted. So the pixels are taken in pairs
+// along each side of the map, and the edge costs 4, 9 or 16 reads.
+float lit_share(float2 on_map, float depth, float map, int reach) {
     const float pixels = frame.shadow.y;
     // The place in pixels, and the corner between four pixels nearest to it.
     const float2 place = on_map * pixels;
     const float2 corner = floor(place + 0.5);
     // How far past that corner the place is, from 0 to 1 each way.
     const float2 past = place + 0.5 - corner;
-    // Two reads each way. Each covers two pixels, and where between the two
-    // it is made sets how the sampler shares its weight between them.
-    const float2 weight_low = 3.0 - 2.0 * past;
-    const float2 weight_high = 1.0 + 2.0 * past;
-    const float2 low = (2.0 - past) / weight_low - 1.0;
-    const float2 high = past / weight_high + 1.0;
+    // The middle of the pixel before that corner each way: pixels are
+    // counted from it below, so the place is `past` of the way from pixel 0
+    // to pixel 1.
     const float2 from = (corner - 0.5) / pixels;
+    // Along each side of the map (x and y are worked out together): the
+    // weight of each pair of pixels and where the one read for it is made.
+    float2 weight[4];
+    float2 where[4];
+    for (int pair = 0; pair <= reach; pair++) {
+        // A read at pixel n counts pixel n by 1 - past and pixel n + 1 by
+        // past, so each pixel gets something from the read at it and
+        // something from the read before.
+        const int first = 2 * pair - reach;
+        const float2 one = edge_weight(reach, first) * (1.0 - past) +
+                           edge_weight(reach, first - 1) * past;
+        const float2 next = edge_weight(reach, first + 1) * (1.0 - past) +
+                            edge_weight(reach, first) * past;
+        weight[pair] = one + next;
+        where[pair] = float(first) + next / (one + next);
+    }
     float share = 0.0;
-    share += weight_low.x * weight_low.y *
-             sun_map.SampleCmpLevelZero(float3(from + float2(low.x, low.y) / pixels, map), depth);
-    share += weight_high.x * weight_low.y *
-             sun_map.SampleCmpLevelZero(float3(from + float2(high.x, low.y) / pixels, map), depth);
-    share += weight_low.x * weight_high.y *
-             sun_map.SampleCmpLevelZero(float3(from + float2(low.x, high.y) / pixels, map), depth);
-    share += weight_high.x * weight_high.y *
-             sun_map.SampleCmpLevelZero(float3(from + float2(high.x, high.y) / pixels, map), depth);
-    return share / 16.0;
+    for (int down = 0; down <= reach; down++) {
+        for (int across = 0; across <= reach; across++) {
+            const float2 at = from + float2(where[across].x, where[down].y) / pixels;
+            share += weight[across].x * weight[down].y *
+                     sun_map.SampleCmpLevelZero(float3(at, map), depth);
+        }
+    }
+    const float sum = edge_weights_sum[reach - 1];
+    return share / (sum * sum);
 }
 
 // How much of the sun's light one of the frame's maps says reaches a place in
@@ -343,6 +378,9 @@ float lit_share(float2 on_map, float depth, float map) {
 // edge. `faces` is the way the surface there faces, one unit long.
 float sun_reaching_by(uint map, float3 place, float3 faces) {
     const float pixel = frame.map_pixel[map];
+    // How many reads to either side of the place this map's soft edge is
+    // made of: 1, 2 or 3, for an edge 3, 5 or 7 of its pixels wide.
+    const int reach = clamp(int(frame.map_edge[map]) / 2, 1, 3);
     const float3 towards_sun = frame.towards_sun.xyz;
     // The map holds one depth for each of its pixels, and a pixel covers a
     // patch of the surface, most of which is nearer the sun or further than
@@ -356,16 +394,20 @@ float sun_reaching_by(uint map, float3 place, float3 faces) {
     // is half of the cure. The other half is in how the map is drawn: every
     // depth in it is pushed away from the sun, also by more the more the
     // surface is tilted (PipelineOptions::slope_bias). The two together are
-    // what Filament does, and the sizes are its sizes.
+    // what Filament does, and the sizes are its sizes for the narrowest edge.
+    // A wider edge reads the map further from the place, where the surface
+    // is that much nearer the sun or further, so the place is moved further
+    // to match: as many times as far as there are reads to either side.
+    // Unity scales its own by the width of the edge for the same reason.
     const float facing_sun = saturate(dot(faces, towards_sun));
     const float edge_on = sqrt(1.0 - facing_sun * facing_sun);
-    const float3 lifted = place + faces * (shadow_lift * edge_on * pixel);
+    const float3 lifted = place + faces * (shadow_lift * float(reach) * edge_on * pixel);
     const float4 on_map = mul(frame.world_to_map[map], float4(lifted, 1.0));
     // Across the map x and y run from -1 to 1; a picture is read from 0 to 1.
     // Depth beyond either end of the map's reach is held to the end: beyond
     // the far end nothing is in shadow, and beyond the near end only what
     // the map has anything nearer than.
-    return lit_share(on_map.xy * 0.5 + 0.5, saturate(on_map.z), float(map));
+    return lit_share(on_map.xy * 0.5 + 0.5, saturate(on_map.z), float(map), reach);
 }
 
 // How much of the sun's light reaches a place in the world: 1 in the open, 0
