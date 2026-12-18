@@ -412,6 +412,9 @@ TEST_CASE("A sun's map of too few pixels is refused", "[gfx][shadow]") {
   CHECK_THROWS_WITH(map_of(0), ContainsSubstring("pixels"));
   CHECK_THROWS_WITH(map_of(least_map_pixels - 1), ContainsSubstring("pixels"));
   CHECK(map_of(least_map_pixels).pixels() == least_map_pixels);
+  // Unless told otherwise a map is 4096 pixels a side: what it takes for its
+  // pixels not to show as steps from a metre or two away.
+  CHECK(SunMapOptions{}.pixels == 4096);
   // As many maps as a view's shadows may be divided among, unless told.
   CHECK(map_of(least_map_pixels).maps() == most_cascades);
   CHECK_THROWS_WITH((SunMap{*device,
