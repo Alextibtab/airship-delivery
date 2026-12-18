@@ -557,3 +557,167 @@ TEST_CASE("A view's sight line is the way its camera looks", "[gfx][shadow]") {
   // A view that is not a camera's has none.
   CHECK_THROWS_WITH(sight_line({}), ContainsSubstring("perspective view"));
 }
+
+TEST_CASE("One shadow map stops where shadows do", "[gfx][shadow]") {
+  // Where the first of several would stop is not looked at, even if it
+  // makes no sense for several.
+  CHECK(cascade_ends({.farthest = 30.0F}) == std::vector{30.0F});
+  CHECK(cascade_ends({.farthest = 30.0F, .maps = 1, .first_ends = 500.0F}) == std::vector{30.0F});
+}
+
+TEST_CASE("Several shadow maps stop at distances that grow by the same multiple", "[gfx][shadow]") {
+  // From 8 to 512 is 64 times, which in three steps is 4 times a step.
+  const std::vector<float> four =
+      cascade_ends({.nearest = 0.1F, .farthest = 512.0F, .maps = 4, .first_ends = 8.0F});
+  REQUIRE(four.size() == 4);
+  CHECK(four[0] == 8.0F);
+  CHECK(std::abs(four[1] - 32.0F) < 1e-3F);
+  CHECK(std::abs(four[2] - 128.0F) < 1e-2F);
+  CHECK(four[3] == 512.0F);
+
+  // Two maps: the first end and the last, and nothing to work out.
+  CHECK(cascade_ends({.farthest = 60.0F, .maps = 2, .first_ends = 5.0F}) ==
+        std::vector{5.0F, 60.0F});
+
+  // Any number, any distances: the first and last are the ones given, to
+  // the last digit, and each step is the same multiple.
+  for (const std::uint32_t maps : {2U, 3U, 4U}) {
+    for (const float farthest : {31.0F, 150.0F, 2000.0F}) {
+      for (const float first_ends : {0.5F, 10.0F, 30.0F}) {
+        CAPTURE(maps, farthest, first_ends);
+        const std::vector<float> ends =
+            cascade_ends({.farthest = farthest, .maps = maps, .first_ends = first_ends});
+        REQUIRE(ends.size() == maps);
+        CHECK(ends.front() == first_ends);
+        CHECK(ends.back() == farthest);
+        const double step =
+            std::pow(static_cast<double>(farthest) / static_cast<double>(first_ends),
+                     1.0 / static_cast<double>(maps - 1));
+        for (std::size_t map = 1; map < ends.size(); ++map) {
+          CHECK(ends[map] > ends[map - 1]);
+          const double grew = static_cast<double>(ends[map]) / static_cast<double>(ends[map - 1]);
+          CHECK(std::abs(grew - step) < 1e-4 * step);
+        }
+      }
+    }
+  }
+}
+
+TEST_CASE("Shadow maps that make no sense are refused", "[gfx][shadow]") {
+  const float nan = std::numeric_limits<float>::quiet_NaN();
+  const float endless = std::numeric_limits<float>::infinity();
+  CHECK_THROWS_WITH(cascade_ends({.maps = 0}), ContainsSubstring("1 to 4 maps"));
+  CHECK_THROWS_WITH(cascade_ends({.maps = 5}), ContainsSubstring("1 to 4 maps"));
+  for (const Shadows &stretch :
+       {Shadows{.nearest = 0.0F}, Shadows{.nearest = 40.0F}, Shadows{.nearest = nan},
+        Shadows{.farthest = nan}, Shadows{.farthest = endless}}) {
+    CAPTURE(stretch.nearest, stretch.farthest);
+    CHECK_THROWS_WITH(cascade_ends(stretch), ContainsSubstring("0 < nearest < farthest"));
+  }
+  for (const float overlap : {-0.1F, 1.0F, 3.0F, nan}) {
+    CAPTURE(overlap);
+    CHECK_THROWS_WITH(cascade_ends({.maps = 2, .overlap = overlap}),
+                      ContainsSubstring("overlaps the next"));
+    // Even for one map, which has no next: a number that makes no sense is
+    // caught where it is given, not when a second map is turned on.
+    CHECK_THROWS_WITH(cascade_ends({.overlap = overlap}), ContainsSubstring("overlaps the next"));
+  }
+  // The first of several must stop inside the stretch.
+  for (const float first_ends : {0.1F, 0.05F, 30.0F, 31.0F, nan}) {
+    CAPTURE(first_ends);
+    CHECK_THROWS_WITH(
+        cascade_ends({.nearest = 0.1F, .farthest = 30.0F, .maps = 3, .first_ends = first_ends}),
+        ContainsSubstring("must stop between"));
+  }
+}
+
+namespace {
+
+// Checks the four maps of one camera's shadows.
+void covers(const Looking &looking) {
+  const glm::vec3 towards_sun{0.35F, 0.80F, 0.50F};
+  const std::uint32_t pixels = 1024;
+  const Shadows shadows{
+      .nearest = 0.1F, .farthest = 400.0F, .casters = 150.0F, .maps = 4, .first_ends = 6.0F};
+  const std::vector<Cascade> maps = cascades(looking.view(), shadows, towards_sun, pixels);
+  const std::vector<float> ends = cascade_ends(shadows);
+  REQUIRE(maps.size() == 4);
+
+  // The first starts at the nearest shadow and the last stops at the
+  // farthest. Each stops where cascade_ends says, and the next has started
+  // a fifth of that distance before.
+  CHECK(maps.front().from == shadows.nearest);
+  CHECK(maps.back().to == shadows.farthest);
+  for (std::size_t map = 0; map < maps.size(); ++map) {
+    CAPTURE(map);
+    CHECK(maps[map].to == ends[map]);
+    if (map > 0) {
+      CHECK(std::abs(maps[map].from - 0.8F * maps[map - 1].to) < 1e-4F * maps[map].from);
+      CHECK(maps[map].from < maps[map - 1].to);
+      // Covering more ground with the same pixels, each is coarser.
+      CHECK(maps[map].sun.pixel > maps[map - 1].sun.pixel);
+    }
+    // Its view is the sun's view of the ball round its own stretch.
+    const SunView alone = sun_view(ball_round(looking.view(), maps[map].from, maps[map].to),
+                                   towards_sun, pixels, shadows.casters);
+    CHECK(maps[map].sun.world_to_map == alone.world_to_map);
+    CHECK(maps[map].sun.pixel == alone.pixel);
+    // And every corner of that stretch of the view is on its map.
+    for (const float distance : {maps[map].from, maps[map].to}) {
+      for (const float across : {-1.0F, 1.0F}) {
+        for (const float down : {-1.0F, 1.0F}) {
+          const glm::vec4 on_map =
+              maps[map].sun.world_to_map * glm::vec4{looking.corner(distance, across, down), 1.0F};
+          CHECK(std::abs(on_map.x) < 1.0F);
+          CHECK(std::abs(on_map.y) < 1.0F);
+          CHECK(on_map.z > 0.0F);
+          CHECK(on_map.z < 1.0F);
+        }
+      }
+    }
+  }
+}
+
+} // namespace
+
+TEST_CASE("A view's shadow maps cover it from the nearest shadow to the farthest, overlapping",
+          "[gfx][shadow]") {
+  // A camera's usual wide view, and a narrow one. Round a wide view the ball
+  // is as large wherever the stretch starts, since its far corners decide
+  // it. Round a narrow one the start counts, and a map that covered more
+  // than its own stretch would be seen to.
+  const Looking wide{.eye = {3.0F, 40.0F, -7.0F},
+                     .at = {20.0F, 31.0F, 9.0F},
+                     .half_tangent = 0.577F,
+                     .aspect = 16.0F / 9.0F};
+  const Looking narrow{
+      .eye = {3.0F, 40.0F, -7.0F}, .at = {20.0F, 31.0F, 9.0F}, .half_tangent = 0.2F};
+  REQUIRE(ball_round(narrow.view(), 100.0F, 400.0F).radius <
+          0.9 * ball_round(narrow.view(), 0.1F, 400.0F).radius);
+  for (const Looking &looking : {wide, narrow}) {
+    CAPTURE(looking.half_tangent);
+    covers(looking);
+  }
+}
+
+TEST_CASE("One shadow map for a view is the map of its whole stretch", "[gfx][shadow]") {
+  const Looking looking{.eye = {-2.8F, 3.6F, 10.5F}, .at = {-2.8F, 0.8F, 0.0F}};
+  const glm::vec3 towards_sun{-0.74F, 0.62F, 0.27F};
+  const Shadows shadows{.nearest = 0.1F, .farthest = 30.0F};
+  const std::vector<Cascade> maps = cascades(looking.view(), shadows, towards_sun, 2048);
+  REQUIRE(maps.size() == 1);
+  CHECK(maps[0].from == 0.1F);
+  CHECK(maps[0].to == 30.0F);
+  const SunView whole =
+      sun_view(ball_round(looking.view(), 0.1F, 30.0F), towards_sun, 2048, shadows.casters);
+  CHECK(maps[0].sun.world_to_map == whole.world_to_map);
+  CHECK(maps[0].sun.pixel == whole.pixel);
+
+  // A stretch so short that the next map would start before the nearest
+  // shadow starts there instead.
+  const std::vector<Cascade> close =
+      cascades(looking.view(), {.nearest = 0.1F, .farthest = 30.0F, .maps = 2, .first_ends = 0.11F},
+               towards_sun, 2048);
+  REQUIRE(close.size() == 2);
+  CHECK(close[1].from == 0.1F);
+}

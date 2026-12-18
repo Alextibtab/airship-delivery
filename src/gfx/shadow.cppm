@@ -87,6 +87,38 @@ struct SunView {
 // to one side. Throws Error if the view is not a perspective one.
 [[nodiscard]] glm::vec3 sight_line(const View &view);
 
+// Where each of a view's shadow maps stops, nearest first, as distances from
+// the eye straight ahead: `shadows.maps` of them, the last at
+// `shadows.farthest`. One map stops there and that is all. With more, the
+// first stops at `shadows.first_ends` and each one after it a fixed multiple
+// further than the last, so that a map twice as far away covers twice the
+// ground: on screen its pixels come out about as large. That is how Bevy
+// divides them.
+//
+// Throws Error unless there are from 1 to most_cascades maps, 0 < nearest <
+// farthest, the overlap is from 0 up to (and not) 1, and, with more than one
+// map, nearest < first_ends < farthest.
+[[nodiscard]] std::vector<float> cascade_ends(const Shadows &shadows);
+
+// One of the maps a view's shadows are divided among.
+struct Cascade {
+  // The stretch of the view it covers, as distances from the eye straight
+  // ahead. It starts before the one before it stops (Shadows::overlap).
+  float from = 0.0F;
+  float to = 0.0F;
+  // The sun's view of that stretch.
+  SunView sun;
+};
+
+// The maps for a view's shadows, nearest first: for each, the stretch it
+// covers and the sun's view of the ball round that stretch (ball_round,
+// sun_view), for square maps `pixels` on a side. Together they cover
+// everything from `shadows.nearest` to `shadows.farthest`.
+//
+// Throws Error for whatever cascade_ends, ball_round or sun_view refuse.
+[[nodiscard]] std::vector<Cascade> cascades(const View &view, const Shadows &shadows,
+                                            glm::vec3 towards_sun, std::uint32_t pixels);
+
 // Shadows fade away over the last part of the distance they reach, so that
 // where they stop is not a line across the ground: from this much of
 // `farthest` to all of it. Godot's figure.

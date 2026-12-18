@@ -62,13 +62,24 @@ The shader that lights a surface needs two things to use the map: the image, and
 
 **How sharp, how far.** One map of 2048 pixels a side has to cover everything out to the reach. At 30 m a pixel is 3.5 cm of ground, which is what the test scene is drawn with. At 60 m it is 7 cm, and a pole's shadow all but goes. That trade is what several maps at once are for: a small sharp one near the camera and wider, coarser ones beyond. Until then 30 m is a stopgap, and so are the other numbers: nothing about the game has decided how far shadows must reach.
 
+## Several maps at once
+
+One map is either sharp or far reaching, never both. The cure is several maps of the same size ("cascades"): a small one round what is near the camera, where a pixel of the map is under a centimetre of ground, and each one after it covering more ground with the same pixels. Far things are small on screen, so a coarse map there looks no coarser than a fine one close by.
+
+- **Where each map stops** (`gfx::cascade_ends`). The first stops at a chosen distance (`Shadows::first_ends`), the last where shadows stop (`Shadows::farthest`), and the ones between at distances that grow by the same multiple each time: 8, 32, 128 and 512 m for four maps from 8 to 512. Two numbers then say everything: how sharp shadows are up close, and how far they reach. This is how Bevy divides them. Godot and Filament take the ends as fractions of the reach instead, which is the same freedom with less meaning in each number.
+- **Each map starts before the last one stops** (`Shadows::overlap`, a fifth). Where two maps both cover the ground, the shader can fade from one to the other, and no line shows where the sharp map gives way to the coarse one.
+- **Each map is the sun's view of the ball round its own stretch** (`gfx::cascades`), by the same two steps as one map: `ball_round`, then `sun_view`. So each moves over the world in whole pixels of its own, and none of them swims.
+
+For now the renderer draws only the first of them. Drawing the rest, and choosing between them when a surface is lit, are the next two changes.
+
 ## What is built so far
 
 - The ball round what the camera sees and the sun's view of it, with tests.
 - The pipeline and shader that draw a scene's shapes into a map, tested by drawing one and reading the depths back.
 - The renderer draws the map every frame for a view that asks for shadows, and hands it to the shaders with the frame's values.
 - Surfaces lit by the sun read the map, with soft edges, out to 30 m. Stage 12 of [renderer-stages.md](renderer-stages.md) is the scene to judge them on.
+- How a view's shadows are divided among several maps is worked out, with tests. Only the first is drawn yet.
 
-Still to come, each its own change: several maps at once for near and far ("cascades"); controls in the debug panel.
+Still to come, each its own change: drawing the other maps; choosing between them when a surface is lit; controls in the debug panel.
 
 One limit is known already. Places in the world are floats, and a float has about seven digits. Tens of kilometres from the middle of the world the map's whole-pixel steps stop being whole, and shadows there will shimmer. The cure is to draw everything relative to the camera, which is a change to the whole renderer and not to shadows.

@@ -50,6 +50,9 @@ struct SkyAngles {
 [[nodiscard]] SkyAngles sky_angles(glm::vec3 direction);
 
 // Where a frame is seen from.
+// The most maps the sun's shadows may be divided among (Shadows::maps).
+inline constexpr std::uint32_t most_cascades = 4;
+
 // The part of a view that the sun's shadows are worked out for
 // (docs/notes/shadows.md). A shadow map has only so many pixels, so they are
 // spent on what the camera sees, out to a chosen distance.
@@ -63,6 +66,20 @@ struct Shadows {
   // How far out of that part, towards the sun, a thing may stand and still
   // have its shadow drawn. Not below nothing.
   float casters = 100.0F;
+  // One map stretched from `nearest` to `farthest` is either sharp or far
+  // reaching. So the stretch may be divided among several maps of the same
+  // size ("cascades"): a small sharp one by the eye, and each one after it
+  // covering more ground with the same pixels. From 1 to most_cascades.
+  std::uint32_t maps = 1;
+  // Where the first, sharpest map stops, when there is more than one:
+  // between `nearest` and `farthest`. The others stop at distances that
+  // grow by the same multiple each time, the last at `farthest`
+  // (gfx::cascade_ends).
+  float first_ends = 8.0F;
+  // How much of each map's stretch the one after it covers as well, so that
+  // one can be blended into the next and no line shows where they meet: the
+  // last fifth, as Bevy has it. From 0 up to, and not, 1.
+  float overlap = 0.2F;
 };
 
 struct View {
