@@ -11,6 +11,7 @@ target_sources(
         environment.cppm
         frame.cppm
         gfx.cppm
+        jitter.cppm
         material.cppm
         memory.cppm
         mesh.cppm
@@ -31,6 +32,7 @@ target_sources(
     device.cpp
     environment.cpp
     frame.cpp
+    jitter.cpp
     material.cpp
     memory.cpp
     mesh.cpp
