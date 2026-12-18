@@ -60,6 +60,14 @@ The shader that lights a surface needs two things to use the map: the image, and
 - **Soft edges.** One comparison gives an edge as jagged as the map's pixels. So the answer is the share of a patch three map pixels square, round the place, that the sun reaches. That would be sixteen pixels to compare; the sampler blends four at a time, so four reads placed and weighted with care do it (`lit_share`; the arrangement is Ignacio Castaño's, from *The Witness*, and is what Filament and Bevy use). The softness is the same everywhere. A shadow that is sharp at the foot of a pole and blurred at its far end takes more, and is not done.
 - **Where shadows stop.** Beyond the reach a view asks for (`Shadows::farthest`) there are none, and over the last fifth before it they fade, so that no line shows on the ground where the map ends. Off the edge of the map there are none either. The reach is measured straight ahead of the eye, as it is when the map is fitted, and not along the line from the eye to a place: shadows stop at a flat wall across the view, not at a ball round the camera. So everything the map covers is used, corners of the screen included, which is how Godot measures its fade too (by depth in the view). The price is that the wall turns with the camera, and a far shadow at the side of the view can fade as the camera turns away from it.
 
+- **A pixel is not a point** (`sun_reaching_pixel`). Far off, or where the ground is seen nearly edge-on, one pixel of the screen covers several of the map's, and a shadow's soft edge is narrower than the pixel. Asked once, at the pixel's middle, the map says lit or shadow and nothing between, and the edge comes out in steps. So the map is asked at four spots within the pixel and the answers averaged. The GPU says how far the place moves from one pixel to the next (`ddx` and `ddy`, "screen-space derivatives"), and the spots are a "rotated grid": none in line with another across or down, so an edge at any angle crosses them one at a time. It costs four times the reads: sixteen for a pixel, thirty-two where two maps overlap.
+
+  ![Two parts of the test scene from close to the ground, enlarged four times: with one answer for each pixel's middle the shadows' edges are stepped and thin shadows break into dashes; with four spots they are smooth](../images/shadow-edges-in-a-pixel.png)
+
+  *Enlarged four times, so every pixel is a block. Left, one answer for each pixel's middle. Right, four spots. The posts' own edges are stepped in both: that is the edges of triangles, which nothing smooths yet.*
+
+  This is for shadows only, and it is not the same thing as anti-aliasing the picture. The usual kind (MSAA) smooths the edges of triangles and nothing inside them, and a shadow's edge on the ground is inside a triangle: it would leave these steps as they were. A kind that works on the finished picture, or over several frames, would smooth both, and might make these four reads unnecessary. That choice is still to make.
+
 **How sharp, how far.** One map of 2048 pixels a side has to cover everything out to the reach. At 30 m a pixel is 3.5 cm of ground, which is what the test scene was first drawn with. At 60 m it is 7 cm, and a pole's shadow all but goes. That trade is what several maps at once are for: a small sharp one near the camera and wider, coarser ones beyond. The test scene is drawn with several now (below). The numbers are still stopgaps: nothing about the game has decided how far shadows must reach.
 
 ## Several maps at once
@@ -89,6 +97,7 @@ Left, one map out to 30 m. Middle, four maps out to 150 m. Right, the same scene
 - The renderer draws the map every frame for a view that asks for shadows, and hands it to the shaders with the frame's values.
 - Surfaces lit by the sun read the map, with soft edges. Stage 12 of [renderer-stages.md](renderer-stages.md) is the scene to judge them on.
 - A view's shadows are divided among up to four maps, kept as one stack, and each place is lit by the sharpest map that covers it: by default four maps out to 150 m.
+- The map is asked at four spots within each pixel, so that a shadow's edge is not stepped where it is narrower than a pixel.
 
 Still to come: controls in the debug panel for how many maps, where the first ends and how far they reach.
 

@@ -368,16 +368,52 @@ float sun_reaching_by(uint map, float3 place, float3 faces) {
     return lit_share(on_map.xy * 0.5 + 0.5, saturate(on_map.z), float(map));
 }
 
-// How much of the sun's light reaches a place in the world: 1 in the open, 0
-// in shadow, and between the two at a shadow's edge. `faces` is the way the
-// surface there faces, one unit long, as the mesh has it and not as a
-// picture of bumps tilts it.
+// Where within a pixel the sun's map is asked about: four spots, none in
+// line with another across or down, so that an edge at any angle crosses
+// them one at a time. Each is a share of a pixel from its middle. This is
+// the "rotated grid" that anti-aliasing has long used for the same reason.
+static const float2 shadow_spots[4] = {
+    float2(-0.125, -0.375), float2(0.375, -0.125), float2(-0.375, 0.125), float2(0.125, 0.375)};
+
+// How much of the sun's light one of the frame's maps says reaches a pixel:
+// the answer for four spots within it, averaged. `place` is the middle of
+// the pixel in the world, and `across` and `down` are how far the place
+// moves from one pixel to the next each way.
+//
+// A pixel is not a point. Seen from close to, a pixel of the screen covers
+// less of the ground than a pixel of the map does, and one answer for its
+// middle is all there is to know. But far off, or where the ground is seen
+// nearly edge-on, a pixel of the screen covers many of the map's, and the
+// soft edge of a shadow is narrower than the pixel. One answer for the
+// middle then says "lit" or "shadow" and nothing between, and the edge
+// comes out in steps, like the edge of a triangle with no anti-aliasing.
+// Four answers from over the pixel give shades between, which is enough
+// for an edge to look straight.
+float sun_reaching_pixel(uint map, float3 place, float3 across, float3 down, float3 faces) {
+    float share = 0.0;
+    for (uint spot = 0; spot < 4; spot++) {
+        const float2 at = shadow_spots[spot];
+        share += sun_reaching_by(map, place + at.x * across + at.y * down, faces);
+    }
+    return 0.25 * share;
+}
+
+// How much of the sun's light reaches a pixel of a surface: 1 in the open, 0
+// in shadow, and between the two at a shadow's edge. `place` is the middle
+// of the pixel in the world, and `faces` the way the surface there faces,
+// one unit long, as the mesh has it and not as a picture of bumps tilts it.
 float sun_reaching(float3 place, float3 faces) {
     // A frame without shadows. The same for every pixel of the frame, so no
     // pixel's neighbours disagree about whether the maps are read.
     if (frame.shadow.x <= 0.0) {
         return 1.0;
     }
+    // How far the place moves from this pixel to the one beside it and the
+    // one below: the GPU works these out from the pixel's neighbours
+    // ("screen-space derivatives"), so they are asked for here, before any
+    // test that some pixels pass and their neighbours fail.
+    const float3 across = ddx(place);
+    const float3 down = ddy(place);
     // Every distance here is how far ahead of the eye the place is, not how
     // far from it: that is how the maps' stretches and the shadows' reach
     // are given, and what each map was fitted to. A place off to one side is
@@ -396,7 +432,7 @@ float sun_reaching(float3 place, float3 faces) {
             break;
         }
     }
-    float share = sun_reaching_by(map, place, faces);
+    float share = sun_reaching_pixel(map, place, across, down, faces);
     // Each map but the first starts a little before the one before it ends.
     // Over that overlap the place is read from both and the two are mixed,
     // going from all of the nearer at the overlap's start to all of the
@@ -409,7 +445,7 @@ float sun_reaching(float3 place, float3 faces) {
         const float overlap_to = frame.map_to[map];
         if (away > overlap_from && overlap_to > overlap_from) {
             const float along = saturate((away - overlap_from) / (overlap_to - overlap_from));
-            share = lerp(share, sun_reaching_by(map + 1, place, faces), along);
+            share = lerp(share, sun_reaching_pixel(map + 1, place, across, down, faces), along);
         }
     }
     // Shadows fade away towards the distance they reach, so that where they

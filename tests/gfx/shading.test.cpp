@@ -186,6 +186,12 @@ struct With {
   // `reach`: the stretch each covers and the sun's view each was last drawn
   // with (Lit::cast_each).
   std::span<const Cascade> maps{};
+  // For a frame with shadows: how much of the surface the one pixel drawn
+  // covers, as the length of each of its sides in the world. Small unless a
+  // test says otherwise, so that the pixel is as good as the point in its
+  // middle. (Without shadows the pixel covers the whole square, 2 a side,
+  // which the pictures on a material are read by.)
+  float pixel_covers = 0.002F;
 };
 
 // Draws a Surface with the mesh shader to a picture of one pixel and reads the
@@ -377,8 +383,14 @@ struct Lit {
     // with the draw's matrix would take it off the screen, so the camera's
     // matrix turns it back: where it is drawn is unchanged, and where the
     // shader thinks it is in the world, and which way it faces, are turned.
+    // With shadows, the camera also looks closer: the square is drawn
+    // larger about its middle, so that the one pixel covers only so much of
+    // it (With::pixel_covers) and the rest is off the screen.
+    const bool shadows_asked = !with.maps.empty() || with.shadows != nullptr;
+    const float closer = shadows_asked ? 2.0F / with.pixel_covers : 1.0F;
+    const glm::mat4 looking_closer = glm::scale(glm::mat4{1.0F}, glm::vec3{closer, closer, 1.0F});
     FrameConstants constants =
-        FrameConstants::from({.view_projection = glm::inverse(surface.turned),
+        FrameConstants::from({.view_projection = looking_closer * glm::inverse(surface.turned),
                               .eye = surface.eye,
                               .bump_strength = with.bump_strength},
                              surface.sun, lit_by.numbers());
@@ -2076,5 +2088,90 @@ TEST_CASE("Each map's shadows have edges as soft as its own pixels say", "[gfx][
   }
   // Some of what was seen was the edge itself, where the pixels' size tells.
   CHECK(between >= 8);
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("A pixel that covers several of the map's is lit by the average over four spots in it",
+          "[gfx][shading][shadow]") {
+  const auto device = open_device({.validation = Validation::Required});
+  Lit lit{*device};
+  const Shaded shaded{lit};
+  REQUIRE_FALSE(close(shaded.in_the_sun, shaded.in_shadow));
+  const SunView sun =
+      sun_view({.centre = glm::dvec3{seen} + glm::dvec3{0.7, -0.45, 0.2}, .radius = 2.0},
+               shaded.surface.sun.towards, Lit::shadow_pixels, 5.0F);
+  // The surface has not been turned, so across the screen is +X in the world
+  // and down it is +Y: the square's corners are given in the screen's own
+  // directions, y pointing down.
+  const glm::vec3 across{1.0F, 0.0F, 0.0F};
+  const glm::vec3 down{0.0F, 1.0F, 0.0F};
+  // Where in the pixel the map is asked about, in shares of a pixel from
+  // its middle: the four spots of a rotated grid (shadow_spots in
+  // shaders/mesh.slang).
+  const std::array<glm::vec2, 4> spots{
+      {{-0.125F, -0.375F}, {0.375F, -0.125F}, {-0.375F, 0.125F}, {0.125F, 0.375F}}};
+
+  // How far ahead of the eye the place is: the camera looks straight at it.
+  const float away = glm::distance(shaded.surface.eye, seen);
+  int told_apart = 0;
+  int shades_between = 0;
+  // The edge of a sheet goes by the place at three angles, in steps of half
+  // a map pixel, with the screen's pixel covering three map pixels a side,
+  // then eight.
+  for (const float map_pixels : {3.0F, 8.0F}) {
+    const float covers = map_pixels * sun.pixel;
+    for (const float angle : {0.0F, 0.5F, 1.1F}) {
+      const glm::vec3 out = std::cos(angle) * shaded.beside + std::sin(angle) * shaded.above;
+      const glm::vec3 along = -std::sin(angle) * shaded.beside + std::cos(angle) * shaded.above;
+      for (int step = -8; step <= 8; ++step) {
+        CAPTURE(map_pixels, angle, step);
+        const float clear = static_cast<float>(step) * 0.5F * sun.pixel;
+        const Sheet cover{.middle = seen + shaded.sunward + (3.0F + clear) * out,
+                          .across = 3.0F * out,
+                          .up = 3.0F * along};
+        const Scene scene{*device, sheets({{shaded.itself, cover}}), lit.model_surroundings()};
+        const std::vector<float> depths = lit.cast(scene, sun);
+        // What reaches each spot, worked out from the map's contents, and
+        // what reaches the pixel: the four, averaged.
+        float share = 0.0F;
+        float mirrored = 0.0F;
+        for (const glm::vec2 spot : spots) {
+          share +=
+              0.25F * sun_reaching(depths, sun, seen + covers * (spot.x * across + spot.y * down),
+                                   faces, shaded.sunward);
+          // The same with down taken for up, which is the easy mistake.
+          mirrored +=
+              0.25F * sun_reaching(depths, sun, seen + covers * (spot.x * across - spot.y * down),
+                                   faces, shaded.sunward);
+        }
+        const float middle = sun_reaching(depths, sun, seen, faces, shaded.sunward);
+        const glm::vec3 drawn = lit.draw(shaded.surface, {.shadows = &sun, .pixel_covers = covers});
+        INFO("share " << share << ", middle alone " << middle << ", drawn " << drawn.r << " "
+                      << drawn.g << " " << drawn.b);
+        CHECK(close(drawn, shaded.with_share(share)));
+        // How often this is not what the middle alone, or the spots the
+        // other way up, would have given: often enough to tell them apart.
+        told_apart += !close(shaded.with_share(share), shaded.with_share(middle)) &&
+                              !close(shaded.with_share(share), shaded.with_share(mirrored))
+                          ? 1
+                          : 0;
+        shades_between += share > 0.1F && share < 0.9F ? 1 : 0;
+        // A pixel as good as a point is lit as its middle is.
+        CHECK(close(lit.draw(shaded.surface, {.shadows = &sun}), shaded.with_share(middle)));
+        // Where two maps overlap, both are read over the pixel. Here the
+        // two hold the same thing and the place is half way through their
+        // overlap, so the mix of them is what either gives alone.
+        const std::array<SunView, 2> same{sun, sun};
+        lit.cast_each(scene, same);
+        const std::array<Cascade, 2> overlapping{
+            Cascade{.from = 0.1F, .to = 1.5F * away, .sun = sun},
+            Cascade{.from = 0.5F * away, .to = 1000.0F * away, .sun = sun}};
+        CHECK(close(lit.draw(shaded.surface, {.maps = overlapping, .pixel_covers = covers}),
+                    shaded.with_share(share)));
+      }
+    }
+  }
+  CHECK(told_apart >= 12);
+  CHECK(shades_between >= 12);
   CHECK(device->validation_message_count() == 0);
 }
