@@ -141,8 +141,8 @@ Renderer::Renderer(const Device &device, core::Extent size,
           // last" passes the first time, when there was none.
           .done = vk::raii::Fence{handle,
                                   vk::FenceCreateInfo{.flags = vk::FenceCreateFlagBits::eSignaled}},
-          .uniforms = FrameUniforms{device, *m_frame_layout, m_sky},
-          .from_the_sun = FrameUniforms{device, *m_frame_layout, m_sky},
+          .uniforms = FrameUniforms{device, *m_frame_layout, m_sky, m_sun_map.source()},
+          .from_the_sun = FrameUniforms{device, *m_frame_layout, m_sky, m_sun_map.source()},
       });
     }
   } catch (...) {
@@ -236,16 +236,20 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
       slot.sky_shown = m_sky_number;
     }
     FrameConstants constants = FrameConstants::from(view, sun, m_sky.numbers());
-    slot.uniforms.write(constants);
     // The sun's map is fitted to the part of the view that shadows cover,
     // and drawn with the same values but for the matrix, which is the sun's.
-    const bool shadowed = view.shadows.has_value();
-    if (shadowed) {
+    // The scene's own values are told where the map is, to read it by.
+    const bool with_shadows = view.shadows.has_value();
+    if (with_shadows) {
       const Ball covered = ball_round(view, view.shadows->nearest, view.shadows->farthest);
-      constants.view_projection =
-          sun_view(covered, sun.towards, m_sun_map.pixels(), view.shadows->casters).world_to_map;
-      slot.from_the_sun.write(constants);
+      const SunView from_sun =
+          sun_view(covered, sun.towards, m_sun_map.pixels(), view.shadows->casters);
+      constants = shadowed(constants, from_sun, m_sun_map.pixels(), view.shadows->farthest);
+      FrameConstants for_the_map = constants;
+      for_the_map.view_projection = from_sun.world_to_map;
+      slot.from_the_sun.write(for_the_map);
     }
+    slot.uniforms.write(constants);
 
     // What the scene is drawn to has to be the size of the window's images. As
     // with the pass, the old one is retired. Both frames in flight share it,
@@ -284,7 +288,7 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     device.resetFences(*slot.done);
 
     const Swapchain::Image &window = m_swapchain.image(*index);
-    record(slot, window, *m_target, *m_to_window, clear, display, scene, shadowed, overlay);
+    record(slot, window, *m_target, *m_to_window, clear, display, scene, with_shadows, overlay);
 
     // Submit: start once the image is available, signal `drawn` when the commands
     // have run, and signal the fence so the next frame to use this slot knows

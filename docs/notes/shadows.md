@@ -38,11 +38,21 @@ The map is drawn by a pass of its own, before the scene is drawn for the camera.
 - **One map, drawn afresh by every frame** (`gfx::SunMap`). It owns the image and the pipeline, and its `draw` records the whole pass: the image to the layout for drawing, cleared to 0 (the furthest from the sun there is), the shapes, and the image to the layout a shader reads. Two frames may be on their way through the GPU at once and both use the one map, as both use the one image the scene is drawn to: the GPU draws them in order, and each draws the map before it reads it. What does exist twice is the pass's frame values, one for each frame in flight, since the CPU writes the next frame's while the GPU may still be reading the last's.
 - **A view asks for shadows** (`View::shadows`, a `gfx::Shadows`): the stretch they cover, from the camera's near plane out to where they stop, and how far towards the sun the map reaches. A view that is not a camera's leaves it empty and no map is drawn. The numbers the game passes today are placeholders, chosen for test scenes a few metres across.
 
+## Handing the map to the shaders
+
+The shader that lights a surface needs two things to use the map: the image, and where in the world the image is.
+
+- **The image travels with the frame's values**, like the picture of the surroundings ([vulkan.md](vulkan.md), "Values for the whole frame"). It is the same image every frame, so each frame's set is pointed at it once.
+- **Its sampler compares.** Asked for a place on the map with a depth, it answers how much of what it holds round there is no nearer the sun than that depth: 1 for lit, 0 for shadowed, and something between where the four nearest pixels disagree. The comparison is "at least", because depth is reversed.
+- **Off the edge of the map there is no shadow.** The sampler reads a border of depth 0 there, the furthest from the sun there is, and nothing is behind that.
+- **A map nobody has drawn says the same.** `SunMap` clears itself when it is made. A frame whose view asks for no shadows still has the map in its set, because the set's shape is fixed; with nothing in it, and with the frame's values saying there are none, it costs nothing and shades nothing.
+- **Where the map is** goes in `FrameConstants` (`gfx::shadowed` fills it in): the sun's matrix, the width of a map pixel in the world, how many pixels there are, and the two distances between which shadows fade out.
+
 ## What is built so far
 
 - The ball round what the camera sees and the sun's view of it, with tests.
 - The pipeline and shader that draw a scene's shapes into a map, tested by drawing one and reading the depths back.
-- The renderer draws the map every frame for a view that asks for shadows. Nothing reads it yet, so no picture has changed.
+- The renderer draws the map every frame for a view that asks for shadows, and hands it to the shaders with the frame's values. No shader reads it yet, so no picture has changed.
 
 Still to come, each its own change: reading it when a surface is lit, with soft edges; several maps at once for near and far ("cascades"); controls in the debug panel and a test scene.
 

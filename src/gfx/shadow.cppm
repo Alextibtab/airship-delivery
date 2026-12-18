@@ -81,4 +81,15 @@ struct SunView {
 [[nodiscard]] SunView sun_view(Ball covered, glm::vec3 towards_sun, std::uint32_t pixels,
                                float casters);
 
+// Shadows fade away over the last part of the distance they reach, so that
+// where they stop is not a line across the ground: from this much of
+// `farthest` to all of it. Godot's figure.
+inline constexpr float shadow_fade_from = 0.8F;
+
+// A frame's values with the sun's map described in them, for the shader that
+// lights surfaces: `sun` is the view the map was drawn with, `pixels` its
+// size, and `farthest` how far from the eye shadows reach (Shadows::farthest).
+[[nodiscard]] FrameConstants shadowed(FrameConstants constants, const SunView &sun,
+                                      std::uint32_t pixels, float farthest);
+
 } // namespace airship::gfx

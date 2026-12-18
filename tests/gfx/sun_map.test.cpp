@@ -90,7 +90,7 @@ std::vector<float> depths_from(const Device &device, std::span<const Scene *cons
   // the sun's. They point at a sky because frame values always do; this
   // shader does not read it.
   const SkyLight sky{device, Surroundings{}};
-  FrameUniforms uniforms{device, *frame_layout, sky};
+  FrameUniforms uniforms{device, *frame_layout, sky, map.source()};
   FrameConstants constants;
   constants.view_projection = sun.world_to_map;
   uniforms.write(constants);
@@ -234,6 +234,18 @@ TEST_CASE("A sun's map drawn again holds only what was drawn last", "[gfx][shado
   CHECK(depths_from(*device, {{&crowded}}, sun, pixels) != alone);
   // Most of the map is under nothing, with only the one small slab in it.
   CHECK(std::ranges::count(alone, 0.0F) > static_cast<std::ptrdiff_t>(alone.size() / 2));
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("A sun's map that was never drawn holds nothing", "[gfx][shadow]") {
+  // A frame without shadows is drawn with the map in its place all the same,
+  // so the map has to be fit to read from the start: every pixel at depth 0,
+  // which nothing in the world is behind.
+  const auto device = open_device({.validation = Validation::Required});
+  const std::uint32_t pixels = 16;
+  const SunView sun = sun_view({.radius = 5.0}, {0.35F, 0.80F, 0.50F}, pixels, 3.0F);
+  const std::vector<float> depths = depths_from(*device, {}, sun, pixels);
+  CHECK(std::ranges::count(depths, 0.0F) == static_cast<std::ptrdiff_t>(depths.size()));
   CHECK(device->validation_message_count() == 0);
 }
 

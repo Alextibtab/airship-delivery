@@ -487,3 +487,24 @@ TEST_CASE("A sun's view that makes no sense is refused", "[gfx][shadow]") {
   CHECK_THROWS_WITH(sun_view({.radius = 1.0e46}, sun, 1'000'000'000, 0.0F),
                     ContainsSubstring("floats"));
 }
+
+TEST_CASE("A frame's values are told where the sun's map is", "[gfx][shadow]") {
+  const SunView sun =
+      sun_view({.centre = {3.0, 1.0, -2.0}, .radius = 40.0}, {0.35F, 0.80F, 0.50F}, 1024, 50.0F);
+  const FrameConstants plain = FrameConstants::from({}, Sun{});
+  // A frame without shadows says so with a pixel of no width.
+  CHECK(plain.shadow.x == 0.0F);
+
+  const FrameConstants told = shadowed(plain, sun, 1024, 60.0F);
+  CHECK(told.world_to_map == sun.world_to_map);
+  // The width of a pixel in the world, how many there are along a side, and
+  // the distances between which shadows fade: the last fifth of their reach.
+  CHECK(told.shadow.x == sun.pixel);
+  CHECK(told.shadow.y == 1024.0F);
+  CHECK(std::abs(told.shadow.z - 48.0F) < 1e-4F);
+  CHECK(told.shadow.w == 60.0F);
+  // Nothing else is touched.
+  CHECK(told.view_projection == plain.view_projection);
+  CHECK(told.towards_sun == plain.towards_sun);
+  CHECK(told.matt_light == plain.matt_light);
+}

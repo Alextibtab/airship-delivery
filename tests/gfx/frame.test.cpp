@@ -11,9 +11,13 @@ using namespace airship::gfx;
 using airship::tests::open_device;
 using Catch::Matchers::ContainsSubstring;
 
-TEST_CASE("The frame constants are a matrix and fourteen groups of four floats", "[gfx][frame]") {
+TEST_CASE("The frame constants are two matrices and sixteen groups of four floats",
+          "[gfx][frame]") {
   // The shader declares the same struct and reads these bytes as they are.
-  STATIC_CHECK(sizeof(FrameConstants) == (16 + 15 * 4) * sizeof(float));
+  STATIC_CHECK(sizeof(FrameConstants) == (16 + 15 * 4 + 16 + 4) * sizeof(float));
+  STATIC_CHECK(offsetof(FrameConstants, bump_strength) == 72 * sizeof(float));
+  STATIC_CHECK(offsetof(FrameConstants, world_to_map) == 76 * sizeof(float));
+  STATIC_CHECK(offsetof(FrameConstants, shadow) == 92 * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, matt_light) == 32 * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, roughest_level) == 68 * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, eye) == 24 * sizeof(float));
@@ -177,10 +181,18 @@ TEST_CASE("The frame's values live in one small buffer", "[gfx][frame]") {
   const SkyLight another_sky{*device, Surroundings{.overhead = glm::vec3{1.0F},
                                                    .horizon = glm::vec3{1.0F},
                                                    .below = glm::vec3{1.0F}}};
+  // The sun's map, which every frame's values point at.
+  const vk::raii::DescriptorSetLayout material_layout = create_material_layout(*device);
+  const SunMap shadows{
+      *device,
+      {.code = load_spirv(std::filesystem::path{AIRSHIP_SHADER_DIRECTORY} / "shadow.spv"),
+       .pixels = 16,
+       .frame_layout = *layout,
+       .material_layout = *material_layout}};
   const auto before = memory_usage(*device).allocations;
 
   {
-    FrameUniforms frame{*device, *layout, sky};
+    FrameUniforms frame{*device, *layout, sky, shadows.source()};
     CHECK(memory_usage(*device).allocations == before + 1);
     // Pointed at another sky, with nothing made or freed.
     frame.show(another_sky);

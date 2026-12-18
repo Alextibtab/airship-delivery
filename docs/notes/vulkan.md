@@ -288,7 +288,7 @@ Some values are the same for everything drawn in a frame: the camera's matrix, w
 Such values go in a **uniform buffer**: an ordinary `gfx::Buffer`, created with the `eUniformBuffer` usage, that a shader reads as a struct. It reaches the shader the same way a texture does, through a descriptor set, so the four pieces in the table above appear again:
 
 - `gfx::FrameConstants` is the struct, and `shaders/mesh.slang` declares the same one as a `ConstantBuffer<FrameConstants>`.
-- `create_frame_layout` describes a set with the uniform buffer at binding 0, and the picture of the surroundings at binding 1 (below).
+- `create_frame_layout` describes a set with the uniform buffer at binding 0, the picture of the surroundings at binding 1, and the sun's map at binding 2 (both below).
 - `gfx::FrameUniforms` owns the buffer and the set that points at it. The set is filled in once. After that, each frame only copies new values into the buffer.
 
 A pipeline can have several sets bound at once, each with a number. Ours has two: **set 0 is the frame's, set 1 the material's.** The order is deliberate. Binding a set leaves the lower-numbered ones in place, so what changes least often takes the lowest number: the frame's set is bound once, and the materials change after it without disturbing it.
@@ -301,6 +301,8 @@ There is one such buffer for each frame slot ("Frames in flight" above). A frame
 
 - **The picture and its blurred copies**, a `CubeTexture` with a sampler that blends between pixels and between copies. The set's binding 1 points at it, and the shader declares it as a `SamplerCube`. `FrameUniforms::show` points the binding at another sky.
 - **Nine colours for matt surfaces**, which are plain numbers and so ride in `FrameConstants` with everything else, beside the number of the roughest copy.
+
+**So does the sun's map** ([shadows.md](shadows.md)). It is one image for as long as the renderer lives, so the set's binding 2 is pointed at it once, when the set is made, with the map's own sampler. That sampler is of a kind not met before: one that **compares**. A shader hands it a place on the image and a number, and it answers not with what the image holds there but with whether the number is at least that, as 1 or 0; set to blend, it asks that of the four nearest pixels and blends the four answers. The shader declares it as a `Sampler2DShadow`. Where the map is in the world, and how big its pixels are, are plain numbers and ride in `FrameConstants`.
 
 **And so does anything the debug panel changes for every surface at once.** `gfx::View::bump_strength`, the panel's "Bumps" slider ([materials.md](materials.md), "Bumps"), is one number in `FrameConstants` that the fragment shader multiplies each material's own strength by. A new value costs nothing but the copy into the buffer that every frame makes anyway.
 

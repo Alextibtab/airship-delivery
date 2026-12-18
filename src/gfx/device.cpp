@@ -126,6 +126,12 @@ std::optional<std::string> reason_unsuitable(const vk::raii::PhysicalDevice &gpu
   if (!(depth & vk::FormatFeatureFlagBits::eDepthStencilAttachment)) {
     return "cannot use 32-bit floating point depth";
   }
+  // The sun's map is a depth image that a shader reads, through a sampler
+  // that blends what it finds at neighbouring pixels.
+  if (!(depth & vk::FormatFeatureFlagBits::eSampledImage) ||
+      !(depth & vk::FormatFeatureFlagBits::eSampledImageFilterLinear)) {
+    return "cannot read depth images smoothly, which shadows need";
+  }
   const bool windowed = *surface != nullptr;
   if (windowed && !has_extension(gpu, vk::KHRSwapchainExtensionName)) {
     return "cannot show images in a window";
