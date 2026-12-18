@@ -116,6 +116,14 @@ struct FrameConstants {
   glm::vec4 roughest_level{0.0F};
   // The view's bump_strength in the first number, and three of padding.
   glm::vec4 bump_strength{1.0F, 0.0F, 0.0F, 0.0F};
+  // Takes a place in the world to its place on the sun's map
+  // (SunView::world_to_map). Not read in a frame without shadows.
+  glm::mat4 world_to_map{0.0F};
+  // About the sun's map, as `shadowed` (in :shadow) fills it in. In order:
+  // how wide one of its pixels is in the world, or 0 for a frame without
+  // shadows; how many pixels it has along a side; and the two distances from
+  // the eye between which shadows fade away.
+  glm::vec4 shadow{0.0F};
 
   // The constants for a view and a sun, and for the light from the
   // surroundings as a SkyLight made from them gives it. The surroundings are
@@ -127,8 +135,17 @@ struct FrameConstants {
 };
 
 // Describes what FrameUniforms gives the shaders: one uniform buffer, read by
-// both shaders, and the picture of the surroundings, read by the fragment
-// shader. A pipeline is built against this description.
+// both shaders, and two pictures read by the fragment shader, of the
+// surroundings and of what the sun sees. A pipeline is built against this
+// description.
+
+// The sun's map as a shader reads it (SunMap::source): the image of depths,
+// and a sampler that compares a depth with what it reads there.
+struct ShadowSource {
+  vk::ImageView depths;
+  vk::Sampler sampler;
+};
+
 [[nodiscard]] vk::raii::DescriptorSetLayout create_frame_layout(const Device &device);
 
 // The buffer that holds a frame's FrameConstants, and the descriptor set that
@@ -141,8 +158,10 @@ class FrameUniforms {
 public:
   // `layout` comes from create_frame_layout. `sky` is the light from the
   // surroundings that the shaders are pointed at, and must outlive this or be
-  // replaced with `show` before it goes.
-  FrameUniforms(const Device &device, vk::DescriptorSetLayout layout, const SkyLight &sky);
+  // replaced with `show` before it goes. `shadows` is the sun's map, which
+  // must outlive this.
+  FrameUniforms(const Device &device, vk::DescriptorSetLayout layout, const SkyLight &sky,
+                ShadowSource shadows);
 
   // Replaces the values. The copy happens at once, so the GPU must have
   // finished every frame that read the old ones.

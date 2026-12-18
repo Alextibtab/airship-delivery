@@ -195,6 +195,9 @@ struct Lit {
   // The sky made from the surroundings of the surface drawn last.
   Surroundings surroundings;
   SkyLight sky;
+  // The sun's map. Nothing is drawn to it, and a map nothing was drawn to
+  // puts nothing in shadow.
+  SunMap shadows;
   FrameUniforms uniforms;
   Mesh square;
   Image colour;
@@ -214,8 +217,13 @@ struct Lit {
                   .target_format = format,
                   .frame_layout = *frame_layout,
                   .material_layout = *material_layout}},
-        sky{gpu, surroundings}, uniforms{gpu, *frame_layout, sky},
-        square{square_at(gpu, {0.0F, 0.0F})},
+        sky{gpu, surroundings},
+        shadows{gpu,
+                {.code = load_spirv(std::filesystem::path{AIRSHIP_SHADER_DIRECTORY} / "shadow.spv"),
+                 .pixels = 16,
+                 .frame_layout = *frame_layout,
+                 .material_layout = *material_layout}},
+        uniforms{gpu, *frame_layout, sky, shadows.source()}, square{square_at(gpu, {0.0F, 0.0F})},
         colour{gpu,
                {.extent = extent,
                 .format = format,

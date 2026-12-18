@@ -2,6 +2,7 @@ export module airship.gfx:sun_map;
 
 import std;
 import vulkan;
+import :commands;
 import :device;
 import :frame;
 import :memory;
@@ -48,13 +49,27 @@ public:
             const Scene &scene) const;
 
   // The map. Depth runs from 1, nearest the sun, down to 0, which is also
-  // what a pixel nothing was drawn to holds.
+  // what a pixel nothing was drawn to holds. It holds that everywhere until
+  // the first `draw`, so a map that was never drawn says nothing is in
+  // shadow.
   [[nodiscard]] const Image &depths() const { return m_depths; }
+  // The map as a shader that lights surfaces reads it. The sampler does the
+  // comparison: handed a place on the map and a depth, it answers how much
+  // of what it read there is no nearer the sun than that, from 0 to 1. Off
+  // the edge of the map it reads 0, the furthest there is, so nothing there
+  // is in shadow.
+  [[nodiscard]] ShadowSource source() const {
+    return {.depths = m_depths.view(), .sampler = *m_sampler};
+  }
   [[nodiscard]] std::uint32_t pixels() const { return m_depths.extent().width; }
 
 private:
+  // The pass, with `shapes` called in the middle of it to draw what there is.
+  void record(const vk::raii::CommandBuffer &commands, const std::function<void()> &shapes) const;
+
   Pipeline m_pipeline;
   Image m_depths;
+  vk::raii::Sampler m_sampler;
 };
 
 } // namespace airship::gfx

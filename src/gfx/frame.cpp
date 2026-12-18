@@ -13,6 +13,8 @@ constexpr std::uint32_t constants_binding = 0;
 // `[[vk::binding(1, 0)]]` in shaders/mesh-inputs.slang: the picture of the
 // surroundings, a cube map with its sampler.
 constexpr std::uint32_t surroundings_binding = 1;
+// `[[vk::binding(2, 0)]]` there: the sun's map, with its sampler.
+constexpr std::uint32_t shadow_binding = 2;
 
 // The same direction, one unit long; or nothing, if it has no length to speak
 // of (all zeros) or is not made of real numbers.
@@ -115,7 +117,13 @@ vk::raii::DescriptorSetLayout create_frame_layout(const Device &device) {
         .descriptorCount = 1,
         .stageFlags = vk::ShaderStageFlagBits::eFragment,
     };
-    const std::array bindings{constants, surroundings};
+    const vk::DescriptorSetLayoutBinding shadows{
+        .binding = shadow_binding,
+        .descriptorType = vk::DescriptorType::eCombinedImageSampler,
+        .descriptorCount = 1,
+        .stageFlags = vk::ShaderStageFlagBits::eFragment,
+    };
+    const std::array bindings{constants, surroundings, shadows};
     return vk::raii::DescriptorSetLayout{
         device.handle(), vk::DescriptorSetLayoutCreateInfo{
                              .bindingCount = static_cast<std::uint32_t>(bindings.size()),
@@ -127,7 +135,7 @@ vk::raii::DescriptorSetLayout create_frame_layout(const Device &device) {
 }
 
 FrameUniforms::FrameUniforms(const Device &device, vk::DescriptorSetLayout layout,
-                             const SkyLight &sky)
+                             const SkyLight &sky, ShadowSource shadows)
     : m_device{&device},
       m_buffer{device, sizeof(FrameConstants), vk::BufferUsageFlagBits::eUniformBuffer} {
   try {
@@ -139,7 +147,7 @@ FrameUniforms::FrameUniforms(const Device &device, vk::DescriptorSetLayout layou
     const std::array sizes{
         vk::DescriptorPoolSize{.type = vk::DescriptorType::eUniformBuffer, .descriptorCount = 1},
         vk::DescriptorPoolSize{.type = vk::DescriptorType::eCombinedImageSampler,
-                               .descriptorCount = 1},
+                               .descriptorCount = 2},
     };
     m_pool = vk::raii::DescriptorPool{
         handle, vk::DescriptorPoolCreateInfo{
@@ -175,6 +183,22 @@ FrameUniforms::FrameUniforms(const Device &device, vk::DescriptorSetLayout layou
         },
         nullptr);
     show(sky);
+    // The sun's map is one image for as long as the renderer lives, so this
+    // too is done once.
+    const vk::DescriptorImageInfo map{
+        .sampler = shadows.sampler,
+        .imageView = shadows.depths,
+        .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal,
+    };
+    handle.updateDescriptorSets(
+        vk::WriteDescriptorSet{
+            .dstSet = *m_set,
+            .dstBinding = shadow_binding,
+            .descriptorCount = 1,
+            .descriptorType = vk::DescriptorType::eCombinedImageSampler,
+            .pImageInfo = &map,
+        },
+        nullptr);
   } catch (...) {
     rethrow_as_gfx_error("creating the frame's uniform buffer");
   }

@@ -211,4 +211,11 @@ SunView sun_view(Ball covered, glm::vec3 towards_sun, std::uint32_t pixels, floa
   return result;
 }
 
+FrameConstants shadowed(FrameConstants constants, const SunView &sun, std::uint32_t pixels,
+                        float farthest) {
+  constants.world_to_map = sun.world_to_map;
+  constants.shadow = {sun.pixel, static_cast<float>(pixels), shadow_fade_from * farthest, farthest};
+  return constants;
+}
+
 } // namespace airship::gfx

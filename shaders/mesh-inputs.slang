@@ -66,8 +66,20 @@ struct FrameConstants {
     // In x, what every material's bumps are applied by, on top of the
     // material's own strength: 1 unless the debug panel says otherwise.
     float4 bump_strength;
+    // Takes a place in the world to its place on the sun's map.
+    float4x4 world_to_map;
+    // About the sun's map. In x, how wide one of its pixels is in the world,
+    // or 0 in a frame without shadows; in y, how many pixels it has along a
+    // side; in z and w, the distances from the eye between which shadows
+    // fade away.
+    float4 shadow;
 };
 [[vk::binding(0, 0)]] ConstantBuffer<FrameConstants> frame;
 // The picture of the surroundings, read by direction (a cube map). Its mip
 // levels are copies blurred for rougher and rougher surfaces.
 [[vk::binding(1, 0)]] SamplerCube surroundings;
+// What the sun sees (docs/notes/shadows.md): for each pixel, how far from the
+// sun the nearest thing is, from 1 nearest it down to 0. Its sampler
+// compares: handed a place on the map and a depth, it answers how much of
+// what it read round there is no nearer the sun than that, from 0 to 1.
+[[vk::binding(2, 0)]] Sampler2DShadow sun_map;

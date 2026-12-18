@@ -126,6 +126,15 @@ std::optional<std::string> reason_unsuitable(const vk::raii::PhysicalDevice &gpu
   if (!(depth & vk::FormatFeatureFlagBits::eDepthStencilAttachment)) {
     return "cannot use 32-bit floating point depth";
   }
+  // The sun's map is a depth image that a shader reads, through a sampler
+  // that compares. A depth format a shader can read at all can be read that
+  // way: Vulkan has required it since 1.3 ("Depth Comparison Format
+  // Support"). The feature for blending between pixels is not asked for. It
+  // is about blending the values read, and a sampler that compares blends
+  // its answers, which a GPU may do with or without that feature.
+  if (!(depth & vk::FormatFeatureFlagBits::eSampledImage)) {
+    return "cannot read depth images in a shader, which shadows need";
+  }
   const bool windowed = *surface != nullptr;
   if (windowed && !has_extension(gpu, vk::KHRSwapchainExtensionName)) {
     return "cannot show images in a window";
