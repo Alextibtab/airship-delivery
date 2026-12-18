@@ -116,9 +116,11 @@ float3 as_red_green_blue(float3 split) {
 // the Catmull-Rom spline. (Bevy, Godot and Filament all read the history
 // this way, folding the sixteen into five or nine blended reads; here they
 // are read one by one, which is plainer and slower.)
-float3 history_at(float2 uv, float2 size) {
-    // In pixels, with a pixel's middle at a whole number.
-    const float2 place = uv * size - 0.5;
+//
+// `place` is in pixels, with the middle of the first pixel at 0. At a whole
+// number the weights are exactly 0, 1, 0, 0 and the pixel is read as it is,
+// with nothing of its neighbours, however bright they are.
+float3 history_at(float2 place, float2 size) {
     const float2 whole = floor(place);
     const float2 part = place - whole;
     // The curve's four weights for a place `part` of the way from one pixel
@@ -213,20 +215,29 @@ float4 fragment_main(VertexOutput input) : SV_Target {
             nearest_at = at;
         }
     }
-    // The matrix works in the shader's -1 to 1; pictures are read in 0 to 1.
-    const float4 was = mul(settings.back, float4(nearest_at * 2.0 - 1.0, nearest, 1.0));
-    // How far that place has come since the last frame, taken back from this
-    // pixel.
-    const float2 from = input.uv + (was.xy / was.w * 0.5 + 0.5 - nearest_at);
+    // The matrix works in the shader's -1 to 1, where the picture is 2 wide
+    // and 2 high.
+    const float2 now = nearest_at * 2.0 - 1.0;
+    const float4 was = mul(settings.back, float4(now, nearest, 1.0));
+    // How far that place has come since the last frame, in pixels, taken back
+    // from this pixel. Both are worked out so that a still camera comes to
+    // exactly nothing and exactly this pixel's middle (input.position, which
+    // is the pixel's own count and a half): the difference is taken between
+    // two numbers on the same footing, before anything is rounded by a
+    // change of footing. Even a hundred-thousandth of a pixel off, the curve
+    // would let in that much of the neighbours, and next to light a thousand
+    // times brighter that shows.
+    const float2 moved = (was.xy / was.w - now) * 0.5 * size;
+    const float2 from = input.position.xy + moved;
     // The place may not have been in the last frame at all: off its edge, or
     // behind the camera. Then there is no history for it and the new frame
     // is shown alone. Written so that a number that is not a number, which
     // fails every comparison, counts as not there.
-    const bool was_there = was.w > 0.0 && all(from >= 0.0) && all(from <= 1.0);
+    const bool was_there = was.w > 0.0 && all(from >= 0.0) && all(from <= size);
     if (!was_there) {
         return float4(as_drawn, 1.0);
     }
-    float3 before = as_brightness_and_colour(squeezed(history_at(from, size)));
+    float3 before = as_brightness_and_colour(squeezed(history_at(from - 0.5, size)));
     // A number that is not a number, once in the history, would be mixed into
     // every frame after it and never leave.
     if (any(isnan(before)) || any(isinf(before))) {

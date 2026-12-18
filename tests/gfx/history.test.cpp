@@ -713,6 +713,18 @@ TEST_CASE("The history is read from where each place was a frame ago", "[gfx][hi
     CAPTURE(column);
     CHECK(close(doubled.at(column, row), grey(numbered_at(column, row))));
   }
+  // A matrix measures across from the picture's middle, from -1 at the left
+  // edge to 1 at the right, so the middle of column 2 is at -1/6 and of
+  // column 3 at 1/6. One that makes every place three times as far from the
+  // middle, as if the last frame had been drawn closer up, puts them at -1/2
+  // and 1/2: the middles of columns 1 and 4.
+  glm::mat4 closer{1.0F};
+  closer[0][0] = 3.0F;
+  const Picture spread_out =
+      mixer.mix(fresh, numbered(),
+                {.back = closer, .fresh_share = nearly_all_history, .spread = nothing_pulled_in});
+  CHECK(close(spread_out.at(2, row), grey(numbered_at(1, row))));
+  CHECK(close(spread_out.at(3, row), grey(numbered_at(4, row))));
   // And one pixel further down: row 1 is mixed into the history's row 2, and
   // the last row has none.
   const Picture downwards = mixer.mix(fresh, numbered(),
@@ -728,6 +740,39 @@ TEST_CASE("The history is read from where each place was a frame ago", "[gfx][hi
         CHECK(close(downwards.at(column, down), fresh.at(column, down)));
       }
     }
+  }
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("With nothing moved, a pixel's history is that pixel's and no other's",
+          "[gfx][history]") {
+  const auto device = open_device({.validation = Validation::Required});
+  // Drawn to floats, which show a hundred-thousandth as bytes do not.
+  const Mixer mixer{*device, Mixer::floats};
+  // Two black pixels side by side in the history, with white to the left of
+  // the one and to the right of the other, and black in the new frame too.
+  // Read exactly, black mixed into black is nothing at all. Read a little to
+  // either side, the curve lets in that much of a white neighbour, and one
+  // of the two is not quite black.
+  //
+  // In a picture this small and no brighter than white, this shows a place
+  // out by a ten-thousandth of a pixel, not the millionths that rounding
+  // costs: those matter in a picture thousands of pixels wide beside light
+  // thousands of times white, which these tests cannot make. The shader's
+  // arithmetic is arranged to be exact for that; this checks it stays near.
+  Picture history = Picture::of({255, 255, 255, 255});
+  Picture fresh = varied();
+  for (std::uint32_t down = 0; down < Picture::extent.height; ++down) {
+    for (const std::uint32_t across : {2U, 3U}) {
+      history.set(across, down, {0, 0, 0, 255});
+      fresh.set(across, down, {0, 0, 0, 255});
+    }
+  }
+  const HistoryConstants constants{.fresh_share = nearly_all_history, .spread = nothing_pulled_in};
+  for (std::uint32_t down = 0; down < Picture::extent.height; ++down) {
+    CAPTURE(down);
+    CHECK(mixer.mix_at(fresh, history, constants, 2, down) == std::array{0.0F, 0.0F, 0.0F});
+    CHECK(mixer.mix_at(fresh, history, constants, 3, down) == std::array{0.0F, 0.0F, 0.0F});
   }
   CHECK(device->validation_message_count() == 0);
 }

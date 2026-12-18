@@ -32,7 +32,7 @@ Bevy uses 8 spots before repeating and Godot 16 (`taa/mod.rs` and `renderer_scen
 
 ## The mix
 
-`shaders/history.slang` is the pass that does the averaging. It is a full-screen pass like the one to the window (`docs/notes/vulkan.md`, "Passes"), but it reads two pictures: the frame just drawn and the mix so far, the **history**. A pass's source can now hold several pictures for this (`gfx::ScreenSource`). What it draws is both what is shown and the next frame's history.
+`shaders/history.slang` is the pass that does the averaging. It is a full-screen pass like the one to the window (`docs/notes/vulkan.md`, "Passes"), but it reads three pictures: the frame just drawn, the mix so far, which is the **history**, and the frame's depths ("Where each place was"). A pass's source can now hold several pictures for this (`gfx::ScreenSource`). What it draws is both what is shown and the next frame's history.
 
 - **A running mix, not a true average.** The result is a tenth of the new frame and nine tenths of the history (`HistoryConstants::fresh_share`; a tenth is Bevy's figure, a sixteenth Godot's). That needs one kept picture however many frames it remembers, and old frames fade out by themselves.
 - **The check.** The history is of a moment ago. Where the picture has changed since, mixing it in leaves a ghost. So the history is first pulled in to the colours the new frame has round that pixel: within so many standard deviations of the mean of its nine pixels (`HistoryConstants::spread`, 1 as Bevy has it). On a flat wall that range is nothing wide and a wrong history is thrown out whole; across an edge it is wide, and the history is kept, which is where the smoothing is wanted. Godot and Filament do the same.
