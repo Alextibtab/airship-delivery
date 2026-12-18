@@ -514,6 +514,171 @@ Setup materials(const Resources & /*resources*/) {
   return setup;
 }
 
+// A box a metre each way and white all over, so that the colour its mesh is
+// given is the colour it has.
+gfx::ModelSource::Mesh plain_box() {
+  gfx::ModelSource::Mesh mesh = cube();
+  for (gfx::Vertex &corner : mesh.vertices) {
+    corner.colour = {1.0F, 1.0F, 1.0F};
+  }
+  return mesh;
+}
+
+// A box standing on the ground, or held over it.
+struct Box {
+  // How wide, tall and deep it is.
+  glm::vec3 size;
+  // Where its middle is over the ground: east and south of the origin.
+  glm::vec2 at;
+  // How far it is turned about the upright, in degrees.
+  float turned = 0.0F;
+  // How far its underside is above the ground.
+  float lifted = 0.0F;
+  glm::vec3 colour{0.7F};
+};
+
+constexpr glm::vec3 timber{0.45F, 0.30F, 0.18F};
+constexpr glm::vec3 stone{0.74F, 0.70F, 0.62F};
+
+// What stands in the shadows scene. Each is there for a way a shadow can go
+// wrong: one that should meet the foot of the thing that casts it, one too
+// thin for the map's pixels, one under a thing with light all round it, light
+// through a gap, and things further and further off.
+constexpr std::array shadow_boxes{
+    // A crate, turned so that no edge of its shadow runs along the map.
+    Box{.size = {1.0F, 1.0F, 1.0F}, .at = {-1.5F, 1.8F}, .turned = 30.0F, .colour = timber},
+    // A pole as thick as a wrist, whose shadow runs up and over the table.
+    Box{.size = {0.08F, 3.0F, 0.08F}, .at = {-0.5F, 3.6F}, .colour = {0.25F, 0.25F, 0.27F}},
+    // A table: a top, and four legs.
+    Box{.size = {1.6F, 0.08F, 1.0F}, .at = {3.2F, 2.6F}, .lifted = 0.72F, .colour = timber},
+    Box{.size = {0.08F, 0.72F, 0.08F}, .at = {2.5F, 2.2F}, .colour = timber},
+    Box{.size = {0.08F, 0.72F, 0.08F}, .at = {3.9F, 2.2F}, .colour = timber},
+    Box{.size = {0.08F, 0.72F, 0.08F}, .at = {2.5F, 3.0F}, .colour = timber},
+    Box{.size = {0.08F, 0.72F, 0.08F}, .at = {3.9F, 3.0F}, .colour = timber},
+    // A wall with a doorway: two lengths of it, each 1.25 m along the wall
+    // from its middle, and a beam across the gap. It runs north and a little
+    // east, so the camera sees its shaded side, the doorway, and the shadow
+    // at its foot with the light through the doorway lying in it.
+    Box{.size = {0.3F, 2.2F, 1.5F}, .at = {-1.5725F, -4.1746F}, .turned = -20.0F, .colour = stone},
+    Box{.size = {0.3F, 2.2F, 1.5F}, .at = {-2.4275F, -1.8254F}, .turned = -20.0F, .colour = stone},
+    Box{.size = {0.3F, 0.4F, 4.0F},
+        .at = {-2.0F, -3.0F},
+        .turned = -20.0F,
+        .lifted = 2.2F,
+        .colour = stone},
+};
+
+// Posts in a line going away to the north, the first this far off and each
+// this much further than the last.
+constexpr int shadow_post_count = 9;
+constexpr float shadow_post_spacing = 6.0F;
+
+// The ball that hovers goes round a point this high, this far from it, once
+// in this many seconds.
+constexpr glm::vec3 hover_middle{3.0F, 2.0F, -0.4F};
+constexpr float hover_reach = 1.2F;
+constexpr float hover_seconds = 12.0F;
+// Which of the scene's items it is.
+constexpr std::size_t hovering_item = 1;
+
+glm::mat4 hovering_at(float seconds) {
+  const float turn = glm::two_pi<float>() * seconds / hover_seconds;
+  return glm::scale(
+      glm::translate(glm::mat4{1.0F},
+                     hover_middle + hover_reach * glm::vec3{std::cos(turn), 0.0F, std::sin(turn)}),
+      glm::vec3{0.8F});
+}
+
+void hover(float seconds, std::span<glm::mat4> placements) {
+  placements[hovering_item] = hovering_at(seconds);
+}
+
+// Stage 12: somewhere for shadows to fall (docs/notes/shadows.md). Level
+// ground, things standing on it, and things held over it. Nothing here is a
+// look for the game: it is a set of cases.
+Setup shadows(const Resources &resources) {
+  Setup setup;
+
+  // What stands still: the ground and everything on it, as one model.
+  gfx::ModelSource still;
+  // The ground is one square facing up, wide enough that every shadow in the
+  // scene lands on it and that it runs out of sight to the north.
+  constexpr float half = 80.0F;
+  gfx::ModelSource::Mesh &ground = still.meshes.emplace_back();
+  for (const glm::vec2 corner :
+       {glm::vec2{-1, -1}, glm::vec2{-1, 1}, glm::vec2{1, 1}, glm::vec2{1, -1}}) {
+    ground.vertices.push_back({.position = {half * corner.x, 0.0F, half * corner.y},
+                               .colour = {1.0F, 1.0F, 1.0F},
+                               .normal = {0.0F, 1.0F, 0.0F}});
+  }
+  ground.indices = {0, 1, 2, 0, 2, 3};
+  // The green of mown grass, dull enough that a shadow on it can be told
+  // from the colour of the thing that casts it.
+  ground.colour = {0.33F, 0.42F, 0.24F, 1.0F};
+  still.parts.push_back({.mesh = 0});
+
+  const auto stand = [&](const Box &box) {
+    gfx::ModelSource::Mesh &mesh = still.meshes.emplace_back(plain_box());
+    mesh.colour = {box.colour, 1.0F};
+    const glm::vec3 middle{box.at.x, box.lifted + 0.5F * box.size.y, box.at.y};
+    still.parts.push_back(
+        {.mesh = still.meshes.size() - 1,
+         .transform = glm::scale(glm::rotate(glm::translate(glm::mat4{1.0F}, middle),
+                                             glm::radians(box.turned), glm::vec3{0.0F, 1.0F, 0.0F}),
+                                 box.size)});
+  };
+  std::ranges::for_each(shadow_boxes, stand);
+  for (int post = 1; post <= shadow_post_count; ++post) {
+    stand({.size = {0.3F, 2.0F, 0.3F},
+           .at = {5.0F, -shadow_post_spacing * static_cast<float>(post)},
+           .colour = {0.86F, 0.84F, 0.78F}});
+  }
+  // A ball resting on the ground: it touches at one point, and its shadow
+  // should come to meet it there.
+  gfx::ModelSource::Mesh &resting = still.meshes.emplace_back(ball(48, 24));
+  resting.colour = {0.70F, 0.16F, 0.12F, 1.0F};
+  resting.roughness = 0.5F;
+  still.parts.push_back(
+      {.mesh = still.meshes.size() - 1,
+       .transform = glm::translate(glm::mat4{1.0F}, glm::vec3{0.8F, 0.5F, 0.4F})});
+  setup.content.items.push_back({.model = std::move(still)});
+
+  // A ball held over the ground, going slowly round: its shadow is nowhere
+  // near it, and moves.
+  gfx::ModelSource hovering;
+  gfx::ModelSource::Mesh &held = hovering.meshes.emplace_back(ball(48, 24));
+  held.colour = {0.15F, 0.35F, 0.65F, 1.0F};
+  held.roughness = 0.4F;
+  hovering.parts.push_back({.mesh = 0});
+  setup.content.items.push_back({.model = std::move(hovering), .placement = hovering_at(0.0F)});
+  setup.animate = hover;
+
+  // An airship a ninth of its size, low overhead: a shape with fins, a
+  // gondola and a gap between them and the hull.
+  setup.content.items.push_back(
+      {.model = model_source(resources.airship),
+       .placement =
+           glm::scale(glm::rotate(glm::translate(glm::mat4{1.0F}, glm::vec3{-0.5F, 3.6F, -0.5F}),
+                                  glm::radians(50.0F), glm::vec3{0.0F, 1.0F, 0.0F}),
+                      glm::vec3{0.11F})});
+
+  setup.sky = clear_sky();
+  // The sun is to the camera's left, a little behind it, and not high. A
+  // shadow falls on the far side of a thing from the sun, so with the sun
+  // behind the camera every shadow would be hidden by what casts it. From the
+  // side they fall to the right, in plain sight, and the faces the camera
+  // sees still get some sun.
+  setup.sun.towards =
+      gfx::direction_towards({.bearing = glm::radians(250.0F), .elevation = glm::radians(38.0F)});
+  setup.display.tone_map = gfx::ToneMap::Neutral;
+  // From above head height, looking north and down, and to the left of
+  // everything, which puts it in the right-hand two thirds of the window,
+  // clear of the debug panel.
+  setup.camera_position = {-2.8F, 3.6F, 10.5F};
+  setup.camera_target = {-2.8F, 0.8F, 0.0F};
+  return setup;
+}
+
 // One model alone, standing on the world's origin with its nose to the north
 // (-Z), seen from ahead of it and to its left. `middle` is the height of the
 // point looked at, and the camera is 34 m from it: right for something about
@@ -659,6 +824,11 @@ constexpr std::array entries{
                    "numbers all over; below, with pictures of its colour, of what it is made "
                    "of and of its bumps.",
           .build = surface_pictures},
+    Entry{.name = "shadows",
+          .title = "12. Shadows",
+          .about = "Level ground with things standing on it and held over it, for shadows to "
+                   "fall on. Nothing casts one yet.",
+          .build = shadows},
     Entry{.name = "airship",
           .title = "Airship",
           .about = "The placeholder airship alone, close enough to look round.",

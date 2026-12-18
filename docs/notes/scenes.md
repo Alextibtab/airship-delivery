@@ -18,7 +18,8 @@ While the game runs, the debug panel has a list to pick another scene from, with
 | `sunlight` | Colour, a texture, depth, a model and sunlight in one picture. The scene the game starts in, and the one `tools/render-smoke.sh` checks. |
 | `bright-light` | The same in light far brighter than a screen's white, with an exposure and a tone-mapping curve. |
 | `materials` | Rows of balls that differ only in what they are made of, each a tenth rougher or more metallic than the last. |
-| `surface-pictures` | The latest stage: four made-up materials, each on one ball as plain numbers and on another with pictures of its colour, of what it is made of and of its bumps. |
+| `surface-pictures` | Four made-up materials, each on one ball as plain numbers and on another with pictures of its colour, of what it is made of and of its bumps. |
+| `shadows` | The latest stage: level ground with things standing on it and held over it, for shadows to fall on. Nothing casts one yet. |
 | `airship` | The placeholder airship alone, close enough to look round. |
 | `detailed-airship` | The detailed airship alone: many parts, twelve materials, no pictures. |
 
