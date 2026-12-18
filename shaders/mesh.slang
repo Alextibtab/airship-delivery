@@ -398,7 +398,8 @@ float sun_reaching(float3 place, float3 faces) {
     }
     float share = sun_reaching_by(map, place, faces);
     // Each map but the first starts a little before the one before it ends.
-    // Over that overlap the place is read from both and the two are mixed,
+    // (map_from is that start, or where this map took over if that is later,
+    // so that the mix always begins at none of the further.) Over that overlap the place is read from both and the two are mixed,
     // going from all of the nearer at the overlap's start to all of the
     // further at its end. A shadow's edge is softer in the further map, and
     // without this a line would show across the ground where one map hands

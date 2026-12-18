@@ -147,9 +147,10 @@ struct FrameConstants {
   // such that the four times a place (with a 1 after it), added up, come to
   // its distance ahead. Filled in by `shadowed` too.
   glm::vec4 ahead{0.0F};
-  // For each map in turn: how wide one of its pixels is in the world, and
-  // the stretch of the view it covers, from this far ahead of the eye to
-  // this far (Cascade::from, Cascade::to).
+  // For each map in turn: how wide one of its pixels is in the world, how far
+  // ahead of the eye it starts to be mixed into the map before it, and how
+  // far ahead it ends (Cascade::to). The mixing starts where the map does
+  // (Cascade::from), or where the map two before it ends if that is later.
   glm::vec4 map_pixel{0.0F};
   glm::vec4 map_from{0.0F};
   glm::vec4 map_to{0.0F};

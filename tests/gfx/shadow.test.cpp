@@ -802,3 +802,37 @@ TEST_CASE("One shadow map for a view is the map of its whole stretch", "[gfx][sh
   REQUIRE(close.size() == 2);
   CHECK(close[1].from == 0.1F);
 }
+
+TEST_CASE("A map is mixed in no sooner than the map before it takes over", "[gfx][shadow]") {
+  const Looking looking{.eye = {3.0F, 12.0F, -2.0F}, .at = {9.0F, 4.0F, 5.0F}};
+  // Each map ends twice as far off as the one before, at 8, 16, 32 and 64 m,
+  // and with three quarters of an overlap each starts a quarter of the way to
+  // where the one before it ends: 2, 4 and 8 m. So the third map starts, at
+  // 4 m, before the first has ended, at 8 m, and the fourth before the second.
+  const std::vector<Cascade> maps = cascades(
+      looking.view(),
+      {.nearest = 0.1F, .farthest = 64.0F, .maps = 4, .first_ends = 8.0F, .overlap = 0.75F},
+      {0.35F, 0.80F, 0.50F}, 1024);
+  REQUIRE(maps.size() == 4);
+  const std::array starts{0.1F, 2.0F, 4.0F, 8.0F};
+  const std::array ends{8.0F, 16.0F, 32.0F, 64.0F};
+  for (std::size_t map = 0; map < maps.size(); ++map) {
+    CAPTURE(map);
+    REQUIRE(std::abs(maps[map].from - starts.at(map)) < 1e-4F);
+    REQUIRE(std::abs(maps[map].to - ends.at(map)) < 1e-4F);
+  }
+  const FrameConstants told =
+      shadowed(FrameConstants::from({.eye = looking.eye}, Sun{}), {0.0F, 0.0F, -1.0F}, maps, 1024);
+  // The second map is mixed into the first from where it starts. The third is
+  // mixed into the second, which is only read from 8 m, where the first ends:
+  // mixed from 4 m it would be a third of the way in by then, and the shadow
+  // would step. The fourth likewise waits for the second to end, at 16 m.
+  CHECK(std::abs(told.map_from[0] - 0.1F) < 1e-4F);
+  CHECK(std::abs(told.map_from[1] - 2.0F) < 1e-4F);
+  CHECK(std::abs(told.map_from[2] - 8.0F) < 1e-4F);
+  CHECK(std::abs(told.map_from[3] - 16.0F) < 1e-4F);
+  // Where each ends is as it was.
+  for (int map = 0; map < 4; ++map) {
+    CHECK(told.map_to[map] == maps[static_cast<std::size_t>(map)].to);
+  }
+}
