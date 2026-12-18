@@ -23,6 +23,7 @@ target_sources(
         shader.cppm
         shadow.cppm
         sky_light.cppm
+        sun_map.cppm
         swapchain.cppm
         texture.cppm
   PRIVATE
@@ -41,6 +42,7 @@ target_sources(
     shader.cpp
     shadow.cpp
     sky_light.cpp
+    sun_map.cpp
     swapchain.cpp
     texture.cpp
 )

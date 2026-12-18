@@ -109,6 +109,11 @@ Renderer::Renderer(const Device &device, core::Extent size,
                .normal = m_white_texture},
               *m_sampler},
       m_pipelines{scene_pipelines(device, shader_directory, *m_frame_layout, *m_material_layout)},
+      // The compiled shader is only needed while the pipeline is built.
+      m_sun_map{device,
+                {.code = load_spirv(shader_directory / "shadow.spv"),
+                 .frame_layout = *m_frame_layout,
+                 .material_layout = *m_material_layout}},
       m_display_code{load_spirv(shader_directory / "display.spv")},
       m_screen_sampler{create_screen_sampler(device)},
       m_screen_source_layout{create_screen_source_layout(device)} {
@@ -137,6 +142,7 @@ Renderer::Renderer(const Device &device, core::Extent size,
           .done = vk::raii::Fence{handle,
                                   vk::FenceCreateInfo{.flags = vk::FenceCreateFlagBits::eSignaled}},
           .uniforms = FrameUniforms{device, *m_frame_layout, m_sky},
+          .from_the_sun = FrameUniforms{device, *m_frame_layout, m_sky},
       });
     }
   } catch (...) {
@@ -226,9 +232,20 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     }
     if (slot.sky_shown != m_sky_number) {
       slot.uniforms.show(m_sky);
+      slot.from_the_sun.show(m_sky);
       slot.sky_shown = m_sky_number;
     }
-    slot.uniforms.write(FrameConstants::from(view, sun, m_sky.numbers()));
+    FrameConstants constants = FrameConstants::from(view, sun, m_sky.numbers());
+    slot.uniforms.write(constants);
+    // The sun's map is fitted to the part of the view that shadows cover,
+    // and drawn with the same values but for the matrix, which is the sun's.
+    const bool shadowed = view.shadows.has_value();
+    if (shadowed) {
+      const Ball covered = ball_round(view, view.shadows->nearest, view.shadows->farthest);
+      constants.view_projection =
+          sun_view(covered, sun.towards, m_sun_map.pixels(), view.shadows->casters).world_to_map;
+      slot.from_the_sun.write(constants);
+    }
 
     // What the scene is drawn to has to be the size of the window's images. As
     // with the pass, the old one is retired. Both frames in flight share it,
@@ -267,7 +284,7 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     device.resetFences(*slot.done);
 
     const Swapchain::Image &window = m_swapchain.image(*index);
-    record(slot, window, *m_target, *m_to_window, clear, display, scene, overlay);
+    record(slot, window, *m_target, *m_to_window, clear, display, scene, shadowed, overlay);
 
     // Submit: start once the image is available, signal `drawn` when the commands
     // have run, and signal the fence so the next frame to use this slot knows
@@ -318,11 +335,18 @@ void Renderer::let_everything_finish() {
 
 void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window,
                       const SceneTarget &target, const ScreenPass &to_window, Colour clear,
-                      const Display &display, const Scene &scene, const DrawOverlay &overlay) {
+                      const Display &display, const Scene &scene, bool shadowed,
+                      const DrawOverlay &overlay) {
   const vk::raii::CommandBuffer &commands = slot.commands;
   commands.reset();
   commands.begin(
       vk::CommandBufferBeginInfo{.flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit});
+
+  // Before anything else, the sun's map: a pass of its own, to an image of
+  // its own size. It sets its own viewport, so the window's is set after it.
+  if (shadowed) {
+    m_sun_map.draw(commands, slot.from_the_sun, scene);
+  }
 
   // The viewport maps the shader's -1 to 1 coordinates onto the image, and the
   // scissor cuts off anything outside it. Both are set here and not in the

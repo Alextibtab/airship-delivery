@@ -441,14 +441,20 @@ int run(const Options &options) {
                                      static_cast<float>(window_size.height)) *
                        camera.view()
                  : glm::mat4{1.0F};
-    const bool drawn = renderer && scene &&
-                       renderer->draw_frame(sky,
-                                            {.view_projection = view_projection,
-                                             .eye = camera.position,
-                                             .time = scene_seconds,
-                                             .bump_strength = bump_strength},
-                                            sun, display, *scene,
-                                            overlay ? overlay->drawer() : gfx::DrawOverlay{});
+    const bool drawn =
+        renderer && scene &&
+        renderer->draw_frame(
+            sky,
+            {.view_projection = view_projection,
+             .eye = camera.position,
+             .time = scene_seconds,
+             .bump_strength = bump_strength,
+             // Shadows need a camera's view,
+             // which a window with no shape
+             // does not give.
+             .shadows = has_area ? std::optional{gfx::Shadows{.nearest = camera.near_plane}}
+                                 : std::nullopt},
+            sun, display, *scene, overlay ? overlay->drawer() : gfx::DrawOverlay{});
     if (drawn) {
       ++drawn_frames;
     } else {

@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
 
 import std;
 import glm;
@@ -8,6 +9,7 @@ import airship.tests.gpu;
 
 using namespace airship::gfx;
 using airship::tests::open_device;
+using Catch::Matchers::ContainsSubstring;
 
 namespace {
 
@@ -72,17 +74,16 @@ SceneSource scene_of(std::span<const Slab> slabs) {
   return source;
 }
 
-// Draws a scene's shapes into a square depth image as the sun sees them and
-// reads the depths back, a row at a time from the top.
-std::vector<float> depths_from(const Device &device, const Scene &scene, const SunView &sun,
-                               std::uint32_t pixels) {
+// Draws scenes' shapes into a sun's map, one after another as frames would,
+// and reads back the depths the last one left, a row at a time from the top.
+std::vector<float> depths_from(const Device &device, std::span<const Scene *const> scenes,
+                               const SunView &sun, std::uint32_t pixels) {
   const vk::raii::DescriptorSetLayout frame_layout = create_frame_layout(device);
   const vk::raii::DescriptorSetLayout material_layout = create_material_layout(device);
-  const Pipeline pipeline{
+  const SunMap map{
       device,
       {.code = load_spirv(std::filesystem::path{AIRSHIP_SHADER_DIRECTORY} / "shadow.spv"),
-       .reads = Corners::PlacesOnly,
-       .depth_only = true,
+       .pixels = pixels,
        .frame_layout = *frame_layout,
        .material_layout = *material_layout}};
   // The pass has frame values of its own, in which the camera's matrix is
@@ -94,71 +95,33 @@ std::vector<float> depths_from(const Device &device, const Scene &scene, const S
   constants.view_projection = sun.world_to_map;
   uniforms.write(constants);
 
-  const vk::Extent2D extent{.width = pixels, .height = pixels};
-  const Image map{device,
-                  {.extent = extent,
-                   .format = vk::Format::eD32Sfloat,
-                   .usage = vk::ImageUsageFlagBits::eDepthStencilAttachment |
-                            vk::ImageUsageFlagBits::eTransferSrc,
-                   .aspect = vk::ImageAspectFlagBits::eDepth}};
   const std::size_t count = static_cast<std::size_t>(pixels) * pixels;
   const Buffer copy{device, count * sizeof(float), vk::BufferUsageFlagBits::eTransferDst};
 
   run_commands(device, [&](const vk::raii::CommandBuffer &commands) {
-    const auto change_layout =
-        [&](vk::ImageLayout from, vk::ImageLayout to, vk::PipelineStageFlags2 stage_before,
-            vk::AccessFlags2 access_before, vk::PipelineStageFlags2 stage_after,
-            vk::AccessFlags2 access_after) {
-          const vk::ImageMemoryBarrier2 barrier{
-              .srcStageMask = stage_before,
-              .srcAccessMask = access_before,
-              .dstStageMask = stage_after,
-              .dstAccessMask = access_after,
-              .oldLayout = from,
-              .newLayout = to,
-              .srcQueueFamilyIndex = vk::QueueFamilyIgnored,
-              .dstQueueFamilyIndex = vk::QueueFamilyIgnored,
-              .image = map.handle(),
-              .subresourceRange = {.aspectMask = vk::ImageAspectFlagBits::eDepth,
-                                   .levelCount = 1,
-                                   .layerCount = 1},
-          };
-          commands.pipelineBarrier2(
-              vk::DependencyInfo{.imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &barrier});
-        };
-    const auto depth_tests = vk::PipelineStageFlagBits2::eEarlyFragmentTests |
-                             vk::PipelineStageFlagBits2::eLateFragmentTests;
-    change_layout(vk::ImageLayout::eUndefined, vk::ImageLayout::eDepthAttachmentOptimal,
-                  depth_tests, {}, depth_tests, vk::AccessFlagBits2::eDepthStencilAttachmentWrite);
-    // The depth image is the only one drawn to, and unlike the camera's it
-    // is kept: it is what the pass is for. It starts at 0, the furthest
-    // from the sun there is.
-    const vk::RenderingAttachmentInfo depth_attachment{
-        .imageView = map.view(),
-        .imageLayout = vk::ImageLayout::eDepthAttachmentOptimal,
-        .loadOp = vk::AttachmentLoadOp::eClear,
-        .storeOp = vk::AttachmentStoreOp::eStore,
-        .clearValue = vk::ClearValue{vk::ClearDepthStencilValue{.depth = 0.0F}},
+    for (const Scene *scene : scenes) {
+      map.draw(commands, uniforms, *scene);
+    }
+    // The map is left ready for a shader to read. Copying it out is another
+    // use, and needs another layout.
+    const vk::ImageMemoryBarrier2 barrier{
+        .srcStageMask = vk::PipelineStageFlagBits2::eFragmentShader,
+        .srcAccessMask = vk::AccessFlagBits2::eShaderSampledRead,
+        .dstStageMask = vk::PipelineStageFlagBits2::eCopy,
+        .dstAccessMask = vk::AccessFlagBits2::eTransferRead,
+        .oldLayout = vk::ImageLayout::eShaderReadOnlyOptimal,
+        .newLayout = vk::ImageLayout::eTransferSrcOptimal,
+        .srcQueueFamilyIndex = vk::QueueFamilyIgnored,
+        .dstQueueFamilyIndex = vk::QueueFamilyIgnored,
+        .image = map.depths().handle(),
+        .subresourceRange = {.aspectMask = vk::ImageAspectFlagBits::eDepth,
+                             .levelCount = 1,
+                             .layerCount = 1},
     };
-    commands.beginRendering(vk::RenderingInfo{
-        .renderArea = {.extent = extent},
-        .layerCount = 1,
-        .pDepthAttachment = &depth_attachment,
-    });
-    commands.setViewport(0, vk::Viewport{.width = static_cast<float>(pixels),
-                                         .height = static_cast<float>(pixels),
-                                         .minDepth = 0.0F,
-                                         .maxDepth = 1.0F});
-    commands.setScissor(0, vk::Rect2D{.extent = extent});
-    pipeline.bind(commands);
-    uniforms.bind(commands, pipeline.layout());
-    scene.draw_shapes(commands, pipeline);
-    commands.endRendering();
-    change_layout(vk::ImageLayout::eDepthAttachmentOptimal, vk::ImageLayout::eTransferSrcOptimal,
-                  depth_tests, vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
-                  vk::PipelineStageFlagBits2::eCopy, vk::AccessFlagBits2::eTransferRead);
+    commands.pipelineBarrier2(
+        vk::DependencyInfo{.imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &barrier});
     commands.copyImageToBuffer(
-        map.handle(), vk::ImageLayout::eTransferSrcOptimal, copy.handle(),
+        map.depths().handle(), vk::ImageLayout::eTransferSrcOptimal, copy.handle(),
         vk::BufferImageCopy{
             .imageSubresource = {.aspectMask = vk::ImageAspectFlagBits::eDepth, .layerCount = 1},
             .imageExtent = {.width = pixels, .height = pixels, .depth = 1},
@@ -192,7 +155,7 @@ TEST_CASE("A scene drawn from the sun leaves how far each thing is from it", "[g
                                       glm::vec3{-0.6F, 0.5F, 0.1F}}) {
     CAPTURE(towards_sun.x, towards_sun.y, towards_sun.z);
     const SunView sun = sun_view(ball, towards_sun, pixels, 3.0F);
-    const std::vector<float> depths = depths_from(*device, scene, sun, pixels);
+    const std::vector<float> depths = depths_from(*device, {{&scene}}, sun, pixels);
 
     // What each pixel should hold, worked out without the GPU. A pixel's
     // middle and a depth are a place in the world, so the middle at depth 0
@@ -245,6 +208,50 @@ TEST_CASE("A scene drawn from the sun leaves how far each thing is from it", "[g
       CHECK(seen.at(3) >= 5);
     }
   }
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("A sun's map drawn again holds only what was drawn last", "[gfx][shadow]") {
+  // The renderer draws one map over and over, a frame after a frame. Each
+  // drawing starts it afresh, so nothing of the frame before is left in it.
+  const auto device = open_device({.validation = Validation::Required});
+  const Shared shared{*device};
+  const std::array<Slab, 2> both{{
+      {.height = -1.0F, .least = {-3.0F, -3.0F}, .most = {3.0F, 3.0F}},
+      {.height = 2.0F, .least = {-0.5F, -0.25F}, .most = {2.0F, 2.5F}},
+  }};
+  const Scene crowded{*device, scene_of(both), shared.surroundings()};
+  const Scene sparse{*device, scene_of(std::span{both}.last(1)), shared.surroundings()};
+
+  const std::uint32_t pixels = 32;
+  const SunView sun =
+      sun_view({.centre = {0.0, 0.0, 0.0}, .radius = 5.0}, {0.35F, 0.80F, 0.50F}, pixels, 3.0F);
+  const std::vector<float> alone = depths_from(*device, {{&sparse}}, sun, pixels);
+  const std::vector<float> after = depths_from(*device, {{&crowded, &sparse}}, sun, pixels);
+  // Exactly: the same triangles drawn to the same pixels.
+  CHECK(after == alone);
+  // And the first drawing would have been noticed, had any of it been left.
+  CHECK(depths_from(*device, {{&crowded}}, sun, pixels) != alone);
+  // Most of the map is under nothing, with only the one small slab in it.
+  CHECK(std::ranges::count(alone, 0.0F) > static_cast<std::ptrdiff_t>(alone.size() / 2));
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("A sun's map of too few pixels is refused", "[gfx][shadow]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const vk::raii::DescriptorSetLayout frame_layout = create_frame_layout(*device);
+  const vk::raii::DescriptorSetLayout material_layout = create_material_layout(*device);
+  const auto code = load_spirv(std::filesystem::path{AIRSHIP_SHADER_DIRECTORY} / "shadow.spv");
+  const auto map_of = [&](std::uint32_t pixels) {
+    return SunMap{*device,
+                  {.code = code,
+                   .pixels = pixels,
+                   .frame_layout = *frame_layout,
+                   .material_layout = *material_layout}};
+  };
+  CHECK_THROWS_WITH(map_of(0), ContainsSubstring("pixels"));
+  CHECK_THROWS_WITH(map_of(least_map_pixels - 1), ContainsSubstring("pixels"));
+  CHECK(map_of(least_map_pixels).pixels() == least_map_pixels);
   CHECK(device->validation_message_count() == 0);
 }
 
