@@ -60,7 +60,7 @@ The shader that lights a surface needs two things to use the map: the image, and
 - **Soft edges.** One comparison gives an edge as jagged as the map's pixels. So the answer is the share of a patch three map pixels square, round the place, that the sun reaches. That would be sixteen pixels to compare; the sampler blends four at a time, so four reads placed and weighted with care do it (`lit_share`; the arrangement is Ignacio Castaño's, from *The Witness*, and is what Filament and Bevy use). The softness is the same everywhere. A shadow that is sharp at the foot of a pole and blurred at its far end takes more, and is not done.
 - **Where shadows stop.** Beyond the reach a view asks for (`Shadows::farthest`) there are none, and over the last fifth before it they fade, so that no line shows on the ground where the map ends. Off the edge of the map there are none either. The reach is measured straight ahead of the eye, as it is when the map is fitted, and not along the line from the eye to a place: shadows stop at a flat wall across the view, not at a ball round the camera. So everything the map covers is used, corners of the screen included, which is how Godot measures its fade too (by depth in the view). The price is that the wall turns with the camera, and a far shadow at the side of the view can fade as the camera turns away from it.
 
-**How sharp, how far.** One map of 2048 pixels a side has to cover everything out to the reach. At 30 m a pixel is 3.5 cm of ground, which is what the test scene is drawn with. At 60 m it is 7 cm, and a pole's shadow all but goes. That trade is what several maps at once are for: a small sharp one near the camera and wider, coarser ones beyond. Until then 30 m is a stopgap, and so are the other numbers: nothing about the game has decided how far shadows must reach.
+**How sharp, how far.** One map of 2048 pixels a side has to cover everything out to the reach. At 30 m a pixel is 3.5 cm of ground, which is what the test scene was first drawn with. At 60 m it is 7 cm, and a pole's shadow all but goes. That trade is what several maps at once are for: a small sharp one near the camera and wider, coarser ones beyond. The test scene is drawn with several now (below). The numbers are still stopgaps: nothing about the game has decided how far shadows must reach.
 
 ## Several maps at once
 
@@ -73,17 +73,23 @@ One map is either sharp or far reaching, never both. The cure is several maps of
 - **The maps are one image** (`gfx::SunMap`): a stack of pictures of one size, which Vulkan calls an image with several *array layers*. A shader is handed the whole stack through one binding and reads it by a place and a number, so choosing a map costs nothing. Each map is drawn by a pass of its own, to a view of its layer alone. Vulkan can draw to several layers in one pass (`VkRenderingInfo::layerCount`), but then something has to send each triangle to its layer: a geometry shader, or the multiview feature. A pass for each map needs neither, and each has a matrix of its own to be drawn with anyway. The stack always has room for four maps, 64 megabytes at 2048 pixels a side, whether or not a view uses them all.
 - **Each map's pass has frame values of its own**, since each is drawn with a different matrix. The frame's own values carry all the matrices, with each map's pixel size and stretch, for the shader that lights surfaces (`gfx::shadowed`).
 
-For now the renderer draws only the first of them and the shader reads only the first. Using the rest is the next change.
+- **Which map a place is read from** (`sun_reaching` in `shaders/mesh.slang`). The shader works out how far ahead of the eye the place is and takes the first map whose stretch has not ended before it: the sharpest that covers it. Every place on screen within a map's stretch is inside that map's ball, so the map has it.
+- **Mixing over the overlap.** From where the next map starts to where this one stops, the place is read from both and the two are mixed, in step with how far through the overlap it is. That costs eight reads there instead of four. Bevy does the same. Without it a line shows across the ground where a shadow's edge changes from sharp to soft. With an overlap of more than about half, a map can start before the map two before it has ended; the mixing then waits until the map before it has taken over, so that it always begins from none of the further map.
+- **What it comes to.** A view that asks for shadows and says no more gets four maps, the first ending 8 m ahead and the last 150 m (Bevy's reach). With the test scene's camera (60 degrees, 16:9) and maps of 2048 pixels, a pixel of each is 0.9, 2.4, 6.5 and 17 cm of ground, where one map out to 30 m had 3.5 cm everywhere. Both numbers are a view's to choose: 8 m and 1 km gives 0.9, 4.6, 23 and 115 cm.
+- **What it costs.** The scene's shapes are drawn once more for every map, all of them, whether a map can see them or not. Leaving out what a map cannot see is for when there is a scene large enough to notice.
+
+![Three parts of the test scene, each drawn three ways: with one map out to 30 m, with four maps out to 150 m, and traced in Blender](../images/shadow-cascades.png)
+
+Left, one map out to 30 m. Middle, four maps out to 150 m. Right, the same scene traced in Blender's Cycles. With four maps the edges by the camera are as sharp as the traced ones, and the far posts have their shadows.
 
 ## What is built so far
 
 - The ball round what the camera sees and the sun's view of it, with tests.
 - The pipeline and shader that draw a scene's shapes into a map, tested by drawing one and reading the depths back.
 - The renderer draws the map every frame for a view that asks for shadows, and hands it to the shaders with the frame's values.
-- Surfaces lit by the sun read the map, with soft edges, out to 30 m. Stage 12 of [renderer-stages.md](renderer-stages.md) is the scene to judge them on.
-- How a view's shadows are divided among several maps is worked out, with tests.
-- The sun's map is a stack of four, and the frame's values have room to describe them all. Only the first is drawn and read yet.
+- Surfaces lit by the sun read the map, with soft edges. Stage 12 of [renderer-stages.md](renderer-stages.md) is the scene to judge them on.
+- A view's shadows are divided among up to four maps, kept as one stack, and each place is lit by the sharpest map that covers it: by default four maps out to 150 m.
 
-Still to come, each its own change: drawing the other maps and choosing between them when a surface is lit; controls in the debug panel.
+Still to come: controls in the debug panel for how many maps, where the first ends and how far they reach.
 
 One limit is known already. Places in the world are floats, and a float has about seven digits. Tens of kilometres from the middle of the world the map's whole-pixel steps stop being whole, and shadows there will shimmer. The cure is to draw everything relative to the camera, which is a change to the whole renderer and not to shadows.

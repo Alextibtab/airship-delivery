@@ -338,18 +338,10 @@ float lit_share(float2 on_map, float depth, float map) {
     return share / 16.0;
 }
 
-// How much of the sun's light reaches a place in the world: 1 in the open, 0
-// in shadow, and between the two at a shadow's edge. `faces` is the way the
-// surface there faces, one unit long, as the mesh has it and not as a
-// picture of bumps tilts it.
-float sun_reaching(float3 place, float3 faces) {
-    // A frame without shadows. The same for every pixel of the frame, so no
-    // pixel's neighbours disagree about whether the map is read.
-    if (frame.shadow.x <= 0.0) {
-        return 1.0;
-    }
-    // Only the first of the frame's maps is read so far.
-    const uint map = 0;
+// How much of the sun's light one of the frame's maps says reaches a place in
+// the world: 1 in the open, 0 in shadow, and between the two at a shadow's
+// edge. `faces` is the way the surface there faces, one unit long.
+float sun_reaching_by(uint map, float3 place, float3 faces) {
     const float pixel = frame.map_pixel[map];
     const float3 towards_sun = frame.towards_sun.xyz;
     // The map holds one depth for each of its pixels, and a pixel covers a
@@ -360,10 +352,11 @@ float sun_reaching(float3 place, float3 faces) {
     // before it is looked up: along the way the surface faces, by more the
     // nearer the surface is to edge-on to the sun, where a pixel of the map
     // covers the most depth. The distance is in map pixels, because the
-    // error is. That is half of the cure. The other half is in how the map
-    // is drawn: every depth in it is pushed away from the sun, also by more
-    // the more the surface is tilted (PipelineOptions::slope_bias). The two
-    // together are what Filament does, and the sizes are its sizes.
+    // error is: a map that covers more ground moves the place further. That
+    // is half of the cure. The other half is in how the map is drawn: every
+    // depth in it is pushed away from the sun, also by more the more the
+    // surface is tilted (PipelineOptions::slope_bias). The two together are
+    // what Filament does, and the sizes are its sizes.
     const float facing_sun = saturate(dot(faces, towards_sun));
     const float edge_on = sqrt(1.0 - facing_sun * facing_sun);
     const float3 lifted = place + faces * (shadow_lift * edge_on * pixel);
@@ -372,13 +365,56 @@ float sun_reaching(float3 place, float3 faces) {
     // Depth beyond either end of the map's reach is held to the end: beyond
     // the far end nothing is in shadow, and beyond the near end only what
     // the map has anything nearer than.
-    const float share = lit_share(on_map.xy * 0.5 + 0.5, saturate(on_map.z), float(map));
-    // Shadows fade away towards the distance they reach, so that where they
-    // stop is not a line across the ground. The distance is how far ahead of
-    // the eye the place is, not how far from it: that is how the reach is
-    // given and what the map was fitted to. A place off to one side is
-    // further from the eye than it is ahead of it, and the map covers it.
+    return lit_share(on_map.xy * 0.5 + 0.5, saturate(on_map.z), float(map));
+}
+
+// How much of the sun's light reaches a place in the world: 1 in the open, 0
+// in shadow, and between the two at a shadow's edge. `faces` is the way the
+// surface there faces, one unit long, as the mesh has it and not as a
+// picture of bumps tilts it.
+float sun_reaching(float3 place, float3 faces) {
+    // A frame without shadows. The same for every pixel of the frame, so no
+    // pixel's neighbours disagree about whether the maps are read.
+    if (frame.shadow.x <= 0.0) {
+        return 1.0;
+    }
+    // Every distance here is how far ahead of the eye the place is, not how
+    // far from it: that is how the maps' stretches and the shadows' reach
+    // are given, and what each map was fitted to. A place off to one side is
+    // further from the eye than it is ahead of it, and its map covers it.
     const float away = dot(frame.ahead, float4(place, 1.0));
+    // The frame's shadows are divided among several maps, each covering a
+    // stretch of the view: the first a short one by the eye, in fine detail,
+    // and each after it more ground with the same pixels. The place is read
+    // from the first whose stretch has not ended before it, which is the
+    // sharpest that covers it.
+    const uint count = uint(frame.shadow.x);
+    uint map = count - 1;
+    for (uint each = 0; each + 1 < count; each++) {
+        if (away < frame.map_to[each]) {
+            map = each;
+            break;
+        }
+    }
+    float share = sun_reaching_by(map, place, faces);
+    // Each map but the first starts a little before the one before it ends.
+    // (map_from is that start, or where this map took over if that is later,
+    // so that the mix always begins at none of the further.) Over that overlap the place is read from both and the two are mixed,
+    // going from all of the nearer at the overlap's start to all of the
+    // further at its end. A shadow's edge is softer in the further map, and
+    // without this a line would show across the ground where one map hands
+    // over to the next. These reads are compared ones with no level of
+    // detail to work out, so they may be made by some pixels and not others.
+    if (map + 1 < count) {
+        const float overlap_from = frame.map_from[map + 1];
+        const float overlap_to = frame.map_to[map];
+        if (away > overlap_from && overlap_to > overlap_from) {
+            const float along = saturate((away - overlap_from) / (overlap_to - overlap_from));
+            share = lerp(share, sun_reaching_by(map + 1, place, faces), along);
+        }
+    }
+    // Shadows fade away towards the distance they reach, so that where they
+    // stop is not a line across the ground.
     return lerp(share, 1.0, smoothstep(frame.shadow.z, frame.shadow.w, away));
 }
 

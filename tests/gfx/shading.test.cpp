@@ -182,6 +182,10 @@ struct With {
   // The way the frame's camera looks, which the reach is measured along.
   // Unless given, straight at the place looked at.
   std::optional<glm::vec3> ahead = std::nullopt;
+  // For a frame whose shadows are in several maps, in place of `shadows` and
+  // `reach`: the stretch each covers and the sun's view each was last drawn
+  // with (Lit::cast_each).
+  std::span<const Cascade> maps{};
 };
 
 // Draws a Surface with the mesh shader to a picture of one pixel and reads the
@@ -209,6 +213,8 @@ struct Lit {
   FrameUniforms uniforms;
   // The frame values of the pass that draws the sun's map.
   FrameUniforms from_the_sun;
+  // The same for each of several maps drawn at once.
+  std::vector<FrameUniforms> from_the_sun_each;
   Buffer map_copy;
   Mesh square;
   Image colour;
@@ -341,6 +347,23 @@ struct Lit {
     return depths;
   }
 
+  // Draws a scene's shapes into the first of the sun's maps as the first of
+  // `suns` sees them, into the second as the second does, and so on.
+  void cast_each(const Scene &scene, std::span<const SunView> suns) {
+    while (from_the_sun_each.size() < suns.size()) {
+      from_the_sun_each.emplace_back(*device, *frame_layout, sky, shadows.source());
+    }
+    for (std::size_t map = 0; map < suns.size(); ++map) {
+      from_the_sun_each[map].show(sky);
+      FrameConstants constants;
+      constants.view_projection = suns[map].world_to_map;
+      from_the_sun_each[map].write(constants);
+    }
+    run_commands(*device, [&](const vk::raii::CommandBuffer &commands) {
+      shadows.draw(commands, std::span{from_the_sun_each}.first(suns.size()), scene);
+    });
+  }
+
   // Under the surface's own surroundings unless `with` gives a sky.
   [[nodiscard]] glm::vec3 draw(const Surface &surface, const With &with = {}) {
     // Every draw waits for the GPU to finish, so the sky can be changed here.
@@ -359,7 +382,10 @@ struct Lit {
                               .eye = surface.eye,
                               .bump_strength = with.bump_strength},
                              surface.sun, lit_by.numbers());
-    if (with.shadows != nullptr) {
+    if (!with.maps.empty()) {
+      constants = shadowed(constants, with.ahead.value_or(surface.seen() - surface.eye), with.maps,
+                           shadow_pixels);
+    } else if (with.shadows != nullptr) {
       // One map, covering everything out to the reach.
       const Cascade whole{.from = 0.1F, .to = with.reach, .sun = *with.shadows};
       constants = shadowed(constants, with.ahead.value_or(surface.seen() - surface.eye),
@@ -1885,5 +1911,170 @@ TEST_CASE("Shadows fade away with distance, stop at the map's edge, and can be l
   const std::vector<float> under = lit.cast(close_over, sun);
   CHECK(sun_reaching(under, sun, seen, faces, shaded.sunward) == 0.0F);
   CHECK(close(lit.draw(shaded.surface, {.shadows = &sun}), shaded.in_shadow));
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("A place is lit by the first map whose stretch reaches it, mixed into the next",
+          "[gfx][shading][shadow]") {
+  const auto device = open_device({.validation = Validation::Required});
+  Lit lit{*device};
+  const Shaded shaded{lit};
+  REQUIRE_FALSE(close(shaded.in_the_sun, shaded.in_shadow));
+  // A sheet between the place and the sun, covering it and everything near.
+  const Sheet cover{
+      .middle = seen + shaded.sunward, .across = 3.0F * shaded.beside, .up = 3.0F * shaded.above};
+  const Scene scene{*device, sheets({{shaded.itself, cover}}), lit.model_surroundings()};
+  // Two views of the scene from the sun. One has the place in its middle,
+  // under the sheet: read from it, the place is in shadow. The other looks
+  // at somewhere else altogether, and the place is off its edge: read from
+  // it, the place is in the sun. So which map was read shows.
+  const SunView dark = sun_view({.centre = glm::dvec3{seen}, .radius = 2.0},
+                                shaded.surface.sun.towards, Lit::shadow_pixels, 5.0F);
+  const SunView bright =
+      sun_view({.centre = glm::dvec3{seen + 12.0F * shaded.beside}, .radius = 2.0},
+               shaded.surface.sun.towards, Lit::shadow_pixels, 5.0F);
+  // How far ahead of the eye the place is: the camera looks straight at it.
+  const float away = glm::distance(shaded.surface.eye, seen);
+  // Shadows reach far beyond the place, so that none of this is the fade.
+  const float reach = 1000.0F * away;
+
+  // Two maps, the first of which stops `first_to` ahead of the eye and the
+  // second of which starts `second_from` ahead, both in multiples of how far
+  // ahead the place is.
+  const auto drawn_with = [&](const SunView &first, const SunView &second, float first_to,
+                              float second_from) {
+    const std::array<SunView, 2> suns{first, second};
+    lit.cast_each(scene, suns);
+    const std::array<Cascade, 2> maps{
+        Cascade{.from = 0.1F, .to = first_to * away, .sun = first},
+        Cascade{.from = second_from * away, .to = reach, .sun = second}};
+    return lit.draw(shaded.surface, {.maps = maps});
+  };
+
+  SECTION("each map alone gives what its view of the scene says") {
+    const std::array<SunView, 1> only_dark{dark};
+    lit.cast_each(scene, only_dark);
+    const std::array<Cascade, 1> one{Cascade{.from = 0.1F, .to = reach, .sun = dark}};
+    CHECK(close(lit.draw(shaded.surface, {.maps = one}), shaded.in_shadow));
+    const std::array<SunView, 1> only_bright{bright};
+    lit.cast_each(scene, only_bright);
+    const std::array<Cascade, 1> other{Cascade{.from = 0.1F, .to = reach, .sun = bright}};
+    CHECK(close(lit.draw(shaded.surface, {.maps = other}), shaded.in_the_sun));
+  }
+
+  SECTION("the first map is read up to where the second starts") {
+    CHECK(close(drawn_with(dark, bright, 2.0F, 1.5F), shaded.in_shadow));
+    CHECK(close(drawn_with(bright, dark, 2.0F, 1.5F), shaded.in_the_sun));
+    // Up to the very start of the overlap.
+    CHECK(close(drawn_with(dark, bright, 2.0F, 1.0F), shaded.in_shadow));
+  }
+
+  SECTION("the second is read from where the first stops") {
+    CHECK(close(drawn_with(dark, bright, 0.5F, 0.4F), shaded.in_the_sun));
+    CHECK(close(drawn_with(bright, dark, 0.5F, 0.4F), shaded.in_shadow));
+    // From the very end of the first.
+    CHECK(close(drawn_with(bright, dark, 1.0F, 0.5F), shaded.in_shadow));
+  }
+
+  SECTION("where they overlap the two are mixed, by how far through the overlap the place is") {
+    // An overlap from 0.8 to 1.6 of the place's distance has it a quarter of
+    // the way through: a quarter of the second map's answer.
+    CHECK(close(drawn_with(dark, bright, 1.6F, 0.8F), shaded.with_share(0.25F)));
+    CHECK(close(drawn_with(bright, dark, 1.6F, 0.8F), shaded.with_share(0.75F)));
+    // From 0.4 to 1.2, three quarters of the way.
+    CHECK(close(drawn_with(dark, bright, 1.2F, 0.4F), shaded.with_share(0.75F)));
+    // From 0.5 to 1.5, half way.
+    CHECK(close(drawn_with(bright, dark, 1.5F, 0.5F), shaded.with_share(0.5F)));
+  }
+
+  SECTION("maps that do not overlap hand over at once") {
+    CHECK(close(drawn_with(dark, bright, 1.01F, 1.01F), shaded.in_shadow));
+    CHECK(close(drawn_with(dark, bright, 0.99F, 0.99F), shaded.in_the_sun));
+  }
+
+  SECTION("with three maps and four, each is read over its own stretch") {
+    for (const std::size_t count : {std::size_t{3}, std::size_t{4}}) {
+      // One of the maps sees the place in shadow, each in turn; the others
+      // see it lit.
+      for (std::size_t dark_one = 0; dark_one < count; ++dark_one) {
+        std::vector<SunView> suns(count, bright);
+        suns[dark_one] = dark;
+        lit.cast_each(scene, suns);
+        // The maps stop 1, 2, 3 and 4 units ahead, with no overlap, and the
+        // place is put half a unit before the end of each in turn by
+        // scaling the units.
+        for (std::size_t within = 0; within < count; ++within) {
+          CAPTURE(count, dark_one, within);
+          const float unit = away / (static_cast<float>(within) + 0.5F);
+          std::vector<Cascade> maps;
+          for (std::size_t map = 0; map < count; ++map) {
+            const bool last = map + 1 == count;
+            maps.push_back({.from = std::max(0.1F, static_cast<float>(map) * unit),
+                            .to = last ? reach : static_cast<float>(map + 1) * unit,
+                            .sun = suns[map]});
+          }
+          const glm::vec3 drawn = lit.draw(shaded.surface, {.maps = maps});
+          CHECK(close(drawn, within == dark_one ? shaded.in_shadow : shaded.in_the_sun));
+        }
+      }
+    }
+  }
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("Each map's shadows have edges as soft as its own pixels say", "[gfx][shading][shadow]") {
+  const auto device = open_device({.validation = Validation::Required});
+  Lit lit{*device};
+  const Shaded shaded{lit};
+  REQUIRE_FALSE(close(shaded.in_the_sun, shaded.in_shadow));
+  // A fine map and a coarse one of the same place, with pixels about 3
+  // centimetres wide and about 20. How far a place is moved off its surface
+  // before it is looked up, and how wide the edge of a shadow is, go by the
+  // size of a map's pixels: each map must be read with its own.
+  const glm::dvec3 middle = glm::dvec3{seen} + glm::dvec3{0.7, -0.45, 0.2};
+  const SunView fine = sun_view({.centre = middle, .radius = 1.0}, shaded.surface.sun.towards,
+                                Lit::shadow_pixels, 5.0F);
+  const SunView coarse = sun_view({.centre = middle, .radius = 6.0}, shaded.surface.sun.towards,
+                                  Lit::shadow_pixels, 5.0F);
+  REQUIRE(coarse.pixel > 5.0F * fine.pixel);
+  const float away = glm::distance(shaded.surface.eye, seen);
+  const float reach = 1000.0F * away;
+
+  const glm::vec3 out = std::cos(0.5F) * shaded.beside + std::sin(0.5F) * shaded.above;
+  const glm::vec3 along = -std::sin(0.5F) * shaded.beside + std::cos(0.5F) * shaded.above;
+  int between = 0;
+  // The map that is read is the second of two, then the first of two.
+  for (const bool read_second : {true, false}) {
+    for (const SunView *read : {&coarse, &fine}) {
+      const SunView &other = read == &coarse ? fine : coarse;
+      // The edge of a sheet goes by the place in steps of a third of a pixel
+      // of the map that is read, as in the test of one map's edge.
+      for (int step = -9; step <= 9; step += 3) {
+        CAPTURE(read_second, read->pixel, step);
+        const float clear = static_cast<float>(step) * 0.31F * read->pixel;
+        const Sheet cover{.middle = seen + shaded.sunward + (3.0F + clear) * out,
+                          .across = 3.0F * out,
+                          .up = 3.0F * along};
+        const Scene scene{*device, sheets({{shaded.itself, cover}}), lit.model_surroundings()};
+        // What the map that is read holds, whichever place in the stack it
+        // is drawn to, and from that what should reach the place.
+        const std::vector<float> depths = lit.cast(scene, *read);
+        const float share = sun_reaching(depths, *read, seen, faces, shaded.sunward);
+        const std::array<SunView, 2> suns{read_second ? other : *read, read_second ? *read : other};
+        lit.cast_each(scene, suns);
+        // The place is past the first map's stretch, or well within it.
+        const float first_to = read_second ? 0.5F * away : 2.0F * away;
+        const std::array<Cascade, 2> maps{
+            Cascade{.from = 0.1F, .to = first_to, .sun = suns[0]},
+            Cascade{.from = 0.9F * first_to, .to = reach, .sun = suns[1]}};
+        const glm::vec3 drawn = lit.draw(shaded.surface, {.maps = maps});
+        INFO("share " << share << ", drawn " << drawn.r << " " << drawn.g << " " << drawn.b);
+        CHECK(close(drawn, shaded.with_share(share)));
+        between += share > 0.1F && share < 0.9F ? 1 : 0;
+      }
+    }
+  }
+  // Some of what was seen was the edge itself, where the pixels' size tells.
+  CHECK(between >= 8);
   CHECK(device->validation_message_count() == 0);
 }

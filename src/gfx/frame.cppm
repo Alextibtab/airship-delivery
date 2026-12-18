@@ -62,7 +62,7 @@ struct Shadows {
   // nothing nearer is drawn. `farthest` is how far away shadows stop: the
   // nearer, the sharper the ones that are left.
   float nearest = 0.1F;
-  float farthest = 30.0F;
+  float farthest = 150.0F;
   // How far out of that part, towards the sun, a thing may stand and still
   // have its shadow drawn. Not below nothing.
   float casters = 100.0F;
@@ -70,7 +70,7 @@ struct Shadows {
   // reaching. So the stretch may be divided among several maps of the same
   // size ("cascades"): a small sharp one by the eye, and each one after it
   // covering more ground with the same pixels. From 1 to most_cascades.
-  std::uint32_t maps = 1;
+  std::uint32_t maps = 4;
   // Where the first, sharpest map stops, when there is more than one:
   // between `nearest` and `farthest`. The others stop at distances that
   // grow by the same multiple each time, the last at `farthest`
@@ -147,9 +147,10 @@ struct FrameConstants {
   // such that the four times a place (with a 1 after it), added up, come to
   // its distance ahead. Filled in by `shadowed` too.
   glm::vec4 ahead{0.0F};
-  // For each map in turn: how wide one of its pixels is in the world, and
-  // the stretch of the view it covers, from this far ahead of the eye to
-  // this far (Cascade::from, Cascade::to).
+  // For each map in turn: how wide one of its pixels is in the world, how far
+  // ahead of the eye it starts to be mixed into the map before it, and how
+  // far ahead it ends (Cascade::to). The mixing starts where the map does
+  // (Cascade::from), or where the map two before it ends if that is later.
   glm::vec4 map_pixel{0.0F};
   glm::vec4 map_from{0.0F};
   glm::vec4 map_to{0.0F};

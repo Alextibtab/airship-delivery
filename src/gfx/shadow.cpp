@@ -313,7 +313,14 @@ FrameConstants shadowed(FrameConstants constants, glm::vec3 ahead, std::span<con
     const auto which = static_cast<int>(map);
     constants.world_to_map.at(map) = maps[map].sun.world_to_map;
     constants.map_pixel[which] = maps[map].sun.pixel;
-    constants.map_from[which] = maps[map].from;
+    // Where the map starts to be mixed in. The shader mixes it into the map
+    // before it, and only where that one is the sharpest there is, which is
+    // from where the one before *that* ends. With a long overlap the map can
+    // start sooner than that, and mixing from its start would already be part
+    // way through when the shader came to it: a step in the shadow. So the
+    // mixing starts at the later of the two.
+    constants.map_from[which] =
+        map >= 2 ? std::max(maps[map].from, maps[map - 2].to) : maps[map].from;
     constants.map_to[which] = maps[map].to;
   }
   const float farthest = maps.back().to;

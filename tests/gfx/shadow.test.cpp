@@ -584,10 +584,23 @@ TEST_CASE("A view's sight line is the way its camera looks", "[gfx][shadow]") {
   CHECK_THROWS_WITH(sight_line({}), ContainsSubstring("perspective view"));
 }
 
+TEST_CASE("Shadows asked for with nothing said are in four maps and reach 150 metres",
+          "[gfx][shadow]") {
+  // What a view gets that asks for shadows and no more (Shadows): the
+  // sharpest map for the first 8 metres, and each after it 150 / 8 to the
+  // power of a third times further, about 2.66.
+  const std::vector<float> ends = cascade_ends({});
+  REQUIRE(ends.size() == 4);
+  CHECK(ends[0] == 8.0F);
+  CHECK(std::abs(ends[1] - 21.25F) < 0.01F);
+  CHECK(std::abs(ends[2] - 56.46F) < 0.01F);
+  CHECK(ends[3] == 150.0F);
+}
+
 TEST_CASE("One shadow map stops where shadows do", "[gfx][shadow]") {
   // Where the first of several would stop is not looked at, even if it
   // makes no sense for several.
-  CHECK(cascade_ends({.farthest = 30.0F}) == std::vector{30.0F});
+  CHECK(cascade_ends({.farthest = 30.0F, .maps = 1}) == std::vector{30.0F});
   CHECK(cascade_ends({.farthest = 30.0F, .maps = 1, .first_ends = 500.0F}) == std::vector{30.0F});
 }
 
@@ -635,7 +648,7 @@ TEST_CASE("Shadow maps that make no sense are refused", "[gfx][shadow]") {
   CHECK_THROWS_WITH(cascade_ends({.maps = 0}), ContainsSubstring("1 to 4 maps"));
   CHECK_THROWS_WITH(cascade_ends({.maps = 5}), ContainsSubstring("1 to 4 maps"));
   for (const Shadows &stretch :
-       {Shadows{.nearest = 0.0F}, Shadows{.nearest = 40.0F}, Shadows{.nearest = nan},
+       {Shadows{.nearest = 0.0F}, Shadows{.nearest = 400.0F}, Shadows{.nearest = nan},
         Shadows{.farthest = nan}, Shadows{.farthest = endless}}) {
     CAPTURE(stretch.nearest, stretch.farthest);
     CHECK_THROWS_WITH(cascade_ends(stretch), ContainsSubstring("0 < nearest < farthest"));
@@ -771,7 +784,7 @@ TEST_CASE("Shadow maps that would stop at the same distance are refused", "[gfx]
 TEST_CASE("One shadow map for a view is the map of its whole stretch", "[gfx][shadow]") {
   const Looking looking{.eye = {-2.8F, 3.6F, 10.5F}, .at = {-2.8F, 0.8F, 0.0F}};
   const glm::vec3 towards_sun{-0.74F, 0.62F, 0.27F};
-  const Shadows shadows{.nearest = 0.1F, .farthest = 30.0F};
+  const Shadows shadows{.nearest = 0.1F, .farthest = 30.0F, .maps = 1};
   const std::vector<Cascade> maps = cascades(looking.view(), shadows, towards_sun, 2048);
   REQUIRE(maps.size() == 1);
   CHECK(maps[0].from == 0.1F);
@@ -788,4 +801,38 @@ TEST_CASE("One shadow map for a view is the map of its whole stretch", "[gfx][sh
                towards_sun, 2048);
   REQUIRE(close.size() == 2);
   CHECK(close[1].from == 0.1F);
+}
+
+TEST_CASE("A map is mixed in no sooner than the map before it takes over", "[gfx][shadow]") {
+  const Looking looking{.eye = {3.0F, 12.0F, -2.0F}, .at = {9.0F, 4.0F, 5.0F}};
+  // Each map ends twice as far off as the one before, at 8, 16, 32 and 64 m,
+  // and with three quarters of an overlap each starts a quarter of the way to
+  // where the one before it ends: 2, 4 and 8 m. So the third map starts, at
+  // 4 m, before the first has ended, at 8 m, and the fourth before the second.
+  const std::vector<Cascade> maps = cascades(
+      looking.view(),
+      {.nearest = 0.1F, .farthest = 64.0F, .maps = 4, .first_ends = 8.0F, .overlap = 0.75F},
+      {0.35F, 0.80F, 0.50F}, 1024);
+  REQUIRE(maps.size() == 4);
+  const std::array starts{0.1F, 2.0F, 4.0F, 8.0F};
+  const std::array ends{8.0F, 16.0F, 32.0F, 64.0F};
+  for (std::size_t map = 0; map < maps.size(); ++map) {
+    CAPTURE(map);
+    REQUIRE(std::abs(maps[map].from - starts.at(map)) < 1e-4F);
+    REQUIRE(std::abs(maps[map].to - ends.at(map)) < 1e-4F);
+  }
+  const FrameConstants told =
+      shadowed(FrameConstants::from({.eye = looking.eye}, Sun{}), {0.0F, 0.0F, -1.0F}, maps, 1024);
+  // The second map is mixed into the first from where it starts. The third is
+  // mixed into the second, which is only read from 8 m, where the first ends:
+  // mixed from 4 m it would be a third of the way in by then, and the shadow
+  // would step. The fourth likewise waits for the second to end, at 16 m.
+  CHECK(std::abs(told.map_from[0] - 0.1F) < 1e-4F);
+  CHECK(std::abs(told.map_from[1] - 2.0F) < 1e-4F);
+  CHECK(std::abs(told.map_from[2] - 8.0F) < 1e-4F);
+  CHECK(std::abs(told.map_from[3] - 16.0F) < 1e-4F);
+  // Where each ends is as it was.
+  for (int map = 0; map < 4; ++map) {
+    CHECK(told.map_to[map] == maps[static_cast<std::size_t>(map)].to);
+  }
 }
