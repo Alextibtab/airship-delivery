@@ -95,6 +95,12 @@ static const float pi = 3.14159265;
 // an angle of about a twentieth of a degree from the normal.
 static const float least_tangent_left = 1e-6;
 
+// How far a place is moved off its surface, along the way the surface faces,
+// before it is looked up on the sun's map (sun_reaching, below): this many
+// widths of a map pixel for a surface edge-on to the sun, and less the more
+// squarely it faces the sun.
+static const float shadow_lift = 1.0;
+
 // A surface that looks smooth is, close up, a landscape of tiny flat facets,
 // each a perfect mirror. One of them sends the sun's light to the eye only if
 // it faces exactly halfway between the two. This says how large a share of
@@ -295,14 +301,94 @@ float reflection_kept(float3 shiny, float3 smooth, float3 towards_eye, float rou
     return saturate(over_surface / max(over_its_own, 1e-4));
 }
 
+// How much of what the sun's map holds round a place on it is no nearer the
+// sun than `depth`: 1 if all of it, 0 if none. `on_map` runs from 0 to 1
+// across the map.
+//
+// One read of the map compares the four pixels round a place and blends the
+// four answers (the map's sampler does that), which softens an edge over one
+// pixel. This makes four such reads, placed and weighted so that together
+// they are the sixteen pixels round the place, weighted to fall away from
+// the middle like a small tent: an edge three pixels soft for the price of
+// four reads. The placing is Ignacio Castano's ("Shadow Mapping Summary", 2013),
+// which Filament ships as its default and Bevy in the next size up.
+float lit_share(float2 on_map, float depth) {
+    const float pixels = frame.shadow.y;
+    // The place in pixels, and the corner between four pixels nearest to it.
+    const float2 place = on_map * pixels;
+    const float2 corner = floor(place + 0.5);
+    // How far past that corner the place is, from 0 to 1 each way.
+    const float2 past = place + 0.5 - corner;
+    // Two reads each way. Each covers two pixels, and where between the two
+    // it is made sets how the sampler shares its weight between them.
+    const float2 weight_low = 3.0 - 2.0 * past;
+    const float2 weight_high = 1.0 + 2.0 * past;
+    const float2 low = (2.0 - past) / weight_low - 1.0;
+    const float2 high = past / weight_high + 1.0;
+    const float2 from = (corner - 0.5) / pixels;
+    float share = 0.0;
+    share += weight_low.x * weight_low.y *
+             sun_map.SampleCmpLevelZero(from + float2(low.x, low.y) / pixels, depth);
+    share += weight_high.x * weight_low.y *
+             sun_map.SampleCmpLevelZero(from + float2(high.x, low.y) / pixels, depth);
+    share += weight_low.x * weight_high.y *
+             sun_map.SampleCmpLevelZero(from + float2(low.x, high.y) / pixels, depth);
+    share += weight_high.x * weight_high.y *
+             sun_map.SampleCmpLevelZero(from + float2(high.x, high.y) / pixels, depth);
+    return share / 16.0;
+}
+
+// How much of the sun's light reaches a place in the world: 1 in the open, 0
+// in shadow, and between the two at a shadow's edge. `faces` is the way the
+// surface there faces, one unit long, as the mesh has it and not as a
+// picture of bumps tilts it.
+float sun_reaching(float3 place, float3 faces) {
+    const float pixel = frame.shadow.x;
+    // A frame without shadows. The same for every pixel of the frame, so no
+    // pixel's neighbours disagree about whether the map is read.
+    if (pixel <= 0.0) {
+        return 1.0;
+    }
+    const float3 towards_sun = frame.towards_sun.xyz;
+    // The map holds one depth for each of its pixels, and a pixel covers a
+    // patch of the surface, most of which is nearer the sun or further than
+    // the one depth kept. Compared exactly, half of every lit surface would
+    // find itself behind its own entry in the map and be drawn in stripes of
+    // its own shadow ("shadow acne"). So the place is moved off the surface
+    // before it is looked up: along the way the surface faces, by more the
+    // nearer the surface is to edge-on to the sun, where a pixel of the map
+    // covers the most depth. The distance is in map pixels, because the
+    // error is. That is half of the cure. The other half is in how the map
+    // is drawn: every depth in it is pushed away from the sun, also by more
+    // the more the surface is tilted (PipelineOptions::slope_bias). The two
+    // together are what Filament does, and the sizes are its sizes.
+    const float facing_sun = saturate(dot(faces, towards_sun));
+    const float edge_on = sqrt(1.0 - facing_sun * facing_sun);
+    const float3 lifted = place + faces * (shadow_lift * edge_on * pixel);
+    const float4 on_map = mul(frame.world_to_map, float4(lifted, 1.0));
+    // Across the map x and y run from -1 to 1; a picture is read from 0 to 1.
+    // Depth beyond either end of the map's reach is held to the end: beyond
+    // the far end nothing is in shadow, and beyond the near end only what
+    // the map has anything nearer than.
+    const float share = lit_share(on_map.xy * 0.5 + 0.5, saturate(on_map.z));
+    // Shadows fade away towards the distance they reach, so that where they
+    // stop is not a line across the ground. The distance is how far ahead of
+    // the eye the place is, not how far from it: that is how the reach is
+    // given and what the map was fitted to. A place off to one side is
+    // further from the eye than it is ahead of it, and the map covers it.
+    const float away = dot(frame.ahead, float4(place, 1.0));
+    return lerp(share, 1.0, smoothstep(frame.shadow.z, frame.shadow.w, away));
+}
+
 // The light that leaves a surface of colour `base` towards the eye. `normal`
 // is the way the surface faces and `towards_eye` the way to the camera, both
-// one unit long. `shiny` is the way it faces for what it mirrors
+// one unit long. `sunlit` is how much of the sun's light gets there
+// (sun_reaching). `shiny` is the way it faces for what it mirrors
 // (turned_back, above) and `kept` how much of the surroundings' reflection
 // gets through (reflection_kept): `normal` itself and all of it, for a
 // surface with no bumps.
 float3 light_from(float3 base, float metallic, float roughness, float3 normal, float3 shiny,
-                  float3 towards_eye, float kept) {
+                  float3 towards_eye, float kept, float sunlit) {
     // Which of the surroundings' blurred copies a surface this rough
     // reflects: the first for a mirror, the last for the roughest.
     const float blurred_copy = saturate(roughness) * frame.roughest_level.x;
@@ -352,7 +438,7 @@ float3 light_from(float3 base, float metallic, float roughness, float3 normal, f
                     facets_visible(facing_sun, facing_eye, alpha) * facing_sun;
     }
     const float3 sun =
-        frame.sun_colour.rgb *
+        frame.sun_colour.rgb * sunlit *
         lerp(lerp(base * matt_facing_sun, float3(highlight), plain_top), metal_top * highlight,
              metallic);
 
@@ -456,7 +542,9 @@ float4 fragment_main(VertexOutput input, bool is_front : SV_IsFrontFace) : SV_Ta
     if (tilted) {
         kept = reflection_kept(shiny, lies, towards_eye, roughness);
     }
-    const float3 lit = light_from(surface.rgb, metallic, roughness, normal, shiny, towards_eye, kept);
+    const float sunlit = sun_reaching(input.world, facing * flat_normal);
+    const float3 lit =
+        light_from(surface.rgb, metallic, roughness, normal, shiny, towards_eye, kept, sunlit);
     // What the surface gives off by itself is added on top, whatever the
     // light.
     return float4(lit + draw.emissive.rgb, surface.a);

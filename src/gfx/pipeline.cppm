@@ -43,6 +43,11 @@ struct PipelineOptions {
   // needs no fragment shader, and `fragment_entry` and `target_format` are
   // not looked at. It must be used while drawing to a depth image alone.
   bool depth_only = false;
+  // Pushes every depth drawn away from the eye, by this many times as much
+  // as the depth changes across one pixel of the image drawn to: nothing for
+  // a surface seen face on, more the more it is tilted. A shadow map is
+  // drawn with it (docs/notes/shadows.md, "Reading the map").
+  float slope_bias = 0.0F;
   // The pixel format of the image that will be drawn to.
   vk::Format target_format = vk::Format::eUndefined;
   // What the shaders are given for the whole frame (create_frame_layout) and

@@ -52,6 +52,7 @@ SunMap::SunMap(const Device &device, const SunMapOptions &options)
                  {.code = options.code,
                   .reads = Corners::PlacesOnly,
                   .depth_only = true,
+                  .slope_bias = 2.0F,
                   .frame_layout = options.frame_layout,
                   .material_layout = options.material_layout}},
       m_depths{device,

@@ -149,9 +149,9 @@ The pictures are not files. They are worked out when the scene is first built (`
 
 ## 12. Shadows
 
-`shadows`, from the pull request that added this scene, ahead of the ones that draw shadows ([shadows.md](shadows.md)).
+`shadows`, from the pull request that first drew them ([shadows.md](shadows.md)). The scene itself came a few changes earlier, so that there was a picture without shadows to set this one against.
 
-![Level green ground with a crate, a ball, a pole, a table, a wall with a doorway and a line of posts on it, and a ball and an airship over it; nothing has a shadow](../images/stage-12-shadows.png)
+![Level green ground with a crate, a ball, a pole, a table, a wall with a doorway and a line of posts on it, and a ball and an airship over it, each with its shadow on the ground](../images/stage-12-shadows.png)
 
 **What it shows.** Level ground, and on it a set of cases, each a way a shadow can go wrong:
 
@@ -168,4 +168,12 @@ The pictures are not files. They are worked out when the scene is first built (`
 
 The sun is to the camera's left, a little behind it, and 38 degrees up, so shadows are a little longer than the things are tall and fall to the right. A shadow lies on the far side of a thing from the sun: with the sun behind the camera, most of them would be hidden by what casts them. The sun's bearing and height are in the debug panel.
 
-**What to look for.** For now, that everything looks as if it were floating: with no shadows there is nothing to say where a thing meets the ground. That is what the next changes are for.
+**What to look for.**
+
+- Every shadow starts where its thing meets the ground, with no gap of light at the foot and none of the thing's own lit sides gone dark or speckled.
+- Edges are soft over about three pixels of the map, a hand's width here, and the same softness everywhere: nothing yet makes a shadow sharper near what casts it.
+- The pole's shadow and the table's legs' are thinner than that softness, so they are fainter than the rest. They should still be there.
+- The pole's shadow runs over the ground, under the table's edge, and its last half metre lies on the tabletop: a shadow falls on whatever is in its way, not only on the ground.
+- Light comes through the doorway and lies on the ground inside the wall's shadow.
+- The line of posts: shadows are drawn out to 30 m from the camera and fade away over the last fifth of that, so the far posts have none. One map cannot both reach further and stay this sharp; several maps at once ("cascades") are the next change.
+- Turn the sun with the panel. Shadows should swing round smoothly. Move the camera: their edges should not crawl.

@@ -244,7 +244,8 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
       const Ball covered = ball_round(view, view.shadows->nearest, view.shadows->farthest);
       const SunView from_sun =
           sun_view(covered, sun.towards, m_sun_map.pixels(), view.shadows->casters);
-      constants = shadowed(constants, from_sun, m_sun_map.pixels(), view.shadows->farthest);
+      constants = shadowed(constants, sight_line(view), from_sun, m_sun_map.pixels(),
+                           view.shadows->farthest);
       FrameConstants for_the_map = constants;
       for_the_map.view_projection = from_sun.world_to_map;
       slot.from_the_sun.write(for_the_map);

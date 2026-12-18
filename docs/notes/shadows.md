@@ -48,12 +48,27 @@ The shader that lights a surface needs two things to use the map: the image, and
 - **A map nobody has drawn says the same.** `SunMap` clears itself when it is made. A frame whose view asks for no shadows still has the map in its set, because the set's shape is fixed; with nothing in it, and with the frame's values saying there are none, it costs nothing and shades nothing.
 - **Where the map is** goes in `FrameConstants` (`gfx::shadowed` fills it in): the sun's matrix, the width of a map pixel in the world, how many pixels there are, and the two distances between which shadows fade out.
 
+## Reading the map
+
+`sun_reaching` in `shaders/mesh.slang` answers one question for the place a pixel shows: how much of the sun gets there, from 0 to 1. Only the sun's own light is multiplied by the answer. Light from the surroundings is not: a shadow is lit by the sky.
+
+- **Where on the map, and how deep.** The sun's matrix turns the place into a spot on the map and a depth. The sampler compares that depth with what the map holds there.
+- **A place is not looked up where it is.** A map pixel holds one depth for a patch of ground several centimetres across, and on any surface tilted to the sun part of that patch is nearer the sun than the pixel says. Compared as it stands, such a surface shades itself in stripes ("shadow acne"). So two things are done, both by more the more the surface is tilted, and both measured in map pixels, because the error is:
+  - the place is moved off its surface, along the way the surface faces, by up to one map pixel's width (`shadow_lift`) before it is looked up;
+  - every depth drawn into the map is pushed away from the sun by twice what the surface's depth changes from one pixel to the next (`PipelineOptions::slope_bias`, which is Vulkan's `depthBiasSlopeFactor`: the GPU works the slope out for each triangle).
+- **Too much of either and shadows come loose from what casts them**: light leaks under the foot of a wall. The sizes are the ones Filament uses. Others were tried on the test scene against a picture of it traced in Blender: no push in the map and a lift of one pixel left stripes on the ground; a lift of two with no push cured the stripes and let light in at the crate's foot.
+- **Soft edges.** One comparison gives an edge as jagged as the map's pixels. So the answer is the share of a patch three map pixels square, round the place, that the sun reaches. That would be sixteen pixels to compare; the sampler blends four at a time, so four reads placed and weighted with care do it (`lit_share`; the arrangement is Ignacio Castaño's, from *The Witness*, and is what Filament and Bevy use). The softness is the same everywhere. A shadow that is sharp at the foot of a pole and blurred at its far end takes more, and is not done.
+- **Where shadows stop.** Beyond the reach a view asks for (`Shadows::farthest`) there are none, and over the last fifth before it they fade, so that no line shows on the ground where the map ends. Off the edge of the map there are none either. The reach is measured straight ahead of the eye, as it is when the map is fitted, and not along the line from the eye to a place: shadows stop at a flat wall across the view, not at a ball round the camera. So everything the map covers is used, corners of the screen included, which is how Godot measures its fade too (by depth in the view). The price is that the wall turns with the camera, and a far shadow at the side of the view can fade as the camera turns away from it.
+
+**How sharp, how far.** One map of 2048 pixels a side has to cover everything out to the reach. At 30 m a pixel is 3.5 cm of ground, which is what the test scene is drawn with. At 60 m it is 7 cm, and a pole's shadow all but goes. That trade is what several maps at once are for: a small sharp one near the camera and wider, coarser ones beyond. Until then 30 m is a stopgap, and so are the other numbers: nothing about the game has decided how far shadows must reach.
+
 ## What is built so far
 
 - The ball round what the camera sees and the sun's view of it, with tests.
 - The pipeline and shader that draw a scene's shapes into a map, tested by drawing one and reading the depths back.
-- The renderer draws the map every frame for a view that asks for shadows, and hands it to the shaders with the frame's values. No shader reads it yet, so no picture has changed.
+- The renderer draws the map every frame for a view that asks for shadows, and hands it to the shaders with the frame's values.
+- Surfaces lit by the sun read the map, with soft edges, out to 30 m. Stage 12 of [renderer-stages.md](renderer-stages.md) is the scene to judge them on.
 
-Still to come, each its own change: reading it when a surface is lit, with soft edges; several maps at once for near and far ("cascades"); controls in the debug panel and a test scene.
+Still to come, each its own change: several maps at once for near and far ("cascades"); controls in the debug panel.
 
 One limit is known already. Places in the world are floats, and a float has about seven digits. Tens of kilometres from the middle of the world the map's whole-pixel steps stop being whole, and shadows there will shimmer. The cure is to draw everything relative to the camera, which is a change to the whole renderer and not to shadows.

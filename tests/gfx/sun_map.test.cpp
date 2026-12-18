@@ -164,6 +164,30 @@ TEST_CASE("A scene drawn from the sun leaves how far each thing is from it", "[g
     // so the ray meets its height at one place, which is on the slab or is
     // not. The nearest the sun wins: the greatest depth.
     const glm::mat4 map_to_world = glm::inverse(sun.world_to_map);
+    // Every depth drawn is then pushed away from the sun, by twice as much as
+    // the surface's depth changes from one pixel of the map to the next
+    // (PipelineOptions::slope_bias): nothing for a surface square to the
+    // sun, more the more it is tilted. The slabs are all level, so one
+    // figure serves them all: the depth of level ground under a pixel's
+    // middle, against the same under the next pixel across and the next
+    // down. Vulkan lets a GPU take the greater of the two changes or the two
+    // together as the sides of a right angle; either is allowed for here.
+    const auto level_under = [&](glm::vec2 middle) {
+      const glm::vec3 from{map_to_world * glm::vec4{middle, 0.0F, 1.0F}};
+      const glm::vec3 to{map_to_world * glm::vec4{middle, 1.0F, 1.0F}};
+      return -from.y / (to.y - from.y);
+    };
+    const float step = 2.0F / static_cast<float>(pixels);
+    const glm::vec2 change{level_under({step, 0.0F}) - level_under({0.0F, 0.0F}),
+                           level_under({0.0F, step}) - level_under({0.0F, 0.0F})};
+    const float least_push = 2.0F * std::max(std::abs(change.x), std::abs(change.y));
+    const float most_push = 2.0F * glm::length(change);
+    if (towards_sun.x == 0.0F) {
+      // Straight overhead, level ground is square to the sun.
+      CHECK(most_push < 1e-6F);
+    } else {
+      CHECK(least_push > 0.01F);
+    }
     std::array<int, 4> seen{};
     for (std::uint32_t row = 0; row < pixels; ++row) {
       for (std::uint32_t column = 0; column < pixels; ++column) {
@@ -195,7 +219,13 @@ TEST_CASE("A scene drawn from the sun leaves how far each thing is from it", "[g
         ++seen.at(static_cast<std::size_t>(covering));
         const float drawn = depths.at(static_cast<std::size_t>(row) * pixels + column);
         CAPTURE(row, column, covering, wanted, drawn);
-        CHECK(std::abs(drawn - wanted) < 1e-4F);
+        if (covering == 0) {
+          // Nothing there: the depth the map was cleared to.
+          CHECK(drawn == 0.0F);
+        } else {
+          CHECK(drawn <= wanted - least_push + 1e-4F);
+          CHECK(drawn >= wanted - most_push - 1e-4F);
+        }
       }
     }
     // Enough pixels of each kind were looked at: those nothing covers, and
