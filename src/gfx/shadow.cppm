@@ -97,7 +97,8 @@ struct SunView {
 //
 // Throws Error unless there are from 1 to most_cascades maps, 0 < nearest <
 // farthest, the overlap is from 0 up to (and not) 1, and, with more than one
-// map, nearest < first_ends < farthest.
+// map, nearest < first_ends < farthest with room between the last two for
+// every map to stop at a distance of its own.
 [[nodiscard]] std::vector<float> cascade_ends(const Shadows &shadows);
 
 // One of the maps a view's shadows are divided among.

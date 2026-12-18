@@ -700,6 +700,45 @@ TEST_CASE("A view's shadow maps cover it from the nearest shadow to the farthest
   }
 }
 
+TEST_CASE("Shadow maps that would stop at the same distance are refused", "[gfx][shadow]") {
+  const Looking looking{.eye = {-2.8F, 3.6F, 10.5F}, .at = {-2.8F, 0.8F, 0.0F}};
+  const glm::vec3 towards_sun{-0.74F, 0.62F, 0.27F};
+  // The last end is the very next float after the first. Two maps can stop
+  // at the two of them; four have nowhere between to stop.
+  const float next = std::nextafter(8.0F, 9.0F);
+  for (const float overlap : {0.0F, 0.2F}) {
+    CAPTURE(overlap);
+    const Shadows two{.farthest = next, .maps = 2, .first_ends = 8.0F, .overlap = overlap};
+    CHECK(cascade_ends(two) == std::vector{8.0F, next});
+    for (const std::uint32_t maps : {3U, 4U}) {
+      CAPTURE(maps);
+      const Shadows crowded{.farthest = next, .maps = maps, .first_ends = 8.0F, .overlap = overlap};
+      CHECK_THROWS_WITH(cascade_ends(crowded), ContainsSubstring("cannot be told apart"));
+      CHECK_THROWS_WITH(cascades(looking.view(), crowded, towards_sun, 2048),
+                        ContainsSubstring("cannot be told apart"));
+    }
+  }
+  // With one float more of room, three floats for four maps, the first two
+  // stop apart and it is the second and third that would stop together.
+  const float third = std::nextafter(next, 9.0F);
+  CHECK(cascade_ends({.farthest = third, .maps = 3, .first_ends = 8.0F}) ==
+        std::vector{8.0F, next, third});
+  CHECK_THROWS_WITH(cascade_ends({.farthest = third, .maps = 4, .first_ends = 8.0F}),
+                    ContainsSubstring("cannot be told apart"));
+  // Just enough room is enough: four maps, the four floats from 8 up. The
+  // first and last are exact and each stops beyond the one before.
+  const float last = std::nextafter(third, 9.0F);
+  const std::vector<float> tight =
+      cascade_ends({.farthest = last, .maps = 4, .first_ends = 8.0F, .overlap = 0.0F});
+  REQUIRE(tight.size() == 4);
+  CHECK(tight.front() == 8.0F);
+  CHECK(tight.back() == last);
+  CHECK(std::ranges::is_sorted(tight, std::less_equal{}));
+  // A division with room to spare is as it was.
+  CHECK(cascade_ends({.farthest = 512.0F, .maps = 4, .first_ends = 8.0F, .overlap = 0.0F}) ==
+        std::vector{8.0F, 32.0F, 128.0F, 512.0F});
+}
+
 TEST_CASE("One shadow map for a view is the map of its whole stretch", "[gfx][shadow]") {
   const Looking looking{.eye = {-2.8F, 3.6F, 10.5F}, .at = {-2.8F, 0.8F, 0.0F}};
   const glm::vec3 towards_sun{-0.74F, 0.62F, 0.27F};

@@ -261,6 +261,17 @@ std::vector<float> cascade_ends(const Shadows &shadows) {
   // The last is the distance asked for itself, not one that a root and a
   // power have been through.
   ends.push_back(shadows.farthest);
+  // The ends were worked out in doubles and are kept as floats. A first end
+  // and a last so close that there are not enough floats between them come
+  // out as the same number twice, and a map from a distance to itself
+  // covers nothing.
+  for (std::size_t map = 1; map < ends.size(); ++map) {
+    if (!(ends[map] > ends[map - 1])) {
+      throw Error{std::format("{} shadow maps cannot be told apart between {} and {}: the "
+                              "first of them stops too near where the last does.",
+                              shadows.maps, shadows.first_ends, shadows.farthest)};
+    }
+  }
   return ends;
 }
 
