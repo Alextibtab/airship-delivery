@@ -74,10 +74,8 @@ struct Shadows {
   // Where the first, sharpest map stops, when there is more than one:
   // between `nearest` and `farthest`. The others stop at distances that
   // grow by the same multiple each time, the last at `farthest`
-  // (gfx::cascade_ends). Near, because the first map is the only one a
-  // camera can come right up to: the nearer it ends, the smaller its pixels
-  // are on the ground.
-  float first_ends = 4.0F;
+  // (gfx::cascade_ends).
+  float first_ends = 8.0F;
   // How much of each map's stretch the one after it covers as well, so that
   // one can be blended into the next and no line shows where they meet: the
   // last fifth, as Bevy has it. From 0 up to, and not, 1.

@@ -15,10 +15,8 @@ struct SunMapOptions {
   // shaders/shadow.slang, compiled.
   std::span<const std::uint32_t> code;
   // How many pixels the map has along each side. More gives sharper shadows
-  // and costs more to draw and to keep: a map of 4096 is 64 megabytes, and
-  // four of them 256. The size is what it is because of what a map's pixels
-  // look like from close to (docs/notes/shadows.md, "How many pixels").
-  std::uint32_t pixels = 4096;
+  // and costs more to draw and to keep: a map of 2048 is 16 megabytes.
+  std::uint32_t pixels = 2048;
   // How many maps there are, each of that size: one for each of the stretches
   // a view's shadows may be divided among (Shadows::maps). At least 1.
   std::uint32_t maps = most_cascades;

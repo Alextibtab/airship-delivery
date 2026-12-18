@@ -587,13 +587,13 @@ TEST_CASE("A view's sight line is the way its camera looks", "[gfx][shadow]") {
 TEST_CASE("Shadows asked for with nothing said are in four maps and reach 150 metres",
           "[gfx][shadow]") {
   // What a view gets that asks for shadows and no more (Shadows): the
-  // sharpest map for the first 4 metres, and each after it 150 / 4 to the
-  // power of a third times further, about 3.35.
+  // sharpest map for the first 8 metres, and each after it 150 / 8 to the
+  // power of a third times further, about 2.66.
   const std::vector<float> ends = cascade_ends({});
   REQUIRE(ends.size() == 4);
-  CHECK(ends[0] == 4.0F);
-  CHECK(std::abs(ends[1] - 13.39F) < 0.01F);
-  CHECK(std::abs(ends[2] - 44.81F) < 0.01F);
+  CHECK(ends[0] == 8.0F);
+  CHECK(std::abs(ends[1] - 21.25F) < 0.01F);
+  CHECK(std::abs(ends[2] - 56.46F) < 0.01F);
   CHECK(ends[3] == 150.0F);
 }
 

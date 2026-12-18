@@ -75,19 +75,12 @@ One map is either sharp or far reaching, never both. The cure is several maps of
 
 - **Which map a place is read from** (`sun_reaching` in `shaders/mesh.slang`). The shader works out how far ahead of the eye the place is and takes the first map whose stretch has not ended before it: the sharpest that covers it. Every place on screen within a map's stretch is inside that map's ball, so the map has it.
 - **Mixing over the overlap.** From where the next map starts to where this one stops, the place is read from both and the two are mixed, in step with how far through the overlap it is. That costs eight reads there instead of four. Bevy does the same. Without it a line shows across the ground where a shadow's edge changes from sharp to soft.
-- **What it comes to.** A view that asks for shadows and says no more gets four maps of 4096 pixels a side, the first ending 4 m ahead and the last 150 m (Bevy's reach). With the test scene's camera (60 degrees, 16:9) a pixel of each is 0.23, 0.77, 2.6 and 8.6 cm of ground, where one map of 2048 out to 30 m had 3.5 cm everywhere. The distances are a view's to choose: 4 m and 1 km gives 0.23, 1.4, 9 and 57 cm.
-- **How many pixels.** A map's pixel is wholly in shadow or wholly out of it, so the straight edge of a shadow is kept as a staircase, and an edge that runs nearly along the map's pixels has long steps: one pixel up for every several along. The soft edge rounds each step and does not hide it. Whether it shows is a matter of how large a map pixel is on the screen. With maps of 2048 pixels and the first ending 8 m ahead, as these were first given, a map pixel was 9 mm, and from a metre and a half away, in a window 1440 pixels high, the crate's shadow had teeth 14 pixels tall. Four times as many pixels along the same ground (maps twice as wide, the first covering half the distance) brings them to 3 or 4 pixels, which reads as an edge.
-
-  ![The end of the crate's shadow from a metre and a half away, twice: with maps of 2048 pixels and the first ending 8 m ahead it has teeth, and with maps of 4096 and the first ending 4 m ahead the teeth are a quarter of the size](../images/shadow-map-pixels.png)
-
-  *Drawn by a GeForce RTX 4090 in a window of 2560 by 1440, and not enlarged.*
-
-  The price is memory, 256 megabytes for the four maps where there were 64, and four times the pixels to fill when the maps are drawn. And it is a matter of degree: from half a metre the steps are back. A map with a pixel for every pixel of the screen is what does away with them, and that is another way of keeping shadows altogether (Unreal's "virtual shadow maps").
+- **What it comes to.** A view that asks for shadows and says no more gets four maps, the first ending 8 m ahead and the last 150 m (Bevy's reach). With the test scene's camera (60 degrees, 16:9) and maps of 2048 pixels, a pixel of each is 0.9, 2.4, 6.5 and 17 cm of ground, where one map out to 30 m had 3.5 cm everywhere. Both numbers are a view's to choose: 8 m and 1 km gives 0.9, 4.6, 23 and 115 cm.
 - **What it costs.** The scene's shapes are drawn once more for every map, all of them, whether a map can see them or not. Leaving out what a map cannot see is for when there is a scene large enough to notice.
 
 ![Three parts of the test scene, each drawn three ways: with one map out to 30 m, with four maps out to 150 m, and traced in Blender](../images/shadow-cascades.png)
 
-Left, one map out to 30 m. Middle, four maps out to 150 m, as they first were: 2048 pixels a side, the first ending 8 m ahead. Right, the same scene traced in Blender's Cycles. With four maps the edges by the camera are as sharp as the traced ones, and the far posts have their shadows.
+Left, one map out to 30 m. Middle, four maps out to 150 m. Right, the same scene traced in Blender's Cycles. With four maps the edges by the camera are as sharp as the traced ones, and the far posts have their shadows.
 
 ## What is built so far
 
