@@ -41,4 +41,40 @@ struct Ball {
 // 0 < nearest < farthest and both are finite.
 [[nodiscard]] Ball ball_round(const View &view, float nearest, float farthest);
 
+// What a shadow map sees.
+struct SunView {
+  // Takes a place in the world to its place on the map. Across the map x and
+  // y run from -1 to 1, as on any image that is drawn to, and the depth runs
+  // from 1, nearest the sun, down to 0: reversed, like the camera's depth, so
+  // that one pipeline's depth test serves both. It is the same way round as
+  // a camera's matrix too, and not its mirror image, so that a triangle's
+  // front is its front in both.
+  glm::mat4 world_to_map{1.0F};
+  // How wide one pixel of the map is in the world.
+  float pixel = 0.0F;
+};
+
+// The view from the sun that takes in `covered`, for a square map `pixels`
+// on a side. The sun is so far away that its rays are parallel, so this is
+// not a view from a place: it is a box, as long as it needs to be, with the
+// rays running down it.
+//
+// `towards_sun` points from the scene towards the sun and may be any length
+// but zero. `casters` is how much further towards the sun than the ball
+// itself the box reaches, to take in things that are out of the camera's
+// sight and still throw a shadow into it.
+//
+// The box does not follow the ball exactly: it moves over the world in steps
+// of one of the map's pixels. A map that slid by less than a pixel would
+// take its samples at slightly different places every frame, and the edge of
+// every shadow would crawl as the camera moved. The box is a pixel and a half
+// wider than the ball each side: room for the step, and a whole pixel left
+// between the ball and the map's edge wherever the step puts it.
+//
+// Throws Error if the sun has no direction, the ball has no size, `pixels`
+// is under 8, or `casters` is below nothing; and if any of them is not a
+// real number.
+[[nodiscard]] SunView sun_view(Ball covered, glm::vec3 towards_sun, std::uint32_t pixels,
+                               float casters);
+
 } // namespace airship::gfx

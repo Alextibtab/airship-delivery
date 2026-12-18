@@ -119,4 +119,96 @@ Ball ball_round(const View &view, float nearest, float farthest) {
   return {.centre = glm::dvec3{view.eye} + centre * ahead, .radius = radius};
 }
 
+SunView sun_view(Ball covered, glm::vec3 towards_sun, std::uint32_t pixels, float casters) {
+  const glm::dvec3 centre = covered.centre;
+  const double radius = covered.radius;
+  const glm::dvec3 sun{towards_sun};
+  const double length = glm::length(sun);
+  if (!(length > 0.0) || !std::isfinite(length)) {
+    throw Error{"A shadow needs a sun with a direction."};
+  }
+  if (!(radius > 0.0) || !std::isfinite(radius) || !real(centre)) {
+    throw Error{std::format("A shadow map cannot cover a ball of radius {}.", covered.radius)};
+  }
+  if (pixels < 8) {
+    throw Error{
+        std::format("A shadow map needs at least 8 pixels a side; it was given {}.", pixels)};
+  }
+  if (!(casters >= 0.0F) || !std::isfinite(casters)) {
+    throw Error{std::format("How far towards the sun a shadow map reaches cannot be {}.", casters)};
+  }
+
+  // Three directions at right angles: towards the sun, and two across the
+  // map. Any two across would do, so long as they stay put from frame to
+  // frame. They are made from the world's up, or from another axis when the
+  // sun is so nearly overhead that up is no use for telling sideways from
+  // it.
+  const glm::dvec3 up = sun / length;
+  const glm::dvec3 hint =
+      std::abs(up.y) < 0.99 ? glm::dvec3{0.0, 1.0, 0.0} : glm::dvec3{0.0, 0.0, 1.0};
+  //
+  // The second is taken this way round, and not the other, so that the map
+  // is the same way round as a camera's picture: a triangle whose corners
+  // run clockwise as the camera would see it from the sun runs clockwise on
+  // the map too. Which side of a triangle is its front is told from that, so
+  // a pipeline set up for the camera can draw the map.
+  const glm::dvec3 across = glm::normalize(glm::cross(hint, up));
+  const glm::dvec3 along = glm::cross(across, up);
+
+  // The box is wider than the ball by a pixel and a half each side:
+  //     half = radius + 1.5 pixel,  pixel = 2 half / pixels.
+  // Half a pixel is for the step below, which can put the middle of the map
+  // that far from the middle of the ball. The whole one is what is then left
+  // whichever way the step went, so that reading a pixel together with its
+  // neighbours, as a soft-edged shadow does, never runs off the map for a
+  // place inside the ball.
+  const auto count = static_cast<double>(pixels);
+  const double half = radius * count / (count - 3.0);
+  const double pixel = 2.0 * half / count;
+  // The middle of the map, moved to the nearest whole pixel.
+  const double middle_across = std::round(glm::dot(centre, across) / pixel) * pixel;
+  const double middle_along = std::round(glm::dot(centre, along) / pixel) * pixel;
+  // Depth 0 is the far side of the ball from the sun, and depth 1 is the near
+  // side and `casters` more.
+  const double far_side = glm::dot(centre, up) - radius;
+  const double depth = 2.0 * radius + static_cast<double>(casters);
+
+  // GLM matrices are indexed [column][row]. Each row below is one of
+  //     x     = (place . across - middle_across) / half
+  //     y     = (place . along  - middle_along)  / half
+  //     depth = (place . up     - far_side)      / depth
+  glm::dmat4 world_to_map{1.0};
+  for (int column = 0; column < 3; ++column) {
+    world_to_map[column][0] = across[column] / half;
+    world_to_map[column][1] = along[column] / half;
+    world_to_map[column][2] = up[column] / depth;
+  }
+  world_to_map[3][0] = -middle_across / half;
+  world_to_map[3][1] = -middle_along / half;
+  world_to_map[3][2] = -far_side / depth;
+
+  // The sums above are in doubles; what is handed on is in floats, because
+  // that is what a shader is given. A ball can be so large, so small or so
+  // far away that the floats cannot say it, and it is better to hear that
+  // here than to draw with a matrix of infinities.
+  const SunView result{.world_to_map = glm::mat4{world_to_map}, .pixel = static_cast<float>(pixel)};
+  bool sayable = std::isfinite(result.pixel) && result.pixel > 0.0F;
+  for (int column = 0; column < 4; ++column) {
+    sayable = sayable && real(glm::dvec3{result.world_to_map[column]});
+  }
+  // Too large a ball does not overflow: its scale becomes nothing, and a
+  // matrix with a row of noughts puts every place in the world on one spot.
+  for (int row = 0; row < 3; ++row) {
+    const glm::dvec3 scale{result.world_to_map[0][row], result.world_to_map[1][row],
+                           result.world_to_map[2][row]};
+    sayable = sayable && glm::dot(scale, scale) > 0.0;
+  }
+  if (!sayable) {
+    throw Error{std::format(
+        "A shadow map round a ball of radius {} at ({}, {}, {}) cannot be written in floats.",
+        radius, centre.x, centre.y, centre.z)};
+  }
+  return result;
+}
+
 } // namespace airship::gfx
