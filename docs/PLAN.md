@@ -277,7 +277,7 @@ The order was changed on 2026-12-14. It used to go from the first renderer strai
 - Light kept in its real range (HDR) and brought to the screen by tone mapping, with exposure.
 - Physically based materials: metal, roughness and normal maps from glTF, lit by the sun and by the surroundings (image-based lighting).
 - Shadows from the sun (cascaded shadow maps).
-- Smooth edges (MSAA or a temporal method, to be chosen when the passes exist).
+- Smooth edges, by a temporal method: chosen on 2026-12-18, for the reasons in `docs/notes/anti-aliasing.md`.
 - Measurement: GPU timers for each pass, a frame-time graph in the debug panel, and a budget, in milliseconds, on a GPU weaker than the development machine's.
 - A test scene for each of these (`docs/notes/scenes.md`), with standard test models whose licences allow it.
 

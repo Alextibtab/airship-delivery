@@ -6,6 +6,7 @@ export import :commands;
 export import :device;
 export import :environment;
 export import :frame;
+export import :jitter;
 export import :material;
 export import :memory;
 export import :mesh;
