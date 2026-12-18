@@ -40,7 +40,7 @@ Bevy uses 8 spots before repeating and Godot 16 (`taa/mod.rs` and `renderer_scen
 - **Squeezed light.** The scene's light has no upper limit. Averaged as it is, one frame's glint would outweigh all the others and the pixel would flicker. The mixing is done on light divided by one more than its largest part, which brings it into 0 to 1, and the result is let out again afterwards (AMD's "reversible tone mapper", which Bevy's shader names as its source; Filament does the same).
 - **A number that is not a number** in the history would be mixed into every later frame and never leave, so the pass replaces one with the new frame.
 
-The pass reads the history at the same pixel as the new frame, which is right only while nothing moves. Following what moves is pieces 3 and 4.
+Where the history is read from is the next section but one.
 
 ## The kept picture
 
@@ -49,6 +49,20 @@ The pass reads the history at the same pixel as the new frame, which is right on
 - **Two pictures, drawn to in turn.** A picture cannot be read and drawn to in the same pass, so the mix cannot be updated in place. Each frame reads the picture drawn last time and draws the new mix to the other one. The one just drawn goes to the screen and is the next frame's history.
 - **The first frame has no history.** The pictures start as whatever was in the memory they were given. Until a frame has been mixed, the pass is told to give the new frame the whole share, and then it does not read the history at all. `History::forget` puts it back in that state, for when what is drawn has nothing to do with what was drawn before: another scene, or a camera that has jumped.
 - **Layouts.** Both pictures are kept in the layout for being read by a shader between frames. The one about to be drawn to is changed to the layout for that, saying its old contents are not wanted, and changed back after.
+
+## Where each place was
+
+The history is a picture of where things were. When the camera turns, what is at one pixel now was at another a frame ago, and mixing a pixel into the history of the same pixel mixes it into something else: a smear behind everything on screen. So the pass first works out, for each pixel, where that place was in the last frame, and reads the history there.
+
+**From depth.** The scene's pass leaves behind, for every pixel, how far away what it drew is. A pixel's place across and down the screen and its depth are a point in the world, as the camera's matrix wrote it; the inverse of that matrix gives the point back, and the last frame's matrix says where on screen the point was then. The two are multiplied together once per frame into one matrix, `HistoryConstants::back`, and the shader does one multiplication per pixel. This is right for everything that stands still while the camera moves, which is most of a scene. Something that moves by itself was not where this says, and that is piece 4.
+
+**By the nearest depth nearby.** On the edge of a near thing, a pixel shows the far thing behind it in one frame and the near thing in the next, as the spot it is drawn from moves about. Going by the pixel's own depth, the edge's history would be read from two different places in turn. So the depth used is the nearest of five: the pixel's own and four two pixels off towards the corners. The whole edge then moves with the near thing, whose edge it is. Bevy's shader takes the same five.
+
+**Between pixels.** The place it was is seldom the middle of a pixel. Taking the nearest pixel makes the picture jump a pixel at a time. Blending the four round it evenly blurs a little, and since the result is the next frame's history, to be read between pixels again, the blur builds: after a second of turning the picture is soft. The pass reads the sixteen pixels round the place instead, through a curve (the Catmull-Rom spline) that is a little negative one pixel out, which sharpens as much as the blending blurs. Half way between two pixels its weights are -1/16, 9/16, 9/16 and -1/16. Bevy, Godot and Filament read their histories the same way, folding the sixteen into five or nine reads that the GPU blends; here they are read one by one, which is plainer and slower, and can be folded the same way when there are timers to show what it saves.
+
+**No history.** A place that was off the edge of the last frame, or behind its camera, has nothing to be mixed into, and the new frame is shown there as it was drawn: sharp-edged for a frame or two. Something that was hidden behind another thing a frame ago has no true history either, but is not found out this way: the history read for it is of the thing that hid it, and it is the check against the new frame's neighbourhood that throws that out.
+
+The renderer does not yet say where the camera was: it keeps the depths for the pass and hands it a matrix that changes nothing. Saying so is the next change.
 
 ## In the renderer
 
@@ -65,7 +79,7 @@ Smooth edges are switched on by giving `gfx::Display` a `Smoothing` (the debug p
 
 - **The history is made when first asked for**, since it is two more pictures the size of the window, and goes when the window's size changes, with the picture the scene is drawn to. Switched off, it is kept but told to forget.
 - **A frame that fails** part way (the overlay throws, say) may have been recorded and never run, so the history is told to forget then too.
-- **Nothing follows movement yet.** The mix reads each pixel's history from the same pixel. While the camera or anything else moves, what was there a moment ago is somewhere else now: the check throws most of it out, and what gets through is a smear behind whatever moved. That is pieces 3 and 4, and the reason this is off unless asked for.
+- **Nothing follows movement yet.** The pass can follow the camera ("Where each place was") but the renderer does not yet tell it where the camera was, so the mix still reads each pixel's history from the same pixel. While the camera or anything else moves, what was there a moment ago is somewhere else now: the check throws most of it out, and what gets through is a smear behind whatever moved. That is pieces 3 and 4, and the reason this is off unless asked for.
 - **A change of scene** is not something the renderer can see, so the game tells it (`Renderer::start_afresh`), and the new scene's first frame is shown alone.
 
 ## What it will and will not do for shadows

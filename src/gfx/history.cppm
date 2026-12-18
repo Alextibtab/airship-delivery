@@ -1,6 +1,7 @@
 export module airship.gfx:history;
 
 import std;
+import glm;
 import vulkan;
 import :device;
 import :memory;
@@ -10,16 +11,23 @@ export namespace airship::gfx {
 
 // Temporal anti-aliasing shows a running mix of the last several frames
 // (docs/notes/anti-aliasing.md). The mixing is a full-screen pass
-// (shaders/history.slang) that reads two pictures: the frame just drawn and
-// the mix so far, which is called the history.
+// (shaders/history.slang) that reads three pictures: the frame just drawn,
+// the mix so far, which is called the history, and the frame's depths, which
+// say where in the last frame each of its pixels was.
 
 // How many pictures that pass reads, for create_screen_source_layout: the new
-// frame first and the history second.
-inline constexpr std::uint32_t history_pictures = 2;
+// frame first, the history second and the depths third.
+inline constexpr std::uint32_t history_pictures = 3;
 
 // The pass's settings as its shader reads them: push constants, which must
 // match HistoryConstants in shaders/history.slang.
 struct HistoryConstants {
+  // Takes a place in the new frame to the same place in the frame before:
+  // that frame's view and projection times the inverse of this one's, which
+  // works on a pixel's place across and down, each from -1 to 1, and its
+  // depth. As it is here, nothing has moved. The camera's matrices are meant
+  // as they were before any moving for smooth edges (gfx::jittered).
+  glm::mat4 back{1.0F};
   // How much of the result is the new frame, from 0 to 1. A tenth is usual
   // (Bevy's figure; Godot uses a sixteenth). At 1 the history is not read,
   // which is how the first frame is drawn, when there is none.
@@ -43,6 +51,10 @@ struct HistoryOptions {
   // The picture each new frame is drawn to, its size and its pixel format.
   // The history is kept at the same size and in the same format.
   vk::ImageView fresh;
+  // The depths the new frame was drawn with, the same size: 1 at the camera
+  // and 0 infinitely far away, as the renderer keeps them. Only the first
+  // part of each pixel is read, so a test may hand over a plain picture.
+  vk::ImageView depth;
   vk::Extent2D extent;
   vk::Format format = vk::Format::eUndefined;
   // From create_screen_sampler. Must outlive the history.
@@ -66,11 +78,14 @@ public:
   // Records the pass: mixes the new frame into the history, `fresh_share` of
   // the one to the rest of the other, with the history first held to within
   // `spread` standard deviations of the new frame's neighbourhood
-  // (HistoryConstants). The first time, and the first time after `forget`,
-  // there is no history and the new frame is shown alone.
+  // (HistoryConstants). The history is read from where each place was a frame
+  // ago, which `back` says; left out, nothing has moved. A place that was not
+  // in the last frame is shown as the new frame has it. The first time, and
+  // the first time after `forget`, there is no history and the whole new
+  // frame is shown alone.
   //
-  // The new frame's picture must be in the layout for being read by a shader,
-  // and no rendering may be going on. Returns which of the two pictures now
+  // The new frame's picture and its depths must be in the layout for being
+  // read by a shader, and no rendering may be going on. Returns which of the two pictures now
   // holds the mix, 0 or 1; it is left in the layout for being read by a
   // shader. Sets the viewport and the scissor to the whole picture.
   //
@@ -81,7 +96,8 @@ public:
   //
   // Throws Error unless the share is more than 0 and at most 1 and the spread
   // is a number not below 0.
-  std::size_t mix(const vk::raii::CommandBuffer &commands, float fresh_share, float spread);
+  std::size_t mix(const vk::raii::CommandBuffer &commands, float fresh_share, float spread,
+                  const glm::mat4 &back = glm::mat4{1.0F});
 
   // Drops what has been mixed so far, so that the next frame starts again.
   // For when what is drawn has nothing to do with what was drawn before: a
@@ -98,7 +114,7 @@ private:
   ScreenPass m_pass;
   std::array<Image, 2> m_pictures;
   // What the pass reads when picture 0, or picture 1, is the history: the new
-  // frame and that picture.
+  // frame, that picture and the depths.
   std::array<ScreenSource, 2> m_sources;
   vk::Extent2D m_extent;
   // Which picture was drawn last, and whether anything has been yet.
