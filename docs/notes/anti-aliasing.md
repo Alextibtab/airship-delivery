@@ -40,7 +40,17 @@ Bevy uses 8 spots before repeating and Godot 16 (`taa/mod.rs` and `renderer_scen
 - **Squeezed light.** The scene's light has no upper limit. Averaged as it is, one frame's glint would outweigh all the others and the pixel would flicker. The mixing is done on light divided by one more than its largest part, which brings it into 0 to 1, and the result is let out again afterwards (AMD's "reversible tone mapper", which Bevy's shader names as its source; Filament does the same).
 - **A number that is not a number** in the history would be mixed into every later frame and never leave, so the pass replaces one with the new frame.
 
-The pass reads the history at the same pixel as the new frame, which is right only while nothing moves. Following what moves is pieces 3 and 4. Nothing draws through the pass yet: that is the next piece.
+The pass reads the history at the same pixel as the new frame, which is right only while nothing moves. Following what moves is pieces 3 and 4.
+
+## The kept picture
+
+`gfx::History` (`src/gfx/history.cppm`) owns the history and records the pass.
+
+- **Two pictures, drawn to in turn.** A picture cannot be read and drawn to in the same pass, so the mix cannot be updated in place. Each frame reads the picture drawn last time and draws the new mix to the other one. The one just drawn goes to the screen and is the next frame's history.
+- **The first frame has no history.** The pictures start as whatever was in the memory they were given. Until a frame has been mixed, the pass is told to give the new frame the whole share, and then it does not read the history at all. `History::forget` puts it back in that state, for when what is drawn has nothing to do with what was drawn before: another scene, or a camera that has jumped.
+- **Layouts.** Both pictures are kept in the layout for being read by a shader between frames. The one about to be drawn to is changed to the layout for that, saying its old contents are not wanted, and changed back after.
+
+The renderer does not use it yet: that is the next piece.
 
 ## What it will and will not do for shadows
 

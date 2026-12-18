@@ -221,6 +221,136 @@ struct Mixer {
   }
 };
 
+// What a test needs to draw frames one after another through a History: a
+// picture the frames are drawn to, a pass that copies a test's picture into
+// it, and the history itself. All in plain 8-bit numbers.
+struct Frames {
+  static constexpr vk::Format format = vk::Format::eR8G8B8A8Unorm;
+
+  const Device *device;
+  vk::raii::Sampler sampler;
+  vk::raii::DescriptorSetLayout one_picture;
+  ScreenPass copy;
+  Image fresh;
+  History history;
+
+  explicit Frames(const Device &gpu)
+      : device{&gpu}, sampler{create_screen_sampler(gpu)},
+        one_picture{create_screen_source_layout(gpu)},
+        // The pass to the window, which with its usual settings copies a
+        // picture as it is.
+        copy{gpu,
+             {.code = load_spirv(std::filesystem::path{AIRSHIP_SHADER_DIRECTORY} / "display.spv"),
+              .target_format = format,
+              .source_layout = *one_picture,
+              .constants_size = sizeof(DisplayConstants)}},
+        fresh{
+            gpu,
+            {.extent = Picture::extent,
+             .format = format,
+             .usage = vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled}},
+        history{
+            gpu,
+            {.code = load_spirv(std::filesystem::path{AIRSHIP_SHADER_DIRECTORY} / "history.spv"),
+             .fresh = fresh.view(),
+             .extent = Picture::extent,
+             .format = format,
+             .sampler = *sampler}} {}
+
+  // One frame: `drawn` is what the scene would have drawn. Returns what the
+  // history then shows.
+  [[nodiscard]] Picture show(const Picture &drawn, float fresh_share = 0.1F, float spread = 1.0F) {
+    const vk::Extent2D extent = Picture::extent;
+    const Texture picture{
+        *device,
+        drawn.bytes,
+        {.extent = extent, .colour_space = ColourSpace::Linear, .mipmaps = false}};
+    const ScreenSource source{*device, *one_picture, picture.view(), *sampler};
+    const Buffer out{*device, drawn.bytes.size(), vk::BufferUsageFlagBits::eTransferDst};
+    const DisplayConstants as_it_is = DisplayConstants::from(Display{});
+
+    run_commands(*device, [&](const vk::raii::CommandBuffer &commands) {
+      const auto change_layout =
+          [&](vk::Image image, vk::ImageLayout from, vk::ImageLayout to,
+              vk::PipelineStageFlags2 stage_before, vk::AccessFlags2 access_before,
+              vk::PipelineStageFlags2 stage_after, vk::AccessFlags2 access_after) {
+            const vk::ImageMemoryBarrier2 barrier{
+                .srcStageMask = stage_before,
+                .srcAccessMask = access_before,
+                .dstStageMask = stage_after,
+                .dstAccessMask = access_after,
+                .oldLayout = from,
+                .newLayout = to,
+                .srcQueueFamilyIndex = vk::QueueFamilyIgnored,
+                .dstQueueFamilyIndex = vk::QueueFamilyIgnored,
+                .image = image,
+                .subresourceRange = {.aspectMask = vk::ImageAspectFlagBits::eColor,
+                                     .levelCount = 1,
+                                     .layerCount = 1},
+            };
+            commands.pipelineBarrier2(
+                vk::DependencyInfo{.imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &barrier});
+          };
+      // The scene's pass, standing in: the picture copied to where frames go.
+      change_layout(
+          fresh.handle(), vk::ImageLayout::eUndefined, vk::ImageLayout::eColorAttachmentOptimal,
+          vk::PipelineStageFlagBits2::eFragmentShader, vk::AccessFlagBits2::eShaderSampledRead,
+          vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+          vk::AccessFlagBits2::eColorAttachmentWrite);
+      const vk::RenderingAttachmentInfo attachment{
+          .imageView = fresh.view(),
+          .imageLayout = vk::ImageLayout::eColorAttachmentOptimal,
+          .loadOp = vk::AttachmentLoadOp::eDontCare,
+          .storeOp = vk::AttachmentStoreOp::eStore,
+      };
+      commands.beginRendering(vk::RenderingInfo{
+          .renderArea = {.extent = extent},
+          .layerCount = 1,
+          .colorAttachmentCount = 1,
+          .pColorAttachments = &attachment,
+      });
+      commands.setViewport(0, vk::Viewport{
+                                  .width = static_cast<float>(extent.width),
+                                  .height = static_cast<float>(extent.height),
+                                  .minDepth = 0.0F,
+                                  .maxDepth = 1.0F,
+                              });
+      commands.setScissor(0, vk::Rect2D{.extent = extent});
+      copy.draw(commands, source, std::as_bytes(std::span{&as_it_is, 1}));
+      commands.endRendering();
+      change_layout(fresh.handle(), vk::ImageLayout::eColorAttachmentOptimal,
+                    vk::ImageLayout::eShaderReadOnlyOptimal,
+                    vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+                    vk::AccessFlagBits2::eColorAttachmentWrite,
+                    vk::PipelineStageFlagBits2::eFragmentShader,
+                    vk::AccessFlagBits2::eShaderSampledRead);
+
+      const Image &shown = history.picture(history.mix(commands, fresh_share, spread));
+
+      // Copied out for the test to read, and put back as the history left it.
+      change_layout(shown.handle(), vk::ImageLayout::eShaderReadOnlyOptimal,
+                    vk::ImageLayout::eTransferSrcOptimal,
+                    vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+                    vk::AccessFlagBits2::eColorAttachmentWrite, vk::PipelineStageFlagBits2::eCopy,
+                    vk::AccessFlagBits2::eTransferRead);
+      commands.copyImageToBuffer(
+          shown.handle(), vk::ImageLayout::eTransferSrcOptimal, out.handle(),
+          vk::BufferImageCopy{
+              .imageSubresource = {.aspectMask = vk::ImageAspectFlagBits::eColor, .layerCount = 1},
+              .imageExtent = {.width = extent.width, .height = extent.height, .depth = 1},
+          });
+      change_layout(shown.handle(), vk::ImageLayout::eTransferSrcOptimal,
+                    vk::ImageLayout::eShaderReadOnlyOptimal, vk::PipelineStageFlagBits2::eCopy,
+                    vk::AccessFlagBits2::eTransferRead, vk::PipelineStageFlagBits2::eFragmentShader,
+                    vk::AccessFlagBits2::eShaderSampledRead);
+    });
+    Picture arrived;
+    const std::span<const std::byte> bytes = out.bytes();
+    arrived.bytes.assign(bytes.begin(), bytes.end());
+    return arrived;
+  }
+};
+
 // The pixels of the edge picture that the tests look at, in row 1, which has
 // a row above it and one below. Column 3 is the first white one: of the nine
 // pixels round it three are black and six white. Column 2 is the last black
@@ -431,5 +561,90 @@ TEST_CASE("Colours pulled in to their ranges never make less than no light", "[g
   const std::array<float, 3> alone = mixer.mix_at(fresh, Picture::of({0, 0, 0, 255}),
                                                   {.fresh_share = 1.0F, .spread = 1.0F}, 3, row);
   CHECK(alone == std::array{0.0F, 1.0F, 0.0F});
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("The first frame is shown alone, and the ones after are mixed into it",
+          "[gfx][history]") {
+  const auto device = open_device({.validation = Validation::Required});
+  Frames frames{*device};
+  const Picture black = Picture::of({0, 0, 0, 255});
+  const Picture edge = Picture::edge();
+
+  // Nothing has been drawn, so there is nothing to mix the first frame into:
+  // it is shown as it is, whatever was in the memory the history was given.
+  CHECK_FALSE(frames.history.remembers());
+  const Picture first = frames.show(black);
+  CHECK(frames.history.remembers());
+  for (std::uint32_t across = 0; across < Picture::extent.width; ++across) {
+    CAPTURE(across);
+    CHECK(close(first.at(across, row), {0, 0, 0, 255}));
+  }
+
+  // The second frame has an edge, and its history is the black first frame.
+  // At the white pixel by the edge a black history is pulled up to 0.0976
+  // and mixed: 41, as worked out in the test of the pass above. At the black
+  // pixel beside it black is in range and stays black.
+  const Picture second = frames.show(edge);
+  CHECK(close(second.at(white_by_the_edge, row), {41, 41, 41, 255}));
+  CHECK(close(second.at(black_by_the_edge, row), {0, 0, 0, 255}));
+
+  // The third frame's history is the second's result, not the first frame.
+  // 41 of 255 is 0.1608, which squeezes to 0.1608 / 1.1608 = 0.1385: inside
+  // 0.0976 to 0.5690, so it is kept. Nine tenths of it and a tenth of
+  // white's 1/2 is 0.1747; let out, 0.2116: 54. (Read from the first frame
+  // again, it would be 41 again.)
+  const Picture third = frames.show(edge);
+  CHECK(close(third.at(white_by_the_edge, row), {54, 54, 54, 255}));
+  // And the fourth's is the third's: 54 is 0.2118, squeezed 0.1748; nine
+  // tenths and a tenth of 1/2 is 0.2073; let out, 0.2615: 67.
+  const Picture fourth = frames.show(edge);
+  CHECK(close(fourth.at(white_by_the_edge, row), {67, 67, 67, 255}));
+
+  // The share and the spread asked for are the ones used. Starting again
+  // from black, with twice the spread the black history is let be, as in the
+  // test of the pass: 13. And with half the mix the new frame's, black
+  // pulled up to 0.0976 and white's 1/2 come to 0.2988; let out, 0.4261: 109.
+  frames.history.forget();
+  static_cast<void>(frames.show(black));
+  CHECK(close(frames.show(edge, 0.1F, 2.0F).at(white_by_the_edge, row), {13, 13, 13, 255}));
+  frames.history.forget();
+  static_cast<void>(frames.show(black));
+  CHECK(close(frames.show(edge, 0.5F, 1.0F).at(white_by_the_edge, row), {109, 109, 109, 255}));
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("A history told to forget starts again from the next frame", "[gfx][history]") {
+  const auto device = open_device({.validation = Validation::Required});
+  Frames frames{*device};
+  CHECK(close(frames.show(Picture::of({0, 0, 0, 255})).at(2, row), {0, 0, 0, 255}));
+  frames.history.forget();
+  CHECK_FALSE(frames.history.remembers());
+  // Mixed into the black frame, the white pixel by the edge would be 41.
+  const Picture shown = frames.show(Picture::edge());
+  CHECK(close(shown.at(white_by_the_edge, row), {255, 255, 255, 255}));
+  CHECK(close(shown.at(black_by_the_edge, row), {0, 0, 0, 255}));
+  CHECK(frames.history.remembers());
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("A history refuses a share or a spread that means nothing", "[gfx][history]") {
+  const auto device = open_device({.validation = Validation::Required});
+  Frames frames{*device};
+  const auto mixing = [&](float fresh_share, float spread) {
+    run_commands(*device, [&](const vk::raii::CommandBuffer &commands) {
+      static_cast<void>(frames.history.mix(commands, fresh_share, spread));
+    });
+  };
+  const float not_a_number = std::numeric_limits<float>::quiet_NaN();
+  CHECK_THROWS_WITH(mixing(0.0F, 1.0F), ContainsSubstring("more than 0 and at most 1"));
+  CHECK_THROWS_WITH(mixing(1.5F, 1.0F), ContainsSubstring("more than 0 and at most 1"));
+  CHECK_THROWS_WITH(mixing(not_a_number, 1.0F), ContainsSubstring("more than 0 and at most 1"));
+  CHECK_THROWS_WITH(mixing(0.1F, -1.0F), ContainsSubstring("not below 0"));
+  CHECK_THROWS_WITH(mixing(0.1F, not_a_number), ContainsSubstring("not below 0"));
+  CHECK_THROWS_WITH(mixing(0.1F, std::numeric_limits<float>::infinity()),
+                    ContainsSubstring("not below 0"));
+  // Refused before anything was recorded or remembered.
+  CHECK_FALSE(frames.history.remembers());
   CHECK(device->validation_message_count() == 0);
 }
