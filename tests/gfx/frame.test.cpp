@@ -11,14 +11,19 @@ using namespace airship::gfx;
 using airship::tests::open_device;
 using Catch::Matchers::ContainsSubstring;
 
-TEST_CASE("The frame constants are two matrices and sixteen groups of four floats",
-          "[gfx][frame]") {
+TEST_CASE("The frame constants are laid out as the shader declares them", "[gfx][frame]") {
   // The shader declares the same struct and reads these bytes as they are.
-  STATIC_CHECK(sizeof(FrameConstants) == (16 + 15 * 4 + 16 + 4 + 4) * sizeof(float));
+  // A matrix, fifteen groups of four floats, a matrix for each of the sun's
+  // maps, and five groups more.
+  STATIC_CHECK(most_cascades == 4);
+  STATIC_CHECK(sizeof(FrameConstants) == (16 + 15 * 4 + 4 * 16 + 5 * 4) * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, bump_strength) == 72 * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, world_to_map) == 76 * sizeof(float));
-  STATIC_CHECK(offsetof(FrameConstants, shadow) == 92 * sizeof(float));
-  STATIC_CHECK(offsetof(FrameConstants, ahead) == 96 * sizeof(float));
+  STATIC_CHECK(offsetof(FrameConstants, shadow) == 140 * sizeof(float));
+  STATIC_CHECK(offsetof(FrameConstants, ahead) == 144 * sizeof(float));
+  STATIC_CHECK(offsetof(FrameConstants, map_pixel) == 148 * sizeof(float));
+  STATIC_CHECK(offsetof(FrameConstants, map_from) == 152 * sizeof(float));
+  STATIC_CHECK(offsetof(FrameConstants, map_to) == 156 * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, matt_light) == 32 * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, roughest_level) == 68 * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, eye) == 24 * sizeof(float));

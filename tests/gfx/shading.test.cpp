@@ -300,7 +300,7 @@ struct Lit {
     constants.view_projection = sun.world_to_map;
     from_the_sun.write(constants);
     run_commands(*device, [&](const vk::raii::CommandBuffer &commands) {
-      shadows.draw(commands, from_the_sun, scene);
+      shadows.draw(commands, std::span{&from_the_sun, 1}, scene);
       // Copying the map out is another use and another layout; afterwards
       // it goes back to the one a shader reads.
       const auto change = [&](vk::ImageLayout from, vk::ImageLayout to,
@@ -360,8 +360,10 @@ struct Lit {
                               .bump_strength = with.bump_strength},
                              surface.sun, lit_by.numbers());
     if (with.shadows != nullptr) {
+      // One map, covering everything out to the reach.
+      const Cascade whole{.from = 0.1F, .to = with.reach, .sun = *with.shadows};
       constants = shadowed(constants, with.ahead.value_or(surface.seen() - surface.eye),
-                           *with.shadows, shadow_pixels, with.reach);
+                           std::span{&whole, 1}, shadow_pixels);
     }
     uniforms.write(constants);
     run_commands(*device, [&](const vk::raii::CommandBuffer &commands) {

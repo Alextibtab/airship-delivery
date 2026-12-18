@@ -91,6 +91,11 @@ struct ImageOptions {
   // map", see :environment). The extent is that of one face and must be
   // square. The view shows all six as one cube.
   bool cube = false;
+  // A stack of this many pictures of one size, read by a place and a number
+  // (an "array"): the sun's maps are one (see :sun_map). The view shows the
+  // whole stack, and is a stack to a shader even when it holds one picture,
+  // which a plain picture is not. 0 is one plain picture. Not with `cube`.
+  std::uint32_t stack = 0;
 };
 
 // A 2D picture on the GPU, or the six of a cube map, with its memory, and a "view" of it, which is
@@ -116,6 +121,8 @@ public:
   [[nodiscard]] vk::Extent2D extent() const { return m_extent; }
   [[nodiscard]] vk::Format format() const { return m_format; }
   [[nodiscard]] std::uint32_t mip_levels() const { return m_mip_levels; }
+  // How many pictures it holds: six for a cube, and one unless it is a stack.
+  [[nodiscard]] std::uint32_t layers() const { return m_layers; }
 
 private:
   void release() noexcept;
@@ -127,6 +134,7 @@ private:
   vk::Extent2D m_extent;
   vk::Format m_format = vk::Format::eUndefined;
   std::uint32_t m_mip_levels = 1;
+  std::uint32_t m_layers = 1;
 };
 
 } // namespace airship::gfx

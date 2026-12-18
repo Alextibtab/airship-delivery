@@ -70,7 +70,10 @@ One map is either sharp or far reaching, never both. The cure is several maps of
 - **Each map starts before the last one stops** (`Shadows::overlap`, a fifth). Where two maps both cover the ground, the shader can fade from one to the other, and no line shows where the sharp map gives way to the coarse one.
 - **Each map is the sun's view of the ball round its own stretch** (`gfx::cascades`), by the same two steps as one map: `ball_round`, then `sun_view`. So each moves over the world in whole pixels of its own, and none of them swims.
 
-For now the renderer draws only the first of them. Drawing the rest, and choosing between them when a surface is lit, are the next two changes.
+- **The maps are one image** (`gfx::SunMap`): a stack of pictures of one size, which Vulkan calls an image with several *array layers*. A shader is handed the whole stack through one binding and reads it by a place and a number, so choosing a map costs nothing. A pass can draw to only one picture, so each layer also has a view of its own, and there is a pass for each map a frame uses. The stack always has room for four maps, 64 megabytes at 2048 pixels a side, whether or not a view uses them all.
+- **Each map's pass has frame values of its own**, since each is drawn with a different matrix. The frame's own values carry all the matrices, with each map's pixel size and stretch, for the shader that lights surfaces (`gfx::shadowed`).
+
+For now the renderer draws only the first of them and the shader reads only the first. Using the rest is the next change.
 
 ## What is built so far
 
@@ -78,8 +81,9 @@ For now the renderer draws only the first of them. Drawing the rest, and choosin
 - The pipeline and shader that draw a scene's shapes into a map, tested by drawing one and reading the depths back.
 - The renderer draws the map every frame for a view that asks for shadows, and hands it to the shaders with the frame's values.
 - Surfaces lit by the sun read the map, with soft edges, out to 30 m. Stage 12 of [renderer-stages.md](renderer-stages.md) is the scene to judge them on.
-- How a view's shadows are divided among several maps is worked out, with tests. Only the first is drawn yet.
+- How a view's shadows are divided among several maps is worked out, with tests.
+- The sun's map is a stack of four, and the frame's values have room to describe them all. Only the first is drawn and read yet.
 
-Still to come, each its own change: drawing the other maps; choosing between them when a surface is lit; controls in the debug panel.
+Still to come, each its own change: drawing the other maps and choosing between them when a surface is lit; controls in the debug panel.
 
 One limit is known already. Places in the world are floats, and a float has about seven digits. Tens of kilometres from the middle of the world the map's whole-pixel steps stop being whole, and shadows there will shimmer. The cure is to draw everything relative to the camera, which is a change to the whole renderer and not to shadows.

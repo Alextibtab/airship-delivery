@@ -15,6 +15,35 @@ std::uint32_t checked(std::uint32_t pixels) {
   return pixels;
 }
 
+std::uint32_t at_least_one(std::uint32_t maps) {
+  if (maps == 0) {
+    throw Error{"The sun needs at least one shadow map."};
+  }
+  return maps;
+}
+
+// A view of each picture in a stack on its own.
+std::vector<vk::raii::ImageView> each_layer(const Device &device, const Image &stack) {
+  try {
+    std::vector<vk::raii::ImageView> views;
+    for (std::uint32_t layer = 0; layer < stack.layers(); ++layer) {
+      views.emplace_back(device.handle(),
+                         vk::ImageViewCreateInfo{
+                             .image = stack.handle(),
+                             .viewType = vk::ImageViewType::e2D,
+                             .format = stack.format(),
+                             .subresourceRange = {.aspectMask = vk::ImageAspectFlagBits::eDepth,
+                                                  .levelCount = 1,
+                                                  .baseArrayLayer = layer,
+                                                  .layerCount = 1},
+                         });
+    }
+    return views;
+  } catch (...) {
+    rethrow_as_gfx_error("creating a view of one of the sun's maps");
+  }
+}
+
 // The rules the sun's map is read by.
 vk::raii::Sampler comparing_sampler(const Device &device) {
   try {
@@ -63,28 +92,41 @@ SunMap::SunMap(const Device &device, const SunMapOptions &options)
                 // what was drawn.
                 .usage = vk::ImageUsageFlagBits::eDepthStencilAttachment |
                          vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eTransferSrc,
-                .aspect = vk::ImageAspectFlagBits::eDepth}},
-      m_sampler{comparing_sampler(device)} {
-  // Until something is drawn, the map says that nothing is in shadow, and is
-  // in the layout a shader reads: so a frame with no shadows can be drawn
-  // with the map in its place and no pass run for it.
-  run_commands(device, [&](const vk::raii::CommandBuffer &commands) { record(commands, [] {}); });
+                .aspect = vk::ImageAspectFlagBits::eDepth,
+                .stack = at_least_one(options.maps)}},
+      m_each{each_layer(device, m_depths)}, m_sampler{comparing_sampler(device)} {
+  // Until something is drawn, every map says that nothing is in shadow, and
+  // is in the layout a shader reads: so a frame with no shadows can be drawn
+  // with the maps in their place and no pass run for them.
+  run_commands(device, [&](const vk::raii::CommandBuffer &commands) {
+    record(commands, maps(), [](std::uint32_t) {});
+  });
 }
 
-void SunMap::draw(const vk::raii::CommandBuffer &commands, const FrameUniforms &values,
+void SunMap::draw(const vk::raii::CommandBuffer &commands, std::span<const FrameUniforms> values,
                   const Scene &scene) const {
-  record(commands, [&] {
+  if (values.size() > maps()) {
+    throw Error{std::format("The sun has {} maps; {} were to be drawn.", maps(), values.size())};
+  }
+  // Nothing to draw: the maps are left as they were. (Going round the
+  // layouts with no pass between would leave them holding anything.)
+  if (values.empty()) {
+    return;
+  }
+  record(commands, static_cast<std::uint32_t>(values.size()), [&](std::uint32_t map) {
     m_pipeline.bind(commands);
-    values.bind(commands, m_pipeline.layout());
+    values[map].bind(commands, m_pipeline.layout());
     scene.draw_shapes(commands, m_pipeline);
   });
 }
 
-void SunMap::record(const vk::raii::CommandBuffer &commands,
-                    const std::function<void()> &shapes) const {
+void SunMap::record(const vk::raii::CommandBuffer &commands, std::uint32_t count,
+                    const std::function<void(std::uint32_t)> &shapes) const {
   // The image goes round between two layouts each frame: one for being drawn
   // to, one for being read by a shader. Each change also waits for the last
-  // use to finish (docs/notes/vulkan.md, "Passes").
+  // use to finish (docs/notes/vulkan.md, "Passes"). All the maps change
+  // together, drawn to or not: a shader is handed the whole stack, and what
+  // it is handed must all be in the layout for reading.
   const auto depth_tests = vk::PipelineStageFlagBits2::eEarlyFragmentTests |
                            vk::PipelineStageFlagBits2::eLateFragmentTests;
   const auto change = [&](const vk::ImageMemoryBarrier2 &ends) {
@@ -93,12 +135,12 @@ void SunMap::record(const vk::raii::CommandBuffer &commands,
     barrier.dstQueueFamilyIndex = vk::QueueFamilyIgnored;
     barrier.image = m_depths.handle();
     barrier.subresourceRange = {
-        .aspectMask = vk::ImageAspectFlagBits::eDepth, .levelCount = 1, .layerCount = 1};
+        .aspectMask = vk::ImageAspectFlagBits::eDepth, .levelCount = 1, .layerCount = maps()};
     commands.pipelineBarrier2(
         vk::DependencyInfo{.imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &barrier});
   };
-  // "Undefined" as the old layout says the last frame's map may be thrown
-  // away. It was last read in a fragment shader, and this waits for that.
+  // "Undefined" as the old layout says the last frame's maps may be thrown
+  // away. They were last read in a fragment shader, and this waits for that.
   change({.srcStageMask = vk::PipelineStageFlagBits2::eFragmentShader,
           .srcAccessMask = vk::AccessFlagBits2::eShaderSampledRead,
           .dstStageMask = depth_tests,
@@ -106,31 +148,33 @@ void SunMap::record(const vk::raii::CommandBuffer &commands,
           .oldLayout = vk::ImageLayout::eUndefined,
           .newLayout = vk::ImageLayout::eDepthAttachmentOptimal});
 
-  // The depth image is the only one drawn to, and unlike the camera's it is
-  // kept: it is what the pass is for. It starts at 0, the furthest from the
-  // sun there is.
   const vk::Extent2D extent = m_depths.extent();
-  const vk::RenderingAttachmentInfo depth_attachment{
-      .imageView = m_depths.view(),
-      .imageLayout = vk::ImageLayout::eDepthAttachmentOptimal,
-      .loadOp = vk::AttachmentLoadOp::eClear,
-      .storeOp = vk::AttachmentStoreOp::eStore,
-      .clearValue = vk::ClearValue{vk::ClearDepthStencilValue{.depth = 0.0F}},
-  };
-  commands.beginRendering(vk::RenderingInfo{
-      .renderArea = {.extent = extent},
-      .layerCount = 1,
-      .pDepthAttachment = &depth_attachment,
-  });
-  commands.setViewport(0, vk::Viewport{
-                              .width = static_cast<float>(extent.width),
-                              .height = static_cast<float>(extent.height),
-                              .minDepth = 0.0F,
-                              .maxDepth = 1.0F,
-                          });
-  commands.setScissor(0, vk::Rect2D{.extent = extent});
-  shapes();
-  commands.endRendering();
+  for (std::uint32_t map = 0; map < count; ++map) {
+    // The depth image is the only one drawn to, and unlike the camera's it
+    // is kept: it is what the pass is for. It starts at 0, the furthest from
+    // the sun there is.
+    const vk::RenderingAttachmentInfo depth_attachment{
+        .imageView = *m_each[map],
+        .imageLayout = vk::ImageLayout::eDepthAttachmentOptimal,
+        .loadOp = vk::AttachmentLoadOp::eClear,
+        .storeOp = vk::AttachmentStoreOp::eStore,
+        .clearValue = vk::ClearValue{vk::ClearDepthStencilValue{.depth = 0.0F}},
+    };
+    commands.beginRendering(vk::RenderingInfo{
+        .renderArea = {.extent = extent},
+        .layerCount = 1,
+        .pDepthAttachment = &depth_attachment,
+    });
+    commands.setViewport(0, vk::Viewport{
+                                .width = static_cast<float>(extent.width),
+                                .height = static_cast<float>(extent.height),
+                                .minDepth = 0.0F,
+                                .maxDepth = 1.0F,
+                            });
+    commands.setScissor(0, vk::Rect2D{.extent = extent});
+    shapes(map);
+    commands.endRendering();
+  }
 
   change({.srcStageMask = depth_tests,
           .srcAccessMask = vk::AccessFlagBits2::eDepthStencilAttachmentWrite,

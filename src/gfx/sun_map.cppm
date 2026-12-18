@@ -17,58 +17,72 @@ struct SunMapOptions {
   // How many pixels the map has along each side. More gives sharper shadows
   // and costs more to draw and to keep: a map of 2048 is 16 megabytes.
   std::uint32_t pixels = 2048;
+  // How many maps there are, each of that size: one for each of the stretches
+  // a view's shadows may be divided among (Shadows::maps). At least 1.
+  std::uint32_t maps = most_cascades;
   // What the pipeline is built against, as for any that draws meshes.
   vk::DescriptorSetLayout frame_layout;
   vk::DescriptorSetLayout material_layout;
 };
 
-// The sun's picture of a scene: for each pixel, how far from the sun the
-// nearest thing is. It owns the image and the pipeline that draws to it.
-// docs/notes/shadows.md ("Drawing the map") has the reasoning.
+// The sun's pictures of a scene: for each pixel, how far from the sun the
+// nearest thing is. There are several, kept as one stack, so that a view's
+// shadows can be divided among them (gfx::cascades). It owns the image and
+// the pipeline that draws to it. docs/notes/shadows.md ("Drawing the map")
+// has the reasoning.
 //
 // The device must outlive this, and the GPU must have finished any work that
 // uses it before it is destroyed.
 class SunMap {
 public:
-  // Throws Error if `pixels` is under least_map_pixels.
+  // Throws Error if `pixels` is under least_map_pixels or there are no maps.
   SunMap(const Device &device, const SunMapOptions &options);
 
-  // Records the pass that draws `scene`'s shapes into the map, replacing
-  // whatever was there. `values` are frame values in which the camera's
-  // matrix is the sun's (SunView::world_to_map), made with the frame layout
-  // this was.
+  // Records the passes that draw `scene`'s shapes into the maps: one pass
+  // for each of `values`, into the first map, the second and so on. Each of
+  // `values` is frame values in which the camera's matrix is the sun's for
+  // that map (SunView::world_to_map), made with the frame layout this was.
+  // What the maps not drawn hold afterwards is not to be relied on, unless
+  // there are no `values` at all, when nothing is done.
   //
-  // Called outside any other pass. The map is left ready to be read by a
-  // shader. The viewport and scissor are left as the map's, so a pass
-  // recorded after this one sets its own.
+  // Called outside any other pass. The maps are left ready to be read by a
+  // shader. The viewport and scissor are left as a map's, so a pass recorded
+  // after this one sets its own. Throws Error if there are more `values`
+  // than maps.
   //
-  // One map may be drawn by every frame in flight, like the image the scene
+  // The maps may be drawn by every frame in flight, like the image the scene
   // is drawn to: the GPU draws frames one after another, and each draws the
-  // map afresh before it reads it.
-  void draw(const vk::raii::CommandBuffer &commands, const FrameUniforms &values,
+  // maps afresh before it reads them.
+  void draw(const vk::raii::CommandBuffer &commands, std::span<const FrameUniforms> values,
             const Scene &scene) const;
 
-  // The map. Depth runs from 1, nearest the sun, down to 0, which is also
-  // what a pixel nothing was drawn to holds. It holds that everywhere until
-  // the first `draw`, so a map that was never drawn says nothing is in
-  // shadow.
+  // The maps, as the layers of one image. Depth runs from 1, nearest the
+  // sun, down to 0, which is also what a pixel nothing was drawn to holds.
+  // Every map holds that everywhere until the first `draw`, so maps that
+  // were never drawn say nothing is in shadow.
   [[nodiscard]] const Image &depths() const { return m_depths; }
-  // The map as a shader that lights surfaces reads it. The sampler does the
-  // comparison: handed a place on the map and a depth, it answers how much
-  // of what it read there is no nearer the sun than that, from 0 to 1. Off
-  // the edge of the map it reads 0, the furthest there is, so nothing there
-  // is in shadow.
+  // The maps as a shader that lights surfaces reads them: a stack, read by a
+  // place and which map. The sampler does the comparison: handed a place on
+  // a map and a depth, it answers how much of what it read there is no
+  // nearer the sun than that, from 0 to 1. Off the edge of a map it reads 0,
+  // the furthest there is, so nothing there is in shadow.
   [[nodiscard]] ShadowSource source() const {
     return {.depths = m_depths.view(), .sampler = *m_sampler};
   }
   [[nodiscard]] std::uint32_t pixels() const { return m_depths.extent().width; }
+  [[nodiscard]] std::uint32_t maps() const { return m_depths.layers(); }
 
 private:
-  // The pass, with `shapes` called in the middle of it to draw what there is.
-  void record(const vk::raii::CommandBuffer &commands, const std::function<void()> &shapes) const;
+  // A pass for each of the first `count` maps, with `shapes` called in the
+  // middle of each, told which map it is, to draw what there is.
+  void record(const vk::raii::CommandBuffer &commands, std::uint32_t count,
+              const std::function<void(std::uint32_t)> &shapes) const;
 
   Pipeline m_pipeline;
   Image m_depths;
+  // Each map on its own, to draw to: a pass draws to one picture, and the
+  // image's own view is of the whole stack.
+  std::vector<vk::raii::ImageView> m_each;
   vk::raii::Sampler m_sampler;
 };
 

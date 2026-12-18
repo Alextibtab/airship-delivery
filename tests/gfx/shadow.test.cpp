@@ -488,23 +488,39 @@ TEST_CASE("A sun's view that makes no sense is refused", "[gfx][shadow]") {
                     ContainsSubstring("floats"));
 }
 
-TEST_CASE("A frame's values are told where the sun's map is", "[gfx][shadow]") {
-  const SunView sun =
-      sun_view({.centre = {3.0, 1.0, -2.0}, .radius = 40.0}, {0.35F, 0.80F, 0.50F}, 1024, 50.0F);
+TEST_CASE("A frame's values are told where the sun's maps are", "[gfx][shadow]") {
+  const Looking looking{.eye = {3.0F, 12.0F, -2.0F}, .at = {9.0F, 4.0F, 5.0F}};
+  const std::vector<Cascade> maps =
+      cascades(looking.view(), {.nearest = 0.1F, .farthest = 60.0F, .maps = 3, .first_ends = 5.0F},
+               {0.35F, 0.80F, 0.50F}, 1024);
+  REQUIRE(maps.size() == 3);
   const glm::vec3 eye{4.0F, 9.0F, -3.0F};
   const FrameConstants plain = FrameConstants::from({.eye = eye}, Sun{});
-  // A frame without shadows says so with a pixel of no width.
+  // A frame without shadows says so by having no maps.
   CHECK(plain.shadow.x == 0.0F);
 
   // The camera looks along a 2, 3, 6 line, which is 7 long.
-  const FrameConstants told = shadowed(plain, {4.0F, -6.0F, 12.0F}, sun, 1024, 60.0F);
-  CHECK(told.world_to_map == sun.world_to_map);
-  // The width of a pixel in the world, how many there are along a side, and
-  // the distances between which shadows fade: the last fifth of their reach.
-  CHECK(told.shadow.x == sun.pixel);
+  const glm::vec3 looks{4.0F, -6.0F, 12.0F};
+  const FrameConstants told = shadowed(plain, looks, maps, 1024);
+  // How many maps, how many pixels along a side of each, and the distances
+  // between which shadows fade: the last fifth of what the last map reaches.
+  CHECK(told.shadow.x == 3.0F);
   CHECK(told.shadow.y == 1024.0F);
   CHECK(std::abs(told.shadow.z - 48.0F) < 1e-4F);
   CHECK(told.shadow.w == 60.0F);
+  // For each map: the sun's matrix, the width of a pixel in the world, and
+  // the stretch of the view it covers.
+  for (std::size_t map = 0; map < maps.size(); ++map) {
+    CAPTURE(map);
+    const auto which = static_cast<int>(map);
+    CHECK(told.world_to_map.at(map) == maps[map].sun.world_to_map);
+    CHECK(told.map_pixel[which] == maps[map].sun.pixel);
+    CHECK(told.map_from[which] == maps[map].from);
+    CHECK(told.map_to[which] == maps[map].to);
+  }
+  // The map there is not is left as it was.
+  CHECK(told.world_to_map.at(3) == plain.world_to_map.at(3));
+  CHECK(told.map_pixel[3] == 0.0F);
   // How far ahead of the eye a place is: nothing at the eye, 7 for a place
   // 7 along the line, and nothing more for a step to the side.
   const auto ahead_of = [&](glm::vec3 place) {
@@ -521,12 +537,22 @@ TEST_CASE("A frame's values are told where the sun's map is", "[gfx][shadow]") {
   CHECK(told.towards_sun == plain.towards_sun);
   CHECK(told.matt_light == plain.matt_light);
 
+  // One map is told the same way.
+  const FrameConstants one = shadowed(plain, looks, std::span{maps}.first(1), 512);
+  CHECK(one.shadow.x == 1.0F);
+  CHECK(one.shadow.y == 512.0F);
+  CHECK(one.shadow.w == maps[0].to);
+
+  // No maps, or more than the frame's values have room for, are refused.
+  CHECK_THROWS_WITH(shadowed(plain, looks, {}, 1024), ContainsSubstring("1 to 4 maps"));
+  const std::vector<Cascade> five(5, maps[0]);
+  CHECK_THROWS_WITH(shadowed(plain, looks, five, 1024), ContainsSubstring("1 to 4 maps"));
+
   // The direction may be of any length: one whose square is too small to be
   // a float, or too large, gives the same answer.
   for (const float scale : {1.0e-30F, 1.0e30F}) {
     CAPTURE(scale);
-    const FrameConstants scaled =
-        shadowed(plain, scale * glm::vec3{2.0F, -3.0F, 6.0F}, sun, 1024, 60.0F);
+    const FrameConstants scaled = shadowed(plain, scale * glm::vec3{2.0F, -3.0F, 6.0F}, maps, 1024);
     CHECK(glm::distance(scaled.ahead, told.ahead) < 1e-5F);
   }
   // None at all is refused, and so is one that is not a number.
@@ -534,7 +560,7 @@ TEST_CASE("A frame's values are told where the sun's map is", "[gfx][shadow]") {
   const float endless = std::numeric_limits<float>::infinity();
   for (const glm::vec3 none :
        {glm::vec3{0.0F}, glm::vec3{nan, 0.0F, 1.0F}, glm::vec3{0.0F, endless, 0.0F}}) {
-    CHECK_THROWS_WITH(shadowed(plain, none, sun, 1024, 60.0F),
+    CHECK_THROWS_WITH(shadowed(plain, none, maps, 1024),
                       ContainsSubstring("which way the camera looks"));
   }
 }
