@@ -16,18 +16,22 @@
 // is at this pixel now was at another a moment ago, and that is where its
 // history has to be read from. The new frame's depths say where each pixel
 // is in the world, and one matrix takes that to where the last frame drew
-// it. That follows the camera. Things that move by themselves are a later
-// piece.
+// it. That follows the camera. A thing that moved by itself went further,
+// and a picture drawn after the scene says how much further (gfx::Movement,
+// shaders/moved.slang).
 
-// The frame just drawn, the mix so far and the frame's depths, each with a
-// sampler: bindings 0 to 2 of set 0, as gfx::create_screen_source_layout
-// makes them for three pictures (history_pictures in src/gfx/history.cppm).
-// The sampler reads the one nearest pixel and repeats the edge
-// (gfx::create_screen_sampler). Depth is in the red part: 1 at the camera
-// and 0 infinitely far away.
+// The frame just drawn, the mix so far, the frame's depths and how far each
+// moving thing moved, each with a sampler: bindings 0 to 3 of set 0, as
+// gfx::create_screen_source_layout makes them for four pictures
+// (history_pictures in src/gfx/history.cppm). The sampler reads the one
+// nearest pixel and repeats the edge (gfx::create_screen_sampler). Depth is
+// in the red part: 1 at the camera and 0 infinitely far away. How far a
+// thing moved is in red and green, across and down, in pictures: 1 is the
+// whole width or height. Nothing there means it did not move by itself.
 [[vk::binding(0, 0)]] Sampler2D fresh;
 [[vk::binding(1, 0)]] Sampler2D history;
 [[vk::binding(2, 0)]] Sampler2D depth;
+[[vk::binding(3, 0)]] Sampler2D moved_by_itself;
 
 // The settings, sent with the draw as push constants. They must match
 // HistoryConstants in src/gfx/history.cppm.
@@ -227,7 +231,15 @@ float4 fragment_main(VertexOutput input) : SV_Target {
     // change of footing. Even a hundred-thousandth of a pixel off, the curve
     // would let in that much of the neighbours, and next to light a thousand
     // times brighter that shows.
-    const float2 moved = (was.xy / was.w - now) * 0.5 * size;
+    //
+    // A thing that moved by itself went further than that, and the picture
+    // drawn after the scene says how much, read where the depth was: the
+    // nearest thing round here is the one whose edge this is. Where it says
+    // the place was behind the camera a frame ago, it says so with a move
+    // further than any picture is wide, and the test below finds that the
+    // place was not in the last frame.
+    const float2 own = moved_by_itself.SampleLevel(nearest_at, 0.0).rg;
+    const float2 moved = (was.xy / was.w - now) * 0.5 * size + own * size;
     const float2 from = input.position.xy + moved;
     // The place may not have been in the last frame at all: off its edge, or
     // behind the camera. Then there is no history for it and the new frame

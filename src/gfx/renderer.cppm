@@ -12,6 +12,7 @@ import :material;
 import :memory;
 import :mesh;
 import :model;
+import :movement;
 import :pipeline;
 import :scene;
 import :screen;
@@ -215,10 +216,12 @@ private:
     Image depth;
     // How the pass that brings the picture to the window reads `colour`.
     ScreenSource source;
-    // The mix of the frames so far, and how the pass to the window reads
-    // each of its two pictures. Made the first time smooth edges are asked
-    // for: it is two more pictures the size of the window.
+    // How far each moving thing moved, the mix of the frames so far, and how
+    // the pass to the window reads each of the mix's two pictures. Made the
+    // first time smooth edges are asked for: it is three more pictures the
+    // size of the window.
     struct Smoothed {
+      Movement movement;
       History history;
       std::array<ScreenSource, 2> shown;
     };
@@ -286,6 +289,8 @@ private:
   std::vector<std::uint32_t> m_display_code;
   // The same for the pass that mixes each frame into the ones before.
   std::vector<std::uint32_t> m_history_code;
+  // And for the pass that draws how far each moving thing moved.
+  std::vector<std::uint32_t> m_moved_code;
   // How many frames have been handed to the GPU, which picks the spot in the
   // pixel that the next is drawn from.
   std::uint64_t m_frames_drawn = 0;

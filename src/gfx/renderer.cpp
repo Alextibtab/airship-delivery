@@ -116,6 +116,7 @@ Renderer::Renderer(const Device &device, core::Extent size,
                  .material_layout = *m_material_layout}},
       m_display_code{load_spirv(shader_directory / "display.spv")},
       m_history_code{load_spirv(shader_directory / "history.spv")},
+      m_moved_code{load_spirv(shader_directory / "moved.spv")},
       m_screen_sampler{create_screen_sampler(device)},
       m_screen_source_layout{create_screen_source_layout(device)} {
   try {
@@ -261,6 +262,10 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
       slot.sky_shown = m_sky_number;
     }
     FrameConstants constants = FrameConstants::from(view, sun, m_sky.numbers());
+    // Where the camera was, for the pass that draws how far each moving thing
+    // moved: as the caller gave it, like `back` below. Before the first frame
+    // it is where it is.
+    constants.view_before = m_view_before.value_or(view.view_projection);
     // The sun's map is fitted to the part of the view that shadows cover,
     // and drawn with the same values but for the matrix, which is the sun's.
     // The scene's own values are told where the map is, to read it by.
@@ -322,10 +327,16 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     // when the target does. Switched off, it is kept (and was told to forget,
     // above).
     if (display.smoothing.has_value() && !m_target->smoothed) {
+      Movement movement{*m_device,
+                        {.code = m_moved_code,
+                         .depths = &m_target->depth,
+                         .frame_layout = *m_frame_layout,
+                         .material_layout = *m_material_layout}};
       History history{*m_device,
                       {.code = m_history_code,
                        .fresh = m_target->colour.view(),
                        .depth = m_target->depth.view(),
+                       .moved = movement.picture().view(),
                        .extent = extent,
                        .format = scene_colour_format,
                        .sampler = *m_screen_sampler}};
@@ -335,7 +346,7 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
           ScreenSource{*m_device, *m_screen_source_layout, history.picture(1).view(),
                        *m_screen_sampler},
       };
-      m_target->smoothed.emplace(std::move(history), std::move(shown));
+      m_target->smoothed.emplace(std::move(movement), std::move(history), std::move(shown));
     }
 
     const auto index = m_swapchain.acquire(*slot.image_available);
@@ -510,6 +521,12 @@ void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window, Sce
   // the one already bound.
   scene.draw(commands, m_pipelines);
   commands.endRendering();
+  // For smooth edges, the things that moved by themselves are drawn again
+  // over the depths, writing how far they moved (gfx::Movement). With the
+  // same frame values, so that their depths agree with the scene's.
+  if (smoothed) {
+    target.smoothed->movement.draw(commands, slot.uniforms, scene);
+  }
 
   // The second pass: the scene's picture, to the window's image.
   //
@@ -525,14 +542,17 @@ void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window, Sce
                  .stage_after = vk::PipelineStageFlagBits2::eFragmentShader});
   // Between the two, for smooth edges, a pass of its own mixes the scene's
   // picture into the frames before it, and the result is what goes to the
-  // window. The scene's picture is in the layout that pass reads it in, and
-  // its depths are put in it here.
+  // window. The scene's picture is in the layout that pass reads it in, as is
+  // the picture of how far things moved, and its depths are put in it here:
+  // they were last tested by the pass that drew that picture, and written by
+  // the scene's.
   const ScreenSource *shown = &target.source;
   if (smoothed) {
     change_layout(commands, target.depth.handle(),
                   {.from = vk::ImageLayout::eDepthAttachmentOptimal,
                    .to = vk::ImageLayout::eShaderReadOnlyOptimal,
-                   .access_before = vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
+                   .access_before = vk::AccessFlagBits2::eDepthStencilAttachmentWrite |
+                                    vk::AccessFlagBits2::eDepthStencilAttachmentRead,
                    .access_after = vk::AccessFlagBits2::eShaderSampledRead,
                    .stage_before = depth_stages,
                    .stage_after = vk::PipelineStageFlagBits2::eFragmentShader,
