@@ -4,6 +4,11 @@
 // only how far things are from the sun. Each of them reads this file in with
 // #include, which is the same as having its text written there.
 
+// What a whole frame shares is in a file of its own. One shader that draws
+// meshes is sent other values with each draw than DrawConstants, so it
+// cannot read this file, and it needs the frame's all the same: moved.slang.
+#include "frame-inputs.slang"
+
 // One corner as it arrives from the vertex buffer. The numbered locations are
 // how the pipeline matches these to the fields of gfx::Vertex (see
 // vertex_attributes in src/gfx/mesh.cpp); the two must be changed together.
@@ -39,58 +44,3 @@ struct DrawConstants {
     float4 emissive;
 };
 [[vk::push_constant]] DrawConstants draw;
-
-// Values that are the same for every draw in a frame. They live in a small
-// buffer that is written once per frame (a "uniform buffer"), and must match
-// gfx::FrameConstants in src/gfx/frame.cppm. ConstantBuffer is the shader's
-// name for a uniform buffer. The two numbers are the binding and the set:
-// binding 0 of set 0, the frame's set.
-struct FrameConstants {
-    // Takes a position in the world to clip space.
-    float4x4 view_projection;
-    // The light (gfx::Sun). Each is three numbers; the fourth is padding.
-    // One unit long, pointing from the scene towards the sun.
-    float4 towards_sun;
-    // The sun's light on a surface that faces it squarely.
-    float4 sun_colour;
-    // Where the camera is, in the world.
-    float4 eye;
-    // In x, the seconds since what is being shown began, for shaders that
-    // move. The rest is padding.
-    float4 time;
-    // The light from the surroundings on a matt surface: nine colours
-    // (spherical harmonics), each with one number of padding.
-    float4 matt_light[9];
-    // In x, which of the surroundings' blurred copies is the roughest.
-    float4 roughest_level;
-    // In x, what every material's bumps are applied by, on top of the
-    // material's own strength: 1 unless the debug panel says otherwise.
-    float4 bump_strength;
-    // The sun's maps: for each, what takes a place in the world to its place
-    // on that map. Only as many as the frame has are filled in.
-    float4x4 world_to_map[4];
-    // About the maps together. In x, how many there are, or 0 in a frame
-    // without shadows; in y, how many pixels each has along a side; in z and
-    // w, the distances ahead of the eye between which shadows fade away.
-    float4 shadow;
-    // How far ahead of the eye a place is: this, times the place with a 1
-    // after it, added up. In xyz it is the way the camera looks.
-    float4 ahead;
-    // For each map in turn: how wide one of its pixels is in the world, and
-    // the stretch of the view it covers, from this far ahead of the eye to
-    // this far.
-    float4 map_pixel;
-    float4 map_from;
-    float4 map_to;
-};
-[[vk::binding(0, 0)]] ConstantBuffer<FrameConstants> frame;
-// The picture of the surroundings, read by direction (a cube map). Its mip
-// levels are copies blurred for rougher and rougher surfaces.
-[[vk::binding(1, 0)]] SamplerCube surroundings;
-// What the sun sees (docs/notes/shadows.md): for each pixel, how far from the
-// sun the nearest thing is, from 1 nearest it down to 0. Its sampler
-// compares: handed a place on the map and a depth, it answers how much of
-// what it read round there is no nearer the sun than that, from 0 to 1.
-// There may be several, each covering more ground than the last with the
-// same pixels: they are one stack of pictures, read by a place and a number.
-[[vk::binding(2, 0)]] Sampler2DArrayShadow sun_map;

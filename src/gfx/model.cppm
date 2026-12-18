@@ -111,6 +111,11 @@ public:
   // pass that draws only depths, with `pipeline`, which must be bound.
   void draw_shapes(const vk::raii::CommandBuffer &commands, const Pipeline &pipeline,
                    const glm::mat4 &placement) const;
+  // The same, for the pass that draws how far things moved: every part's
+  // shape, sent where the model is and where it was (`before`). `pipeline`
+  // must be bound and built for that (PipelineOptions::movement).
+  void draw_moved(const vk::raii::CommandBuffer &commands, const Pipeline &pipeline,
+                  const glm::mat4 &placement, const glm::mat4 &before) const;
 
 private:
   struct Surface {

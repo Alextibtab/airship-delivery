@@ -48,6 +48,15 @@ struct PipelineOptions {
   // a surface seen face on, more the more it is tilted. A shadow map is
   // drawn with it (docs/notes/shadows.md, "Reading the map").
   float slope_bias = 0.0F;
+  // A pipeline that draws how far things moved by themselves
+  // (shaders/moved.slang), after the scene and over its
+  // depths. Three things are different about it. Its draws are sent
+  // MovedConstants and not DrawConstants. It tests depths and does not write
+  // them. And every depth it draws is brought a little towards the eye first
+  // (moved_depth_allowance): a thing's surface is in the scene's depths
+  // already, exactly as far away, and "nearer than what is there" has to let
+  // it through.
+  bool movement = false;
   // The pixel format of the image that will be drawn to.
   vk::Format target_format = vk::Format::eUndefined;
   // What the shaders are given for the whole frame (create_frame_layout) and
@@ -83,6 +92,47 @@ struct DrawConstants {
   glm::vec4 emissive{0.0F};
 };
 
+// What a draw is sent by a pipeline that draws how far things moved
+// (PipelineOptions::movement), in place of DrawConstants. The shader declares
+// the same struct (MovedConstants in shaders/moved.slang). Its two matrices
+// are 128 bytes, which is all the room Vulkan promises push constants have:
+// more would have to travel another way.
+struct MovedConstants {
+  // Takes a position on the mesh to its place in the world,
+  glm::mat4 model{1.0F};
+  // and to where that was in the last frame drawn.
+  glm::mat4 model_before{1.0F};
+};
+
+// What a pipeline that draws how far things moved writes to: two numbers a
+// pixel, each a 16-bit float. Every GPU can draw to this format and read it.
+inline constexpr vk::Format movement_format = vk::Format::eR16G16Sfloat;
+
+// What such a pipeline writes, both ways, where a thing that moved was
+// behind the camera a frame ago and so was nowhere on that frame's screen:
+// further than any picture is wide. It must match not_in_view in
+// shaders/moved.slang.
+inline constexpr float not_in_view = 60000.0F;
+
+// How far a pipeline that draws how far things moved brings its depths
+// towards the eye before testing them against the scene's, in the smallest
+// steps a depth can take ("depth bias", which Vulkan counts in those steps:
+// the gap between one float and the next at the depth of the triangle's
+// nearest corner). 256 steps are between 3 and 6 hundred-thousandths of the
+// depth, and so of the distance: 3 to 6 millimetres at 100 metres.
+//
+// The pass draws each thing over the depths the scene's pass left, where
+// the thing's own surface already is, and is kept only where it is nearer.
+// One step would do if both passes gave a surface the same depth to the
+// last digit. They work it out from the same numbers, but in two shaders,
+// and a GPU's compiler may arrange the sums differently in each; then a
+// surface would hide itself in specks. (Shaders can promise each other the
+// same answer, "invariant" in GLSL and SPIR-V, which is how this is usually
+// solved. The Slang compiler this is built with has no way to say it.) The
+// cost is that a moving thing this close behind a still one counts as in
+// front of it, for this pass alone.
+inline constexpr float moved_depth_allowance = 256.0F;
+
 // A graphics pipeline: the complete recipe for turning vertices into pixels.
 // It fixes which shaders run and every setting between them (how triangles are
 // assembled and filled, blending, the format of the image drawn to). The GPU
@@ -107,8 +157,11 @@ public:
 
   // Makes this the pipeline that the draw commands recorded after it use.
   void bind(const vk::raii::CommandBuffer &commands) const;
-  // Sets the values the draw commands recorded after it see.
+  // Sets the values the draw commands recorded after it see. Which of the
+  // two a pipeline is sent was settled when it was built
+  // (PipelineOptions::movement); the other throws Error.
   void push(const vk::raii::CommandBuffer &commands, const DrawConstants &constants) const;
+  void push(const vk::raii::CommandBuffer &commands, const MovedConstants &constants) const;
 
 private:
   // Describes the data a pipeline's shaders read from outside: the push
@@ -116,6 +169,7 @@ private:
   vk::raii::PipelineLayout m_layout{nullptr};
   vk::raii::Pipeline m_pipeline{nullptr};
   vk::Format m_target_format;
+  bool m_movement;
 };
 
 } // namespace airship::gfx

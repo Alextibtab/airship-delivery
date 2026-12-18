@@ -133,7 +133,17 @@ void Model::draw_shapes(const vk::raii::CommandBuffer &commands, const Pipeline 
                         const glm::mat4 &placement) const {
   for (const ModelSource::Part &part : m_parts) {
     // The rest of the constants are for shaders that colour things in.
-    pipeline.push(commands, {.model = placement * part.transform});
+    pipeline.push(commands, DrawConstants{.model = placement * part.transform});
+    m_meshes[part.mesh].draw(commands);
+  }
+}
+
+void Model::draw_moved(const vk::raii::CommandBuffer &commands, const Pipeline &pipeline,
+                       const glm::mat4 &placement, const glm::mat4 &before) const {
+  for (const ModelSource::Part &part : m_parts) {
+    // A part keeps its place in the model, so it moved as the model did.
+    pipeline.push(commands, MovedConstants{.model = placement * part.transform,
+                                           .model_before = before * part.transform});
     m_meshes[part.mesh].draw(commands);
   }
 }

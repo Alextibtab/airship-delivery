@@ -16,7 +16,7 @@ constexpr vk::ShaderStageFlags draw_constant_stages =
 } // namespace
 
 Pipeline::Pipeline(const Device &device, const PipelineOptions &options)
-    : m_target_format{options.target_format} {
+    : m_target_format{options.target_format}, m_movement{options.movement} {
   try {
     const vk::raii::Device &handle = device.handle();
     const vk::raii::ShaderModule shader = create_shader_module(device, options.code);
@@ -26,7 +26,8 @@ Pipeline::Pipeline(const Device &device, const PipelineOptions &options)
     const vk::PushConstantRange constants{
         .stageFlags = draw_constant_stages,
         .offset = 0,
-        .size = sizeof(DrawConstants),
+        .size = static_cast<std::uint32_t>(options.movement ? sizeof(MovedConstants)
+                                                            : sizeof(DrawConstants)),
     };
     // It also lists the kinds of descriptor set the shaders read, in the order
     // of their numbers: frame_set, then material_set.
@@ -85,7 +86,10 @@ Pipeline::Pipeline(const Device &device, const PipelineOptions &options)
         .frontFace = vk::FrontFace::eCounterClockwise,
         // "Away from the eye" is towards a smaller depth, since depth is
         // reversed: hence the minus.
-        .depthBiasEnable = options.slope_bias != 0.0F ? vk::True : vk::False,
+        .depthBiasEnable = options.slope_bias != 0.0F || options.movement ? vk::True : vk::False,
+        // Towards the eye, for the pass that draws how far things moved, is
+        // towards a greater depth: no minus.
+        .depthBiasConstantFactor = options.movement ? moved_depth_allowance : 0.0F,
         .depthBiasSlopeFactor = -options.slope_bias,
         .lineWidth = 1.0F,
     };
@@ -97,9 +101,13 @@ Pipeline::Pipeline(const Device &device, const PipelineOptions &options)
     // drawn there already, and record its depth for the pixels that follow.
     // "Nearer" is a greater depth, because depth is reversed
     // (docs/notes/maths.md).
+    //
+    // The pass that draws how far things moved comes after the scene, whose
+    // depths are finished. It tests against them the same way and leaves
+    // them alone.
     const vk::PipelineDepthStencilStateCreateInfo depth{
         .depthTestEnable = vk::True,
-        .depthWriteEnable = vk::True,
+        .depthWriteEnable = options.movement ? vk::False : vk::True,
         .depthCompareOp = vk::CompareOp::eGreater,
     };
     // The shader's colour replaces what is in the image; nothing is blended.
@@ -156,7 +164,20 @@ void Pipeline::bind(const vk::raii::CommandBuffer &commands) const {
 }
 
 void Pipeline::push(const vk::raii::CommandBuffer &commands, const DrawConstants &constants) const {
+  if (m_movement) {
+    throw Error{"A pipeline that draws how far things moved was sent the values of one that "
+                "does not."};
+  }
   commands.pushConstants<DrawConstants>(*m_layout, draw_constant_stages, 0, constants);
+}
+
+void Pipeline::push(const vk::raii::CommandBuffer &commands,
+                    const MovedConstants &constants) const {
+  if (!m_movement) {
+    throw Error{"A pipeline that does not draw how far things moved was sent the values of one "
+                "that does."};
+  }
+  commands.pushConstants<MovedConstants>(*m_layout, draw_constant_stages, 0, constants);
 }
 
 } // namespace airship::gfx

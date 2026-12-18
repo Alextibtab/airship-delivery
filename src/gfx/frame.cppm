@@ -154,6 +154,11 @@ struct FrameConstants {
   glm::vec4 map_pixel{0.0F};
   glm::vec4 map_from{0.0F};
   glm::vec4 map_to{0.0F};
+  // Takes a position in the world to where it was on screen in the last
+  // frame drawn: the camera's matrix as it was then. For following things
+  // that move by themselves (shaders/moved.slang); nothing else reads it. `from`
+  // makes it the view's own matrix, which says the camera has not moved.
+  glm::mat4 view_before{1.0F};
 
   // The constants for a view and a sun, and for the light from the
   // surroundings as a SkyLight made from them gives it. The surroundings are

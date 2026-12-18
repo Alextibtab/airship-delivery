@@ -16,7 +16,7 @@ Temporal was chosen because it smooths everything, and because what comes later 
 1. **Which fraction of a pixel, and moving a view by it** (`src/gfx/jitter.cppm`). This is arithmetic, with no GPU in it.
 2. A picture kept from the frame before, and a pass that mixes each new frame into it.
 3. Following the camera: finding where each pixel was in the last frame from its depth and the last frame's view.
-4. Following things that move by themselves: each draws how far it moved on screen. The first step is in: a scene keeps where each thing was in the last frame drawn (`gfx::Scene::placement_before`), which nothing reads yet.
+4. Following things that move by themselves: each draws how far it moved on screen ("Things that move by themselves", below). The shader that draws it and its pipeline are written; nothing runs them yet.
 5. The debug panel's controls, a test scene, and switching it on.
 6. Shadows made to go with it (see below).
 
@@ -71,6 +71,24 @@ The history is a picture of where things were. When the camera turns, what is at
 ![The same part of a moving view with smooth edges off, on as it was, and on now](../images/smooth-edges-moving.png)
 
 *Part of a 2560 by 1440 frame on a GeForce RTX 4090, each enlarged 3 times, while the camera steps sideways and turns (`--camera-drifts`): the turn alone moves the view six pixels a frame, and the step moves near things further. Left, smooth edges off. Middle, on, with the history read from the same pixel: the ball has a second outline where it was, and edges are soft. Right, on, with the history read from where each place was.*
+
+## Things that move by themselves
+
+Where each place was is worked out from the camera's two views, and that is right for whatever stood still. A thing that moved was somewhere else as well. So a scene keeps where each of its things was in the last frame drawn (`Scene::placement_before`), and a small pass after the scene's draws, for every pixel a moving thing covers, how far the thing moved by itself (`shaders/moved.slang`). The history pass will add that to what the camera's views say. So far there is the shader and its pipeline; the pass that runs them comes next.
+
+**Only what moved is drawn.** The scene knows which things are not where they were (`Scene::moved`), and the pass draws those again, their shapes alone, and nothing else. In most frames that is a few things out of many.
+
+**The thing's own moving, not the camera's.** For each corner the shader works out two places on the last frame's screen: where the corner really was (the thing's last placement, through the camera's last matrix), and where it would have been had the thing stayed where it is now (its placement now, through the same matrix). The picture holds the second taken from the first. Two things follow. A pixel that holds nothing, which is what the picture is cleared to, means "follow the camera", so the pixels no moving thing covers need no mark. And the fraction of a pixel each frame is moved by never comes into it, since both places are worked out with the last frame's matrix as the game gave it.
+
+**Divided once a pixel.** A place on screen is four numbers of which the first two are divided by the last, and that division does not blend evenly across a triangle that leans away. So the two places travel to the fragment shader undivided, where they do blend exactly, and are divided there.
+
+**In pictures, not pixels.** What is stored is a fraction of the picture's width and height, so the numbers mean the same at any size. Two 16-bit floats a pixel are plenty: a step of ten pixels on a screen 3840 wide is kept to a hundredth of a pixel.
+
+**Over the scene's depths.** A moving thing behind a still one must write nothing where it is hidden. So the pass is given the depths the scene's pass left and tests against them, without writing any. Its own surface is already in those depths, exactly as far away, and the test is "nearer than what is there": so the pass brings every depth it draws a little towards the eye first (`moved_depth_allowance`, a "depth bias", 3 to 6 millimetres at 100 metres). It is more than the one step that would do in principle. The scene's shader and this one work a corner's place out from the same numbers, but they are two shaders, and a GPU's compiler may arrange the sums differently in each and give depths that differ in the last digits. The usual cure is to mark the place as "invariant", which makes the compiler give the same answer wherever the same sum is written; the Slang compiler this is built with cannot say that.
+
+**Behind the camera.** A place that was behind the camera a frame ago was nowhere on that frame's screen. The shader writes a distance no picture is wide enough for (`not_in_view`), so whoever reads it finds the pixel came from outside the picture and has no history.
+
+**Why a pass of its own**, and not one more output of the shaders that colour things in. A draw is sent its values as push constants, of which Vulkan promises room for 128 bytes. The scene's shaders use 112. Where a thing was is another matrix, 64 bytes. This pass sends two matrices and nothing else, which is the 128 exactly. It also means the scene's pass is not slowed for the many things that do not move.
 
 ## In the renderer
 

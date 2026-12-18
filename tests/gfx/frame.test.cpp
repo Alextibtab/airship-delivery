@@ -14,9 +14,10 @@ using Catch::Matchers::ContainsSubstring;
 TEST_CASE("The frame constants are laid out as the shader declares them", "[gfx][frame]") {
   // The shader declares the same struct and reads these bytes as they are.
   // A matrix, fifteen groups of four floats, a matrix for each of the sun's
-  // maps, and five groups more.
+  // maps, five groups more, and a last matrix.
   STATIC_CHECK(most_cascades == 4);
-  STATIC_CHECK(sizeof(FrameConstants) == (16 + 15 * 4 + 4 * 16 + 5 * 4) * sizeof(float));
+  STATIC_CHECK(sizeof(FrameConstants) == (16 + 15 * 4 + 4 * 16 + 5 * 4 + 16) * sizeof(float));
+  STATIC_CHECK(offsetof(FrameConstants, view_before) == 160 * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, bump_strength) == 72 * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, world_to_map) == 76 * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, shadow) == 140 * sizeof(float));
@@ -133,6 +134,16 @@ TEST_CASE("A sun with no direction is refused", "[gfx][frame]") {
   CHECK_THROWS_AS(FrameConstants::from({}, Sun{.towards = {not_a_number, 1.0F, 0.0F}}), Error);
   const float endless = std::numeric_limits<float>::infinity();
   CHECK_THROWS_AS(FrameConstants::from({}, Sun{.towards = {0.0F, endless, 0.0F}}), Error);
+}
+
+TEST_CASE("The frame constants say the camera has not moved unless told", "[gfx][frame]") {
+  glm::mat4 looking{1.0F};
+  looking[3] = {1.0F, 2.0F, 3.0F, 4.0F};
+  const FrameConstants constants = FrameConstants::from({.view_projection = looking}, Sun{});
+  CHECK(constants.view_projection == looking);
+  // Where everything was a frame ago is where it is: the renderer says
+  // otherwise when it knows.
+  CHECK(constants.view_before == looking);
 }
 
 TEST_CASE("The frame constants carry how strongly bumps are applied", "[gfx][frame]") {
