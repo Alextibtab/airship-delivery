@@ -137,7 +137,8 @@ float4 fragment_main(VertexOutput input) : SV_Target {
     const float3 mixed = as_red_green_blue(lerp(before, here, settings.fresh_share));
     // Brightness and the two differences were each held to their own range,
     // and three numbers each in range can still put together into a colour
-    // with less than no blue, say. There is no such light, and it would be
-    // the next frame's history.
-    return float4(let_out(max(mixed, 0.0)), 1.0);
+    // with less than no blue, say, or with more red than squeezed light can
+    // have, which is short of 1. There is no such light, it would be the
+    // next frame's history, and past 1 letting it out would turn it over.
+    return float4(let_out(clamp(mixed, 0.0, 1.0 - 1.0 / 65536.0)), 1.0);
 }
