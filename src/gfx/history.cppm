@@ -1,6 +1,10 @@
 export module airship.gfx:history;
 
 import std;
+import vulkan;
+import :device;
+import :memory;
+import :screen;
 
 export namespace airship::gfx {
 
@@ -25,6 +29,71 @@ struct HistoryConstants {
   // side of their mean. 1 is Bevy's figure. Less refuses more of the history,
   // which leaves fewer ghosts and smooths less.
   float spread = 1.0F;
+};
+
+// What a History is built from.
+struct HistoryOptions {
+  // Compiled shaders/history.slang (see load_spirv).
+  std::span<const std::uint32_t> code;
+  // The picture each new frame is drawn to, its size and its pixel format.
+  // The history is kept at the same size and in the same format.
+  vk::ImageView fresh;
+  vk::Extent2D extent;
+  vk::Format format = vk::Format::eUndefined;
+  // From create_screen_sampler. Must outlive the history.
+  vk::Sampler sampler;
+};
+
+// The mix of the frames so far, and the pass that mixes each new one in.
+//
+// It keeps two pictures and draws to them in turn: each frame reads the one
+// drawn last time as the history and draws the new mix to the other, because
+// a picture cannot be read and drawn to at once. The one just drawn is what
+// goes to the screen, and is the next frame's history.
+//
+// The device, the picture behind `fresh` and the sampler must outlive it, and
+// the GPU must have finished any work that uses it before it is destroyed.
+class History {
+public:
+  // Throws Error if the pictures or the pass cannot be made.
+  History(const Device &device, const HistoryOptions &options);
+
+  // Records the pass: mixes the new frame into the history, `fresh_share` of
+  // the one to the rest of the other, with the history first held to within
+  // `spread` standard deviations of the new frame's neighbourhood
+  // (HistoryConstants). The first time, and the first time after `forget`,
+  // there is no history and the new frame is shown alone.
+  //
+  // The new frame's picture must be in the layout for being read by a shader,
+  // and no rendering may be going on. Returns which of the two pictures now
+  // holds the mix, 0 or 1; it is left in the layout for being read by a
+  // shader. Sets the viewport and the scissor to the whole picture.
+  //
+  // Throws Error unless the share is more than 0 and at most 1 and the spread
+  // is a number not below 0.
+  std::size_t mix(const vk::raii::CommandBuffer &commands, float fresh_share, float spread);
+
+  // Drops what has been mixed so far, so that the next frame starts again.
+  // For when what is drawn has nothing to do with what was drawn before: a
+  // different scene, or a camera that has jumped.
+  void forget() { m_remembers = false; }
+  // Whether the next frame has a history to be mixed into.
+  [[nodiscard]] bool remembers() const { return m_remembers; }
+
+  // The two pictures. Both can be read by a shader and copied out of.
+  [[nodiscard]] const Image &picture(std::size_t which) const { return m_pictures.at(which); }
+
+private:
+  vk::raii::DescriptorSetLayout m_layout;
+  ScreenPass m_pass;
+  std::array<Image, 2> m_pictures;
+  // What the pass reads when picture 0, or picture 1, is the history: the new
+  // frame and that picture.
+  std::array<ScreenSource, 2> m_sources;
+  vk::Extent2D m_extent;
+  // Which picture was drawn last, and whether anything has been yet.
+  std::size_t m_latest = 0;
+  bool m_remembers = false;
 };
 
 } // namespace airship::gfx

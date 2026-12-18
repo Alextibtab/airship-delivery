@@ -33,6 +33,7 @@ target_sources(
     device.cpp
     environment.cpp
     frame.cpp
+    history.cpp
     jitter.cpp
     material.cpp
     memory.cpp
