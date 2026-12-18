@@ -130,9 +130,9 @@ SunView sun_view(Ball covered, glm::vec3 towards_sun, std::uint32_t pixels, floa
   if (!(radius > 0.0) || !std::isfinite(radius) || !real(centre)) {
     throw Error{std::format("A shadow map cannot cover a ball of radius {}.", covered.radius)};
   }
-  if (pixels < 8) {
-    throw Error{
-        std::format("A shadow map needs at least 8 pixels a side; it was given {}.", pixels)};
+  if (pixels < least_map_pixels) {
+    throw Error{std::format("A shadow map needs at least {} pixels a side; it was given {}.",
+                            least_map_pixels, pixels)};
   }
   if (!(casters >= 0.0F) || !std::isfinite(casters)) {
     throw Error{std::format("How far towards the sun a shadow map reaches cannot be {}.", casters)};

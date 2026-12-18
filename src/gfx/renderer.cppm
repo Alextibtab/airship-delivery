@@ -14,7 +14,9 @@ import :model;
 import :pipeline;
 import :scene;
 import :screen;
+import :shadow;
 import :sky_light;
+import :sun_map;
 import :swapchain;
 import :texture;
 
@@ -123,6 +125,9 @@ public:
   // the result is brought to the screen. `scene` is what is drawn; it must have been made with this
   // renderer's surroundings, and one with nothing in it is allowed.
   //
+  // A view that asks for shadows (View::shadows) has the sun's map drawn for
+  // it first. Throws Error if such a view is not a camera's.
+  //
   // `clear` is part of the scene's picture: light like any other, so it may be
   // brighter than 1, and it goes through `display` with everything else.
   bool draw_frame(Colour clear, const View &view, const Sun &sun, const Display &display,
@@ -149,6 +154,9 @@ private:
     vk::raii::Fence done;
     // What every draw of the frame shares: the camera's matrix and the sun.
     FrameUniforms uniforms;
+    // The same for the pass that draws the sun's map, in which the camera's
+    // matrix is the sun's.
+    FrameUniforms from_the_sun;
     // Which working-out of the sky's light these point at (m_sky_number).
     std::uint64_t sky_shown = 0;
   };
@@ -178,9 +186,12 @@ private:
   // from the members: draw_frame has just made sure both exist, and a
   // reference says so where an optional member would have to be taken on
   // trust.
+  //
+  // `shadowed` says whether the sun's map is drawn first, from the slot's
+  // `from_the_sun`.
   void record(const FrameSlot &slot, const Swapchain::Image &window, const SceneTarget &target,
               const ScreenPass &to_window, Colour clear, const Display &display, const Scene &scene,
-              const DrawOverlay &overlay);
+              bool shadowed, const DrawOverlay &overlay);
 
   const Device *m_device;
   Swapchain m_swapchain;
@@ -216,6 +227,9 @@ private:
   // They draw to the scene's own image, whose format never changes, so they
   // are built once. Declared after the two layouts they are built against.
   std::array<Pipeline, look_count> m_pipelines;
+  // The sun's picture of the scene, drawn before the scene itself in any
+  // frame whose view asks for shadows. Nothing reads it yet.
+  SunMap m_sun_map;
   // Empty until the first frame, and replaced when the window's size changes.
   std::optional<SceneTarget> m_target;
 

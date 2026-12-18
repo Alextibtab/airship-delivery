@@ -18,5 +18,6 @@ export import :screen;
 export import :shader;
 export import :shadow;
 export import :sky_light;
+export import :sun_map;
 export import :swapchain;
 export import :texture;

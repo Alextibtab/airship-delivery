@@ -42,6 +42,10 @@ struct Ball {
 [[nodiscard]] Ball ball_round(const View &view, float nearest, float farthest);
 
 // What a shadow map sees.
+// The fewest pixels a shadow map may have along a side. With fewer, the
+// pixel to spare each side of the ball would be most of the map.
+inline constexpr std::uint32_t least_map_pixels = 8;
+
 struct SunView {
   // Takes a place in the world to its place on the map. Across the map x and
   // y run from -1 to 1, as on any image that is drawn to, and the depth runs
@@ -72,7 +76,7 @@ struct SunView {
 // between the ball and the map's edge wherever the step puts it.
 //
 // Throws Error if the sun has no direction, the ball has no size, `pixels`
-// is under 8, or `casters` is below nothing; and if any of them is not a
+// is under least_map_pixels, or `casters` is below nothing; and if any of them is not a
 // real number.
 [[nodiscard]] SunView sun_view(Ball covered, glm::vec3 towards_sun, std::uint32_t pixels,
                                float casters);

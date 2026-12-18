@@ -50,6 +50,21 @@ struct SkyAngles {
 [[nodiscard]] SkyAngles sky_angles(glm::vec3 direction);
 
 // Where a frame is seen from.
+// The part of a view that the sun's shadows are worked out for
+// (docs/notes/shadows.md). A shadow map has only so many pixels, so they are
+// spent on what the camera sees, out to a chosen distance.
+struct Shadows {
+  // Both are distances from the eye, measured straight ahead, with
+  // 0 < nearest < farthest. `nearest` is the camera's near plane, since
+  // nothing nearer is drawn. `farthest` is how far away shadows stop: the
+  // nearer, the sharper the ones that are left.
+  float nearest = 0.1F;
+  float farthest = 60.0F;
+  // How far out of that part, towards the sun, a thing may stand and still
+  // have its shadow drawn. Not below nothing.
+  float casters = 100.0F;
+};
+
 struct View {
   // Takes a position in the world to clip space: a camera's projection matrix
   // multiplied by its view matrix (see airship.scene).
@@ -66,6 +81,10 @@ struct View {
   // Not something a scene has: it is for looking at what the pictures do,
   // from the debug panel. Not below nothing.
   float bump_strength = 1.0F;
+  // The part of the view that shadows are worked out for, or nothing for a
+  // view without them. Only a camera's view can have them: one whose matrix
+  // has perspective and belongs to `eye`.
+  std::optional<Shadows> shadows = std::nullopt;
 };
 
 // The values that every draw in a frame shares. They are written once per
