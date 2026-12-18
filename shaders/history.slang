@@ -1,0 +1,133 @@
+// Mixes each new frame into the frames before it.
+//
+// This is the heart of temporal anti-aliasing (docs/notes/anti-aliasing.md).
+// Every frame is drawn from a different spot inside the pixel, and what goes
+// to the screen is not that frame but a running mix: mostly the mix so far,
+// called the history, with a little of the new frame added. After a dozen
+// frames a pixel on an edge holds the share of itself that the edge covers.
+//
+// The danger is that the history is of a moment ago. Where the picture has
+// changed since, mixing it in leaves a ghost of what was there. So before it
+// is used, the history is checked against the new frame: it is pulled in to
+// the range of colours the new frame has around that pixel, and a history
+// that looks nothing like its surroundings is pulled all the way.
+//
+// This pass reads both from the same pixel, which is right only while
+// nothing moves. Following what moves is a later piece.
+
+// The frame just drawn and the mix so far, each with a sampler: bindings 0
+// and 1 of set 0, as gfx::create_screen_source_layout makes them for two
+// pictures (history_pictures in src/gfx/history.cppm).
+[[vk::binding(0, 0)]] Sampler2D fresh;
+[[vk::binding(1, 0)]] Sampler2D history;
+
+// The settings, sent with the draw as push constants. They must match
+// HistoryConstants in src/gfx/history.cppm.
+struct HistoryConstants {
+    // How much of the result is the new frame, from 0 to 1. At 1 the history
+    // is not read at all, which is how the first frame is drawn.
+    float fresh_share;
+    // How far from its surroundings the history may be: this many standard
+    // deviations either side of the mean of the new frame's nine pixels
+    // there.
+    float spread;
+};
+[[vk::push_constant]] HistoryConstants settings;
+
+struct VertexOutput {
+    float4 position : SV_Position;
+    float2 uv;
+};
+
+// One triangle that covers the whole image, worked out from each corner's
+// number alone. shaders/display.slang explains it.
+[shader("vertex")]
+VertexOutput vertex_main(uint corner : SV_VertexID) {
+    VertexOutput output;
+    output.uv = float2(float(corner & 1u), float((corner >> 1u) & 1u)) * 2.0;
+    output.position = float4(output.uv * 2.0 - 1.0, 0.0, 1.0);
+    return output;
+}
+
+float largest(float3 colour) {
+    return max(colour.r, max(colour.g, colour.b));
+}
+
+// The scene's light has no upper limit: a glint may be a thousand times a
+// wall. Averaged as it is, one frame's glint would outweigh every other frame
+// and the pixel would flicker. So the mixing is done on light squeezed into
+// 0 to 1, by dividing by one more than its largest part, and the result is
+// let out again. Squeezing by the largest part, and not each part by itself,
+// keeps the colour's hue. (AMD's "reversible tone mapper", which Bevy's
+// shader names as its source; Filament does the same.)
+float3 squeezed(float3 light) {
+    return light / (1.0 + largest(light));
+}
+
+// The other way. Squeezed light never quite reaches 1, but a float can round
+// it there, and dividing by nothing would make the pixel infinite for good:
+// the result is the next frame's history. The floor keeps it to 65536.
+float3 let_out(float3 colour) {
+    return colour / max(1.0 - largest(colour), 1.0 / 65536.0);
+}
+
+// Colours are compared as brightness and two differences of colour, not as
+// red, green and blue. The range of a neighbourhood is then long in
+// brightness, where edges differ, and narrow in colour, and a history of the
+// wrong colour is caught even when its red, green and blue are each in
+// range. This way of splitting a colour is called YCoCg.
+float3 as_brightness_and_colour(float3 colour) {
+    return float3(0.25 * colour.r + 0.5 * colour.g + 0.25 * colour.b,
+                  0.5 * colour.r - 0.5 * colour.b,
+                  -0.25 * colour.r + 0.5 * colour.g - 0.25 * colour.b);
+}
+
+float3 as_red_green_blue(float3 split) {
+    return float3(split.x + split.y - split.z, split.x + split.z, split.x - split.y - split.z);
+}
+
+[shader("fragment")]
+float4 fragment_main(VertexOutput input) : SV_Target {
+    uint width;
+    uint height;
+    fresh.GetDimensions(width, height);
+    const float2 pixel = 1.0 / float2(float(width), float(height));
+
+    // The new frame at this pixel and the eight round it: their mean, and how
+    // far they spread from it. At the picture's edge the sampler repeats the
+    // edge pixel. (SampleLevel names the level of detail itself, so it may be
+    // called in a loop; plain Sample may not.)
+    float3 sum = float3(0.0);
+    float3 sum_of_squares = float3(0.0);
+    float3 here = float3(0.0);
+    for (int down = -1; down <= 1; down++) {
+        for (int across = -1; across <= 1; across++) {
+            const float2 at = input.uv + float2(float(across), float(down)) * pixel;
+            const float3 one = as_brightness_and_colour(squeezed(fresh.SampleLevel(at, 0.0).rgb));
+            sum += one;
+            sum_of_squares += one * one;
+            if (across == 0 && down == 0) {
+                here = one;
+            }
+        }
+    }
+    // The same for every pixel of the draw, so the GPU's working out of
+    // levels of detail is not upset by leaving early.
+    if (settings.fresh_share >= 1.0) {
+        return float4(let_out(as_red_green_blue(here)), 1.0);
+    }
+    const float3 mean = sum / 9.0;
+    // The mean of the squares less the square of the mean is the variance,
+    // and its root the standard deviation. Rounding can leave it a hair
+    // below nothing.
+    const float3 deviation = sqrt(max(sum_of_squares / 9.0 - mean * mean, 0.0));
+
+    float3 before = as_brightness_and_colour(squeezed(history.SampleLevel(input.uv, 0.0).rgb));
+    // A number that is not a number, once in the history, would be mixed into
+    // every frame after it and never leave.
+    if (any(isnan(before)) || any(isinf(before))) {
+        before = here;
+    }
+    before = clamp(before, mean - settings.spread * deviation, mean + settings.spread * deviation);
+    return float4(let_out(as_red_green_blue(lerp(before, here, settings.fresh_share))), 1.0);
+}

@@ -17,14 +17,16 @@ export namespace airship::gfx {
 // taken, nothing is blended, and beyond the edge the edge is repeated.
 [[nodiscard]] vk::raii::Sampler create_screen_sampler(const Device &device);
 
-// Describes what a ScreenSource gives the shader: one picture with its
-// sampler, read by the fragment shader.
-[[nodiscard]] vk::raii::DescriptorSetLayout create_screen_source_layout(const Device &device);
+// Describes what a ScreenSource gives the shader: `pictures` pictures, each
+// with its sampler, read by the fragment shader as bindings 0, 1 and so on of
+// set 0. Most passes read one. Throws Error if there are to be none.
+[[nodiscard]] vk::raii::DescriptorSetLayout create_screen_source_layout(const Device &device,
+                                                                        std::uint32_t pictures = 1);
 
-// A picture for a full-screen pass to read: the descriptor set that points at
-// it.
+// The picture or pictures for a full-screen pass to read: the descriptor set
+// that points at them.
 //
-// The device, the picture behind `view` and the sampler must outlive it, and
+// The device, the pictures behind the views and the sampler must outlive it, and
 // the GPU must have finished any work that uses it before it is destroyed.
 class ScreenSource {
 public:
@@ -32,6 +34,10 @@ public:
   // the layout for being read by a shader whenever a pass that reads it runs.
   ScreenSource(const Device &device, vk::DescriptorSetLayout layout, vk::ImageView view,
                vk::Sampler sampler);
+  // Several pictures, in the order of their bindings: as many as the layout
+  // was made for. Throws Error if there are none.
+  ScreenSource(const Device &device, vk::DescriptorSetLayout layout,
+               std::span<const vk::ImageView> views, vk::Sampler sampler);
 
   [[nodiscard]] vk::DescriptorSet set() const { return *m_set; }
 

@@ -31,28 +31,44 @@ vk::raii::Sampler create_screen_sampler(const Device &device) {
   }
 }
 
-vk::raii::DescriptorSetLayout create_screen_source_layout(const Device &device) {
+vk::raii::DescriptorSetLayout create_screen_source_layout(const Device &device,
+                                                          std::uint32_t pictures) {
+  if (pictures == 0) {
+    throw Error{"A full-screen pass needs at least one picture to read."};
+  }
   try {
-    const vk::DescriptorSetLayoutBinding source{
-        .binding = source_binding,
-        .descriptorType = source_type,
-        .descriptorCount = 1,
-        .stageFlags = vk::ShaderStageFlagBits::eFragment,
-    };
+    // One binding for each picture, numbered from source_binding up.
+    std::vector<vk::DescriptorSetLayoutBinding> sources;
+    for (std::uint32_t picture = 0; picture < pictures; ++picture) {
+      sources.push_back({
+          .binding = source_binding + picture,
+          .descriptorType = source_type,
+          .descriptorCount = 1,
+          .stageFlags = vk::ShaderStageFlagBits::eFragment,
+      });
+    }
     return vk::raii::DescriptorSetLayout{
         device.handle(),
-        vk::DescriptorSetLayoutCreateInfo{.bindingCount = 1, .pBindings = &source}};
+        vk::DescriptorSetLayoutCreateInfo{.bindingCount = pictures, .pBindings = sources.data()}};
   } catch (...) {
     rethrow_as_gfx_error("creating a full-screen pass's source layout");
   }
 }
 
 ScreenSource::ScreenSource(const Device &device, vk::DescriptorSetLayout layout, vk::ImageView view,
-                           vk::Sampler sampler) {
+                           vk::Sampler sampler)
+    : ScreenSource{device, layout, std::span{&view, 1}, sampler} {}
+
+ScreenSource::ScreenSource(const Device &device, vk::DescriptorSetLayout layout,
+                           std::span<const vk::ImageView> views, vk::Sampler sampler) {
+  if (views.empty()) {
+    throw Error{"A full-screen pass needs at least one picture to read."};
+  }
+  const auto pictures = static_cast<std::uint32_t>(views.size());
   try {
     // A pool and a set, made and filled in as a Material's are (material.cpp).
     const vk::raii::Device &handle = device.handle();
-    const vk::DescriptorPoolSize size{.type = source_type, .descriptorCount = 1};
+    const vk::DescriptorPoolSize size{.type = source_type, .descriptorCount = pictures};
     m_pool = vk::raii::DescriptorPool{
         handle, vk::DescriptorPoolCreateInfo{
                     .flags = vk::DescriptorPoolCreateFlagBits::eFreeDescriptorSet,
@@ -66,20 +82,27 @@ ScreenSource::ScreenSource(const Device &device, vk::DescriptorSetLayout layout,
                     .descriptorSetCount = 1,
                     .pSetLayouts = &layout,
                 }}.front());
-    const vk::DescriptorImageInfo image{
-        .sampler = sampler,
-        .imageView = view,
-        .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal,
-    };
-    handle.updateDescriptorSets(
-        vk::WriteDescriptorSet{
-            .dstSet = *m_set,
-            .dstBinding = source_binding,
-            .descriptorCount = 1,
-            .descriptorType = source_type,
-            .pImageInfo = &image,
-        },
-        nullptr);
+    // One write for each picture. The writes point at the images' details,
+    // which therefore must not move while they are being gathered: the room
+    // for them all is made first.
+    std::vector<vk::DescriptorImageInfo> images;
+    images.reserve(views.size());
+    std::vector<vk::WriteDescriptorSet> writes;
+    for (std::uint32_t picture = 0; picture < pictures; ++picture) {
+      images.push_back({
+          .sampler = sampler,
+          .imageView = views[picture],
+          .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal,
+      });
+      writes.push_back({
+          .dstSet = *m_set,
+          .dstBinding = source_binding + picture,
+          .descriptorCount = 1,
+          .descriptorType = source_type,
+          .pImageInfo = &images.back(),
+      });
+    }
+    handle.updateDescriptorSets(writes, nullptr);
   } catch (...) {
     rethrow_as_gfx_error("creating a full-screen pass's source");
   }

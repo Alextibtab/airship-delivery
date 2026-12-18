@@ -30,6 +30,18 @@ Bevy uses 8 spots before repeating and Godot 16 (`taa/mod.rs` and `renderer_scen
 
 `gfx::jittered` adds one small matrix after the camera's. A camera's matrix gives each corner four numbers, and the GPU divides x and y by the fourth, w, to place it on screen. Adding a fraction of w to x before the division therefore moves every corner by the same amount on screen, near or far, which a sideways step of the camera itself would not.
 
+## The mix
+
+`shaders/history.slang` is the pass that does the averaging. It is a full-screen pass like the one to the window (`docs/notes/vulkan.md`, "Passes"), but it reads two pictures: the frame just drawn and the mix so far, the **history**. A pass's source can now hold several pictures for this (`gfx::ScreenSource`). What it draws is both what is shown and the next frame's history.
+
+- **A running mix, not a true average.** The result is a tenth of the new frame and nine tenths of the history (`HistoryConstants::fresh_share`; a tenth is Bevy's figure, a sixteenth Godot's). That needs one kept picture however many frames it remembers, and old frames fade out by themselves.
+- **The check.** The history is of a moment ago. Where the picture has changed since, mixing it in leaves a ghost. So the history is first pulled in to the colours the new frame has round that pixel: within so many standard deviations of the mean of its nine pixels (`HistoryConstants::spread`, 1 as Bevy has it). On a flat wall that range is nothing wide and a wrong history is thrown out whole; across an edge it is wide, and the history is kept, which is where the smoothing is wanted. Godot and Filament do the same.
+- **Brightness and colour apart.** The range is worked out not in red, green and blue but in brightness and two differences of colour ("YCoCg"). A neighbourhood mostly differs in brightness, so the range is long that way and narrow in colour, and a history of the wrong colour is caught even when its red, green and blue are each in range.
+- **Squeezed light.** The scene's light has no upper limit. Averaged as it is, one frame's glint would outweigh all the others and the pixel would flicker. The mixing is done on light divided by one more than its largest part, which brings it into 0 to 1, and the result is let out again afterwards (AMD's "reversible tone mapper", which Bevy's shader names as its source; Filament does the same).
+- **A number that is not a number** in the history would be mixed into every later frame and never leave, so the pass replaces one with the new frame.
+
+The pass reads the history at the same pixel as the new frame, which is right only while nothing moves. Following what moves is pieces 3 and 4. Nothing draws through the pass yet: that is the next piece.
+
 ## What it will and will not do for shadows
 
 Measured on 2026-12-18, on a GeForce RTX 4090 at 3840 by 2160, on the stepped edge of the crate's shadow in the shadows scene seen from about a metre and a half (2048-pixel maps, the first ending 8 m ahead). Sixteen frames were captured and averaged by a script that does what the pass in piece 2 will do, including its check that refuses a history that looks nothing like the new frame. The number is how far the edge strays from a straight line, in screen pixels (root mean square).
