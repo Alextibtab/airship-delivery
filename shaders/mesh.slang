@@ -372,8 +372,11 @@ float sun_reaching(float3 place, float3 faces) {
     // the map has anything nearer than.
     const float share = lit_share(on_map.xy * 0.5 + 0.5, saturate(on_map.z));
     // Shadows fade away towards the distance they reach, so that where they
-    // stop is not a line across the ground.
-    const float away = distance(frame.eye.xyz, place);
+    // stop is not a line across the ground. The distance is how far ahead of
+    // the eye the place is, not how far from it: that is how the reach is
+    // given and what the map was fitted to. A place off to one side is
+    // further from the eye than it is ahead of it, and the map covers it.
+    const float away = dot(frame.ahead, float4(place, 1.0));
     return lerp(share, 1.0, smoothstep(frame.shadow.z, frame.shadow.w, away));
 }
 

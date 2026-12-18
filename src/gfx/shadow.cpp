@@ -211,8 +211,31 @@ SunView sun_view(Ball covered, glm::vec3 towards_sun, std::uint32_t pixels, floa
   return result;
 }
 
-FrameConstants shadowed(FrameConstants constants, const SunView &sun, std::uint32_t pixels,
-                        float farthest) {
+glm::vec3 sight_line(const View &view) {
+  // The three numbers that multiply a place in the matrix's row for w are
+  // the direction the camera looks in (see ball_round). GLM matrices are
+  // indexed [column][row].
+  const glm::dmat4 matrix{view.view_projection};
+  const glm::dvec3 row{matrix[0][3], matrix[1][3], matrix[2][3]};
+  const double scale = glm::length(row);
+  if (!(scale > 0.0) || !std::isfinite(scale)) {
+    throw Error{"A shadow needs a perspective view, in which things further off are drawn "
+                "smaller; this view's matrix is not one."};
+  }
+  return glm::vec3{row / scale};
+}
+
+FrameConstants shadowed(FrameConstants constants, glm::vec3 ahead, const SunView &sun,
+                        std::uint32_t pixels, float farthest) {
+  const float length = glm::length(ahead);
+  if (!(length > 0.0F) || !std::isfinite(length)) {
+    throw Error{"Shadows need to know which way the camera looks."};
+  }
+  // A place's distance ahead of the eye is how far it is from the eye along
+  // the way the camera looks: (place - eye) . ahead, which is place . ahead
+  // less a number that is the same for every place.
+  const glm::vec3 along = ahead / length;
+  constants.ahead = {along, -glm::dot(along, glm::vec3{constants.eye})};
   constants.world_to_map = sun.world_to_map;
   constants.shadow = {sun.pixel, static_cast<float>(pixels), shadow_fade_from * farthest, farthest};
   return constants;

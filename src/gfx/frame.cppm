@@ -124,6 +124,11 @@ struct FrameConstants {
   // shadows; how many pixels it has along a side; and the two distances from
   // the eye between which shadows fade away.
   glm::vec4 shadow{0.0F};
+  // How far ahead of the eye a place is, which is how those distances are
+  // measured: the way the camera looks, one unit long, and a fourth number
+  // such that the four times a place (with a 1 after it), added up, come to
+  // its distance ahead. Filled in by `shadowed` too.
+  glm::vec4 ahead{0.0F};
 
   // The constants for a view and a sun, and for the light from the
   // surroundings as a SkyLight made from them gives it. The surroundings are

@@ -491,11 +491,13 @@ TEST_CASE("A sun's view that makes no sense is refused", "[gfx][shadow]") {
 TEST_CASE("A frame's values are told where the sun's map is", "[gfx][shadow]") {
   const SunView sun =
       sun_view({.centre = {3.0, 1.0, -2.0}, .radius = 40.0}, {0.35F, 0.80F, 0.50F}, 1024, 50.0F);
-  const FrameConstants plain = FrameConstants::from({}, Sun{});
+  const glm::vec3 eye{4.0F, 9.0F, -3.0F};
+  const FrameConstants plain = FrameConstants::from({.eye = eye}, Sun{});
   // A frame without shadows says so with a pixel of no width.
   CHECK(plain.shadow.x == 0.0F);
 
-  const FrameConstants told = shadowed(plain, sun, 1024, 60.0F);
+  // The camera looks along a 2, 3, 6 line, which is 7 long.
+  const FrameConstants told = shadowed(plain, {4.0F, -6.0F, 12.0F}, sun, 1024, 60.0F);
   CHECK(told.world_to_map == sun.world_to_map);
   // The width of a pixel in the world, how many there are along a side, and
   // the distances between which shadows fade: the last fifth of their reach.
@@ -503,8 +505,41 @@ TEST_CASE("A frame's values are told where the sun's map is", "[gfx][shadow]") {
   CHECK(told.shadow.y == 1024.0F);
   CHECK(std::abs(told.shadow.z - 48.0F) < 1e-4F);
   CHECK(told.shadow.w == 60.0F);
+  // How far ahead of the eye a place is: nothing at the eye, 7 for a place
+  // 7 along the line, and nothing more for a step to the side.
+  const auto ahead_of = [&](glm::vec3 place) {
+    return glm::dot(told.ahead, glm::vec4{place, 1.0F});
+  };
+  CHECK(std::abs(ahead_of(eye)) < 1e-5F);
+  CHECK(std::abs(ahead_of(eye + glm::vec3{2.0F, -3.0F, 6.0F}) - 7.0F) < 1e-5F);
+  CHECK(std::abs(ahead_of(eye + glm::vec3{2.0F, -3.0F, 6.0F} + glm::vec3{3.0F, 2.0F, 0.0F}) -
+                 7.0F) < 1e-5F);
+  CHECK(std::abs(glm::length(glm::vec3{told.ahead}) - 1.0F) < 1e-6F);
   // Nothing else is touched.
   CHECK(told.view_projection == plain.view_projection);
+  CHECK(told.eye == plain.eye);
   CHECK(told.towards_sun == plain.towards_sun);
   CHECK(told.matt_light == plain.matt_light);
+
+  CHECK_THROWS_WITH(shadowed(plain, glm::vec3{0.0F}, sun, 1024, 60.0F),
+                    ContainsSubstring("which way the camera looks"));
+}
+
+TEST_CASE("A view's sight line is the way its camera looks", "[gfx][shadow]") {
+  for (const Looking &looking :
+       {Looking{}, Looking{.eye = {3.0F, 40.0F, -7.0F}, .at = {20.0F, 31.0F, 9.0F}},
+        Looking{.eye = {-2.8F, 3.6F, 10.5F},
+                .at = {-2.8F, 0.8F, 0.0F},
+                .half_tangent = 0.577F,
+                .aspect = 16.0F / 9.0F}}) {
+    const glm::vec3 line = sight_line(looking.view());
+    CAPTURE(line.x, line.y, line.z);
+    CHECK(glm::distance(line, looking.ahead()) < 1e-6F);
+    // However the view's matrix is scaled.
+    View scaled = looking.view();
+    scaled.view_projection *= 37.0F;
+    CHECK(glm::distance(sight_line(scaled), looking.ahead()) < 1e-6F);
+  }
+  // A view that is not a camera's has none.
+  CHECK_THROWS_WITH(sight_line({}), ContainsSubstring("perspective view"));
 }

@@ -179,6 +179,9 @@ struct With {
   // (Lit::cast), and how far from the eye shadows reach.
   const SunView *shadows = nullptr;
   float reach = 1000.0F;
+  // The way the frame's camera looks, which the reach is measured along.
+  // Unless given, straight at the place looked at.
+  std::optional<glm::vec3> ahead = std::nullopt;
 };
 
 // Draws a Surface with the mesh shader to a picture of one pixel and reads the
@@ -357,7 +360,8 @@ struct Lit {
                               .bump_strength = with.bump_strength},
                              surface.sun, lit_by.numbers());
     if (with.shadows != nullptr) {
-      constants = shadowed(constants, *with.shadows, shadow_pixels, with.reach);
+      constants = shadowed(constants, with.ahead.value_or(surface.seen() - surface.eye),
+                           *with.shadows, shadow_pixels, with.reach);
     }
     uniforms.write(constants);
     run_commands(*device, [&](const vk::raii::CommandBuffer &commands) {
@@ -1815,7 +1819,8 @@ TEST_CASE("Shadows fade away with distance, stop at the map's edge, and can be l
   const std::vector<float> depths = lit.cast(scene, sun);
   REQUIRE(sun_reaching(depths, sun, seen, faces, shaded.sunward) == 0.0F);
 
-  // How far the place is from the eye.
+  // How far the place is from the eye. The camera looks straight at it
+  // unless told otherwise, so that is also how far ahead of the eye it is.
   const float away = glm::distance(shaded.surface.eye, seen);
   const auto reaching = [&](float reach) {
     return lit.draw(shaded.surface, {.shadows = &sun, .reach = reach});
@@ -1832,6 +1837,29 @@ TEST_CASE("Shadows fade away with distance, stop at the map's edge, and can be l
   // At the reach and beyond it there is none.
   CHECK(close(reaching(away), shaded.in_the_sun));
   CHECK(close(reaching(0.5F * away), shaded.in_the_sun));
+
+  // The reach is measured straight ahead of the eye, and not along the line
+  // to the place. A camera turned to one side of the place has it less far
+  // ahead: turned until the place is four fifths as far ahead as it is
+  // away (a 3, 4, 5 triangle), it is 0.8 * away ahead.
+  const glm::vec3 to_place = glm::normalize(seen - shaded.surface.eye);
+  const glm::vec3 sideways = glm::normalize(glm::cross(to_place, glm::vec3{0.0F, 1.0F, 0.0F}));
+  const auto turned_aside = [&](float reach) {
+    return lit.draw(shaded.surface,
+                    {.shadows = &sun, .reach = reach, .ahead = 0.8F * to_place + 0.6F * sideways});
+  };
+  // With a reach of `away`, the place is as far off as shadows reach but
+  // only four fifths as far ahead: nothing has faded yet.
+  CHECK(close(turned_aside(1.02F * away), shaded.in_shadow));
+  // It fades as its distance ahead comes up to the reach,
+  CHECK(close(turned_aside(0.8F * away / 0.9F), shaded.with_share(0.5F)));
+  // and is gone when that is the reach, though the place is further off.
+  CHECK(close(turned_aside(0.8F * away), shaded.in_the_sun));
+  // The length of the direction given makes no difference.
+  CHECK(close(lit.draw(shaded.surface, {.shadows = &sun,
+                                        .reach = 0.8F * away / 0.9F,
+                                        .ahead = 40.0F * (0.8F * to_place + 0.6F * sideways)}),
+              shaded.with_share(0.5F)));
 
   // A frame that does not ask for shadows has none, whatever the map holds.
   CHECK(close(lit.draw(shaded.surface), shaded.in_the_sun));

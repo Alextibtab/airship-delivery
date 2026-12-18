@@ -70,9 +70,12 @@ struct FrameConstants {
     float4x4 world_to_map;
     // About the sun's map. In x, how wide one of its pixels is in the world,
     // or 0 in a frame without shadows; in y, how many pixels it has along a
-    // side; in z and w, the distances from the eye between which shadows
-    // fade away.
+    // side; in z and w, the distances ahead of the eye between which
+    // shadows fade away.
     float4 shadow;
+    // How far ahead of the eye a place is: this, times the place with a 1
+    // after it, added up. In xyz it is the way the camera looks.
+    float4 ahead;
 };
 [[vk::binding(0, 0)]] ConstantBuffer<FrameConstants> frame;
 // The picture of the surroundings, read by direction (a cube map). Its mip
