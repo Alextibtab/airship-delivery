@@ -51,11 +51,19 @@ Ball ball_round(const View &view, float nearest, float farthest) {
   const glm::dvec3 ahead = row(3) / scale;
   // The eye is where every sight line starts: x, y and w are all nothing
   // there. If they are not, the matrix was made for an eye somewhere else.
+  //
+  // "Nothing" is as near as floats come. Each of the three is a sum of
+  // products about as large as the row times the eye's distance from the
+  // middle of the world, and a float keeps one part in eight million of
+  // that, through a few multiplications. A few dozen times a float's
+  // smallest step leaves room for the sums and none for another eye: five
+  // metres out of place is caught a hundred kilometres out.
+  const double slack = 32.0 * static_cast<double>(std::numeric_limits<float>::epsilon());
   const glm::dvec4 eye{glm::dvec3{view.eye}, 1.0};
   for (const int which : {0, 1, 3}) {
     const double at_the_eye = glm::dot(glm::row(matrix, which), eye);
     const double size = glm::length(row(which)) * (glm::length(glm::dvec3{eye}) + 1.0);
-    if (!(std::abs(at_the_eye) <= 1e-4 * size)) {
+    if (!(std::abs(at_the_eye) <= slack * size)) {
       throw Error{"A shadow needs a perspective view seen from its own eye; this view's matrix "
                   "and eye do not agree."};
     }
@@ -108,8 +116,7 @@ Ball ball_round(const View &view, float nearest, float farthest) {
   for (const glm::dvec3 &out : spread) {
     radius = std::max(radius, glm::length(f * (ahead + out) - centre * ahead));
   }
-  return {.centre = glm::vec3{glm::dvec3{view.eye} + centre * ahead},
-          .radius = static_cast<float>(radius)};
+  return {.centre = glm::dvec3{view.eye} + centre * ahead, .radius = radius};
 }
 
 } // namespace airship::gfx

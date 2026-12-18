@@ -14,13 +14,22 @@ export namespace airship::gfx {
 // the part that needs no GPU: deciding what the map looks at.
 
 // A ball in the world: every place no further than `radius` from `centre`.
+//
+// In doubles, unlike most of what the renderer holds. A float has about seven
+// digits, so a long way from the middle of the world a place can only be
+// written down to the nearest few centimetres. A centre rounded like that
+// would have moved, by more than a small ball can spare, and the ball would
+// no longer hold what it was drawn round.
 struct Ball {
-  glm::vec3 centre{0.0F};
-  float radius = 0.0F;
+  glm::dvec3 centre{0.0};
+  double radius = 0.0;
 };
 
-// The smallest ball round the part of a view that lies between two distances
-// from the eye, measured straight ahead: everything the camera can see there.
+// A ball round the part of a view that lies between two distances from the
+// eye, measured straight ahead: everything the camera can see there. It is
+// the smallest there is for a view that is the same either side of its
+// middle, as a camera's is. For one that is off-centre it still holds
+// everything, but a smaller ball would.
 //
 // A ball, and not the tighter box, because a ball is the same size whichever
 // way the camera turns. The shadow map is stretched over it, so the size of
