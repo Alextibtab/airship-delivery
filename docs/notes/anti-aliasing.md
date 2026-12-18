@@ -88,6 +88,10 @@ Where each place was is worked out from the camera's two views, and that is righ
 
 **Behind the camera.** A place that was behind the camera a frame ago was nowhere on that frame's screen. The shader writes a distance no picture is wide enough for (`not_in_view`), so whoever reads it finds the pixel came from outside the picture and has no history.
 
+![Two edges of tumbling cubes with smooth edges off, on without following them, and on following them](../images/smooth-edges-movers.png)
+
+*Two pieces of a 2560 by 1440 frame of the `depth` scene on a GeForce RTX 4090, enlarged 4 times, while the cubes tumble. Left, smooth edges off. Middle, on, with the history read where the camera alone says: the moving edges are bent, and less smooth than still ones. Right, on, following each cube's own moving. Each is from a run of its own, so the cubes are at slightly different points of their tumble.*
+
 **Why a pass of its own**, and not one more output of the shaders that colour things in. A draw is sent its values as push constants, of which Vulkan promises room for 128 bytes. The scene's shaders use 112. Where a thing was is another matrix, 64 bytes. This pass sends two matrices and nothing else, which is the 128 exactly. It also means the scene's pass is not slowed for the many things that do not move.
 
 ## In the renderer
