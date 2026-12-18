@@ -62,7 +62,7 @@ struct Shadows {
   // nothing nearer is drawn. `farthest` is how far away shadows stop: the
   // nearer, the sharper the ones that are left.
   float nearest = 0.1F;
-  float farthest = 30.0F;
+  float farthest = 150.0F;
   // How far out of that part, towards the sun, a thing may stand and still
   // have its shadow drawn. Not below nothing.
   float casters = 100.0F;
@@ -70,7 +70,7 @@ struct Shadows {
   // reaching. So the stretch may be divided among several maps of the same
   // size ("cascades"): a small sharp one by the eye, and each one after it
   // covering more ground with the same pixels. From 1 to most_cascades.
-  std::uint32_t maps = 1;
+  std::uint32_t maps = 4;
   // Where the first, sharpest map stops, when there is more than one:
   // between `nearest` and `farthest`. The others stop at distances that
   // grow by the same multiple each time, the last at `farthest`

@@ -247,11 +247,8 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     // The scene's own values are told where the map is, to read it by.
     std::size_t maps_drawn = 0;
     if (view.shadows.has_value()) {
-      // There is one map so far, so only the first of the view's maps is
-      // drawn, and shadows stop where it does: at `farthest` unless the view
-      // asked for more maps than one.
-      const Cascade first = cascades(view, *view.shadows, sun.towards, m_sun_map.pixels()).front();
-      const std::span<const Cascade> maps{&first, 1};
+      const std::vector<Cascade> maps =
+          cascades(view, *view.shadows, sun.towards, m_sun_map.pixels());
       constants = shadowed(constants, sight_line(view), maps, m_sun_map.pixels());
       for (std::size_t map = 0; map < maps.size(); ++map) {
         FrameConstants for_the_map = constants;

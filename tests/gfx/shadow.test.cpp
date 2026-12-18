@@ -584,10 +584,23 @@ TEST_CASE("A view's sight line is the way its camera looks", "[gfx][shadow]") {
   CHECK_THROWS_WITH(sight_line({}), ContainsSubstring("perspective view"));
 }
 
+TEST_CASE("Shadows asked for with nothing said are in four maps and reach 150 metres",
+          "[gfx][shadow]") {
+  // What a view gets that asks for shadows and no more (Shadows): the
+  // sharpest map for the first 8 metres, and each after it 150 / 8 to the
+  // power of a third times further, about 2.66.
+  const std::vector<float> ends = cascade_ends({});
+  REQUIRE(ends.size() == 4);
+  CHECK(ends[0] == 8.0F);
+  CHECK(std::abs(ends[1] - 21.25F) < 0.01F);
+  CHECK(std::abs(ends[2] - 56.46F) < 0.01F);
+  CHECK(ends[3] == 150.0F);
+}
+
 TEST_CASE("One shadow map stops where shadows do", "[gfx][shadow]") {
   // Where the first of several would stop is not looked at, even if it
   // makes no sense for several.
-  CHECK(cascade_ends({.farthest = 30.0F}) == std::vector{30.0F});
+  CHECK(cascade_ends({.farthest = 30.0F, .maps = 1}) == std::vector{30.0F});
   CHECK(cascade_ends({.farthest = 30.0F, .maps = 1, .first_ends = 500.0F}) == std::vector{30.0F});
 }
 
@@ -635,7 +648,7 @@ TEST_CASE("Shadow maps that make no sense are refused", "[gfx][shadow]") {
   CHECK_THROWS_WITH(cascade_ends({.maps = 0}), ContainsSubstring("1 to 4 maps"));
   CHECK_THROWS_WITH(cascade_ends({.maps = 5}), ContainsSubstring("1 to 4 maps"));
   for (const Shadows &stretch :
-       {Shadows{.nearest = 0.0F}, Shadows{.nearest = 40.0F}, Shadows{.nearest = nan},
+       {Shadows{.nearest = 0.0F}, Shadows{.nearest = 400.0F}, Shadows{.nearest = nan},
         Shadows{.farthest = nan}, Shadows{.farthest = endless}}) {
     CAPTURE(stretch.nearest, stretch.farthest);
     CHECK_THROWS_WITH(cascade_ends(stretch), ContainsSubstring("0 < nearest < farthest"));
@@ -771,7 +784,7 @@ TEST_CASE("Shadow maps that would stop at the same distance are refused", "[gfx]
 TEST_CASE("One shadow map for a view is the map of its whole stretch", "[gfx][shadow]") {
   const Looking looking{.eye = {-2.8F, 3.6F, 10.5F}, .at = {-2.8F, 0.8F, 0.0F}};
   const glm::vec3 towards_sun{-0.74F, 0.62F, 0.27F};
-  const Shadows shadows{.nearest = 0.1F, .farthest = 30.0F};
+  const Shadows shadows{.nearest = 0.1F, .farthest = 30.0F, .maps = 1};
   const std::vector<Cascade> maps = cascades(looking.view(), shadows, towards_sun, 2048);
   REQUIRE(maps.size() == 1);
   CHECK(maps[0].from == 0.1F);
