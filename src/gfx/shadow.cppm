@@ -67,8 +67,9 @@ struct SunView {
 // The box does not follow the ball exactly: it moves over the world in steps
 // of one of the map's pixels. A map that slid by less than a pixel would
 // take its samples at slightly different places every frame, and the edge of
-// every shadow would crawl as the camera moved. The box is a little wider
-// than the ball to make room for the step.
+// every shadow would crawl as the camera moved. The box is a pixel and a half
+// wider than the ball each side: room for the step, and a whole pixel left
+// between the ball and the map's edge wherever the step puts it.
 //
 // Throws Error if the sun has no direction, the ball has no size, `pixels`
 // is under 8, or `casters` is below nothing; and if any of them is not a

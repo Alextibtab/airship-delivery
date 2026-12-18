@@ -155,11 +155,15 @@ SunView sun_view(Ball covered, glm::vec3 towards_sun, std::uint32_t pixels, floa
   const glm::dvec3 across = glm::normalize(glm::cross(hint, up));
   const glm::dvec3 along = glm::cross(across, up);
 
-  // The box is wider than the ball by a pixel each side, which is the room
-  // the step below needs:
-  //     half = radius + pixel,  pixel = 2 half / pixels.
+  // The box is wider than the ball by a pixel and a half each side:
+  //     half = radius + 1.5 pixel,  pixel = 2 half / pixels.
+  // Half a pixel is for the step below, which can put the middle of the map
+  // that far from the middle of the ball. The whole one is what is then left
+  // whichever way the step went, so that reading a pixel together with its
+  // neighbours, as a soft-edged shadow does, never runs off the map for a
+  // place inside the ball.
   const auto count = static_cast<double>(pixels);
-  const double half = radius * count / (count - 2.0);
+  const double half = radius * count / (count - 3.0);
   const double pixel = 2.0 * half / count;
   // The middle of the map, moved to the nearest whole pixel.
   const double middle_across = std::round(glm::dot(centre, across) / pixel) * pixel;
@@ -191,6 +195,13 @@ SunView sun_view(Ball covered, glm::vec3 towards_sun, std::uint32_t pixels, floa
   bool sayable = std::isfinite(result.pixel) && result.pixel > 0.0F;
   for (int column = 0; column < 4; ++column) {
     sayable = sayable && real(glm::dvec3{result.world_to_map[column]});
+  }
+  // Too large a ball does not overflow: its scale becomes nothing, and a
+  // matrix with a row of noughts puts every place in the world on one spot.
+  for (int row = 0; row < 3; ++row) {
+    const glm::dvec3 scale{result.world_to_map[0][row], result.world_to_map[1][row],
+                           result.world_to_map[2][row]};
+    sayable = sayable && glm::dot(scale, scale) > 0.0;
   }
   if (!sayable) {
     throw Error{std::format(

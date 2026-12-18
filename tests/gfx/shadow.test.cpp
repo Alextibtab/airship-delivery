@@ -334,9 +334,9 @@ TEST_CASE("One pixel of the map is the same width everywhere, and the size it sa
   for (const std::uint32_t pixels : {8U, 512U, 2048U}) {
     CAPTURE(pixels);
     const SunView sun = sun_view(ball.ball(), {0.35F, 0.80F, 0.50F}, pixels, 100.0F);
-    // The box is the ball and one pixel more each side.
+    // The box is the ball and a pixel and a half more each side.
     const float count = static_cast<float>(pixels);
-    CHECK(std::abs(sun.pixel - 2.0F * ball.radius / (count - 2.0F)) <= 1e-5F * sun.pixel);
+    CHECK(std::abs(sun.pixel - 2.0F * ball.radius / (count - 3.0F)) <= 1e-5F * sun.pixel);
     // The two directions across the map are at right angles to each other
     // and to the sun, and a step of one pixel's width along either moves a
     // place one pixel across the map: 2 / pixels, since the map is 2 wide.
@@ -422,6 +422,41 @@ TEST_CASE("The sun's view moves over the world a whole pixel at a time", "[gfx][
   CHECK(glm::vec2{on_map(here, place)} == glm::vec2{on_map(nearly, place)});
 }
 
+TEST_CASE("The ball stays a whole pixel clear of the map's edge wherever the step puts it",
+          "[gfx][shadow]") {
+  // The step can put the middle of the map half a pixel from the middle of
+  // the ball. Of the pixel and a half the map has to spare each side, a
+  // whole one must be left: no less, or a lookup that reads a pixel's
+  // neighbours could leave the map; and not much more, or the map's pixels
+  // are being wasted on ground outside the ball.
+  for (const std::uint32_t pixels : {8U, 64U}) {
+    const float count = static_cast<float>(pixels);
+    for (const glm::vec3 towards_sun :
+         {glm::vec3{0.0F, 1.0F, 0.0F}, glm::vec3{0.35F, 0.80F, 0.50F}}) {
+      CAPTURE(pixels, towards_sun.x);
+      float least = std::numeric_limits<float>::max();
+      for (int step = 0; step < 400; ++step) {
+        const Round ball{.centre = static_cast<float>(step) * glm::vec3{0.0137F, 0.0F, -0.0071F},
+                         .radius = 3.0F};
+        const SunView sun = sun_view(ball.ball(), towards_sun, pixels, 0.0F);
+        const glm::mat3 turn{sun.world_to_map};
+        for (const int row : {0, 1}) {
+          // The two places on the ball that land furthest along this side
+          // of the map.
+          const glm::vec3 along = glm::normalize(glm::row(turn, row));
+          for (const float way : {-1.0F, 1.0F}) {
+            const float landed = on_map(sun, ball.centre + way * ball.radius * along)[row];
+            // The map is 2 wide, so a pixel is 2 / pixels of it.
+            least = std::min(least, (1.0F - std::abs(landed)) * count / 2.0F);
+          }
+        }
+      }
+      CHECK(least >= 1.0F - 1e-3F);
+      CHECK(least < 1.05F);
+    }
+  }
+}
+
 TEST_CASE("A sun's view that makes no sense is refused", "[gfx][shadow]") {
   const Ball ball = Round{.centre = {0.0F, 0.0F, 0.0F}, .radius = 10.0F}.ball();
   const glm::vec3 sun{0.0F, 1.0F, 0.0F};
@@ -446,5 +481,9 @@ TEST_CASE("A sun's view that makes no sense is refused", "[gfx][shadow]") {
   CHECK_THROWS_WITH(sun_view({.radius = 1.0e300}, sun, 1024, 0.0F), ContainsSubstring("floats"));
   CHECK_THROWS_WITH(sun_view({.radius = 1.0e-300}, sun, 1024, 0.0F), ContainsSubstring("floats"));
   CHECK_THROWS_WITH(sun_view({.centre = {1.0e300, 0.0, 0.0}, .radius = 1.0}, sun, 1024, 0.0F),
+                    ContainsSubstring("floats"));
+  // One so large that its pixel can still be said, with a map of so many,
+  // but whose matrix has gone to nothing.
+  CHECK_THROWS_WITH(sun_view({.radius = 1.0e46}, sun, 1'000'000'000, 0.0F),
                     ContainsSubstring("floats"));
 }
