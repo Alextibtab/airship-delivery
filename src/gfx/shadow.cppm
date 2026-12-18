@@ -101,6 +101,22 @@ struct SunView {
 // every map to stop at a distance of its own.
 [[nodiscard]] std::vector<float> cascade_ends(const Shadows &shadows);
 
+// How wide the soft edge of a shadow may be, in a map's pixels: the odd
+// numbers from the first of these to the second. Narrower than three and a
+// map's pixels show as squares; wider than seven costs more reads of the map
+// than the frame can spare (lit_share in shaders/mesh.slang).
+inline constexpr std::uint32_t narrowest_edge = 3;
+inline constexpr std::uint32_t widest_edge = 7;
+
+// How many of a map's pixels wide the soft edge of its shadows is to be, for
+// an edge `soft` metres wide on a map whose pixels are `pixel` metres
+// across: the narrowest there is that is at least as wide as was asked for,
+// and the widest if none is.
+//
+// Throws Error if `soft` is below nothing or `pixel` is not above it, or
+// either is not a number.
+[[nodiscard]] std::uint32_t edge_pixels(float soft, float pixel);
+
 // One of the maps a view's shadows are divided among.
 struct Cascade {
   // The stretch of the view it covers, as distances from the eye straight
@@ -109,14 +125,19 @@ struct Cascade {
   float to = 0.0F;
   // The sun's view of that stretch.
   SunView sun;
+  // How many of the map's pixels wide the soft edge of its shadows is: an
+  // odd number from narrowest_edge to widest_edge.
+  std::uint32_t edge = narrowest_edge;
 };
 
 // The maps for a view's shadows, nearest first: for each, the stretch it
 // covers and the sun's view of the ball round that stretch (ball_round,
-// sun_view), for square maps `pixels` on a side. Together they cover
-// everything from `shadows.nearest` to `shadows.farthest`.
+// sun_view), for square maps `pixels` on a side, and how wide its soft edges
+// are for edges `shadows.soft` wide in the world (edge_pixels). Together
+// they cover everything from `shadows.nearest` to `shadows.farthest`.
 //
-// Throws Error for whatever cascade_ends, ball_round or sun_view refuse.
+// Throws Error for whatever cascade_ends, ball_round, sun_view or
+// edge_pixels refuse.
 [[nodiscard]] std::vector<Cascade> cascades(const View &view, const Shadows &shadows,
                                             glm::vec3 towards_sun, std::uint32_t pixels);
 
@@ -132,8 +153,9 @@ inline constexpr float shadow_fade_from = 0.8F;
 // way the frame's camera looks (sight_line), of any length but zero; the eye
 // is the one already in `constants`.
 //
-// Throws Error unless there are from 1 to most_cascades maps, or if `ahead`
-// has no length.
+// Throws Error unless there are from 1 to most_cascades maps, each with an
+// edge that is an odd number from narrowest_edge to widest_edge, or if
+// `ahead` has no length.
 [[nodiscard]] FrameConstants shadowed(FrameConstants constants, glm::vec3 ahead,
                                       std::span<const Cascade> maps, std::uint32_t pixels);
 

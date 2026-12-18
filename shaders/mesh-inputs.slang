@@ -82,6 +82,9 @@ struct FrameConstants {
     float4 map_pixel;
     float4 map_from;
     float4 map_to;
+    // For each map in turn: how many of its pixels wide the soft edge of its
+    // shadows is: 3, 5 or 7.
+    float4 map_edge;
 };
 [[vk::binding(0, 0)]] ConstantBuffer<FrameConstants> frame;
 // The picture of the surroundings, read by direction (a cube map). Its mip

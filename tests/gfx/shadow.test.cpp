@@ -490,10 +490,14 @@ TEST_CASE("A sun's view that makes no sense is refused", "[gfx][shadow]") {
 
 TEST_CASE("A frame's values are told where the sun's maps are", "[gfx][shadow]") {
   const Looking looking{.eye = {3.0F, 12.0F, -2.0F}, .at = {9.0F, 4.0F, 5.0F}};
-  const std::vector<Cascade> maps =
+  std::vector<Cascade> maps =
       cascades(looking.view(), {.nearest = 0.1F, .farthest = 60.0F, .maps = 3, .first_ends = 5.0F},
                {0.35F, 0.80F, 0.50F}, 1024);
   REQUIRE(maps.size() == 3);
+  // Each with a soft edge of a width of its own.
+  maps[0].edge = 7;
+  maps[1].edge = 3;
+  maps[2].edge = 5;
   const glm::vec3 eye{4.0F, 9.0F, -3.0F};
   const FrameConstants plain = FrameConstants::from({.eye = eye}, Sun{});
   // A frame without shadows says so by having no maps.
@@ -517,10 +521,12 @@ TEST_CASE("A frame's values are told where the sun's maps are", "[gfx][shadow]")
     CHECK(told.map_pixel[which] == maps[map].sun.pixel);
     CHECK(told.map_from[which] == maps[map].from);
     CHECK(told.map_to[which] == maps[map].to);
+    CHECK(told.map_edge[which] == static_cast<float>(maps[map].edge));
   }
   // The map there is not is left as it was.
   CHECK(told.world_to_map.at(3) == plain.world_to_map.at(3));
   CHECK(told.map_pixel[3] == 0.0F);
+  CHECK(told.map_edge[3] == 0.0F);
   // How far ahead of the eye a place is: nothing at the eye, 7 for a place
   // 7 along the line, and nothing more for a step to the side.
   const auto ahead_of = [&](glm::vec3 place) {
@@ -547,6 +553,17 @@ TEST_CASE("A frame's values are told where the sun's maps are", "[gfx][shadow]")
   CHECK_THROWS_WITH(shadowed(plain, looks, {}, 1024), ContainsSubstring("1 to 4 maps"));
   const std::vector<Cascade> five(5, maps[0]);
   CHECK_THROWS_WITH(shadowed(plain, looks, five, 1024), ContainsSubstring("1 to 4 maps"));
+
+  // So is a soft edge of a width there is not: an even number of pixels, or
+  // fewer than three, or more than seven. Whichever map has it.
+  for (const std::uint32_t edge : {0U, 1U, 2U, 4U, 6U, 8U, 9U}) {
+    for (std::size_t map = 0; map < maps.size(); ++map) {
+      CAPTURE(edge, map);
+      std::vector<Cascade> odd = maps;
+      odd[map].edge = edge;
+      CHECK_THROWS_WITH(shadowed(plain, looks, odd, 1024), ContainsSubstring("3, 5 or 7"));
+    }
+  }
 
   // The direction may be of any length: one whose square is too small to be
   // a float, or too large, gives the same answer.
@@ -595,6 +612,93 @@ TEST_CASE("Shadows asked for with nothing said are in four maps and reach 150 me
   CHECK(std::abs(ends[1] - 13.39F) < 0.01F);
   CHECK(std::abs(ends[2] - 44.81F) < 0.01F);
   CHECK(ends[3] == 150.0F);
+  // And their edges are asked to be ten centimetres soft.
+  CHECK(Shadows{}.soft == 0.1F);
+}
+
+TEST_CASE("A shadow's edge is the fewest map pixels that are as wide as was asked, from 3 to 7",
+          "[gfx][shadow]") {
+  // Pixels an eighth of a metre across, so that every width is a number a
+  // float holds exactly: three are 0.375 m, five 0.625 and seven 0.875.
+  const float pixel = 0.125F;
+  const auto just_over = [](float width) { return std::nextafter(width, 10.0F); };
+  CHECK(edge_pixels(0.0F, pixel) == 3);
+  CHECK(edge_pixels(0.2F, pixel) == 3);
+  CHECK(edge_pixels(0.375F, pixel) == 3);
+  CHECK(edge_pixels(just_over(0.375F), pixel) == 5);
+  CHECK(edge_pixels(0.5F, pixel) == 5);
+  CHECK(edge_pixels(0.625F, pixel) == 5);
+  CHECK(edge_pixels(just_over(0.625F), pixel) == 7);
+  CHECK(edge_pixels(0.875F, pixel) == 7);
+  // Wider than any there is: the widest.
+  CHECK(edge_pixels(just_over(0.875F), pixel) == 7);
+  CHECK(edge_pixels(1000.0F, pixel) == 7);
+  // The same width is fewer of a coarse map's pixels and more of a fine
+  // one's.
+  CHECK(edge_pixels(0.1F, 0.17F) == 3);
+  CHECK(edge_pixels(0.1F, 0.024F) == 5);
+  CHECK(edge_pixels(0.1F, 0.009F) == 7);
+
+  // A width below nothing, or that is not a number, is refused, and so are
+  // pixels of no size.
+  const float nan = std::numeric_limits<float>::quiet_NaN();
+  const float endless = std::numeric_limits<float>::infinity();
+  for (const float soft : {-0.01F, nan, endless, -endless}) {
+    CAPTURE(soft);
+    CHECK_THROWS_WITH(edge_pixels(soft, pixel), ContainsSubstring("metres wide"));
+  }
+  for (const float across : {0.0F, -0.125F, nan, endless}) {
+    CAPTURE(across);
+    CHECK_THROWS_WITH(edge_pixels(0.1F, across), ContainsSubstring("metres across"));
+  }
+}
+
+TEST_CASE("Each of a view's shadow maps has edges as wide as was asked, in its own pixels",
+          "[gfx][shadow]") {
+  // A camera's usual view: 60 degrees from the bottom to the top, 16 to 9.
+  const Looking looking{.eye = {3.0F, 40.0F, -7.0F},
+                        .at = {20.0F, 31.0F, 9.0F},
+                        .half_tangent = 0.577F,
+                        .aspect = 16.0F / 9.0F};
+  const glm::vec3 sun{0.35F, 0.80F, 0.50F};
+  // With nothing said: four maps, here of 4096 pixels, whose pixels come out
+  // about 2.3 millimetres across, then 8, 26 and 86. Edges ten centimetres
+  // wide are more than seven of the first map's pixels or the second's, so
+  // those get the widest there is; five of the third's, at 13 centimetres;
+  // and three of the last's.
+  const std::vector<Cascade> usual = cascades(looking.view(), {}, sun, 4096);
+  REQUIRE(usual.size() == 4);
+  CHECK(usual[0].sun.pixel > 0.0020F);
+  CHECK(usual[0].sun.pixel < 0.0026F);
+  CHECK(usual[1].sun.pixel > 0.0070F);
+  CHECK(usual[1].sun.pixel < 0.0085F);
+  CHECK(usual[2].sun.pixel > 0.0240F);
+  CHECK(usual[2].sun.pixel < 0.0290F);
+  CHECK(usual[3].sun.pixel > 0.0340F);
+  CHECK(usual[0].edge == 7);
+  CHECK(usual[1].edge == 7);
+  CHECK(usual[2].edge == 5);
+  CHECK(usual[3].edge == 3);
+  // Each is what its own pixels make of the width, whatever the width.
+  for (const float soft : {0.0F, 0.03F, 0.1F, 0.25F, 0.6F, 50.0F}) {
+    const std::vector<Cascade> maps = cascades(looking.view(), {.soft = soft}, sun, 2048);
+    REQUIRE(maps.size() == 4);
+    for (std::size_t map = 0; map < maps.size(); ++map) {
+      CAPTURE(soft, map);
+      CHECK(maps[map].edge == edge_pixels(soft, maps[map].sun.pixel));
+    }
+    // None asked for is the narrowest everywhere, and one wider than any
+    // map can make is the widest everywhere.
+    if (soft == 0.0F) {
+      CHECK(maps[0].edge == 3);
+    }
+    if (soft == 50.0F) {
+      CHECK(maps[3].edge == 7);
+    }
+  }
+  // A width that makes no sense is refused.
+  CHECK_THROWS_WITH(cascades(looking.view(), {.soft = -1.0F}, sun, 2048),
+                    ContainsSubstring("metres wide"));
 }
 
 TEST_CASE("One shadow map stops where shadows do", "[gfx][shadow]") {

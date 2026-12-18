@@ -177,6 +177,9 @@ constexpr float first_ends_least = 1.0F;
 constexpr float first_ends_most = 16.0F;
 constexpr float reach_least = 20.0F;
 constexpr float reach_most = 5000.0F;
+// How wide a shadow's soft edge is asked to be: from nothing, which is the
+// narrowest a map can make, to half a metre.
+constexpr float soft_most = 0.5F;
 void shadow_controls(ShadowSettings &settings) {
   gfx::Shadows &shadows = settings.shadows;
   const auto within = [](float value, float least, float most, float otherwise) {
@@ -187,6 +190,7 @@ void shadow_controls(ShadowSettings &settings) {
   shadows.first_ends =
       within(shadows.first_ends, first_ends_least, first_ends_most, usual.first_ends);
   shadows.farthest = within(shadows.farthest, reach_least, reach_most, usual.farthest);
+  shadows.soft = within(shadows.soft, 0.0F, soft_most, usual.soft);
 
   ImGui::Checkbox("Shadows", &settings.shown);
   // A whole number cannot be typed in as "nan", so this slider needs no copy.
@@ -204,6 +208,9 @@ void shadow_controls(ShadowSettings &settings) {
     ends += std::format("{}{:.0f}", ends.empty() ? "" : ", ", end);
   }
   text(std::format("Maps end {} m ahead.", ends));
+  number_slider("Soft edges", shadows.soft, 0.0F, soft_most, "%.2f m");
+  text(std::format("Each map gets as near this as {} to {} pixels can.", gfx::narrowest_edge,
+                   gfx::widest_edge));
 }
 
 // The exposure, and the curve that brings light brighter than a screen's
