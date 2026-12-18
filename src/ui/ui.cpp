@@ -170,6 +170,13 @@ void display_controls(gfx::Display &display) {
     display.tone_map = static_cast<gfx::ToneMap>(chosen);
   }
   text("Each stop doubles or halves the light.");
+  // A tick box: Checkbox returns true on the frame it is clicked, having
+  // already changed the bool it was given.
+  bool smooth = display.smoothing.has_value();
+  if (ImGui::Checkbox("Smooth edges", &smooth)) {
+    display.smoothing = smooth ? std::optional{gfx::Smoothing{}} : std::nullopt;
+  }
+  text("Smears while anything moves, for now.");
 }
 
 // A list that drops down to pick the scene from, with what the scene shown is

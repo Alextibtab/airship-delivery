@@ -7,6 +7,7 @@ import airship.core;
 import :device;
 import :environment;
 import :frame;
+import :history;
 import :material;
 import :memory;
 import :mesh;
@@ -52,12 +53,30 @@ enum class ToneMap : std::uint32_t {
   Neutral = 3,
 };
 
+// Smooth edges, by temporal anti-aliasing (docs/notes/anti-aliasing.md): each
+// frame is drawn from a different spot inside the pixel and mixed into the
+// frames before it.
+struct Smoothing {
+  // How many frames go by before the spots come round again (jitter_offset).
+  // Eight is Bevy's figure. From 1 to longest_jitter_cycle.
+  std::uint32_t cycle = 8;
+  // How much of what is shown is the newest frame, and how far the frames
+  // before may be from its neighbourhood before they are pulled in
+  // (HistoryConstants has both at length).
+  float fresh_share = 0.1F;
+  float spread = 1.0F;
+};
+
 // How the finished picture of the scene is brought to the window.
 struct Display {
   // A camera's exposure, in stops: each stop up doubles the light and each
   // stop down halves it. 0 leaves it as it is.
   float exposure_stops = 0.0F;
   ToneMap tone_map = ToneMap::Clamp;
+  // Smooth edges, or nothing for the picture as each frame draws it. For now
+  // the mix does not follow anything that moves, the camera included: while
+  // something moves it trails behind itself.
+  std::optional<Smoothing> smoothing = std::nullopt;
 };
 
 // A Display as the shader of the pass to the window reads it: push constants,
@@ -180,6 +199,14 @@ private:
     Image depth;
     // How the pass that brings the picture to the window reads `colour`.
     ScreenSource source;
+    // The mix of the frames so far, and how the pass to the window reads
+    // each of its two pictures. Made the first time smooth edges are asked
+    // for: it is two more pictures the size of the window.
+    struct Smoothed {
+      History history;
+      std::array<ScreenSource, 2> shown;
+    };
+    std::optional<Smoothed> smoothed = std::nullopt;
   };
 
   // The scene's target and the pass to the window are handed over, not read
@@ -189,7 +216,7 @@ private:
   //
   // `maps` is how many of the sun's maps are drawn first, from the first
   // that many of the slot's `from_the_sun`.
-  void record(const FrameSlot &slot, const Swapchain::Image &window, const SceneTarget &target,
+  void record(const FrameSlot &slot, const Swapchain::Image &window, SceneTarget &target,
               const ScreenPass &to_window, Colour clear, const Display &display, const Scene &scene,
               std::size_t maps, const DrawOverlay &overlay);
 
@@ -237,6 +264,11 @@ private:
   // kept, because the pass is built for one image format and has to be built
   // again if the swapchain's format changes.
   std::vector<std::uint32_t> m_display_code;
+  // The same for the pass that mixes each frame into the ones before.
+  std::vector<std::uint32_t> m_history_code;
+  // How many frames have been handed to the GPU, which picks the spot in the
+  // pixel that the next is drawn from.
+  std::uint64_t m_frames_drawn = 0;
   vk::raii::Sampler m_screen_sampler;
   vk::raii::DescriptorSetLayout m_screen_source_layout;
   std::optional<ScreenPass> m_to_window;

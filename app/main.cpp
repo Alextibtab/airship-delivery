@@ -28,6 +28,10 @@ struct Options {
   std::optional<std::uint64_t> resize_every;
   // Print the scenes' names, one to a line, and do nothing else.
   bool list_scenes = false;
+  // Start every scene with smooth edges switched on, as the debug panel's
+  // tick box does. For checking that way of drawing with nobody there to
+  // tick it.
+  bool smooth_edges = false;
 };
 
 // What the player is doing to steer the debug camera, gathered from events as
@@ -91,7 +95,7 @@ struct FlyControls {
 
 constexpr std::string_view usage =
     "usage: airship-delivery [--headless] [--frames <count>] [--scene <name>]"
-    " [--next-scene-every <frames>] [--resize-every <frames>] [--list-scenes]";
+    " [--next-scene-every <frames>] [--resize-every <frames>] [--smooth-edges] [--list-scenes]";
 
 // Returns the parsed options, or a message describing what was wrong.
 std::expected<Options, std::string> parse_options(std::span<const char *const> arguments) {
@@ -100,6 +104,8 @@ std::expected<Options, std::string> parse_options(std::span<const char *const> a
     const std::string_view argument = arguments[i];
     if (argument == "--headless") {
       options.headless = true;
+    } else if (argument == "--smooth-edges") {
+      options.smooth_edges = true;
     } else if (argument == "--list-scenes") {
       options.list_scenes = true;
     } else if (argument == "--frames" || argument == "--next-scene-every" ||
@@ -214,6 +220,9 @@ int run(const Options &options) {
   // And how the picture is brought to the screen, which the panel can change
   // too.
   gfx::Display display = setup.display;
+  if (options.smooth_edges) {
+    display.smoothing = gfx::Smoothing{};
+  }
   // What every picture of bumps is applied by: as each was made, until the
   // panel's slider says otherwise.
   float bump_strength = 1.0F;
@@ -259,6 +268,9 @@ int run(const Options &options) {
     sky = setup.sky;
     sun = setup.sun;
     display = setup.display;
+    if (options.smooth_edges) {
+      display.smoothing = gfx::Smoothing{};
+    }
     bump_strength = 1.0F;
     camera.position = setup.camera_position;
     camera.look_at(setup.camera_target);

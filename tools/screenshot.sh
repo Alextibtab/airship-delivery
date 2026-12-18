@@ -51,8 +51,15 @@ elif [[ "${1:-}" == "--every-scene" ]]; then
   scene=--every-scene
   shift
 fi
+# Also handed on: the game draws with smooth edges.
+smooth=""
+if [[ "${1:-}" == "--smooth-edges" ]]; then
+  smooth=--smooth-edges
+  shift
+fi
 if [[ $# -ne 1 ]]; then
-  echo "usage: $0 [--preset release|asan|dev] [--scene <name> | --every-scene] <screenshot.png>" >&2
+  echo "usage: $0 [--preset release|asan|dev] [--scene <name> | --every-scene]" \
+    "[--smooth-edges] <screenshot.png>" >&2
   exit 2
 fi
 
@@ -88,6 +95,7 @@ docker run --rm --network=host \
   --volume "$stage":/out \
   --env PRESET="$preset" \
   --env SCENE="$scene" \
+  --env SMOOTH="$smooth" \
   "$image" bash -euo pipefail -c '
     cd /src
     cmake --preset "$PRESET" -B "/build/$PRESET" \
@@ -96,7 +104,7 @@ docker run --rm --network=host \
     cmake --build "/build/$PRESET" >/build/build.log 2>&1 ||
       { tail -n 60 /build/build.log >&2; exit 1; }
     tools/render-smoke.sh "/build/$PRESET/app/airship-delivery" /out/screenshot.png \
-      ${SCENE:+"$SCENE"}
+      ${SCENE:+"$SCENE"} ${SMOOTH:+"$SMOOTH"}
   ' || status=$?
 
 if [[ -e "$stage/screenshot.png" ]]; then
