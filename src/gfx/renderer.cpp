@@ -186,7 +186,7 @@ void Renderer::start_afresh() {
 }
 
 bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const Display &display,
-                          const Scene &scene, const DrawOverlay &overlay) {
+                          Scene &scene, const DrawOverlay &overlay) {
   try {
     // Settings the history pass would refuse are refused here, before the
     // frame is begun: once the window's image has been taken, a frame that
@@ -386,6 +386,9 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     m_device->retired().frame_submitted();
     ++m_frames_drawn;
     m_view_before = view.view_projection;
+    // And where everything in the scene is now is where it was, for the next
+    // frame that draws it.
+    scene.frame_drawn();
 
     if (!m_swapchain.present(*index)) {
       m_rebuild = true;

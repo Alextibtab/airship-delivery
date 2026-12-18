@@ -13,7 +13,11 @@ Scene::Scene(const Device &device, const SceneSource &source, const ModelSurroun
   m_items.reserve(source.items.size());
   for (const SceneSource::Item &item : source.items) {
     m_items.push_back(
-        {.model = Model{device, item.model, surroundings}, .placement = item.placement});
+        // Nothing has been drawn yet, so nothing has moved: everything was
+        // where it starts.
+        {.model = Model{device, item.model, surroundings},
+         .placement = item.placement,
+         .before = item.placement});
   }
 }
 
@@ -57,6 +61,23 @@ void Scene::place(std::size_t item, const glm::mat4 &placement) {
     throw Error{std::format("A scene of {} items has no item {}.", m_items.size(), item)};
   }
   m_items[item].placement = placement;
+}
+
+const glm::mat4 &Scene::placement_before(std::size_t item) const {
+  if (item >= m_items.size()) {
+    throw Error{std::format("A scene of {} items has no item {}.", m_items.size(), item)};
+  }
+  return m_items[item].before;
+}
+
+bool Scene::moved(std::size_t item) const {
+  return placement(item) != placement_before(item);
+}
+
+void Scene::frame_drawn() {
+  for (Item &item : m_items) {
+    item.before = item.placement;
+  }
 }
 
 void Scene::draw(const vk::raii::CommandBuffer &commands,
