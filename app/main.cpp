@@ -217,6 +217,9 @@ int run(const Options &options) {
   // What every picture of bumps is applied by: as each was made, until the
   // panel's slider says otherwise.
   float bump_strength = 1.0F;
+  // The sun's shadows: as gfx::Shadows has them, until the panel says
+  // otherwise.
+  ui::ShadowSettings shadow_settings;
 
   // The scene also says where it is first seen from.
   scene::Camera camera;
@@ -260,6 +263,7 @@ int run(const Options &options) {
     sun = setup.sun;
     display = setup.display;
     bump_strength = 1.0F;
+    shadow_settings = {};
     camera.position = setup.camera_position;
     camera.look_at(setup.camera_target);
     camera.vertical_fov = setup.camera_view;
@@ -395,7 +399,7 @@ int run(const Options &options) {
               .gpu_memory = gfx::memory_usage(*device),
               .camera_position = camera.position,
           },
-          camera.vertical_fov, sun, bump_strength, display, menu);
+          camera.vertical_fov, sun, bump_strength, shadow_settings, display, menu);
       overlay->end_frame();
       wanted = menu.current;
     }
@@ -441,20 +445,23 @@ int run(const Options &options) {
                                      static_cast<float>(window_size.height)) *
                        camera.view()
                  : glm::mat4{1.0F};
-    const bool drawn =
-        renderer && scene &&
-        renderer->draw_frame(
-            sky,
-            {.view_projection = view_projection,
-             .eye = camera.position,
-             .time = scene_seconds,
-             .bump_strength = bump_strength,
-             // Shadows need a camera's view,
-             // which a window with no shape
-             // does not give.
-             .shadows = has_area ? std::optional{gfx::Shadows{.nearest = camera.near_plane}}
-                                 : std::nullopt},
-            sun, display, *scene, overlay ? overlay->drawer() : gfx::DrawOverlay{});
+    // Shadows need a camera's view, which a window with no shape does not
+    // give, and the panel can turn them off. Nothing nearer than the
+    // camera's near plane is drawn, so no shadow need be either.
+    std::optional<gfx::Shadows> shadows;
+    if (has_area && shadow_settings.shown) {
+      shadows = shadow_settings.shadows;
+      shadows->nearest = camera.near_plane;
+    }
+    const bool drawn = renderer && scene &&
+                       renderer->draw_frame(sky,
+                                            {.view_projection = view_projection,
+                                             .eye = camera.position,
+                                             .time = scene_seconds,
+                                             .bump_strength = bump_strength,
+                                             .shadows = shadows},
+                                            sun, display, *scene,
+                                            overlay ? overlay->drawer() : gfx::DrawOverlay{});
     if (drawn) {
       ++drawn_frames;
     } else {
