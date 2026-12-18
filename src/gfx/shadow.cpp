@@ -225,6 +225,72 @@ glm::vec3 sight_line(const View &view) {
   return glm::vec3{row / scale};
 }
 
+std::vector<float> cascade_ends(const Shadows &shadows) {
+  // Each written as "not (valid)", so that a NaN is refused as well.
+  if (shadows.maps < 1 || shadows.maps > most_cascades) {
+    throw Error{std::format("Shadows are divided among 1 to {} maps; {} were asked for.",
+                            most_cascades, shadows.maps)};
+  }
+  if (!(shadows.nearest > 0.0F && shadows.nearest < shadows.farthest &&
+        std::isfinite(shadows.farthest))) {
+    throw Error{std::format("Shadows need 0 < nearest < farthest; they were given {} and {}.",
+                            shadows.nearest, shadows.farthest)};
+  }
+  if (!(shadows.overlap >= 0.0F && shadows.overlap < 1.0F)) {
+    throw Error{
+        std::format("How much one shadow map overlaps the next is from 0 up to 1; it was given {}.",
+                    shadows.overlap)};
+  }
+  if (shadows.maps == 1) {
+    return {shadows.farthest};
+  }
+  if (!(shadows.first_ends > shadows.nearest && shadows.first_ends < shadows.farthest)) {
+    throw Error{std::format("The first of several shadow maps must stop between the nearest "
+                            "shadow ({}) and the farthest ({}); it was told to stop at {}.",
+                            shadows.nearest, shadows.farthest, shadows.first_ends)};
+  }
+  // From the first end to the last in equal multiples: the multiple is the
+  // root of the whole ratio, one root for each step between maps.
+  const auto first = static_cast<double>(shadows.first_ends);
+  const double whole = static_cast<double>(shadows.farthest) / first;
+  const auto steps = static_cast<double>(shadows.maps - 1);
+  std::vector<float> ends;
+  for (std::uint32_t map = 0; map + 1 < shadows.maps; ++map) {
+    ends.push_back(static_cast<float>(first * std::pow(whole, static_cast<double>(map) / steps)));
+  }
+  // The last is the distance asked for itself, not one that a root and a
+  // power have been through.
+  ends.push_back(shadows.farthest);
+  // The ends were worked out in doubles and are kept as floats. A first end
+  // and a last so close that there are not enough floats between them come
+  // out as the same number twice, and a map from a distance to itself
+  // covers nothing.
+  for (std::size_t map = 1; map < ends.size(); ++map) {
+    if (!(ends[map] > ends[map - 1])) {
+      throw Error{std::format("{} shadow maps cannot be told apart between {} and {}: the "
+                              "first of them stops too near where the last does.",
+                              shadows.maps, shadows.first_ends, shadows.farthest)};
+    }
+  }
+  return ends;
+}
+
+std::vector<Cascade> cascades(const View &view, const Shadows &shadows, glm::vec3 towards_sun,
+                              std::uint32_t pixels) {
+  std::vector<Cascade> result;
+  float from = shadows.nearest;
+  for (const float to : cascade_ends(shadows)) {
+    result.push_back(
+        {.from = from,
+         .to = to,
+         .sun = sun_view(ball_round(view, from, to), towards_sun, pixels, shadows.casters)});
+    // The next starts this much before this one stops, and never nearer
+    // than the nearest shadow there is.
+    from = std::max(shadows.nearest, to * (1.0F - shadows.overlap));
+  }
+  return result;
+}
+
 FrameConstants shadowed(FrameConstants constants, glm::vec3 ahead, const SunView &sun,
                         std::uint32_t pixels, float farthest) {
   // In doubles: the length of a direction of floats squares them on the

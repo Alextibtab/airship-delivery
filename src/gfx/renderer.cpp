@@ -241,13 +241,13 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     // The scene's own values are told where the map is, to read it by.
     const bool with_shadows = view.shadows.has_value();
     if (with_shadows) {
-      const Ball covered = ball_round(view, view.shadows->nearest, view.shadows->farthest);
-      const SunView from_sun =
-          sun_view(covered, sun.towards, m_sun_map.pixels(), view.shadows->casters);
-      constants = shadowed(constants, sight_line(view), from_sun, m_sun_map.pixels(),
-                           view.shadows->farthest);
+      // There is one map so far, so only the first of the view's maps is
+      // drawn, and shadows stop where it does: at `farthest` unless the view
+      // asked for more maps than one.
+      const Cascade first = cascades(view, *view.shadows, sun.towards, m_sun_map.pixels()).front();
+      constants = shadowed(constants, sight_line(view), first.sun, m_sun_map.pixels(), first.to);
       FrameConstants for_the_map = constants;
-      for_the_map.view_projection = from_sun.world_to_map;
+      for_the_map.view_projection = first.sun.world_to_map;
       slot.from_the_sun.write(for_the_map);
     }
     slot.uniforms.write(constants);
