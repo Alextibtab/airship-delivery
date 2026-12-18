@@ -11,6 +11,7 @@ target_sources(
         environment.cppm
         frame.cppm
         gfx.cppm
+        history.cppm
         jitter.cppm
         material.cppm
         memory.cppm
