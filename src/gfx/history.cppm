@@ -69,6 +69,11 @@ public:
   // holds the mix, 0 or 1; it is left in the layout for being read by a
   // shader. Sets the viewport and the scissor to the whole picture.
   //
+  // Which picture is the history is settled here, when the pass is recorded,
+  // not when the GPU runs it. So the commands must be run, in the order they
+  // were recorded. If a recording is thrown away instead, call `forget`: the
+  // picture this said would hold the mix was never drawn.
+  //
   // Throws Error unless the share is more than 0 and at most 1 and the spread
   // is a number not below 0.
   std::size_t mix(const vk::raii::CommandBuffer &commands, float fresh_share, float spread);
