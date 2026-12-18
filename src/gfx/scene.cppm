@@ -67,7 +67,9 @@ public:
   // GPU: from here on, where everything is now is where it was. The renderer
   // calls this (Renderer::draw_frame); nothing else should. A frame that was
   // not drawn does not count, so that "before" is always what the last
-  // picture showed.
+  // picture showed. That holds as long as nothing moves between the scene
+  // being recorded and this being called, which is why a frame's overlay may
+  // not move things (DrawOverlay).
   void frame_drawn();
 
   // Records the commands that draw every model. `pipelines` holds one for

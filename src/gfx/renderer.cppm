@@ -99,6 +99,12 @@ struct DisplayConstants {
 // swapchain may come back with a different one. A pipeline is built for one
 // format, so the overlay must check this before it draws.
 //
+// It must not change the scene being drawn (Scene::place). By the time it is
+// called the scene's shadows and the scene itself have been recorded as they
+// were, and when the frame is handed over the scene is told that where things
+// are is where that frame showed them (Scene::frame_drawn). Moved in between,
+// a thing would be remembered somewhere it was never drawn.
+//
 // If it throws, the frame is abandoned and the exception leaves draw_frame.
 using DrawOverlay = std::function<void(vk::CommandBuffer commands, vk::Format target_format)>;
 
