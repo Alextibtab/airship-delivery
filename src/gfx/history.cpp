@@ -1,6 +1,7 @@
 module airship.gfx;
 
 import std;
+import glm;
 import vulkan;
 
 namespace airship::gfx {
@@ -22,7 +23,7 @@ Image history_picture(const Device &device, const HistoryOptions &options) {
 
 ScreenSource history_source(const Device &device, vk::DescriptorSetLayout layout,
                             const HistoryOptions &options, const Image &history) {
-  const std::array views{options.fresh, history.view()};
+  const std::array views{options.fresh, history.view(), options.depth};
   return ScreenSource{device, layout, views, options.sampler};
 }
 
@@ -90,11 +91,13 @@ void check_mix(float fresh_share, float spread) {
   }
 }
 
-std::size_t History::mix(const vk::raii::CommandBuffer &commands, float fresh_share, float spread) {
+std::size_t History::mix(const vk::raii::CommandBuffer &commands, float fresh_share, float spread,
+                         const glm::mat4 &back) {
   check_mix(fresh_share, spread);
   const std::size_t history = m_latest;
   const std::size_t target = 1 - m_latest;
   const HistoryConstants constants{
+      .back = back,
       .fresh_share = m_remembers ? fresh_share : 1.0F,
       .spread = spread,
   };

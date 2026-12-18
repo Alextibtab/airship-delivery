@@ -12,18 +12,31 @@
 // the range of colours the new frame has around that pixel, and a history
 // that looks nothing like its surroundings is pulled all the way.
 //
-// This pass reads both from the same pixel, which is right only while
-// nothing moves. Following what moves is a later piece.
+// And the history is of where things were. When the camera has moved, what
+// is at this pixel now was at another a moment ago, and that is where its
+// history has to be read from. The new frame's depths say where each pixel
+// is in the world, and one matrix takes that to where the last frame drew
+// it. That follows the camera. Things that move by themselves are a later
+// piece.
 
-// The frame just drawn and the mix so far, each with a sampler: bindings 0
-// and 1 of set 0, as gfx::create_screen_source_layout makes them for two
-// pictures (history_pictures in src/gfx/history.cppm).
+// The frame just drawn, the mix so far and the frame's depths, each with a
+// sampler: bindings 0 to 2 of set 0, as gfx::create_screen_source_layout
+// makes them for three pictures (history_pictures in src/gfx/history.cppm).
+// The sampler reads the one nearest pixel and repeats the edge
+// (gfx::create_screen_sampler). Depth is in the red part: 1 at the camera
+// and 0 infinitely far away.
 [[vk::binding(0, 0)]] Sampler2D fresh;
 [[vk::binding(1, 0)]] Sampler2D history;
+[[vk::binding(2, 0)]] Sampler2D depth;
 
 // The settings, sent with the draw as push constants. They must match
 // HistoryConstants in src/gfx/history.cppm.
 struct HistoryConstants {
+    // Takes a place in this frame, as the shader's -1 to 1 across and down
+    // and its depth, to the same place in the last frame: the last frame's
+    // view and projection times the inverse of this one's. With a still
+    // camera it changes nothing.
+    float4x4 back;
     // How much of the result is the new frame, from 0 to 1. At 1 the history
     // is not read at all, which is how the first frame is drawn.
     float fresh_share;
@@ -91,12 +104,53 @@ float3 as_red_green_blue(float3 split) {
     return float3(split.x + split.y - split.z, split.x + split.z, split.x - split.y - split.z);
 }
 
+// The history at a place that is, as a rule, between its pixels.
+//
+// Taking the nearest pixel would make the picture jump a pixel at a time as
+// the camera turns. Blending the four round the place evenly ("bilinear")
+// blurs a little, and the blurred result is the next frame's history, to be
+// blurred again: after a second of turning the picture is soft. So the
+// sixteen round the place are used, weighted along each direction by a
+// curve that goes through the pixels' own values and is a little negative
+// one pixel out, which sharpens as much as the blending blurs. The curve is
+// the Catmull-Rom spline. (Bevy, Godot and Filament all read the history
+// this way, folding the sixteen into five or nine blended reads; here they
+// are read one by one, which is plainer and slower.)
+//
+// `place` is in pixels, with the middle of the first pixel at 0. At a whole
+// number the weights are exactly 0, 1, 0, 0 and the pixel is read as it is,
+// with nothing of its neighbours, however bright they are.
+float3 history_at(float2 place, float2 size) {
+    const float2 whole = floor(place);
+    const float2 part = place - whole;
+    // The curve's four weights for a place `part` of the way from one pixel
+    // to the next: for the pixel before, the two either side, and the one
+    // after. They add up to 1. At part 0 they are 0, 1, 0, 0; half way,
+    // -1/16, 9/16, 9/16, -1/16.
+    const float2 weights[4] = {
+        part * (-0.5 + part * (1.0 - 0.5 * part)),
+        1.0 + part * part * (-2.5 + 1.5 * part),
+        part * (0.5 + part * (2.0 - 1.5 * part)),
+        part * part * (-0.5 + 0.5 * part),
+    };
+    float3 sum = float3(0.0);
+    for (int down = 0; down < 4; down++) {
+        for (int across = 0; across < 4; across++) {
+            const float2 at = (whole + float2(float(across - 1), float(down - 1)) + 0.5) / size;
+            sum += history.SampleLevel(at, 0.0).rgb * weights[across].x * weights[down].y;
+        }
+    }
+    // The negative weights can leave less than no light beside a bright edge.
+    return max(sum, 0.0);
+}
+
 [shader("fragment")]
 float4 fragment_main(VertexOutput input) : SV_Target {
     uint width;
     uint height;
     fresh.GetDimensions(width, height);
-    const float2 pixel = 1.0 / float2(float(width), float(height));
+    const float2 size = float2(float(width), float(height));
+    const float2 pixel = 1.0 / size;
 
     // The new frame at this pixel and the eight round it: their mean, and how
     // far they spread from it. At the picture's edge the sampler repeats the
@@ -139,7 +193,54 @@ float4 fragment_main(VertexOutput input) : SV_Target {
     }
     const float3 deviation = sqrt(squares / 9.0);
 
-    float3 before = as_brightness_and_colour(squeezed(history.SampleLevel(input.uv, 0.0).rgb));
+    // Where this place was in the last frame. The depth used is the nearest
+    // of five: this pixel's and four two pixels off, at the corners. On the
+    // edge of something near, a pixel may show the far thing behind it this
+    // frame and the near thing the next; going by the nearest keeps the whole
+    // edge with the near thing, whose edge it is. (Bevy's choice of pixels;
+    // its shader gives the 2014 talk "High-Quality Temporal Supersampling",
+    // slide 27, as the source.)
+    static const float2 corners[5] = {
+        float2(0.0, 0.0), float2(-2.0, -2.0), float2(2.0, -2.0), float2(-2.0, 2.0), float2(2.0, 2.0),
+    };
+    float2 nearest_at = input.uv;
+    float nearest = -1.0;
+    for (int corner = 0; corner < 5; corner++) {
+        // Held inside the picture, as the sampler would hold it, so that the
+        // place the depth is from is the place it is taken to be from.
+        const float2 at = clamp(input.uv + corners[corner] * pixel, 0.5 * pixel, 1.0 - 0.5 * pixel);
+        const float there = depth.SampleLevel(at, 0.0).r;
+        if (there > nearest) {
+            nearest = there;
+            nearest_at = at;
+        }
+    }
+    // The matrix works in the shader's -1 to 1, where the picture is 2 wide
+    // and 2 high.
+    const float2 now = nearest_at * 2.0 - 1.0;
+    const float4 was = mul(settings.back, float4(now, nearest, 1.0));
+    // How far that place has come since the last frame, in pixels, taken back
+    // from this pixel. Both are worked out so that a still camera comes to
+    // exactly nothing and exactly this pixel's middle (input.position, which
+    // is the pixel's own count and a half): the difference is taken between
+    // two numbers on the same footing, before anything is rounded by a
+    // change of footing. Even a hundred-thousandth of a pixel off, the curve
+    // would let in that much of the neighbours, and next to light a thousand
+    // times brighter that shows.
+    const float2 moved = (was.xy / was.w - now) * 0.5 * size;
+    const float2 from = input.position.xy + moved;
+    // The place may not have been in the last frame at all: off its edge, or
+    // behind the camera. Then there is no history for it and the new frame
+    // is shown alone. Written so that a number that is not a number, which
+    // fails every comparison, counts as not there. A number
+    // without end passes some of them (anything divided by it is nothing,
+    // which is a place on the screen), so those are asked after by name.
+    const bool was_there =
+        all(isfinite(was)) && was.w > 0.0 && all(from >= 0.0) && all(from <= size);
+    if (!was_there) {
+        return float4(as_drawn, 1.0);
+    }
+    float3 before = as_brightness_and_colour(squeezed(history_at(from - 0.5, size)));
     // A number that is not a number, once in the history, would be mixed into
     // every frame after it and never leave.
     if (any(isnan(before)) || any(isinf(before))) {

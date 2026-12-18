@@ -308,7 +308,11 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
       Image depth{*m_device, ImageOptions{
                                  .extent = extent,
                                  .format = depth_format,
-                                 .usage = vk::ImageUsageFlagBits::eDepthStencilAttachment,
+                                 // Drawn against by the scene, and read
+                                 // by the history pass when edges are
+                                 // smoothed.
+                                 .usage = vk::ImageUsageFlagBits::eDepthStencilAttachment |
+                                          vk::ImageUsageFlagBits::eSampled,
                                  .aspect = vk::ImageAspectFlagBits::eDepth,
                              }};
       ScreenSource source{*m_device, *m_screen_source_layout, colour.view(), *m_screen_sampler};
@@ -321,6 +325,7 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
       History history{*m_device,
                       {.code = m_history_code,
                        .fresh = m_target->colour.view(),
+                       .depth = m_target->depth.view(),
                        .extent = extent,
                        .format = scene_colour_format,
                        .sampler = *m_screen_sampler}};
@@ -435,15 +440,21 @@ void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window, Sce
                  .access_after = vk::AccessFlagBits2::eColorAttachmentWrite,
                  .stage_before = vk::PipelineStageFlagBits2::eFragmentShader});
   // The depth image is started afresh every frame, so its old contents may be
-  // thrown away too.
+  // thrown away too. What used it last is the frame before: its scene's pass
+  // and, with smooth edges, its history pass, which read the depths in a
+  // fragment shader. That frame may still be running (only the frame two
+  // back is waited for), and a barrier orders this frame after work handed
+  // to the queue earlier as well, so both uses are named: the depths must not
+  // be cleared while they are being read.
   const auto depth_stages = vk::PipelineStageFlagBits2::eEarlyFragmentTests |
                             vk::PipelineStageFlagBits2::eLateFragmentTests;
   change_layout(commands, target.depth.handle(),
                 {.from = vk::ImageLayout::eUndefined,
                  .to = vk::ImageLayout::eDepthAttachmentOptimal,
-                 .access_before = vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
+                 .access_before = vk::AccessFlagBits2::eDepthStencilAttachmentWrite |
+                                  vk::AccessFlagBits2::eShaderSampledRead,
                  .access_after = vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
-                 .stage_before = depth_stages,
+                 .stage_before = depth_stages | vk::PipelineStageFlagBits2::eFragmentShader,
                  .stage_after = depth_stages,
                  .aspect = vk::ImageAspectFlagBits::eDepth});
 
@@ -459,12 +470,15 @@ void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window, Sce
   };
   // Depth starts at 0, which with reversed depth means "infinitely far away":
   // anything drawn is nearer. The depths are only needed while the scene is
-  // being drawn, so they are not kept afterwards.
+  // being drawn, so they are not kept afterwards, unless edges are smoothed:
+  // then the history pass reads them, to find where each pixel was a frame
+  // ago.
+  const bool smoothed = display.smoothing.has_value() && target.smoothed.has_value();
   const vk::RenderingAttachmentInfo depth_attachment{
       .imageView = target.depth.view(),
       .imageLayout = vk::ImageLayout::eDepthAttachmentOptimal,
       .loadOp = vk::AttachmentLoadOp::eClear,
-      .storeOp = vk::AttachmentStoreOp::eDontCare,
+      .storeOp = smoothed ? vk::AttachmentStoreOp::eStore : vk::AttachmentStoreOp::eDontCare,
       .clearValue = vk::ClearValue{vk::ClearDepthStencilValue{.depth = 0.0F}},
   };
   commands.beginRendering(vk::RenderingInfo{
@@ -500,9 +514,20 @@ void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window, Sce
                  .stage_after = vk::PipelineStageFlagBits2::eFragmentShader});
   // Between the two, for smooth edges, a pass of its own mixes the scene's
   // picture into the frames before it, and the result is what goes to the
-  // window. The scene's picture is in the layout that pass reads it in.
+  // window. The scene's picture is in the layout that pass reads it in, and
+  // its depths are put in it here.
   const ScreenSource *shown = &target.source;
-  if (display.smoothing.has_value() && target.smoothed.has_value()) {
+  if (smoothed) {
+    change_layout(commands, target.depth.handle(),
+                  {.from = vk::ImageLayout::eDepthAttachmentOptimal,
+                   .to = vk::ImageLayout::eShaderReadOnlyOptimal,
+                   .access_before = vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
+                   .access_after = vk::AccessFlagBits2::eShaderSampledRead,
+                   .stage_before = depth_stages,
+                   .stage_after = vk::PipelineStageFlagBits2::eFragmentShader,
+                   .aspect = vk::ImageAspectFlagBits::eDepth});
+    // Nothing is said yet of where the camera was a frame ago, so the pass
+    // takes it not to have moved: that is the next piece.
     const std::size_t mixed = target.smoothed->history.mix(commands, display.smoothing->fresh_share,
                                                            display.smoothing->spread);
     shown = &target.smoothed->shown.at(mixed);
