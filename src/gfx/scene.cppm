@@ -55,6 +55,23 @@ public:
   // more than leaving them still. Throws Error if there is no such item.
   void place(std::size_t item, const glm::mat4 &placement);
 
+  // Where an item was in the last frame drawn of this scene, which is where
+  // it is now unless it has been moved since. For smooth edges
+  // (docs/notes/anti-aliasing.md): a thing that moves by itself has to be
+  // followed from frame to frame, and the camera's own moving does not say
+  // where it went. Throws Error if there is no such item.
+  [[nodiscard]] const glm::mat4 &placement_before(std::size_t item) const;
+  // Whether an item is anywhere other than where it was in that frame.
+  [[nodiscard]] bool moved(std::size_t item) const;
+  // Says that a frame showing the scene as it is now has been handed to the
+  // GPU: from here on, where everything is now is where it was. The renderer
+  // calls this (Renderer::draw_frame); nothing else should. A frame that was
+  // not drawn does not count, so that "before" is always what the last
+  // picture showed. That holds as long as nothing moves between the scene
+  // being recorded and this being called, which is why a frame's overlay may
+  // not move things (DrawOverlay).
+  void frame_drawn();
+
   // Records the commands that draw every model. `pipelines` holds one for
   // each Look, in the enum's order, and the one for Look::Lit must be the
   // pipeline bound at that point.
@@ -69,6 +86,8 @@ private:
   struct Item {
     Model model;
     glm::mat4 placement;
+    // Where it was in the last frame drawn.
+    glm::mat4 before;
   };
 
   const Device *m_device;

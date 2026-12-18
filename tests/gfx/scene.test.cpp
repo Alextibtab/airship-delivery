@@ -112,6 +112,59 @@ TEST_CASE("What is in a scene can be moved", "[gfx][scene]") {
   CHECK(device->validation_message_count() == 0);
 }
 
+TEST_CASE("A scene keeps where each thing was in the last frame drawn", "[gfx][scene]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const Shared shared{*device};
+  const glm::mat4 start = glm::translate(glm::mat4{1.0F}, glm::vec3{0.0F, 0.0F, -5.0F});
+  const glm::mat4 first = glm::translate(glm::mat4{1.0F}, glm::vec3{1.0F, 0.0F, -5.0F});
+  const glm::mat4 second = glm::translate(glm::mat4{1.0F}, glm::vec3{2.0F, 0.0F, -5.0F});
+
+  SceneSource source;
+  source.items.push_back({.model = triangles(1), .placement = start});
+  source.items.push_back({.model = triangles(1)});
+  Scene scene{*device, source, shared.surroundings()};
+
+  // Before any frame, everything was where it starts: nothing has moved.
+  CHECK(scene.placement_before(0) == start);
+  CHECK(scene.placement_before(1) == glm::mat4{1.0F});
+  CHECK_FALSE(scene.moved(0));
+  CHECK_FALSE(scene.moved(1));
+
+  // Moved, it is somewhere new and was where it started. The other has not.
+  scene.place(0, first);
+  CHECK(scene.placement(0) == first);
+  CHECK(scene.placement_before(0) == start);
+  CHECK(scene.moved(0));
+  CHECK_FALSE(scene.moved(1));
+  // Moved again before any frame is drawn, it still was where the last frame
+  // showed it, not where it stopped on the way.
+  scene.place(0, second);
+  CHECK(scene.placement_before(0) == start);
+
+  // A frame is drawn: where it is now is where it was.
+  scene.frame_drawn();
+  CHECK(scene.placement(0) == second);
+  CHECK(scene.placement_before(0) == second);
+  CHECK_FALSE(scene.moved(0));
+  // Put where it already is, it has not moved.
+  scene.place(0, second);
+  CHECK_FALSE(scene.moved(0));
+  // Moved and put back within one frame, it has not moved either.
+  scene.place(1, first);
+  scene.place(1, glm::mat4{1.0F});
+  CHECK_FALSE(scene.moved(1));
+  // And a frame's worth of moving is from one frame to the next.
+  scene.place(0, first);
+  scene.frame_drawn();
+  scene.place(0, start);
+  CHECK(scene.placement_before(0) == first);
+  CHECK(scene.moved(0));
+
+  CHECK_THROWS_WITH(static_cast<void>(scene.placement_before(2)), ContainsSubstring("no item 2"));
+  CHECK_THROWS_AS(static_cast<void>(scene.moved(2)), Error);
+  CHECK(device->validation_message_count() == 0);
+}
+
 TEST_CASE("A scene with nothing in it can be made", "[gfx][scene]") {
   const auto device = open_device({.validation = Validation::Required});
   const Shared shared{*device};

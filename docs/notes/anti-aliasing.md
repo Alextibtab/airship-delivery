@@ -16,7 +16,7 @@ Temporal was chosen because it smooths everything, and because what comes later 
 1. **Which fraction of a pixel, and moving a view by it** (`src/gfx/jitter.cppm`). This is arithmetic, with no GPU in it.
 2. A picture kept from the frame before, and a pass that mixes each new frame into it.
 3. Following the camera: finding where each pixel was in the last frame from its depth and the last frame's view.
-4. Following things that move by themselves: each draws how far it moved on screen.
+4. Following things that move by themselves: each draws how far it moved on screen. The first step is in: a scene keeps where each thing was in the last frame drawn (`gfx::Scene::placement_before`), which nothing reads yet.
 5. The debug panel's controls, a test scene, and switching it on.
 6. Shadows made to go with it (see below).
 

@@ -99,6 +99,12 @@ struct DisplayConstants {
 // swapchain may come back with a different one. A pipeline is built for one
 // format, so the overlay must check this before it draws.
 //
+// It must not change the scene being drawn (Scene::place). By the time it is
+// called the scene's shadows and the scene itself have been recorded as they
+// were, and when the frame is handed over the scene is told that where things
+// are is where that frame showed them (Scene::frame_drawn). Moved in between,
+// a thing would be remembered somewhere it was never drawn.
+//
 // If it throws, the frame is abandoned and the exception leaves draw_frame.
 using DrawOverlay = std::function<void(vk::CommandBuffer commands, vk::Format target_format)>;
 
@@ -155,8 +161,12 @@ public:
   //
   // `clear` is part of the scene's picture: light like any other, so it may be
   // brighter than 1, and it goes through `display` with everything else.
+  //
+  // A frame that is drawn is noted on the scene (Scene::frame_drawn), which
+  // is why the scene is not const: it keeps where each thing was in the last
+  // frame, for following things that move.
   bool draw_frame(Colour clear, const View &view, const Sun &sun, const Display &display,
-                  const Scene &scene, const DrawOverlay &overlay = {});
+                  Scene &scene, const DrawOverlay &overlay = {});
 
   // What a Scene needs from the renderer that will draw it: how its materials
   // are laid out, how its textures are read, and the material of anything with
