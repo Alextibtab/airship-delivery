@@ -81,6 +81,12 @@ public:
   // else, for a pass that keeps only depths: a shadow map. `pipeline` must
   // be the pipeline bound at that point.
   void draw_shapes(const vk::raii::CommandBuffer &commands, const Pipeline &pipeline) const;
+  // Records the commands that draw the shape of every model that has moved
+  // since the last frame drawn (`moved`), each sent where it is and where it
+  // was, and nothing for the rest: for the pass that draws how far things
+  // moved (shaders/moved.slang). `pipeline` must be the pipeline bound at that
+  // point, built for that pass (PipelineOptions::movement).
+  void draw_moved(const vk::raii::CommandBuffer &commands, const Pipeline &pipeline) const;
 
 private:
   struct Item {

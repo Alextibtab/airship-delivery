@@ -94,4 +94,12 @@ void Scene::draw_shapes(const vk::raii::CommandBuffer &commands, const Pipeline 
   }
 }
 
+void Scene::draw_moved(const vk::raii::CommandBuffer &commands, const Pipeline &pipeline) const {
+  for (const Item &item : m_items) {
+    if (item.placement != item.before) {
+      item.model.draw_moved(commands, pipeline, item.placement, item.before);
+    }
+  }
+}
+
 } // namespace airship::gfx

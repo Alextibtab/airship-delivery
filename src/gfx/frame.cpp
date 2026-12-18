@@ -99,6 +99,7 @@ FrameConstants FrameConstants::from(const View &view, const Sun &sun, const SkyN
       .roughest_level =
           glm::vec4{static_cast<float>(std::max(sky.levels, 1U) - 1U), 0.0F, 0.0F, 0.0F},
       .bump_strength = glm::vec4{view.bump_strength, 0.0F, 0.0F, 0.0F},
+      .view_before = view.view_projection,
   };
 }
 
