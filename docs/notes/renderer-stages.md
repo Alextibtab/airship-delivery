@@ -1,6 +1,6 @@
 # The renderer, stage by stage
 
-The first eleven test scenes are the stages the renderer went through, oldest first. Each has what the one before it had and one thing more, so going down the list in the debug panel replays how it was built:
+The first twelve test scenes are the stages the renderer went through, oldest first. Each has what the one before it had and one thing more, so going down the list in the debug panel replays how it was built:
 
 ```sh
 ./build/dev/app/airship-delivery --scene triangle
@@ -146,3 +146,26 @@ The pictures are not files. They are worked out when the scene is first built (`
 - **Chipped paint.** The sun's highlight is the pale colour of the sun on the paint and takes the steel's own colour where the paint has gone, and the bare steel mirrors the sky where the paint only has a sheen: one ball, two kinds of stuff, which is what the picture of metal and roughness is for.
 - **Hammered copper.** The upper ball has one highlight. The lower has one in every dent that faces the right way, because each dent is a small bowl with a spot of its own that faces half way between the sun and the eye.
 - **Planks.** Not metal anywhere and rough everywhere, so the pictures change little but the colour and the shading at the gaps. Bumps on a matt surface are a quieter thing than on a polished one.
+
+## 12. Shadows
+
+`shadows`, from the pull request that added this scene, ahead of the ones that draw shadows ([shadows.md](shadows.md)).
+
+![Level green ground with a crate, a ball, a pole, a table, a wall with a doorway and a line of posts on it, and a ball and an airship over it; nothing has a shadow](../images/stage-12-shadows.png)
+
+**What it shows.** Level ground, and on it a set of cases, each a way a shadow can go wrong:
+
+| Thing | What its shadow tests |
+| --- | --- |
+| A crate, turned 30 degrees | An edge that runs along neither side of the shadow map. Its shadow should start at its foot. |
+| A ball resting on the ground | It touches at one point, and its shadow should come to meet it there. |
+| A pole 8 cm thick and 3 m tall | A shadow thinner than a map pixel is wide, once the map covers enough ground. It runs over the ground and up on to the table, so it also falls across a step: the shadow of the pole's top lies on the tabletop. |
+| A table | Light all round a thing and shade under it; thin legs. |
+| A wall with a doorway, seen from its shaded side | Light through a gap, lying in the wall's shadow, and a long straight edge. |
+| Nine posts, 6 m apart, going north | The same shadow further and further off, to where the map stops. |
+| A ball going round, 2 m up | A shadow nowhere near what casts it, and one that moves. |
+| An airship a ninth of its size, overhead | A shape with fins, a gondola, and gaps between them and the hull. |
+
+The sun is to the camera's left, a little behind it, and 38 degrees up, so shadows are a little longer than the things are tall and fall to the right. A shadow lies on the far side of a thing from the sun: with the sun behind the camera, most of them would be hidden by what casts them. The sun's bearing and height are in the debug panel.
+
+**What to look for.** For now, that everything looks as if it were floating: with no shadows there is nothing to say where a thing meets the ground. That is what the next changes are for.

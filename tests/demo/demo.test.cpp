@@ -76,9 +76,9 @@ TEST_CASE("Every scene can be built from the game's files", "[demo]") {
 }
 
 TEST_CASE("The renderer's stages come first in the list, oldest first", "[demo]") {
-  const std::array<std::string_view, 11> stages{
-      "clear-colour", "triangle", "square",       "camera",    "depth",           "texture",
-      "model",        "sunlight", "bright-light", "materials", "surface-pictures"};
+  const std::array<std::string_view, 12> stages{
+      "clear-colour", "triangle",     "square",    "camera",           "depth",  "texture", "model",
+      "sunlight",     "bright-light", "materials", "surface-pictures", "shadows"};
   const std::span<const demo::Entry> scenes = demo::scenes();
   REQUIRE(scenes.size() >= stages.size());
   for (std::size_t i = 0; i < stages.size(); ++i) {
@@ -533,6 +533,159 @@ TEST_CASE("The depth stage's cubes go round and through the squares", "[demo]") 
   SECTION("the scene the smoke test looks at stands still") {
     CHECK(demo::starting_scene().build(files).animate == nullptr);
   }
+}
+
+TEST_CASE("The shadows stage has ground under everything, and things on it and over it", "[demo]") {
+  const demo::Resources files = resources();
+  const demo::Setup setup = demo::find_scene("shadows")->build(files);
+  // What stands still, the ball that hovers, and the airship.
+  REQUIRE(setup.content.items.size() == 3);
+  REQUIRE(setup.animate != nullptr);
+
+  // How low and how high each part of an item reaches, and every corner it
+  // has, in the world.
+  struct Reach {
+    float lowest = std::numeric_limits<float>::max();
+    float highest = std::numeric_limits<float>::lowest();
+  };
+  std::vector<glm::vec3> corners;
+  const auto reaches = [&](const gfx::SceneSource::Item &item, const glm::mat4 &placement) {
+    std::vector<Reach> result;
+    for (const gfx::ModelSource::Part &part : item.model.parts) {
+      Reach &reach = result.emplace_back();
+      for (const gfx::Vertex &vertex : item.model.meshes[part.mesh].vertices) {
+        const glm::vec3 at{
+            placement * part.transform *
+            glm::vec4{vertex.position[0], vertex.position[1], vertex.position[2], 1.0F}};
+        reach.lowest = std::min(reach.lowest, at.y);
+        reach.highest = std::max(reach.highest, at.y);
+        corners.push_back(at);
+      }
+    }
+    return result;
+  };
+
+  const gfx::SceneSource::Item &still = setup.content.items[0];
+  const std::vector<Reach> standing = reaches(still, still.placement);
+  // The first part is the ground: flat, at no height, and wide.
+  REQUIRE(standing.size() > 10);
+  CHECK(standing.front().lowest == 0.0F);
+  CHECK(standing.front().highest == 0.0F);
+  const auto [west, east] = std::ranges::minmax(corners, {}, &glm::vec3::x);
+  const auto [north, south] = std::ranges::minmax(corners, {}, &glm::vec3::z);
+  // Everything else rests on the ground or on the top of another part: a
+  // shadow that does not meet the foot of what casts it is then the
+  // renderer's doing, and not a thing that was floating all along.
+  for (std::size_t part = 1; part < standing.size(); ++part) {
+    CAPTURE(part);
+    const float foot = standing[part].lowest;
+    const bool rests = std::ranges::any_of(standing, [&](const Reach &other) {
+      return &other != &standing[part] && std::abs(other.highest - foot) < 1e-4F;
+    });
+    CHECK(rests);
+    CHECK(standing[part].highest > foot);
+  }
+  // Some of it is a long way off: the last of the posts. (The ground's own
+  // four corners come first, and reach further than anything.)
+  CHECK(std::ranges::min(corners | std::views::drop(4), {}, &glm::vec3::z).z < -50.0F);
+
+  // The other two are held well clear of the ground.
+  for (const std::size_t held : {std::size_t{1}, std::size_t{2}}) {
+    CAPTURE(held);
+    const gfx::SceneSource::Item &item = setup.content.items[held];
+    for (const Reach &reach : reaches(item, item.placement)) {
+      CHECK(reach.lowest > 1.0F);
+    }
+  }
+
+  // The sun is up, and every corner's shadow lands on the ground: slid along
+  // the sun's rays to no height, it is still over the square.
+  const glm::vec3 sun = glm::normalize(setup.sun.towards);
+  REQUIRE(sun.y > 0.2F);
+  // (The ground's own corners land where they are, on its edge.)
+  CHECK(std::ranges::all_of(corners, [&](const glm::vec3 &corner) {
+    const glm::vec3 lands = corner - sun * (corner.y / sun.y);
+    return lands.x >= west.x && lands.x <= east.x && lands.z >= north.z && lands.z <= south.z;
+  }));
+  // The pole's shadow climbs on to the table: slid along the sun's rays down
+  // to the tabletop's height, the pole's top is over the tabletop, well in
+  // from its edges. The parts are in the order they are listed in: the
+  // ground, the crate, the pole, the tabletop. Each box has 24 corners, four
+  // to a side, and the ground four.
+  const auto corners_of = [&](std::size_t box) {
+    return std::span{corners}.subspan(4 + 24 * (box - 1), 24);
+  };
+  const std::span<const glm::vec3> pole = corners_of(2);
+  const std::span<const glm::vec3> tabletop = corners_of(3);
+  const float pole_top = std::ranges::max(pole, {}, &glm::vec3::y).y;
+  const float table_top = std::ranges::max(tabletop, {}, &glm::vec3::y).y;
+  CHECK(pole_top == standing[2].highest);
+  CHECK(table_top == standing[3].highest);
+  const auto [table_west, table_east] = std::ranges::minmax(tabletop, {}, &glm::vec3::x);
+  const auto [table_north, table_south] = std::ranges::minmax(tabletop, {}, &glm::vec3::z);
+  int tops = 0;
+  for (const glm::vec3 &corner : pole) {
+    if (corner.y < pole_top) {
+      continue;
+    }
+    ++tops;
+    const glm::vec3 lands = corner - sun * ((corner.y - table_top) / sun.y);
+    CAPTURE(lands.x, lands.z);
+    CHECK(lands.x > table_west.x + 0.3F);
+    CHECK(lands.x < table_east.x - 0.3F);
+    CHECK(lands.z > table_north.z + 0.3F);
+    CHECK(lands.z < table_south.z - 0.3F);
+  }
+  CHECK(tops >= 4);
+
+  // And the far side of the furthest shadow is well short of the edge.
+  CHECK(std::ranges::count_if(corners, [&](const glm::vec3 &corner) {
+          const glm::vec3 lands = corner - sun * (corner.y / sun.y);
+          return std::abs(lands.x) > 70.0F || std::abs(lands.z) > 70.0F;
+        }) == 4);
+}
+
+TEST_CASE("The shadows stage's ball goes round over the ground", "[demo]") {
+  const demo::Resources files = resources();
+  const demo::Setup setup = demo::find_scene("shadows")->build(files);
+  REQUIRE(setup.animate != nullptr);
+  std::vector<glm::mat4> as_built;
+  for (const gfx::SceneSource::Item &item : setup.content.items) {
+    as_built.push_back(item.placement);
+  }
+  REQUIRE(as_built.size() == 3);
+  const auto after = [&](float seconds) {
+    std::vector<glm::mat4> placements = as_built;
+    setup.animate(seconds, placements);
+    return placements;
+  };
+  const auto place_of = [](const glm::mat4 &placement) { return glm::vec3{placement[3]}; };
+
+  // At no seconds everything is where the scene was built with it.
+  CHECK(after(0.0F) == as_built);
+
+  // Half way round it is as high as it was and somewhere else, and the point
+  // it goes round is half way between the two.
+  const glm::vec3 began = place_of(as_built[1]);
+  const glm::vec3 opposite = place_of(after(6.0F)[1]);
+  const glm::vec3 middle = 0.5F * (began + opposite);
+  const float reach = 0.5F * glm::distance(began, opposite);
+  CHECK(reach > 0.5F);
+  for (const float seconds : {0.5F, 3.0F, 6.0F, 47.0F, 600.0F}) {
+    CAPTURE(seconds);
+    const std::vector<glm::mat4> now = after(seconds);
+    // Nothing else moves.
+    CHECK(now[0] == as_built[0]);
+    CHECK(now[2] == as_built[2]);
+    // It keeps its height and its distance from the middle, and its size.
+    const glm::vec3 place = place_of(now[1]);
+    CHECK(std::abs(place.y - began.y) < 1e-4F);
+    CHECK(std::abs(glm::distance(place, middle) - reach) < 1e-3F);
+    CHECK(glm::mat3{now[1]} == glm::mat3{as_built[1]});
+  }
+  // And it comes back to where it began once in twelve seconds.
+  CHECK(glm::distance(place_of(after(12.0F)[1]), began) < 1e-3F);
+  CHECK(glm::distance(place_of(after(3.0F)[1]), began) > reach);
 }
 
 TEST_CASE("The scene the game starts in is the one the smoke test looks at", "[demo]") {
