@@ -97,6 +97,32 @@ TEST_CASE("The spots a picture is drawn from need a cycle", "[gfx][jitter]") {
   CHECK_THROWS_WITH(jitter_offset(0, 0), ContainsSubstring("at least one frame"));
 }
 
+TEST_CASE("The longest cycle of spots still keeps every promise", "[gfx][jitter]") {
+  REQUIRE(longest_jitter_cycle == 1024);
+  // Every spot is inside the pixel, and no two share a column or a row: a
+  // set holds each number once, so it ends up with as many as there are frames.
+  std::set<float> across;
+  std::set<float> down;
+  for (std::uint32_t frame = 0; frame < longest_jitter_cycle; frame++) {
+    const glm::vec2 spot = jitter_offset(frame, longest_jitter_cycle);
+    REQUIRE(spot.x >= -0.5F);
+    REQUIRE(spot.x < 0.5F);
+    REQUIRE(spot.y >= -0.5F);
+    REQUIRE(spot.y < 0.5F);
+    across.insert(spot.x);
+    down.insert(spot.y);
+  }
+  CHECK(across.size() == longest_jitter_cycle);
+  CHECK(down.size() == longest_jitter_cycle);
+  // The last frame's spot is Halton number 1024: 2 to the 10th, which in base
+  // 2 is a 1 and ten 0s, so a 2048th; less a half.
+  CHECK(jitter_offset(1023, longest_jitter_cycle).x == 1.0F / 2048.0F - 0.5F);
+  // One frame more is refused, and so is the most a number can say.
+  CHECK_THROWS_WITH(jitter_offset(0, 1025), ContainsSubstring("at most 1024"));
+  CHECK_THROWS_WITH(jitter_offset(0, std::numeric_limits<std::uint32_t>::max()),
+                    ContainsSubstring("at most 1024"));
+}
+
 TEST_CASE("A moved view draws everything the same distance aside, near or far", "[gfx][jitter]") {
   const glm::uvec2 size{1280, 720};
   const glm::mat4 view = looking_ahead(0.1F);

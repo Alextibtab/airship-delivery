@@ -22,12 +22,20 @@ export namespace airship::gfx {
 // the base is less than 2.
 [[nodiscard]] float halton(std::uint32_t index, std::uint32_t base);
 
+// The longest cycle of spots there may be (jitter_offset). Far more than is
+// of use: the average only remembers the last ten or twenty frames. The
+// limit is there because a float cannot tell very many Halton numbers apart,
+// and up to this many it can, with room to spare: the closest two are a
+// 2048th of a pixel apart across and a 2187th down.
+inline constexpr std::uint32_t longest_jitter_cycle = 1024;
+
 // How far to move the picture in a frame, in pixels: from -0.5 up to, and
 // not, 0.5 each way, so that it is always the same pixel that is drawn, only
 // from a different spot inside it. The spots are the Halton sequence in base 2
-// across and base 3 down, which is what Bevy and Godot use; in two
-// different bases the pair never repeats a row or a column. They come round
-// again after `cycle` frames. Throws Error if the cycle is nothing.
+// across and base 3 down, which is what Bevy and Godot use; in two different
+// bases no two spots of a cycle share a row or a column. They come round
+// again after `cycle` frames. Throws Error if the cycle is nothing or longer
+// than longest_jitter_cycle.
 [[nodiscard]] glm::vec2 jitter_offset(std::uint64_t frame, std::uint32_t cycle);
 
 // A view's matrix (View::view_projection) changed so that everything it draws

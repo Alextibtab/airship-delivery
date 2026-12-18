@@ -24,7 +24,7 @@ Temporal was chosen because it smooths everything, and because what comes later 
 
 The spots inside the pixel come from the **Halton sequence**: write the frame's number in base 2 and turn its digits round about the point, so 1, 2, 3, 4 (1, 10, 11, 100) become 0.1, 0.01, 0.11, 0.001, which are 1/2, 1/4, 3/4, 1/8. Each new number lands in the widest gap left by the ones before it, so any run of them is evenly spread. Doing the same in base 3 for the other direction gives pairs that never share a row or a column. Random spots would bunch; a fixed grid would line up with the staircases it is meant to hide.
 
-Bevy uses 8 spots before repeating and Godot 16 (`taa/mod.rs` and `renderer_scene_cull.cpp` in their sources). `gfx::jitter_offset` takes the length of the cycle, and the pass that uses it will choose.
+Bevy uses 8 spots before repeating and Godot 16 (`taa/mod.rs` and `renderer_scene_cull.cpp` in their sources). `gfx::jitter_offset` takes the length of the cycle, and the pass that uses it will choose. It refuses more than 1024: a float cannot tell very many Halton numbers apart, and a cycle longer than the frames the average remembers gains nothing.
 
 ## Moving a view
 

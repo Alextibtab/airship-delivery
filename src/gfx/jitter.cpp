@@ -26,6 +26,11 @@ glm::vec2 jitter_offset(std::uint64_t frame, std::uint32_t cycle) {
   if (cycle == 0) {
     throw Error{"The spots a picture is drawn from need a cycle of at least one frame."};
   }
+  if (cycle > longest_jitter_cycle) {
+    throw Error{std::format("The spots a picture is drawn from can come round after at most {} "
+                            "frames; {} were asked for.",
+                            longest_jitter_cycle, cycle)};
+  }
   // Index 0 is left out: it is 0 in every base, which would be a corner of
   // the pixel shared by both directions.
   const auto index = static_cast<std::uint32_t>(frame % cycle) + 1;
