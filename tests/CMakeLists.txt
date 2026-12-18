@@ -82,6 +82,7 @@ airship_add_test(
     gfx/scene.test.cpp
     gfx/screen.test.cpp
     gfx/shader.test.cpp
+    gfx/shadow.test.cpp
     gfx/shading.test.cpp
     gfx/sky_light.test.cpp
     gfx/texture.test.cpp

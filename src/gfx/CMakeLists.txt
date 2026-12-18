@@ -21,6 +21,7 @@ target_sources(
         scene.cppm
         screen.cppm
         shader.cppm
+        shadow.cppm
         sky_light.cppm
         swapchain.cppm
         texture.cppm
@@ -38,6 +39,7 @@ target_sources(
     scene.cpp
     screen.cpp
     shader.cpp
+    shadow.cpp
     sky_light.cpp
     swapchain.cpp
     texture.cpp

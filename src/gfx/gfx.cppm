@@ -16,6 +16,7 @@ export import :retire;
 export import :scene;
 export import :screen;
 export import :shader;
+export import :shadow;
 export import :sky_light;
 export import :swapchain;
 export import :texture;
