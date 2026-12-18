@@ -260,6 +260,9 @@ int run(const Options &options) {
     scene.reset();
     setup = entries[index].build(resources);
     if (renderer) {
+      // With smooth edges on, the new scene's first frame is not to be mixed
+      // into the old one's last.
+      renderer->start_afresh();
       scene.emplace(*device, setup.content, renderer->surroundings());
     }
     shown = index;

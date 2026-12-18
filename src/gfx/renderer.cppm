@@ -136,6 +136,12 @@ public:
   // at the start of the next frame.
   void resize(core::Extent size);
 
+  // Tells the renderer that what it draws next has nothing to do with what it
+  // drew before: another scene, or a camera that has jumped. With smooth
+  // edges on, the next frame is then shown alone and not mixed into the
+  // frames before it. Without, it does nothing.
+  void start_afresh();
+
   // Draws and presents one frame, waiting for the display's refresh. Returns
   // false if nothing could be drawn: the window has no area or is hidden, or the
   // swapchain has to be rebuilt first. The caller should then wait a little itself.

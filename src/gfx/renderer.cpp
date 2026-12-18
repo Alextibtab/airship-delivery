@@ -179,9 +179,27 @@ void Renderer::resize(core::Extent size) {
   m_rebuild = true;
 }
 
+void Renderer::start_afresh() {
+  if (m_target && m_target->smoothed) {
+    m_target->smoothed->history.forget();
+  }
+}
+
 bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const Display &display,
                           const Scene &scene, const DrawOverlay &overlay) {
   try {
+    // Settings the history pass would refuse are refused here, before the
+    // frame is begun: once the window's image has been taken, a frame that
+    // is not finished leaves things the next frame waits for. And with
+    // smooth edges off the history forgets, whether or not there is anything
+    // to draw to, so that switching on again does not mix in a picture from
+    // long before.
+    if (display.smoothing.has_value()) {
+      check_mix(display.smoothing->fresh_share, display.smoothing->spread);
+      static_cast<void>(jitter_offset(0, display.smoothing->cycle));
+    } else {
+      start_afresh();
+    }
     // Also retried every frame while there are no images: a window that was
     // minimised does not always report a size change when it comes back.
     if (m_rebuild || !m_swapchain.drawable()) {
@@ -297,26 +315,22 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
       m_target.emplace(std::move(colour), std::move(depth), std::move(source));
     }
     // The history is made when smooth edges are first asked for, and goes
-    // when the target does. Switched off, it is kept but told to forget, so
-    // that switching on again does not mix in a picture from long before.
-    if (display.smoothing.has_value()) {
-      if (!m_target->smoothed) {
-        History history{*m_device,
-                        {.code = m_history_code,
-                         .fresh = m_target->colour.view(),
-                         .extent = extent,
-                         .format = scene_colour_format,
-                         .sampler = *m_screen_sampler}};
-        std::array shown{
-            ScreenSource{*m_device, *m_screen_source_layout, history.picture(0).view(),
-                         *m_screen_sampler},
-            ScreenSource{*m_device, *m_screen_source_layout, history.picture(1).view(),
-                         *m_screen_sampler},
-        };
-        m_target->smoothed.emplace(std::move(history), std::move(shown));
-      }
-    } else if (m_target->smoothed) {
-      m_target->smoothed->history.forget();
+    // when the target does. Switched off, it is kept (and was told to forget,
+    // above).
+    if (display.smoothing.has_value() && !m_target->smoothed) {
+      History history{*m_device,
+                      {.code = m_history_code,
+                       .fresh = m_target->colour.view(),
+                       .extent = extent,
+                       .format = scene_colour_format,
+                       .sampler = *m_screen_sampler}};
+      std::array shown{
+          ScreenSource{*m_device, *m_screen_source_layout, history.picture(0).view(),
+                       *m_screen_sampler},
+          ScreenSource{*m_device, *m_screen_source_layout, history.picture(1).view(),
+                       *m_screen_sampler},
+      };
+      m_target->smoothed.emplace(std::move(history), std::move(shown));
     }
 
     const auto index = m_swapchain.acquire(*slot.image_available);
@@ -369,9 +383,7 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     // Whatever went wrong, the frame may have been recorded and not run, and
     // then the history points at a picture that was never drawn
     // (History::mix). Starting it again costs a few frames of smoothing.
-    if (m_target && m_target->smoothed) {
-      m_target->smoothed->history.forget();
-    }
+    start_afresh();
     rethrow_as_gfx_error("drawing a frame");
   }
 }

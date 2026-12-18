@@ -66,7 +66,7 @@ Smooth edges are switched on by giving `gfx::Display` a `Smoothing` (the debug p
 - **The history is made when first asked for**, since it is two more pictures the size of the window, and goes when the window's size changes, with the picture the scene is drawn to. Switched off, it is kept but told to forget.
 - **A frame that fails** part way (the overlay throws, say) may have been recorded and never run, so the history is told to forget then too.
 - **Nothing follows movement yet.** The mix reads each pixel's history from the same pixel. While the camera or anything else moves, what was there a moment ago is somewhere else now: the check throws most of it out, and what gets through is a smear behind whatever moved. That is pieces 3 and 4, and the reason this is off unless asked for.
-- **A change of scene** is not known to the renderer, so the first frames of a new scene are mixed with the last of the old one until the check has thrown it out.
+- **A change of scene** is not something the renderer can see, so the game tells it (`Renderer::start_afresh`), and the new scene's first frame is shown alone.
 
 ## What it will and will not do for shadows
 
