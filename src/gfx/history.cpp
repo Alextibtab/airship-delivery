@@ -77,7 +77,7 @@ History::History(const Device &device, const HistoryOptions &options)
   });
 }
 
-std::size_t History::mix(const vk::raii::CommandBuffer &commands, float fresh_share, float spread) {
+void check_mix(float fresh_share, float spread) {
   if (!(fresh_share > 0.0F) || !(fresh_share <= 1.0F)) {
     throw Error{std::format(
         "The new frame's share of the mix must be more than 0 and at most 1; it was {}.",
@@ -88,6 +88,10 @@ std::size_t History::mix(const vk::raii::CommandBuffer &commands, float fresh_sh
         "How far the history may be from its surroundings must be a number not below 0; it was {}.",
         spread)};
   }
+}
+
+std::size_t History::mix(const vk::raii::CommandBuffer &commands, float fresh_share, float spread) {
+  check_mix(fresh_share, spread);
   const std::size_t history = m_latest;
   const std::size_t target = 1 - m_latest;
   const HistoryConstants constants{

@@ -31,6 +31,11 @@ struct HistoryConstants {
   float spread = 1.0F;
 };
 
+// Throws Error unless a share and a spread are ones the pass can use: the
+// share more than 0 and at most 1, the spread a number not below 0. For
+// refusing settings before a frame is begun; History::mix checks too.
+void check_mix(float fresh_share, float spread);
+
 // What a History is built from.
 struct HistoryOptions {
   // Compiled shaders/history.slang (see load_spirv).

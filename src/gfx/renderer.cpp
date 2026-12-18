@@ -115,6 +115,7 @@ Renderer::Renderer(const Device &device, core::Extent size,
                  .frame_layout = *m_frame_layout,
                  .material_layout = *m_material_layout}},
       m_display_code{load_spirv(shader_directory / "display.spv")},
+      m_history_code{load_spirv(shader_directory / "history.spv")},
       m_screen_sampler{create_screen_sampler(device)},
       m_screen_source_layout{create_screen_source_layout(device)} {
   try {
@@ -178,9 +179,27 @@ void Renderer::resize(core::Extent size) {
   m_rebuild = true;
 }
 
+void Renderer::start_afresh() {
+  if (m_target && m_target->smoothed) {
+    m_target->smoothed->history.forget();
+  }
+}
+
 bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const Display &display,
                           const Scene &scene, const DrawOverlay &overlay) {
   try {
+    // Settings the history pass would refuse are refused here, before the
+    // frame is begun: once the window's image has been taken, a frame that
+    // is not finished leaves things the next frame waits for. And with
+    // smooth edges off the history forgets, whether or not there is anything
+    // to draw to, so that switching on again does not mix in a picture from
+    // long before.
+    if (display.smoothing.has_value()) {
+      check_mix(display.smoothing->fresh_share, display.smoothing->spread);
+      static_cast<void>(jitter_offset(0, display.smoothing->cycle));
+    } else {
+      start_afresh();
+    }
     // Also retried every frame while there are no images: a window that was
     // minimised does not always report a size change when it comes back.
     if (m_rebuild || !m_swapchain.drawable()) {
@@ -257,13 +276,22 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
       }
       maps_drawn = maps.size();
     }
+    // For smooth edges the whole picture is drawn a fraction of a pixel
+    // aside, a different fraction each frame (jitter.cppm). Only the scene's
+    // own matrix is moved, after the sun's maps were fitted to the view as it
+    // is: they must not shift with it.
+    const vk::Extent2D extent = m_swapchain.extent();
+    if (display.smoothing.has_value()) {
+      constants.view_projection = jittered(constants.view_projection,
+                                           jitter_offset(m_frames_drawn, display.smoothing->cycle),
+                                           {extent.width, extent.height});
+    }
     slot.uniforms.write(constants);
 
     // What the scene is drawn to has to be the size of the window's images. As
     // with the pass, the old one is retired. Both frames in flight share it,
     // which is safe because the GPU draws them one after the other and each
     // starts by clearing it.
-    const vk::Extent2D extent = m_swapchain.extent();
     if (!m_target || m_target->colour.extent() != extent) {
       if (m_target) {
         m_device->retired().retire(std::move(*m_target));
@@ -285,6 +313,24 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
                              }};
       ScreenSource source{*m_device, *m_screen_source_layout, colour.view(), *m_screen_sampler};
       m_target.emplace(std::move(colour), std::move(depth), std::move(source));
+    }
+    // The history is made when smooth edges are first asked for, and goes
+    // when the target does. Switched off, it is kept (and was told to forget,
+    // above).
+    if (display.smoothing.has_value() && !m_target->smoothed) {
+      History history{*m_device,
+                      {.code = m_history_code,
+                       .fresh = m_target->colour.view(),
+                       .extent = extent,
+                       .format = scene_colour_format,
+                       .sampler = *m_screen_sampler}};
+      std::array shown{
+          ScreenSource{*m_device, *m_screen_source_layout, history.picture(0).view(),
+                       *m_screen_sampler},
+          ScreenSource{*m_device, *m_screen_source_layout, history.picture(1).view(),
+                       *m_screen_sampler},
+      };
+      m_target->smoothed.emplace(std::move(history), std::move(shown));
     }
 
     const auto index = m_swapchain.acquire(*slot.image_available);
@@ -327,12 +373,17 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     // from now on has to outlast this frame.
     m_next_slot = (m_next_slot + 1) % m_slots.size();
     m_device->retired().frame_submitted();
+    ++m_frames_drawn;
 
     if (!m_swapchain.present(*index)) {
       m_rebuild = true;
     }
     return true;
   } catch (...) {
+    // Whatever went wrong, the frame may have been recorded and not run, and
+    // then the history points at a picture that was never drawn
+    // (History::mix). Starting it again costs a few frames of smoothing.
+    start_afresh();
     rethrow_as_gfx_error("drawing a frame");
   }
 }
@@ -345,10 +396,9 @@ void Renderer::let_everything_finish() {
   m_device->retired().frames_finished(0);
 }
 
-void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window,
-                      const SceneTarget &target, const ScreenPass &to_window, Colour clear,
-                      const Display &display, const Scene &scene, std::size_t maps,
-                      const DrawOverlay &overlay) {
+void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window, SceneTarget &target,
+                      const ScreenPass &to_window, Colour clear, const Display &display,
+                      const Scene &scene, std::size_t maps, const DrawOverlay &overlay) {
   const vk::raii::CommandBuffer &commands = slot.commands;
   commands.reset();
   commands.begin(
@@ -448,6 +498,15 @@ void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window,
                  .access_before = vk::AccessFlagBits2::eColorAttachmentWrite,
                  .access_after = vk::AccessFlagBits2::eShaderSampledRead,
                  .stage_after = vk::PipelineStageFlagBits2::eFragmentShader});
+  // Between the two, for smooth edges, a pass of its own mixes the scene's
+  // picture into the frames before it, and the result is what goes to the
+  // window. The scene's picture is in the layout that pass reads it in.
+  const ScreenSource *shown = &target.source;
+  if (display.smoothing.has_value() && target.smoothed.has_value()) {
+    const std::size_t mixed = target.smoothed->history.mix(commands, display.smoothing->fresh_share,
+                                                           display.smoothing->spread);
+    shown = &target.smoothed->shown.at(mixed);
+  }
   change_layout(commands, window.image,
                 {.from = vk::ImageLayout::eUndefined,
                  .to = vk::ImageLayout::eColorAttachmentOptimal,
@@ -468,7 +527,7 @@ void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window,
       .pColorAttachments = &window_attachment,
   });
   const DisplayConstants constants = DisplayConstants::from(display);
-  to_window.draw(commands, target.source, std::as_bytes(std::span{&constants, 1}));
+  to_window.draw(commands, *shown, std::as_bytes(std::span{&constants, 1}));
   // The overlay is drawn last, on top of the finished picture, in the same
   // round of rendering: like the pass before it, it draws to the window's
   // image alone and knows nothing about depth.

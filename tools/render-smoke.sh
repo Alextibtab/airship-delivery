@@ -4,6 +4,7 @@
 # build; see .github/workflows/ci.yml.
 #
 #   tools/render-smoke.sh <path to airship-delivery> <screenshot.png> [<scene> | --every-scene]
+#     [--smooth-edges]
 #
 # It starts Xvfb, an X server that draws into memory instead of onto a screen,
 # and runs the game in it. Vulkan is provided by Mesa's software GPU (lavapipe)
@@ -32,8 +33,16 @@
 # GPU driver generally cannot present to Xvfb.
 set -euo pipefail
 
+# --smooth-edges, last, is handed to the game: every scene is then drawn with
+# smooth edges, each frame mixed into the ones before it.
+smooth_edges=false
+if [[ $# -gt 0 && "${!#}" == "--smooth-edges" ]]; then
+  smooth_edges=true
+  set -- "${@:1:$#-1}"
+fi
 if [[ $# -lt 2 || $# -gt 3 ]]; then
-  echo "usage: $0 <path to airship-delivery> <screenshot.png> [<scene> | --every-scene]" >&2
+  echo "usage: $0 <path to airship-delivery> <screenshot.png> [<scene> | --every-scene]" \
+    "[--smooth-edges]" >&2
   exit 2
 fi
 game=$1
@@ -53,6 +62,9 @@ if [[ "${3:-}" == "--every-scene" ]]; then
 elif [[ -n "${3:-}" ]]; then
   game_options=(--scene "$3")
   starting_scene=false
+fi
+if [[ "$smooth_edges" == true ]]; then
+  game_options+=(--smooth-edges)
 fi
 
 # What the picture must show. Points are x,y in a 1280 by 720 window, colours

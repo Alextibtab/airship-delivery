@@ -195,6 +195,19 @@ jobs:
         run: >-
           tools/render-smoke.sh "build/$PRESET/app/airship-delivery"
           "render-smoke-scenes-$PRESET.png" --every-scene
+      # And once more with smooth edges on, which draws through a pass of its
+      # own to pictures that are kept between frames and replaced with the
+      # window's. Not for a release: that builds a commit chosen by its tag,
+      # which can be older than this step and have a tools/render-smoke.sh
+      # that does not know the option. Like the clang-tidy step below.
+      - name: Render smoke test, every scene with smooth edges
+        if: ${{ !inputs.ref }}
+        timeout-minutes: 5
+        env:
+          PRESET: ${{ matrix.preset }}
+        run: >-
+          tools/render-smoke.sh "build/$PRESET/app/airship-delivery"
+          "render-smoke-smooth-$PRESET.png" --every-scene --smooth-edges
       # Uploaded on failure too, when the pictures are most useful.
       - name: Upload the screenshots
         if: ${{ !cancelled() }}
@@ -204,6 +217,7 @@ jobs:
           path: |
             render-smoke-${{ matrix.preset }}.png
             render-smoke-scenes-${{ matrix.preset }}.png
+            render-smoke-smooth-${{ matrix.preset }}.png
           if-no-files-found: warn
           retention-days: 14
       # The archive a player would download: made from the release build, then

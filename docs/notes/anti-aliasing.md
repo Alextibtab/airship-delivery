@@ -50,7 +50,23 @@ The pass reads the history at the same pixel as the new frame, which is right on
 - **The first frame has no history.** The pictures start as whatever was in the memory they were given. Until a frame has been mixed, the pass is told to give the new frame the whole share, and then it does not read the history at all. `History::forget` puts it back in that state, for when what is drawn has nothing to do with what was drawn before: another scene, or a camera that has jumped.
 - **Layouts.** Both pictures are kept in the layout for being read by a shader between frames. The one about to be drawn to is changed to the layout for that, saying its old contents are not wanted, and changed back after.
 
-The renderer does not use it yet: that is the next piece.
+## In the renderer
+
+Smooth edges are switched on by giving `gfx::Display` a `Smoothing` (the debug panel's "Smooth edges" tick box, or `--smooth-edges` on the command line). They are off unless asked for. A frame is then drawn like this:
+
+1. The sun's maps, as before, fitted to the view as it is.
+2. The scene, with its matrix moved by this frame's spot in the pixel (`gfx::jittered`). Eight spots, then round again (`Smoothing::cycle`).
+3. The history pass: the scene's picture mixed into the frames before.
+4. The pass to the window, which reads the mix and not the scene's picture. The debug panel is drawn on top afterwards and is not moved or mixed.
+
+![Part of the shadows scene with smooth edges off and on](../images/smooth-edges-off-on.png)
+
+*Part of a 2560 by 1440 frame on a GeForce RTX 4090, the camera still. On the left the part is not enlarged; on the right a piece of the pole is enlarged 4 times. The edges of things are smoothed. The edges of shadows are not, for the reason in the last section.*
+
+- **The history is made when first asked for**, since it is two more pictures the size of the window, and goes when the window's size changes, with the picture the scene is drawn to. Switched off, it is kept but told to forget.
+- **A frame that fails** part way (the overlay throws, say) may have been recorded and never run, so the history is told to forget then too.
+- **Nothing follows movement yet.** The mix reads each pixel's history from the same pixel. While the camera or anything else moves, what was there a moment ago is somewhere else now: the check throws most of it out, and what gets through is a smear behind whatever moved. That is pieces 3 and 4, and the reason this is off unless asked for.
+- **A change of scene** is not something the renderer can see, so the game tells it (`Renderer::start_afresh`), and the new scene's first frame is shown alone.
 
 ## What it will and will not do for shadows
 

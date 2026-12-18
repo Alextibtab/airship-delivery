@@ -644,6 +644,11 @@ TEST_CASE("A history refuses a share or a spread that means nothing", "[gfx][his
   CHECK_THROWS_WITH(mixing(0.1F, not_a_number), ContainsSubstring("not below 0"));
   CHECK_THROWS_WITH(mixing(0.1F, std::numeric_limits<float>::infinity()),
                     ContainsSubstring("not below 0"));
+  // The same check by itself, as the renderer makes it before a frame begins.
+  CHECK_THROWS_WITH(check_mix(0.0F, 1.0F), ContainsSubstring("more than 0 and at most 1"));
+  CHECK_THROWS_WITH(check_mix(0.1F, -1.0F), ContainsSubstring("not below 0"));
+  CHECK_NOTHROW(check_mix(1.0F, 0.0F));
+  CHECK_NOTHROW(check_mix(0.1F, 1.0F));
   // Refused before anything was recorded or remembered.
   CHECK_FALSE(frames.history.remembers());
   CHECK(device->validation_message_count() == 0);
