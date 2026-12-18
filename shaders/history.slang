@@ -64,11 +64,16 @@ float3 squeezed(float3 light) {
     return light / (1.0 + largest(light));
 }
 
-// The other way. Squeezed light never quite reaches 1, but a float can round
-// it there, and dividing by nothing would make the pixel infinite for good:
-// the result is the next frame's history. The floor keeps it to 65536.
+// The most that squeezed light is allowed to be. Squeezed light never quite
+// reaches 1, but a float can round it there, and a mix of colours can pass
+// it; let out, either would be infinite or turned over, for good: the result
+// is the next frame's history. Held to this it lets out to 32767 at most,
+// which a 16-bit float, as the renderer's pictures are made of, can hold.
+static const float most_squeezed = 1.0 - 1.0 / 32768.0;
+
+// The other way, for a colour whose parts are from nothing to most_squeezed.
 float3 let_out(float3 colour) {
-    return colour / max(1.0 - largest(colour), 1.0 / 65536.0);
+    return colour / (1.0 - largest(colour));
 }
 
 // Colours are compared as brightness and two differences of colour, not as
@@ -97,8 +102,8 @@ float4 fragment_main(VertexOutput input) : SV_Target {
     // far they spread from it. At the picture's edge the sampler repeats the
     // edge pixel. (SampleLevel names the level of detail itself, so it may be
     // called in a loop; plain Sample may not.)
+    float3 round[9];
     float3 sum = float3(0.0);
-    float3 sum_of_squares = float3(0.0);
     float3 here = float3(0.0);
     float3 as_drawn = float3(0.0);
     for (int down = -1; down <= 1; down++) {
@@ -106,8 +111,8 @@ float4 fragment_main(VertexOutput input) : SV_Target {
             const float2 at = input.uv + float2(float(across), float(down)) * pixel;
             const float3 light = fresh.SampleLevel(at, 0.0).rgb;
             const float3 one = as_brightness_and_colour(squeezed(light));
+            round[(down + 1) * 3 + across + 1] = one;
             sum += one;
-            sum_of_squares += one * one;
             if (across == 0 && down == 0) {
                 here = one;
                 as_drawn = light;
@@ -122,10 +127,17 @@ float4 fragment_main(VertexOutput input) : SV_Target {
         return float4(as_drawn, 1.0);
     }
     const float3 mean = sum / 9.0;
-    // The mean of the squares less the square of the mean is the variance,
-    // and its root the standard deviation. Rounding can leave it a hair
-    // below nothing.
-    const float3 deviation = sqrt(max(sum_of_squares / 9.0 - mean * mean, 0.0));
+    // The standard deviation: the root of the mean of the squares of how far
+    // each is from the mean. (The shorter sum, the mean of the squares less
+    // the square of the mean, takes one large number from another nearly the
+    // same, and for very bright flat light what is left is all rounding: a
+    // range where there should be none.)
+    float3 squares = float3(0.0);
+    for (int each = 0; each < 9; each++) {
+        const float3 off = round[each] - mean;
+        squares += off * off;
+    }
+    const float3 deviation = sqrt(squares / 9.0);
 
     float3 before = as_brightness_and_colour(squeezed(history.SampleLevel(input.uv, 0.0).rgb));
     // A number that is not a number, once in the history, would be mixed into
@@ -140,5 +152,5 @@ float4 fragment_main(VertexOutput input) : SV_Target {
     // with less than no blue, say, or with more red than squeezed light can
     // have, which is short of 1. There is no such light, it would be the
     // next frame's history, and past 1 letting it out would turn it over.
-    return float4(let_out(clamp(mixed, 0.0, 1.0 - 1.0 / 65536.0)), 1.0);
+    return float4(let_out(clamp(mixed, 0.0, most_squeezed)), 1.0);
 }
