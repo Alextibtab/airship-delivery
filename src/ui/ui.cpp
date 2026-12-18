@@ -66,9 +66,15 @@ void text(std::string_view line) {
 // So the slider is given a copy, and the copy is kept only if it passes the
 // test that the clamp should have been. The slider shows the kept value
 // again on the next frame.
-bool number_slider(const char *label, float &value, float least, float most, const char *format) {
+//
+// `by_multiples` makes equal lengths of the slider multiply the value by
+// equal amounts, for a number worth setting to 20 and to 2000 alike.
+bool number_slider(const char *label, float &value, float least, float most, const char *format,
+                   bool by_multiples = false) {
   float edited = value;
-  if (!ImGui::SliderFloat(label, &edited, least, most, format, ImGuiSliderFlags_AlwaysClamp)) {
+  const ImGuiSliderFlags flags =
+      ImGuiSliderFlags_AlwaysClamp | (by_multiples ? ImGuiSliderFlags_Logarithmic : 0);
+  if (!ImGui::SliderFloat(label, &edited, least, most, format, flags)) {
     return false;
   }
   if (!(edited >= least && edited <= most)) {
@@ -154,6 +160,50 @@ constexpr float bump_strength_limit = 4.0F;
 void surface_controls(float &bump_strength) {
   number_slider("Bumps", bump_strength, 0.0F, bump_strength_limit, "%.2f times");
   text("0 is flat, 1 as each material was made.");
+}
+
+// The sun's shadows: whether there are any, how many maps they are divided
+// among, where the first and sharpest map ends and how far they reach
+// (docs/notes/shadows.md, "Several maps at once"). For finding numbers that
+// suit a scene: the nearer the first map ends, the sharper the shadows by
+// the camera; the further they reach, the coarser every map after the first.
+//
+// The first map may end from 1 to 16 m ahead and shadows reach from 20 m to
+// 5 km, so that whatever the sliders say, the first map ends before the
+// last: gfx::cascade_ends refuses anything else, and the renderer with it.
+// What comes in from outside is brought inside those limits first, for the
+// same reason.
+constexpr float first_ends_least = 1.0F;
+constexpr float first_ends_most = 16.0F;
+constexpr float reach_least = 20.0F;
+constexpr float reach_most = 5000.0F;
+void shadow_controls(ShadowSettings &settings) {
+  gfx::Shadows &shadows = settings.shadows;
+  const auto within = [](float value, float least, float most, float otherwise) {
+    return value >= least && value <= most ? value : otherwise;
+  };
+  const gfx::Shadows usual{};
+  shadows.maps = std::clamp(shadows.maps, 1U, gfx::most_cascades);
+  shadows.first_ends =
+      within(shadows.first_ends, first_ends_least, first_ends_most, usual.first_ends);
+  shadows.farthest = within(shadows.farthest, reach_least, reach_most, usual.farthest);
+
+  ImGui::Checkbox("Shadows", &settings.shown);
+  // A whole number cannot be typed in as "nan", so this slider needs no copy.
+  int maps = static_cast<int>(shadows.maps);
+  if (ImGui::SliderInt("Maps", &maps, 1, static_cast<int>(gfx::most_cascades), "%d",
+                       ImGuiSliderFlags_AlwaysClamp)) {
+    shadows.maps = static_cast<std::uint32_t>(std::clamp(maps, 1, int{gfx::most_cascades}));
+  }
+  number_slider("First map ends", shadows.first_ends, first_ends_least, first_ends_most, "%.1f m");
+  number_slider("Reach", shadows.farthest, reach_least, reach_most, "%.0f m", true);
+  // Where each map stops, so the numbers can be seen and not only their
+  // effect.
+  std::string ends;
+  for (const float end : gfx::cascade_ends(shadows)) {
+    ends += std::format("{}{:.0f}", ends.empty() ? "" : ", ", end);
+  }
+  text(std::format("Maps end {} m ahead.", ends));
 }
 
 // The exposure, and the curve that brings light brighter than a screen's
@@ -306,8 +356,16 @@ void Overlay::begin_frame() {
 }
 
 void Overlay::debug_panel(const DebugStats &stats, float &vertical_fov, gfx::Sun &sun,
-                          float &bump_strength, gfx::Display &display, SceneMenu &scenes) {
+                          float &bump_strength, ShadowSettings &shadows, gfx::Display &display,
+                          SceneMenu &scenes) {
   ImGui::SetNextWindowPos(ImVec2{12.0F, 12.0F}, ImGuiCond_FirstUseEver);
+  // The panel is as large as what is in it, but no taller than the window
+  // less the margin above and below it: with every section open there is
+  // more than a small window has room for, and past that height the panel
+  // scrolls.
+  const float room = std::max(ImGui::GetIO().DisplaySize.y - 24.0F, 100.0F);
+  ImGui::SetNextWindowSizeConstraints(ImVec2{0.0F, 0.0F},
+                                      ImVec2{std::numeric_limits<float>::max(), room});
   if (ImGui::Begin("Debug", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
     const double frames_per_second =
         stats.frame_milliseconds > 0.0 ? 1000.0 / stats.frame_milliseconds : 0.0;
@@ -340,6 +398,10 @@ void Overlay::debug_panel(const DebugStats &stats, float &vertical_fov, gfx::Sun
     }
     if (ImGui::CollapsingHeader("Surfaces", ImGuiTreeNodeFlags_DefaultOpen)) {
       surface_controls(bump_strength);
+    }
+    // Folded away to begin with: the sections above fill a small window.
+    if (ImGui::CollapsingHeader("Shadows")) {
+      shadow_controls(shadows);
     }
     if (ImGui::CollapsingHeader("Display", ImGuiTreeNodeFlags_DefaultOpen)) {
       display_controls(display);
