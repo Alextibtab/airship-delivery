@@ -38,7 +38,7 @@ TEST_CASE("A pipeline builds from each of the effects shader's fragment shaders"
                             {.code = code,
                              .fragment_entry = entry,
                              // These shaders have no use for tangents.
-                             .tangents = false,
+                             .reads = Corners::WithoutTangents,
                              .target_format = vk::Format::eR16G16B16A16Sfloat,
                              .frame_layout = *frame_layout,
                              .material_layout = *material_layout}};

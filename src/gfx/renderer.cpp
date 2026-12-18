@@ -69,16 +69,17 @@ std::array<Pipeline, look_count> scene_pipelines(const Device &device,
   // Only the shaders that light surfaces apply pictures of bumps, and so
   // only they read tangents.
   const auto pipeline = [&](std::span<const std::uint32_t> code, const char *fragment_entry,
-                            bool tangents) {
+                            Corners reads) {
     return Pipeline{device, PipelineOptions{.code = code,
                                             .fragment_entry = fragment_entry,
-                                            .tangents = tangents,
+                                            .reads = reads,
                                             .target_format = scene_colour_format,
                                             .frame_layout = frame_layout,
                                             .material_layout = material_layout}};
   };
-  return {pipeline(mesh, "fragment_main", true), pipeline(effects, "rings_main", false),
-          pipeline(effects, "plasma_main", false)};
+  return {pipeline(mesh, "fragment_main", Corners::Whole),
+          pipeline(effects, "rings_main", Corners::WithoutTangents),
+          pipeline(effects, "plasma_main", Corners::WithoutTangents)};
 }
 
 } // namespace

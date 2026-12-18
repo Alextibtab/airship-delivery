@@ -27,10 +27,20 @@ A shadow map has a fixed number of pixels, and each covers a patch of the world.
 
 The camera's shape is read from the nine numbers of its matrix that hold directions, and not by turning the whole matrix inside out. Far from the middle of the world the camera's place is a large number in the matrix and the near plane a small one, and working from one back to the other loses most of a float's digits, so that the ball's size wavered as a distant camera turned. The directions have no place in them and lose nothing. For the same reason the ball itself is kept in doubles: a thousand kilometres out a float is good to six centimetres, and a centre moved that far by being written down no longer has everything inside its ball.
 
+## Drawing the map
+
+The map is drawn by a pass of its own, before the scene is drawn for the camera.
+
+- **The same scene, the same meshes, another matrix.** The shaders that draw meshes are given the camera's matrix among the values for the whole frame. The pass that draws the map is given frame values of its own, in which that matrix is the sun's (`SunView::world_to_map`). Its shader, `shaders/shadow.slang`, is then one line: the place of a corner, through the draw's matrix and the frame's.
+- **No fragment shader, and no colour image.** A fragment shader decides a pixel's colour, and the map has none. The depth of a pixel comes from where the triangle's corners were put, without any shader's help, and is tested and kept as usual. So the pipeline is built with a vertex shader alone and draws to a depth image alone (`PipelineOptions::depth_only`). This is the cheapest drawing there is.
+- **Only the shapes.** A model draws its parts for this pass without binding materials or changing pipeline (`Scene::draw_shapes`): what a thing is made of does not change where its shadow falls. A leaf or a fence that is see-through in places will need its picture read here too; nothing has such a material yet.
+- **The depth image is kept.** The camera's depth image is thrown away when its pass ends. The map's is the point of the pass, so it is stored, to be read when surfaces are lit.
+
 ## What is built so far
 
-- The ball round what the camera sees and the sun's view of it, with tests. Nothing is drawn with them yet.
+- The ball round what the camera sees and the sun's view of it, with tests.
+- The pipeline and shader that draw a scene's shapes into a map, tested by drawing one and reading the depths back. The renderer does not draw one yet.
 
-Still to come, each its own change: drawing the map; reading it when a surface is lit, with soft edges; several maps at once for near and far ("cascades"); controls in the debug panel and a test scene.
+Still to come, each its own change: the renderer drawing the map every frame; reading it when a surface is lit, with soft edges; several maps at once for near and far ("cascades"); controls in the debug panel and a test scene.
 
 One limit is known already. Places in the world are floats, and a float has about seven digits. Tens of kilometres from the middle of the world the map's whole-pixel steps stop being whole, and shadows there will shimmer. The cure is to draw everything relative to the camera, which is a change to the whole renderer and not to shadows.

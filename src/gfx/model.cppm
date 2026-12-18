@@ -106,6 +106,11 @@ public:
   void draw(const vk::raii::CommandBuffer &commands,
             std::span<const Pipeline, look_count> pipelines, Look &bound,
             const glm::mat4 &placement) const;
+  // Records the commands that draw every part's shape and nothing of what
+  // it is made of: no material is bound and no pipeline is changed. For a
+  // pass that draws only depths, with `pipeline`, which must be bound.
+  void draw_shapes(const vk::raii::CommandBuffer &commands, const Pipeline &pipeline,
+                   const glm::mat4 &placement) const;
 
 private:
   struct Surface {

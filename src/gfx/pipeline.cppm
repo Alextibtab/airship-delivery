@@ -19,17 +19,30 @@ enum class Look : std::uint8_t {
 };
 inline constexpr std::size_t look_count = 3;
 
+// How much of each corner of a mesh (gfx::Vertex) a vertex shader reads. A
+// pipeline should offer a shader only the inputs it declares: the validation
+// layers report one that is offered and not read, since the GPU would fetch
+// it for nothing. So a shader says here how much it has a use for.
+enum class Corners : std::uint8_t {
+  // Everything. Only shaders that apply a picture of bumps read the last
+  // field, the tangent.
+  Whole,
+  // Everything but the tangent.
+  WithoutTangents,
+  // Where the corner is, and nothing else: a shader that draws only depths.
+  PlacesOnly,
+};
+
 struct PipelineOptions {
   // Compiled shader code holding both entry points (see load_spirv).
   std::span<const std::uint32_t> code;
   const char *vertex_entry = "vertex_main";
   const char *fragment_entry = "fragment_main";
-  // Whether the vertex shader reads the corners' tangents (Vertex::tangent),
-  // which only shaders that apply a picture of bumps do. A pipeline should
-  // offer a shader only the inputs it declares: the validation layers report
-  // one that is offered and not read, since the GPU would fetch it for
-  // nothing. So a shader with no use for tangents says so here.
-  bool tangents = true;
+  Corners reads = Corners::Whole;
+  // A pipeline that draws depths and no colours, for a shadow map: the code
+  // needs no fragment shader, and `fragment_entry` and `target_format` are
+  // not looked at. It must be used while drawing to a depth image alone.
+  bool depth_only = false;
   // The pixel format of the image that will be drawn to.
   vk::Format target_format = vk::Format::eUndefined;
   // What the shaders are given for the whole frame (create_frame_layout) and
@@ -73,9 +86,10 @@ struct DrawConstants {
 // needs a second pipeline, with the exception of the few settings left
 // "dynamic", here the viewport and scissor, which are set while drawing.
 //
-// This first one draws filled triangles from meshes of gfx::Vertex, with a
-// depth test and no blending. It must be used while drawing to a colour image
-// of target_format and the renderer's depth image. docs/notes/vulkan.md has the longer explanation.
+// This one draws filled triangles from meshes of gfx::Vertex, with a depth
+// test and no blending. It must be used while drawing to a colour image of
+// target_format and a depth image of depth_format, or to the depth image
+// alone if it was built with depth_only. docs/notes/vulkan.md has the longer explanation.
 class Pipeline {
 public:
   // The device must outlive the pipeline. The shader code is only needed during
