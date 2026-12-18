@@ -440,15 +440,21 @@ void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window, Sce
                  .access_after = vk::AccessFlagBits2::eColorAttachmentWrite,
                  .stage_before = vk::PipelineStageFlagBits2::eFragmentShader});
   // The depth image is started afresh every frame, so its old contents may be
-  // thrown away too.
+  // thrown away too. What used it last is the frame before: its scene's pass
+  // and, with smooth edges, its history pass, which read the depths in a
+  // fragment shader. That frame may still be running (only the frame two
+  // back is waited for), and a barrier orders this frame after work handed
+  // to the queue earlier as well, so both uses are named: the depths must not
+  // be cleared while they are being read.
   const auto depth_stages = vk::PipelineStageFlagBits2::eEarlyFragmentTests |
                             vk::PipelineStageFlagBits2::eLateFragmentTests;
   change_layout(commands, target.depth.handle(),
                 {.from = vk::ImageLayout::eUndefined,
                  .to = vk::ImageLayout::eDepthAttachmentOptimal,
-                 .access_before = vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
+                 .access_before = vk::AccessFlagBits2::eDepthStencilAttachmentWrite |
+                                  vk::AccessFlagBits2::eShaderSampledRead,
                  .access_after = vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
-                 .stage_before = depth_stages,
+                 .stage_before = depth_stages | vk::PipelineStageFlagBits2::eFragmentShader,
                  .stage_after = depth_stages,
                  .aspect = vk::ImageAspectFlagBits::eDepth});
 
