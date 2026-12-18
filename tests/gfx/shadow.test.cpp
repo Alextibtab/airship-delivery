@@ -733,7 +733,10 @@ TEST_CASE("Shadow maps that would stop at the same distance are refused", "[gfx]
   REQUIRE(tight.size() == 4);
   CHECK(tight.front() == 8.0F);
   CHECK(tight.back() == last);
-  CHECK(std::ranges::is_sorted(tight, std::less_equal{}));
+  for (std::size_t map = 1; map < tight.size(); ++map) {
+    CAPTURE(map);
+    CHECK(tight[map] > tight[map - 1]);
+  }
   // A division with room to spare is as it was.
   CHECK(cascade_ends({.farthest = 512.0F, .maps = 4, .first_ends = 8.0F, .overlap = 0.0F}) ==
         std::vector{8.0F, 32.0F, 128.0F, 512.0F});
