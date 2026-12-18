@@ -62,7 +62,15 @@ The history is a picture of where things were. When the camera turns, what is at
 
 **No history.** A place that was off the edge of the last frame, or behind its camera, has nothing to be mixed into, and the new frame is shown there as it was drawn: sharp-edged for a frame or two. Something that was hidden behind another thing a frame ago has no true history either, but is not found out this way: the history read for it is of the thing that hid it, and it is the check against the new frame's neighbourhood that throws that out.
 
-The renderer does not yet say where the camera was: it keeps the depths for the pass and hands it a matrix that changes nothing. Saying so is the next change.
+**The matrix.** The renderer keeps the view and projection it drew the last frame with, and `gfx::back_to` makes the matrix from that and this frame's. Three things about it:
+
+- Both are the camera's matrices as the game gave them, before the frame's fraction of a pixel is added. That fraction is the thing being averaged away; followed, every frame would be read from where its own spot was and nothing would be smoothed.
+- Two views that are the same give exactly the matrix that changes nothing, so a still camera reads each pixel's history from that pixel and no other.
+- It is worked out in doubles. A projection's numbers run from the near plane's fraction of a metre to the far distance, and turned back in floats it moves far places by part of a pixel.
+
+![The same part of a moving view with smooth edges off, on as it was, and on now](../images/smooth-edges-moving.png)
+
+*Part of a 2560 by 1440 frame on a GeForce RTX 4090, each enlarged 3 times, while the camera steps sideways and turns (`--camera-drifts`): the turn alone moves the view six pixels a frame, and the step moves near things further. Left, smooth edges off. Middle, on, with the history read from the same pixel: the ball has a second outline where it was, and edges are soft. Right, on, with the history read from where each place was.*
 
 ## In the renderer
 
@@ -70,7 +78,7 @@ Smooth edges are switched on by giving `gfx::Display` a `Smoothing` (the debug p
 
 1. The sun's maps, as before, fitted to the view as it is.
 2. The scene, with its matrix moved by this frame's spot in the pixel (`gfx::jittered`). Eight spots, then round again (`Smoothing::cycle`).
-3. The history pass: the scene's picture mixed into the frames before.
+3. The history pass: the scene's picture mixed into the frames before, each place into where it was a frame ago by the camera's two views.
 4. The pass to the window, which reads the mix and not the scene's picture. The debug panel is drawn on top afterwards and is not moved or mixed.
 
 ![Part of the shadows scene with smooth edges off and on](../images/smooth-edges-off-on.png)
@@ -79,7 +87,7 @@ Smooth edges are switched on by giving `gfx::Display` a `Smoothing` (the debug p
 
 - **The history is made when first asked for**, since it is two more pictures the size of the window, and goes when the window's size changes, with the picture the scene is drawn to. Switched off, it is kept but told to forget.
 - **A frame that fails** part way (the overlay throws, say) may have been recorded and never run, so the history is told to forget then too.
-- **Nothing follows movement yet.** The pass can follow the camera ("Where each place was") but the renderer does not yet tell it where the camera was, so the mix still reads each pixel's history from the same pixel. While the camera or anything else moves, what was there a moment ago is somewhere else now: the check throws most of it out, and what gets through is a smear behind whatever moved. That is pieces 3 and 4, and the reason this is off unless asked for.
+- **Things that move by themselves are not followed yet.** The camera is ("Where each place was"). Something that moves across the view was not where its depth and the camera's two views say it was: its history is read from the wrong place, the check throws most of it out, and what gets through is a faint trail behind it. That is piece 4, and one reason this is still off unless asked for.
 - **A change of scene** is not something the renderer can see, so the game tells it (`Renderer::start_afresh`), and the new scene's first frame is shown alone.
 
 ## What it will and will not do for shadows

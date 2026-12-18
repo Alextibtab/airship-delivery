@@ -78,6 +78,18 @@ History::History(const Device &device, const HistoryOptions &options)
   });
 }
 
+glm::mat4 back_to(const glm::mat4 &before, const glm::mat4 &now) {
+  if (before == now) {
+    return glm::mat4{1.0F};
+  }
+  // Worked out in doubles. A projection's numbers range from the near
+  // plane's fraction of a metre to the far distance, and turning one back in
+  // floats loses enough digits to move a far place by part of a pixel.
+  // A `now` that cannot be turned back divides by nothing here, and what
+  // comes out is not numbers; the pass asks for numbers before it uses them.
+  return glm::mat4{glm::dmat4{before} * glm::inverse(glm::dmat4{now})};
+}
+
 void check_mix(float fresh_share, float spread) {
   if (!(fresh_share > 0.0F) || !(fresh_share <= 1.0F)) {
     throw Error{std::format(

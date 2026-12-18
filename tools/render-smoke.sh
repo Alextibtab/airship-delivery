@@ -64,7 +64,9 @@ elif [[ -n "${3:-}" ]]; then
   starting_scene=false
 fi
 if [[ "$smooth_edges" == true ]]; then
-  game_options+=(--smooth-edges)
+  # With the camera moving by itself, so that the frames before are read from
+  # somewhere other than the same pixel.
+  game_options+=(--smooth-edges --camera-drifts)
 fi
 
 # What the picture must show. Points are x,y in a 1280 by 720 window, colours

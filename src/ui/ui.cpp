@@ -176,7 +176,7 @@ void display_controls(gfx::Display &display) {
   if (ImGui::Checkbox("Smooth edges", &smooth)) {
     display.smoothing = smooth ? std::optional{gfx::Smoothing{}} : std::nullopt;
   }
-  text("Smears while anything moves, for now.");
+  text("Things that move by themselves trail, for now.");
 }
 
 // A list that drops down to pick the scene from, with what the scene shown is

@@ -941,6 +941,60 @@ TEST_CASE("A history is told where the camera was with each frame", "[gfx][histo
   CHECK(device->validation_message_count() == 0);
 }
 
+TEST_CASE("The matrix back to the last frame takes each place to where it was", "[gfx][history]") {
+  // A camera's view and projection, written out: it looks down -z from
+  // `across` metres along x, sees 45 degrees either side, and gives depth as
+  // a tenth of a metre over the distance. (glm's matrices are [column][row].)
+  const auto camera_at = [](float across) {
+    glm::mat4 view{0.0F};
+    view[0][0] = 1.0F; // clip.x = x - across
+    view[3][0] = -across;
+    view[1][1] = -1.0F; // clip.y = -y: up in the world is up the screen
+    view[3][2] = 0.1F;  // clip.z = 0.1
+    view[2][3] = -1.0F; // clip.w = -z, the distance in front
+    return view;
+  };
+  const glm::mat4 before = camera_at(0.0F);
+  const glm::mat4 now = camera_at(1.0F);
+  const glm::mat4 back = back_to(before, now);
+
+  // A place 4 metres in front of where the camera started and 1 to the
+  // right, 2 up. Then it was drawn at 1/4 across, with a depth of 0.1/4. Now
+  // the camera has stepped 1 metre right and it is dead ahead: 0 across, the
+  // same height on the screen and the same depth. The matrix takes the one
+  // to the other.
+  const glm::vec4 was = back * glm::vec4{0.0F, -0.5F, 0.025F, 1.0F};
+  CHECK(std::abs(was.x / was.w - 0.25F) < 1e-6F);
+  CHECK(std::abs(was.y / was.w + 0.5F) < 1e-6F);
+  CHECK(std::abs(was.z / was.w - 0.025F) < 1e-6F);
+  CHECK(was.w > 0.0F);
+  // A place at the same spot on the screen but 40 metres away has moved a
+  // tenth as far: it was at 1/40 across.
+  const glm::vec4 far_was = back * glm::vec4{0.0F, -0.5F, 0.0025F, 1.0F};
+  CHECK(std::abs(far_was.x / far_was.w - 0.025F) < 1e-6F);
+  // And one infinitely far away, at a depth of nothing, has not moved.
+  const glm::vec4 sky_was = back * glm::vec4{0.3F, 0.1F, 0.0F, 1.0F};
+  CHECK(std::abs(sky_was.x / sky_was.w - 0.3F) < 1e-6F);
+  CHECK(std::abs(sky_was.y / sky_was.w - 0.1F) < 1e-6F);
+
+  // The same view twice is exactly the matrix that changes nothing, whatever
+  // the view: here one of awkward numbers, whose inverse times itself comes
+  // out, in arithmetic, a few parts in a hundred million billion from it.
+  CHECK(back_to(now, now) == glm::mat4{1.0F});
+  const glm::mat4 awkward{0.83F, 0.31F,  -0.17F, 0.07F,  -0.29F, 1.13F, 0.41F,  -0.23F,
+                          0.19F, -0.37F, 0.97F,  -1.01F, 2.71F,  -1.9F, 0.123F, 3.3F};
+  CHECK(back_to(awkward, awkward) == glm::mat4{1.0F});
+  // A view that cannot be turned back gives nothing the pass would use: it
+  // asks for numbers ("A place that was behind the camera...").
+  const glm::mat4 no_view = back_to(before, glm::mat4{0.0F});
+  for (int column = 0; column < 4; ++column) {
+    for (int part = 0; part < 4; ++part) {
+      CAPTURE(column, part);
+      CHECK_FALSE(std::isfinite(no_view[column][part]));
+    }
+  }
+}
+
 TEST_CASE("A history told to forget starts again from the next frame", "[gfx][history]") {
   const auto device = open_device({.validation = Validation::Required});
   Frames frames{*device};

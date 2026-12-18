@@ -73,9 +73,9 @@ struct Display {
   // stop down halves it. 0 leaves it as it is.
   float exposure_stops = 0.0F;
   ToneMap tone_map = ToneMap::Clamp;
-  // Smooth edges, or nothing for the picture as each frame draws it. For now
-  // the mix does not follow anything that moves, the camera included: while
-  // something moves it trails behind itself.
+  // Smooth edges, or nothing for the picture as each frame draws it. The mix
+  // follows the camera. For now it does not follow things that move by
+  // themselves: those trail behind themselves.
   std::optional<Smoothing> smoothing = std::nullopt;
 };
 
@@ -222,9 +222,13 @@ private:
   //
   // `maps` is how many of the sun's maps are drawn first, from the first
   // that many of the slot's `from_the_sun`.
+  //
+  // `back` takes a place in this frame to where it was in the last one, for
+  // the history pass (HistoryConstants).
   void record(const FrameSlot &slot, const Swapchain::Image &window, SceneTarget &target,
-              const ScreenPass &to_window, Colour clear, const Display &display, const Scene &scene,
-              std::size_t maps, const DrawOverlay &overlay);
+              const ScreenPass &to_window, Colour clear, const Display &display,
+              const glm::mat4 &back, const Scene &scene, std::size_t maps,
+              const DrawOverlay &overlay);
 
   const Device *m_device;
   Swapchain m_swapchain;
@@ -275,6 +279,10 @@ private:
   // How many frames have been handed to the GPU, which picks the spot in the
   // pixel that the next is drawn from.
   std::uint64_t m_frames_drawn = 0;
+  // The view and projection that the last of them was drawn with, as the
+  // caller gave it, before any moving for smooth edges. None before the
+  // first frame.
+  std::optional<glm::mat4> m_view_before;
   vk::raii::Sampler m_screen_sampler;
   vk::raii::DescriptorSetLayout m_screen_source_layout;
   std::optional<ScreenPass> m_to_window;
