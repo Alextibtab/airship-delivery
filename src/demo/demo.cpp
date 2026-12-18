@@ -828,8 +828,8 @@ constexpr std::array entries{
           .build = surface_pictures},
     Entry{.name = "shadows",
           .title = "12. Shadows",
-          .about = "Level ground with things standing on it and held over it, for shadows to "
-                   "fall on. Nothing casts one yet.",
+          .about = "Level ground with things standing on it and held over it, and the shadows "
+                   "they cast. Turn the sun to move them.",
           .build = shadows},
     Entry{.name = "airship",
           .title = "Airship",

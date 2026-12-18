@@ -59,7 +59,7 @@ struct Shadows {
   // nothing nearer is drawn. `farthest` is how far away shadows stop: the
   // nearer, the sharper the ones that are left.
   float nearest = 0.1F;
-  float farthest = 60.0F;
+  float farthest = 30.0F;
   // How far out of that part, towards the sun, a thing may stand and still
   // have its shadow drawn. Not below nothing.
   float casters = 100.0F;

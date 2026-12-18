@@ -83,6 +83,10 @@ Pipeline::Pipeline(const Device &device, const PipelineOptions &options)
         .polygonMode = vk::PolygonMode::eFill,
         .cullMode = vk::CullModeFlagBits::eNone,
         .frontFace = vk::FrontFace::eCounterClockwise,
+        // "Away from the eye" is towards a smaller depth, since depth is
+        // reversed: hence the minus.
+        .depthBiasEnable = options.slope_bias != 0.0F ? vk::True : vk::False,
+        .depthBiasSlopeFactor = -options.slope_bias,
         .lineWidth = 1.0F,
     };
     // One sample per pixel, which is to say no multisample anti-aliasing.

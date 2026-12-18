@@ -175,6 +175,10 @@ struct With {
   const std::array<Pipeline, look_count> *pipelines = nullptr;
   // What the frame applies every material's bumps by (View::bump_strength).
   float bump_strength = 1.0F;
+  // For a frame with shadows: the sun's view the map was last drawn with
+  // (Lit::cast), and how far from the eye shadows reach.
+  const SunView *shadows = nullptr;
+  float reach = 1000.0F;
 };
 
 // Draws a Surface with the mesh shader to a picture of one pixel and reads the
@@ -183,6 +187,7 @@ struct With {
 struct Lit {
   static constexpr vk::Format format = vk::Format::eR32G32B32A32Sfloat;
   static constexpr vk::Extent2D extent{.width = 1, .height = 1};
+  static constexpr std::uint32_t shadow_pixels = 64;
   static constexpr std::array white{std::byte{255}, std::byte{255}, std::byte{255}, std::byte{255}};
 
   const Device *device;
@@ -195,10 +200,13 @@ struct Lit {
   // The sky made from the surroundings of the surface drawn last.
   Surroundings surroundings;
   SkyLight sky;
-  // The sun's map. Nothing is drawn to it, and a map nothing was drawn to
-  // puts nothing in shadow.
+  // The sun's map. Nothing is drawn to it unless a test does so, and a map
+  // nothing was drawn to puts nothing in shadow.
   SunMap shadows;
   FrameUniforms uniforms;
+  // The frame values of the pass that draws the sun's map.
+  FrameUniforms from_the_sun;
+  Buffer map_copy;
   Mesh square;
   Image colour;
   Image depth;
@@ -220,10 +228,14 @@ struct Lit {
         sky{gpu, surroundings},
         shadows{gpu,
                 {.code = load_spirv(std::filesystem::path{AIRSHIP_SHADER_DIRECTORY} / "shadow.spv"),
-                 .pixels = 16,
+                 .pixels = shadow_pixels,
                  .frame_layout = *frame_layout,
                  .material_layout = *material_layout}},
-        uniforms{gpu, *frame_layout, sky, shadows.source()}, square{square_at(gpu, {0.0F, 0.0F})},
+        uniforms{gpu, *frame_layout, sky, shadows.source()},
+        from_the_sun{gpu, *frame_layout, sky, shadows.source()},
+        map_copy{gpu, std::size_t{shadow_pixels} * shadow_pixels * sizeof(float),
+                 vk::BufferUsageFlagBits::eTransferDst},
+        square{square_at(gpu, {0.0F, 0.0F})},
         colour{gpu,
                {.extent = extent,
                 .format = format,
@@ -271,6 +283,61 @@ struct Lit {
     return {another(), another(), another()};
   }
 
+  // What a scene for the sun's map is made with.
+  [[nodiscard]] ModelSurroundings model_surroundings() const {
+    return {
+        .material_layout = *material_layout, .sampler = *sampler, .white = &pixel, .plain = &plain};
+  }
+
+  // Draws a scene's shapes into the sun's map as `sun` sees them, and gives
+  // back the depths the map then holds, a row at a time from the top.
+  [[nodiscard]] std::vector<float> cast(const Scene &scene, const SunView &sun) {
+    from_the_sun.show(sky);
+    FrameConstants constants;
+    constants.view_projection = sun.world_to_map;
+    from_the_sun.write(constants);
+    run_commands(*device, [&](const vk::raii::CommandBuffer &commands) {
+      shadows.draw(commands, from_the_sun, scene);
+      // Copying the map out is another use and another layout; afterwards
+      // it goes back to the one a shader reads.
+      const auto change = [&](vk::ImageLayout from, vk::ImageLayout to,
+                              vk::PipelineStageFlags2 stage_before, vk::AccessFlags2 access_before,
+                              vk::PipelineStageFlags2 stage_after, vk::AccessFlags2 access_after) {
+        const vk::ImageMemoryBarrier2 barrier{
+            .srcStageMask = stage_before,
+            .srcAccessMask = access_before,
+            .dstStageMask = stage_after,
+            .dstAccessMask = access_after,
+            .oldLayout = from,
+            .newLayout = to,
+            .srcQueueFamilyIndex = vk::QueueFamilyIgnored,
+            .dstQueueFamilyIndex = vk::QueueFamilyIgnored,
+            .image = shadows.depths().handle(),
+            .subresourceRange = {.aspectMask = vk::ImageAspectFlagBits::eDepth,
+                                 .levelCount = 1,
+                                 .layerCount = 1},
+        };
+        commands.pipelineBarrier2(
+            vk::DependencyInfo{.imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &barrier});
+      };
+      const auto reading = vk::PipelineStageFlagBits2::eFragmentShader;
+      const auto copying = vk::PipelineStageFlagBits2::eCopy;
+      change(vk::ImageLayout::eShaderReadOnlyOptimal, vk::ImageLayout::eTransferSrcOptimal, reading,
+             vk::AccessFlagBits2::eShaderSampledRead, copying, vk::AccessFlagBits2::eTransferRead);
+      commands.copyImageToBuffer(
+          shadows.depths().handle(), vk::ImageLayout::eTransferSrcOptimal, map_copy.handle(),
+          vk::BufferImageCopy{
+              .imageSubresource = {.aspectMask = vk::ImageAspectFlagBits::eDepth, .layerCount = 1},
+              .imageExtent = {.width = shadow_pixels, .height = shadow_pixels, .depth = 1},
+          });
+      change(vk::ImageLayout::eTransferSrcOptimal, vk::ImageLayout::eShaderReadOnlyOptimal, copying,
+             vk::AccessFlagBits2::eTransferRead, reading, vk::AccessFlagBits2::eShaderSampledRead);
+    });
+    std::vector<float> depths(std::size_t{shadow_pixels} * shadow_pixels);
+    std::memcpy(depths.data(), map_copy.bytes().data(), depths.size() * sizeof(float));
+    return depths;
+  }
+
   // Under the surface's own surroundings unless `with` gives a sky.
   [[nodiscard]] glm::vec3 draw(const Surface &surface, const With &with = {}) {
     // Every draw waits for the GPU to finish, so the sky can be changed here.
@@ -284,10 +351,15 @@ struct Lit {
     // with the draw's matrix would take it off the screen, so the camera's
     // matrix turns it back: where it is drawn is unchanged, and where the
     // shader thinks it is in the world, and which way it faces, are turned.
-    uniforms.write(FrameConstants::from({.view_projection = glm::inverse(surface.turned),
-                                         .eye = surface.eye,
-                                         .bump_strength = with.bump_strength},
-                                        surface.sun, lit_by.numbers()));
+    FrameConstants constants =
+        FrameConstants::from({.view_projection = glm::inverse(surface.turned),
+                              .eye = surface.eye,
+                              .bump_strength = with.bump_strength},
+                             surface.sun, lit_by.numbers());
+    if (with.shadows != nullptr) {
+      constants = shadowed(constants, *with.shadows, shadow_pixels, with.reach);
+    }
+    uniforms.write(constants);
     run_commands(*device, [&](const vk::raii::CommandBuffer &commands) {
       const auto change_layout =
           [&](const Image &image, vk::ImageAspectFlags aspect, vk::ImageLayout from,
@@ -1540,5 +1612,248 @@ TEST_CASE("A picture of bumps tilts the way each place on a surface faces", "[gf
     CHECK(lit.draw(surface(false, 0.0F), {.material = &bumps.material}) ==
           lit.draw(surface(false, 0.0F)));
   }
+  CHECK(device->validation_message_count() == 0);
+}
+
+namespace {
+
+// A flat four-cornered sheet in the world: its middle, and the way from the
+// middle to the middle of two of its sides.
+struct Sheet {
+  glm::vec3 middle;
+  glm::vec3 across;
+  glm::vec3 up;
+};
+
+SceneSource sheets(std::span<const Sheet> all) {
+  SceneSource source;
+  ModelSource &model = source.items.emplace_back().model;
+  for (const Sheet &sheet : all) {
+    ModelSource::Mesh &mesh = model.meshes.emplace_back();
+    for (const glm::vec2 corner :
+         {glm::vec2{-1, -1}, glm::vec2{1, -1}, glm::vec2{1, 1}, glm::vec2{-1, 1}}) {
+      const glm::vec3 at = sheet.middle + corner.x * sheet.across + corner.y * sheet.up;
+      mesh.vertices.push_back({.position = {at.x, at.y, at.z}, .colour = {1.0F, 1.0F, 1.0F}});
+    }
+    mesh.indices = {0, 1, 2, 0, 2, 3};
+    model.parts.push_back({.mesh = model.meshes.size() - 1});
+  }
+  return source;
+}
+
+// How much of the sun reaches a place, worked out from what the map holds and
+// not as the shader does it. The shader makes four reads, each of which the
+// sampler blends from four pixels; here the sixteen pixels are taken one by
+// one. Along each side of the map, with the place `past` of the way from one
+// corner between pixels to the next, the four pixels round it count for
+// 1 - past, 2 - past, 1 + past and past: the place's share of a strip three
+// pixels wide, each pixel shared out with its neighbour by how near it is.
+float sun_reaching(std::span<const float> depths, const SunView &sun, glm::vec3 place,
+                   glm::vec3 facing_way, glm::vec3 towards_sun) {
+  const auto pixels = static_cast<float>(Lit::shadow_pixels);
+  const glm::vec3 sunward = glm::normalize(towards_sun);
+  // The place is moved off its surface by one pixel's width for a surface
+  // edge-on to the sun, and not at all for one that faces it.
+  const float facing = std::clamp(glm::dot(facing_way, sunward), 0.0F, 1.0F);
+  const glm::vec3 lifted = place + facing_way * (std::sqrt(1.0F - facing * facing) * sun.pixel);
+  const glm::vec4 on_map = sun.world_to_map * glm::vec4{lifted, 1.0F};
+  const float depth = std::clamp(on_map.z, 0.0F, 1.0F);
+  const glm::vec2 at = (glm::vec2{on_map} * 0.5F + 0.5F) * pixels;
+  const glm::vec2 corner = glm::floor(at + 0.5F);
+  const glm::vec2 past = at + 0.5F - corner;
+  const auto counts = [](float along) {
+    return std::array{1.0F - along, 2.0F - along, 1.0F + along, along};
+  };
+  const std::array<float, 4> across = counts(past.x);
+  const std::array<float, 4> down = counts(past.y);
+  float share = 0.0F;
+  for (int row = 0; row < 4; ++row) {
+    for (int column = 0; column < 4; ++column) {
+      const int x = static_cast<int>(corner.x) - 2 + column;
+      const int y = static_cast<int>(corner.y) - 2 + row;
+      const bool on_the_map = x >= 0 && y >= 0 && x < static_cast<int>(Lit::shadow_pixels) &&
+                              y < static_cast<int>(Lit::shadow_pixels);
+      // Off the map there is nothing nearer the sun than anything.
+      const float held = on_the_map ? depths[static_cast<std::size_t>(y) * Lit::shadow_pixels +
+                                             static_cast<std::size_t>(x)]
+                                    : 0.0F;
+      if (depth >= held) {
+        share +=
+            across.at(static_cast<std::size_t>(column)) * down.at(static_cast<std::size_t>(row));
+      }
+    }
+  }
+  return share / 16.0F;
+}
+
+// The surface these tests look at, and the two answers a shadow lies
+// between: with the sun on it, and with none.
+struct Shaded {
+  Surface surface = made_of(0.0F, 0.6F);
+  glm::vec3 in_the_sun{};
+  glm::vec3 in_shadow{};
+  // The surface itself, as a sheet far wider than any map here: it is in
+  // the sun's map like everything else, and must not shade itself.
+  Sheet itself{.middle = seen, .across = {30.0F, 0.0F, 0.0F}, .up = {0.0F, 30.0F, 0.0F}};
+  glm::vec3 sunward{};
+  // Two directions at right angles to the sun's rays and to each other.
+  glm::vec3 beside{0.0F, 1.0F, 0.0F};
+  glm::vec3 above{};
+
+  explicit Shaded(Lit &lit) {
+    in_the_sun = lit.draw(surface);
+    Surface unlit = surface;
+    unlit.sun.colour = glm::vec3{0.0F};
+    in_shadow = lit.draw(unlit);
+    sunward = glm::normalize(surface.sun.towards);
+    above = glm::cross(sunward, beside);
+  }
+
+  [[nodiscard]] glm::vec3 with_share(float share) const {
+    return glm::mix(in_shadow, in_the_sun, share);
+  }
+};
+
+} // namespace
+
+TEST_CASE("A surface in the sun's map does not shade itself", "[gfx][shading][shadow]") {
+  const auto device = open_device({.validation = Validation::Required});
+  Lit lit{*device};
+  const Shaded shaded{lit};
+  // The sun is well off the way the surface faces, where a map's pixel
+  // covers the most depth: the worst case for a surface shading itself.
+  REQUIRE(glm::dot(shaded.sunward, faces) < 0.5F);
+  // What it has to tell apart: the answers with the sun and without.
+  REQUIRE_FALSE(close(shaded.in_the_sun, shaded.in_shadow));
+
+  const Scene scene{*device, sheets({{shaded.itself}}), lit.model_surroundings()};
+  // Maps with pixels from a centimetre to a quarter of a metre wide, and the
+  // place at different spots within a pixel.
+  for (const double radius : {0.4, 2.0, 8.0}) {
+    for (const glm::dvec3 off : {glm::dvec3{0.0}, glm::dvec3{0.013, 0.0071, 0.0},
+                                 glm::dvec3{-0.031, 0.022, 0.0}, glm::dvec3{0.3, -0.2, 0.1}}) {
+      CAPTURE(radius, off.x, off.y);
+      const SunView sun = sun_view({.centre = glm::dvec3{seen} + radius * off, .radius = radius},
+                                   shaded.surface.sun.towards, Lit::shadow_pixels, 5.0F);
+      const std::vector<float> depths = lit.cast(scene, sun);
+      CHECK(sun_reaching(depths, sun, seen, faces, shaded.sunward) == 1.0F);
+      const glm::vec3 drawn = lit.draw(shaded.surface, {.shadows = &sun});
+      INFO("drawn " << drawn.r << " " << drawn.g << " " << drawn.b);
+      CHECK(close(drawn, shaded.in_the_sun));
+    }
+  }
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("The edge of a shadow is as soft as the map's pixels say", "[gfx][shading][shadow]") {
+  const auto device = open_device({.validation = Validation::Required});
+  Lit lit{*device};
+  const Shaded shaded{lit};
+  // The map's middle is well to one side of the place looked at, so that a
+  // map read back to front or upside down is read somewhere else altogether.
+  const SunView sun =
+      sun_view({.centre = glm::dvec3{seen} + glm::dvec3{0.7, -0.45, 0.2}, .radius = 2.0},
+               shaded.surface.sun.towards, Lit::shadow_pixels, 5.0F);
+
+  // A sheet held square to the sun's rays, a metre towards the sun from the
+  // place looked at, with one edge passing near the ray to that place: the
+  // edge is `clear` to the side of it, and runs at `angle` across the map.
+  // From well over the place to well clear of it, in steps of a third of a
+  // map pixel.
+  int between = 0;
+  float least = 1.0F;
+  float most = 0.0F;
+  for (const float angle : {0.0F, 0.5F, 1.1F}) {
+    const glm::vec3 out = std::cos(angle) * shaded.beside + std::sin(angle) * shaded.above;
+    const glm::vec3 along = -std::sin(angle) * shaded.beside + std::cos(angle) * shaded.above;
+    for (int step = -14; step <= 14; ++step) {
+      const float clear = static_cast<float>(step) * 0.31F * sun.pixel;
+      CAPTURE(angle, step);
+      const Sheet cover{.middle = seen + shaded.sunward + (3.0F + clear) * out,
+                        .across = 3.0F * out,
+                        .up = 3.0F * along};
+      const Scene scene{*device, sheets({{shaded.itself, cover}}), lit.model_surroundings()};
+      const std::vector<float> depths = lit.cast(scene, sun);
+      const float share = sun_reaching(depths, sun, seen, faces, shaded.sunward);
+      const glm::vec3 drawn = lit.draw(shaded.surface, {.shadows = &sun});
+      INFO("share " << share << ", drawn " << drawn.r << " " << drawn.g << " " << drawn.b);
+      CHECK(close(drawn, shaded.with_share(share)));
+      least = std::min(least, share);
+      most = std::max(most, share);
+      between += share > 0.1F && share < 0.9F ? 1 : 0;
+      // Well inside the shadow it is whole, and well clear of it there is
+      // none. "Well" is under four pixels: two for the pixels that are
+      // read, one for the place being moved off its surface before it is
+      // looked up, and most of one for where a slanting edge falls among
+      // the map's pixels.
+      if (step <= -12) {
+        CHECK(share == 0.0F);
+      }
+      if (step >= 12) {
+        CHECK(share == 1.0F);
+      }
+    }
+  }
+  // All of it was seen: full shadow, none, and a good many steps between.
+  CHECK(least == 0.0F);
+  CHECK(most == 1.0F);
+  CHECK(between >= 12);
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("Shadows fade away with distance, stop at the map's edge, and can be left out",
+          "[gfx][shading][shadow]") {
+  const auto device = open_device({.validation = Validation::Required});
+  Lit lit{*device};
+  const Shaded shaded{lit};
+  // A sheet between the place and the sun, covering it and everything near.
+  const Sheet cover{
+      .middle = seen + shaded.sunward, .across = 3.0F * shaded.beside, .up = 3.0F * shaded.above};
+  const Scene scene{*device, sheets({{shaded.itself, cover}}), lit.model_surroundings()};
+  const SunView sun = sun_view({.centre = glm::dvec3{seen}, .radius = 2.0},
+                               shaded.surface.sun.towards, Lit::shadow_pixels, 5.0F);
+  const std::vector<float> depths = lit.cast(scene, sun);
+  REQUIRE(sun_reaching(depths, sun, seen, faces, shaded.sunward) == 0.0F);
+
+  // How far the place is from the eye.
+  const float away = glm::distance(shaded.surface.eye, seen);
+  const auto reaching = [&](float reach) {
+    return lit.draw(shaded.surface, {.shadows = &sun, .reach = reach});
+  };
+  // Well within the shadows' reach it is in shadow.
+  CHECK(close(reaching(2.0F * away), shaded.in_shadow));
+  // Up to four fifths of the reach nothing has faded.
+  CHECK(close(reaching(away / 0.79F), shaded.in_shadow));
+  // From there to the whole of it the shadow goes, slowly at each end: half
+  // way along half is gone, and a quarter of the way along, 0.25 * 0.25 *
+  // (3 - 2 * 0.25) of it.
+  CHECK(close(reaching(away / 0.9F), shaded.with_share(0.5F)));
+  CHECK(close(reaching(away / 0.85F), shaded.with_share(0.15625F)));
+  // At the reach and beyond it there is none.
+  CHECK(close(reaching(away), shaded.in_the_sun));
+  CHECK(close(reaching(0.5F * away), shaded.in_the_sun));
+
+  // A frame that does not ask for shadows has none, whatever the map holds.
+  CHECK(close(lit.draw(shaded.surface), shaded.in_the_sun));
+
+  // A map that does not take in the place says nothing about it: the same
+  // sheet is in the sun's way, and off the edge of this map.
+  const SunView elsewhere =
+      sun_view({.centre = glm::dvec3{seen} + 9.0 * glm::dvec3{shaded.beside}, .radius = 2.0},
+               shaded.surface.sun.towards, Lit::shadow_pixels, 5.0F);
+  const std::vector<float> beside = lit.cast(scene, elsewhere);
+  CHECK(sun_reaching(beside, elsewhere, seen, faces, shaded.sunward) == 1.0F);
+  CHECK(close(lit.draw(shaded.surface, {.shadows = &elsewhere}), shaded.in_the_sun));
+
+  // And a thing close over a surface still shades it: a sheet five map
+  // pixels' width above this one, which is more than the place is moved
+  // before it is looked up.
+  const Sheet low{.middle = seen + 5.0F * sun.pixel * faces,
+                  .across = {3.0F, 0.0F, 0.0F},
+                  .up = {0.0F, 3.0F, 0.0F}};
+  const Scene close_over{*device, sheets({{shaded.itself, low}}), lit.model_surroundings()};
+  const std::vector<float> under = lit.cast(close_over, sun);
+  CHECK(sun_reaching(under, sun, seen, faces, shaded.sunward) == 0.0F);
+  CHECK(close(lit.draw(shaded.surface, {.shadows = &sun}), shaded.in_shadow));
   CHECK(device->validation_message_count() == 0);
 }
