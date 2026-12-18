@@ -227,14 +227,17 @@ glm::vec3 sight_line(const View &view) {
 
 FrameConstants shadowed(FrameConstants constants, glm::vec3 ahead, const SunView &sun,
                         std::uint32_t pixels, float farthest) {
-  const float length = glm::length(ahead);
-  if (!(length > 0.0F) || !std::isfinite(length)) {
+  // In doubles: the length of a direction of floats squares them on the
+  // way, and the square of a very short or very long one is not a float.
+  const glm::dvec3 given{ahead};
+  const double length = glm::length(given);
+  if (!(length > 0.0) || !std::isfinite(length)) {
     throw Error{"Shadows need to know which way the camera looks."};
   }
   // A place's distance ahead of the eye is how far it is from the eye along
   // the way the camera looks: (place - eye) . ahead, which is place . ahead
   // less a number that is the same for every place.
-  const glm::vec3 along = ahead / length;
+  const glm::vec3 along{given / length};
   constants.ahead = {along, -glm::dot(along, glm::vec3{constants.eye})};
   constants.world_to_map = sun.world_to_map;
   constants.shadow = {sun.pixel, static_cast<float>(pixels), shadow_fade_from * farthest, farthest};

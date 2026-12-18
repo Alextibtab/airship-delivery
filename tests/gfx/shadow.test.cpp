@@ -521,8 +521,22 @@ TEST_CASE("A frame's values are told where the sun's map is", "[gfx][shadow]") {
   CHECK(told.towards_sun == plain.towards_sun);
   CHECK(told.matt_light == plain.matt_light);
 
-  CHECK_THROWS_WITH(shadowed(plain, glm::vec3{0.0F}, sun, 1024, 60.0F),
-                    ContainsSubstring("which way the camera looks"));
+  // The direction may be of any length: one whose square is too small to be
+  // a float, or too large, gives the same answer.
+  for (const float scale : {1.0e-30F, 1.0e30F}) {
+    CAPTURE(scale);
+    const FrameConstants scaled =
+        shadowed(plain, scale * glm::vec3{2.0F, -3.0F, 6.0F}, sun, 1024, 60.0F);
+    CHECK(glm::distance(scaled.ahead, told.ahead) < 1e-5F);
+  }
+  // None at all is refused, and so is one that is not a number.
+  const float nan = std::numeric_limits<float>::quiet_NaN();
+  const float endless = std::numeric_limits<float>::infinity();
+  for (const glm::vec3 none :
+       {glm::vec3{0.0F}, glm::vec3{nan, 0.0F, 1.0F}, glm::vec3{0.0F, endless, 0.0F}}) {
+    CHECK_THROWS_WITH(shadowed(plain, none, sun, 1024, 60.0F),
+                      ContainsSubstring("which way the camera looks"));
+  }
 }
 
 TEST_CASE("A view's sight line is the way its camera looks", "[gfx][shadow]") {
