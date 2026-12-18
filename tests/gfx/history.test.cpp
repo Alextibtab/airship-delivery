@@ -894,11 +894,20 @@ TEST_CASE("A place that was behind the camera, or nowhere, has no history", "[gf
                                     {.back = glm::mat4{std::numeric_limits<float>::quiet_NaN()},
                                      .fresh_share = nearly_all_history,
                                      .spread = nothing_pulled_in});
+  // And with one whose fourth row is a number without end. Everything
+  // divided by that is nothing, which taken at its word is the middle of the
+  // picture, a place with a history like any other.
+  glm::mat4 endless{1.0F};
+  endless[3][3] = std::numeric_limits<float>::infinity();
+  const Picture without_end =
+      mixer.mix(fresh, numbered(),
+                {.back = endless, .fresh_share = nearly_all_history, .spread = nothing_pulled_in});
   for (std::uint32_t down = 0; down < Picture::extent.height; ++down) {
     for (std::uint32_t across = 0; across < Picture::extent.width; ++across) {
       CAPTURE(across, down);
       CHECK(behind.at(across, down) == fresh.at(across, down));
       CHECK(nowhere.at(across, down) == fresh.at(across, down));
+      CHECK(without_end.at(across, down) == fresh.at(across, down));
     }
   }
   CHECK(device->validation_message_count() == 0);

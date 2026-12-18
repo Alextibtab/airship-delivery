@@ -232,8 +232,11 @@ float4 fragment_main(VertexOutput input) : SV_Target {
     // The place may not have been in the last frame at all: off its edge, or
     // behind the camera. Then there is no history for it and the new frame
     // is shown alone. Written so that a number that is not a number, which
-    // fails every comparison, counts as not there.
-    const bool was_there = was.w > 0.0 && all(from >= 0.0) && all(from <= size);
+    // fails every comparison, counts as not there. A number
+    // without end passes some of them (anything divided by it is nothing,
+    // which is a place on the screen), so those are asked after by name.
+    const bool was_there =
+        all(isfinite(was)) && was.w > 0.0 && all(from >= 0.0) && all(from <= size);
     if (!was_there) {
         return float4(as_drawn, 1.0);
     }
