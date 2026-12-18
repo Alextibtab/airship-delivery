@@ -78,18 +78,35 @@ bool close(Pixel one, Pixel other) {
   return true;
 }
 
-// What a test needs to draw through the history pass: the pass, built to draw
-// to plain 8-bit numbers, reading two pictures.
+// A 16-bit "half" float, as an image of that format holds them, as a float:
+// one bit of sign, five of exponent and ten of fraction.
+float from_half(std::uint16_t half) {
+  const int exponent = (half >> 10) & 0x1F;
+  const auto fraction = static_cast<float>(half & 0x3FF);
+  const float sign = (half & 0x8000) != 0 ? -1.0F : 1.0F;
+  if (exponent == 0) {
+    return sign * std::ldexp(fraction, -24);
+  }
+  if (exponent == 31) {
+    return fraction != 0.0F ? std::numeric_limits<float>::quiet_NaN()
+                            : sign * std::numeric_limits<float>::infinity();
+  }
+  return sign * std::ldexp(fraction + 1024.0F, exponent - 25);
+}
+
+// What a test needs to draw through the history pass: the pass, reading two
+// pictures and built to draw to plain 8-bit numbers unless told otherwise.
 struct Mixer {
-  static constexpr vk::Format format = vk::Format::eR8G8B8A8Unorm;
+  static constexpr vk::Format floats = vk::Format::eR16G16B16A16Sfloat;
 
   const Device *device;
+  vk::Format format;
   vk::raii::DescriptorSetLayout layout;
   vk::raii::Sampler sampler;
   ScreenPass pass;
 
-  explicit Mixer(const Device &gpu)
-      : device{&gpu}, layout{create_screen_source_layout(gpu, history_pictures)},
+  explicit Mixer(const Device &gpu, vk::Format target = vk::Format::eR8G8B8A8Unorm)
+      : device{&gpu}, format{target}, layout{create_screen_source_layout(gpu, history_pictures)},
         sampler{create_screen_sampler(gpu)},
         pass{gpu,
              {.code = load_spirv(std::filesystem::path{AIRSHIP_SHADER_DIRECTORY} / "history.spv"),
@@ -98,9 +115,34 @@ struct Mixer {
               .constants_size = sizeof(HistoryConstants)}} {}
 
   // Draws a new frame and a history through the pass and returns what
-  // arrived. The numbers are stored and read as they are ("linear").
+  // arrived, for a pass that draws to 8-bit numbers.
   [[nodiscard]] Picture mix(const Picture &fresh, const Picture &history,
                             HistoryConstants constants) const {
+    Picture arrived;
+    arrived.bytes = draw(fresh, history, constants);
+    return arrived;
+  }
+
+  // The same for a pass that draws to floats: red, green and blue of one
+  // pixel, which may be more than 1 or less than 0.
+  [[nodiscard]] std::array<float, 3> mix_at(const Picture &fresh, const Picture &history,
+                                            HistoryConstants constants, std::uint32_t across,
+                                            std::uint32_t down) const {
+    const std::vector<std::byte> bytes = draw(fresh, history, constants);
+    std::array<float, 3> light{};
+    for (std::size_t part = 0; part < 3; ++part) {
+      std::uint16_t half = 0;
+      std::memcpy(&half, &bytes.at((down * Picture::extent.width + across) * 8 + part * 2),
+                  sizeof(half));
+      light.at(part) = from_half(half);
+    }
+    return light;
+  }
+
+  // The bytes that arrived, four a pixel or eight. The pictures read are
+  // stored and read as they are ("linear").
+  [[nodiscard]] std::vector<std::byte> draw(const Picture &fresh, const Picture &history,
+                                            HistoryConstants constants) const {
     const vk::Extent2D extent = Picture::extent;
     const TextureOptions plain{
         .extent = extent, .colour_space = ColourSpace::Linear, .mipmaps = false};
@@ -113,7 +155,8 @@ struct Mixer {
         {.extent = extent,
          .format = format,
          .usage = vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eTransferSrc}};
-    const Buffer copy{*device, fresh.bytes.size(), vk::BufferUsageFlagBits::eTransferDst};
+    const Buffer copy{*device, fresh.bytes.size() * (format == floats ? 2 : 1),
+                      vk::BufferUsageFlagBits::eTransferDst};
 
     run_commands(*device, [&](const vk::raii::CommandBuffer &commands) {
       const auto change_layout =
@@ -173,10 +216,8 @@ struct Mixer {
               .imageExtent = {.width = extent.width, .height = extent.height, .depth = 1},
           });
     });
-    Picture arrived;
     const std::span<const std::byte> bytes = copy.bytes();
-    arrived.bytes.assign(bytes.begin(), bytes.end());
-    return arrived;
+    return {bytes.begin(), bytes.end()};
   }
 };
 
@@ -360,5 +401,35 @@ TEST_CASE("A history of the wrong colour loses its colour", "[gfx][history]") {
   const Picture arrived = mixer.mix(Picture::edge(), Picture::of({255, 0, 0, 255}),
                                     {.fresh_share = 0.1F, .spread = 1.0F});
   CHECK(close(arrived.at(white_by_the_edge, row), {49, 49, 49, 255}));
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("Colours pulled in to their ranges never make less than no light", "[gfx][history]") {
+  const auto device = open_device({.validation = Validation::Required});
+  // Drawn to floats, which can hold a number below nothing as bytes cannot.
+  const Mixer mixer{*device, Mixer::floats};
+  // A red picture with one green pixel, and the red pixel beside it. Squeezed,
+  // red is (1/2, 0, 0) and green (0, 1/2, 0); as brightness and the two
+  // differences of colour, red is (0.125, 0.25, -0.125) and green
+  // (0.25, 0, 0.25). Of the nine pixels eight are red:
+  //     means       0.1389   0.2222  -0.0833
+  //     deviations  0.0393   0.0786   0.1179
+  // A black history is pulled up to 0.0996 in brightness and 0.1437 in the
+  // first difference, and is in range in the second: (0.0996, 0.1437, 0).
+  // Nine tenths of that and a tenth of red is (0.1021, 0.1543, -0.0125),
+  // which put together is red 0.2689, green 0.0896 and blue -0.0396: less
+  // than none. Blue is held at nothing, and the colour let out, by dividing
+  // by 1 - 0.2689, is (0.3679, 0.1226, 0).
+  Picture fresh = Picture::of({255, 0, 0, 255});
+  fresh.set(3, row, {0, 255, 0, 255});
+  const std::array<float, 3> light = mixer.mix_at(fresh, Picture::of({0, 0, 0, 255}),
+                                                  {.fresh_share = 0.1F, .spread = 1.0F}, 2, row);
+  CHECK(std::abs(light[0] - 0.3679F) < 2e-3F);
+  CHECK(std::abs(light[1] - 0.1226F) < 2e-3F);
+  CHECK(light[2] == 0.0F);
+  // With the whole share its own, the new frame arrives exactly as drawn.
+  const std::array<float, 3> alone = mixer.mix_at(fresh, Picture::of({0, 0, 0, 255}),
+                                                  {.fresh_share = 1.0F, .spread = 1.0F}, 3, row);
+  CHECK(alone == std::array{0.0F, 1.0F, 0.0F});
   CHECK(device->validation_message_count() == 0);
 }

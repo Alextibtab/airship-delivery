@@ -100,21 +100,26 @@ float4 fragment_main(VertexOutput input) : SV_Target {
     float3 sum = float3(0.0);
     float3 sum_of_squares = float3(0.0);
     float3 here = float3(0.0);
+    float3 as_drawn = float3(0.0);
     for (int down = -1; down <= 1; down++) {
         for (int across = -1; across <= 1; across++) {
             const float2 at = input.uv + float2(float(across), float(down)) * pixel;
-            const float3 one = as_brightness_and_colour(squeezed(fresh.SampleLevel(at, 0.0).rgb));
+            const float3 light = fresh.SampleLevel(at, 0.0).rgb;
+            const float3 one = as_brightness_and_colour(squeezed(light));
             sum += one;
             sum_of_squares += one * one;
             if (across == 0 && down == 0) {
                 here = one;
+                as_drawn = light;
             }
         }
     }
     // The same for every pixel of the draw, so the GPU's working out of
     // levels of detail is not upset by leaving early.
+    // The new frame goes out exactly as it was drawn, not squeezed and let
+    // out again, which would cost the brightest light its last digits.
     if (settings.fresh_share >= 1.0) {
-        return float4(let_out(as_red_green_blue(here)), 1.0);
+        return float4(as_drawn, 1.0);
     }
     const float3 mean = sum / 9.0;
     // The mean of the squares less the square of the mean is the variance,
@@ -129,5 +134,10 @@ float4 fragment_main(VertexOutput input) : SV_Target {
         before = here;
     }
     before = clamp(before, mean - settings.spread * deviation, mean + settings.spread * deviation);
-    return float4(let_out(as_red_green_blue(lerp(before, here, settings.fresh_share))), 1.0);
+    const float3 mixed = as_red_green_blue(lerp(before, here, settings.fresh_share));
+    // Brightness and the two differences were each held to their own range,
+    // and three numbers each in range can still put together into a colour
+    // with less than no blue, say. There is no such light, and it would be
+    // the next frame's history.
+    return float4(let_out(max(mixed, 0.0)), 1.0);
 }
