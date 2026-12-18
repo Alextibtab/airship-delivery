@@ -80,8 +80,10 @@ private:
 
   Pipeline m_pipeline;
   Image m_depths;
-  // Each map on its own, to draw to: a pass draws to one picture, and the
-  // image's own view is of the whole stack.
+  // Each map on its own, to draw to: each has a pass of its own, and the
+  // image's own view is of the whole stack. (Vulkan can draw to several
+  // layers in one pass, with a geometry shader or multiview to say which
+  // triangle goes to which. A pass for each needs neither.)
   std::vector<vk::raii::ImageView> m_each;
   vk::raii::Sampler m_sampler;
 };
