@@ -38,6 +38,15 @@ struct SceneMenu {
   std::size_t current{};
 };
 
+// The sun's shadows as the debug panel sets them: whether there are any, and
+// how they are divided among maps and how far they reach (gfx::Shadows;
+// docs/notes/shadows.md, "Several maps at once"). The panel leaves `nearest`
+// and `casters` alone.
+struct ShadowSettings {
+  bool shown = true;
+  gfx::Shadows shadows{};
+};
+
 // Dear ImGui drawn over the game. ImGui is an "immediate mode" UI: there are no
 // widget objects to create and keep. Every frame, code simply says what should be
 // on screen ("a window called Debug, containing this text"), and ImGui works out
@@ -62,10 +71,13 @@ public:
   // sees, as the angle from the bottom of its view to the top, in radians:
   // scene::Camera::vertical_fov), `sun` (where it is in the sky and the
   // colours of its light), `bump_strength` (what every material's picture of
-  // bumps is applied by: gfx::View::bump_strength) and `display` (the
-  // exposure and the tone-mapping curve).
+  // bumps is applied by: gfx::View::bump_strength), `shadows` and `display`
+  // (the exposure and the tone-mapping curve). Whatever the controls are
+  // given, `shadows.shadows` is left as something gfx::cascade_ends accepts,
+  // so long as its `nearest` is under a metre.
   void debug_panel(const DebugStats &stats, float &vertical_fov, gfx::Sun &sun,
-                   float &bump_strength, gfx::Display &display, SceneMenu &scenes);
+                   float &bump_strength, ShadowSettings &shadows, gfx::Display &display,
+                   SceneMenu &scenes);
   void end_frame();
 
   // Draws what was built between begin_frame and end_frame. Pass it to
