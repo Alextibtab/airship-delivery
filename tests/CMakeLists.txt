@@ -79,6 +79,7 @@ airship_add_test(
     gfx/memory.test.cpp
     gfx/mesh.test.cpp
     gfx/model.test.cpp
+    gfx/movement.test.cpp
     gfx/pipeline.test.cpp
     gfx/retire.test.cpp
     gfx/scene.test.cpp

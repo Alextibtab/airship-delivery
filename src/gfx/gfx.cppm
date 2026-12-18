@@ -12,6 +12,7 @@ export import :material;
 export import :memory;
 export import :mesh;
 export import :model;
+export import :movement;
 export import :pipeline;
 export import :renderer;
 export import :retire;
