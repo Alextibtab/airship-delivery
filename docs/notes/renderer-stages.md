@@ -159,7 +159,7 @@ The pictures are not files. They are worked out when the scene is first built (`
 | --- | --- |
 | A crate, turned 30 degrees | An edge that runs along neither side of the shadow map. Its shadow should start at its foot. |
 | A ball resting on the ground | It touches at one point, and its shadow should come to meet it there. |
-| A pole 8 cm thick and 3 m tall | A shadow thinner than a map pixel is wide, once the map covers enough ground. It runs to the foot of the table. |
+| A pole 8 cm thick and 3 m tall | A shadow thinner than a map pixel is wide, once the map covers enough ground. It runs over the ground and up on to the table, so it also falls across a step: the shadow of the pole's top lies on the tabletop. |
 | A table | Light all round a thing and shade under it; thin legs. |
 | A wall with a doorway, seen from its shaded side | Light through a gap, lying in the wall's shadow, and a long straight edge. |
 | Nine posts, 6 m apart, going north | The same shadow further and further off, to where the map stops. |

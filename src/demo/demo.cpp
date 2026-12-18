@@ -547,8 +547,10 @@ constexpr glm::vec3 stone{0.74F, 0.70F, 0.62F};
 constexpr std::array shadow_boxes{
     // A crate, turned so that no edge of its shadow runs along the map.
     Box{.size = {1.0F, 1.0F, 1.0F}, .at = {-1.5F, 1.8F}, .turned = 30.0F, .colour = timber},
-    // A pole as thick as a wrist, whose shadow runs up and over the table.
-    Box{.size = {0.08F, 3.0F, 0.08F}, .at = {-0.5F, 3.6F}, .colour = {0.25F, 0.25F, 0.27F}},
+    // A pole as thick as a wrist, whose shadow runs over the ground and up
+    // on to the table: the shadow of its top lies on the middle of the
+    // tabletop. tests/demo/demo.test.cpp holds it to that.
+    Box{.size = {0.08F, 3.0F, 0.08F}, .at = {0.3F, 3.6F}, .colour = {0.25F, 0.25F, 0.27F}},
     // A table: a top, and four legs.
     Box{.size = {1.6F, 0.08F, 1.0F}, .at = {3.2F, 2.6F}, .lifted = 0.72F, .colour = timber},
     Box{.size = {0.08F, 0.72F, 0.08F}, .at = {2.5F, 2.2F}, .colour = timber},

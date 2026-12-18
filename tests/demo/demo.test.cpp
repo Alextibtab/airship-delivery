@@ -607,6 +607,37 @@ TEST_CASE("The shadows stage has ground under everything, and things on it and o
     const glm::vec3 lands = corner - sun * (corner.y / sun.y);
     return lands.x >= west.x && lands.x <= east.x && lands.z >= north.z && lands.z <= south.z;
   }));
+  // The pole's shadow climbs on to the table: slid along the sun's rays down
+  // to the tabletop's height, the pole's top is over the tabletop, well in
+  // from its edges. The parts are in the order they are listed in: the
+  // ground, the crate, the pole, the tabletop. Each box has 24 corners, four
+  // to a side, and the ground four.
+  const auto corners_of = [&](std::size_t box) {
+    return std::span{corners}.subspan(4 + 24 * (box - 1), 24);
+  };
+  const std::span<const glm::vec3> pole = corners_of(2);
+  const std::span<const glm::vec3> tabletop = corners_of(3);
+  const float pole_top = std::ranges::max(pole, {}, &glm::vec3::y).y;
+  const float table_top = std::ranges::max(tabletop, {}, &glm::vec3::y).y;
+  CHECK(pole_top == standing[2].highest);
+  CHECK(table_top == standing[3].highest);
+  const auto [table_west, table_east] = std::ranges::minmax(tabletop, {}, &glm::vec3::x);
+  const auto [table_north, table_south] = std::ranges::minmax(tabletop, {}, &glm::vec3::z);
+  int tops = 0;
+  for (const glm::vec3 &corner : pole) {
+    if (corner.y < pole_top) {
+      continue;
+    }
+    ++tops;
+    const glm::vec3 lands = corner - sun * ((corner.y - table_top) / sun.y);
+    CAPTURE(lands.x, lands.z);
+    CHECK(lands.x > table_west.x + 0.3F);
+    CHECK(lands.x < table_east.x - 0.3F);
+    CHECK(lands.z > table_north.z + 0.3F);
+    CHECK(lands.z < table_south.z - 0.3F);
+  }
+  CHECK(tops >= 4);
+
   // And the far side of the furthest shadow is well short of the edge.
   CHECK(std::ranges::count_if(corners, [&](const glm::vec3 &corner) {
           const glm::vec3 lands = corner - sun * (corner.y / sun.y);
