@@ -32,6 +32,11 @@ struct Options {
   // tick box does. For checking that way of drawing with nobody there to
   // tick it.
   bool smooth_edges = false;
+  // Move the camera by itself: sideways and turning, one way for two seconds
+  // of frames and back for the next two, as if someone held a key and moved
+  // the mouse. For checking how a moving view is drawn with nobody there to
+  // move it. The same every run, whatever the frame rate.
+  bool camera_drifts = false;
 };
 
 // What the player is doing to steer the debug camera, gathered from events as
@@ -95,7 +100,8 @@ struct FlyControls {
 
 constexpr std::string_view usage =
     "usage: airship-delivery [--headless] [--frames <count>] [--scene <name>]"
-    " [--next-scene-every <frames>] [--resize-every <frames>] [--smooth-edges] [--list-scenes]";
+    " [--next-scene-every <frames>] [--resize-every <frames>] [--smooth-edges] [--camera-drifts]"
+    " [--list-scenes]";
 
 // Returns the parsed options, or a message describing what was wrong.
 std::expected<Options, std::string> parse_options(std::span<const char *const> arguments) {
@@ -106,6 +112,8 @@ std::expected<Options, std::string> parse_options(std::span<const char *const> a
       options.headless = true;
     } else if (argument == "--smooth-edges") {
       options.smooth_edges = true;
+    } else if (argument == "--camera-drifts") {
+      options.camera_drifts = true;
     } else if (argument == "--list-scenes") {
       options.list_scenes = true;
     } else if (argument == "--frames" || argument == "--next-scene-every" ||
@@ -390,8 +398,18 @@ int run(const Options &options) {
     // The camera moves in real time, not in simulation steps. A very long
     // frame (the window was being dragged, say) is cut short so that the
     // camera does not leap.
-    const float seconds = std::min(std::chrono::duration<float>{frame_time}.count(), 0.1F);
-    fly.update(camera, controls.take(), seconds);
+    float seconds = std::min(std::chrono::duration<float>{frame_time}.count(), 0.1F);
+    scene::FlyInput flying = controls.take();
+    if (options.camera_drifts) {
+      // To the right for 120 frames, then back for 120, with the mouse moved
+      // two pixels a frame the same way, each frame counted as a sixtieth of
+      // a second however long it took.
+      const float way = (frames / 120) % 2 == 0 ? 1.0F : -1.0F;
+      flying.right += way;
+      flying.mouse_x += 2.0F * way;
+      seconds = 1.0F / 60.0F;
+    }
+    fly.update(camera, flying, seconds);
 
     // The device is asked for as well as the overlay, though one is never made
     // without the other: the panel reads from the device.

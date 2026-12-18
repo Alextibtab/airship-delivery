@@ -39,6 +39,17 @@ struct HistoryConstants {
   float spread = 1.0F;
 };
 
+// The matrix for HistoryConstants::back: takes a place in a frame drawn with
+// the view and projection `now` to the same place in the frame before, drawn
+// with `before`. It is `before` times the inverse of `now`: back from the
+// screen to the world, and forward to the screen as it was.
+//
+// Two matrices that are the same give exactly the matrix that changes
+// nothing, and not one a rounding away from it. A `now` that cannot be
+// turned back (a view with no size cannot) gives a matrix that is not made
+// of numbers, which the pass takes to mean there is no history.
+[[nodiscard]] glm::mat4 back_to(const glm::mat4 &before, const glm::mat4 &now);
+
 // Throws Error unless a share and a spread are ones the pass can use: the
 // share more than 0 and at most 1, the spread a number not below 0. For
 // refusing settings before a frame is begun; History::mix checks too.

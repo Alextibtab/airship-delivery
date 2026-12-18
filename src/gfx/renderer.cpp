@@ -347,7 +347,13 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     device.resetFences(*slot.done);
 
     const Swapchain::Image &window = m_swapchain.image(*index);
-    record(slot, window, *m_target, *m_to_window, clear, display, scene, maps_drawn, overlay);
+    // Where each place in this frame was in the last one drawn, for the
+    // history pass. Both views are as the caller gave them: the fraction of
+    // a pixel each frame is moved by is the thing being averaged away, and
+    // must not be followed.
+    const glm::mat4 back =
+        m_view_before ? back_to(*m_view_before, view.view_projection) : glm::mat4{1.0F};
+    record(slot, window, *m_target, *m_to_window, clear, display, back, scene, maps_drawn, overlay);
 
     // Submit: start once the image is available, signal `drawn` when the commands
     // have run, and signal the fence so the next frame to use this slot knows
@@ -379,6 +385,7 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     m_next_slot = (m_next_slot + 1) % m_slots.size();
     m_device->retired().frame_submitted();
     ++m_frames_drawn;
+    m_view_before = view.view_projection;
 
     if (!m_swapchain.present(*index)) {
       m_rebuild = true;
@@ -403,7 +410,8 @@ void Renderer::let_everything_finish() {
 
 void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window, SceneTarget &target,
                       const ScreenPass &to_window, Colour clear, const Display &display,
-                      const Scene &scene, std::size_t maps, const DrawOverlay &overlay) {
+                      const glm::mat4 &back, const Scene &scene, std::size_t maps,
+                      const DrawOverlay &overlay) {
   const vk::raii::CommandBuffer &commands = slot.commands;
   commands.reset();
   commands.begin(
@@ -526,10 +534,8 @@ void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window, Sce
                    .stage_before = depth_stages,
                    .stage_after = vk::PipelineStageFlagBits2::eFragmentShader,
                    .aspect = vk::ImageAspectFlagBits::eDepth});
-    // Nothing is said yet of where the camera was a frame ago, so the pass
-    // takes it not to have moved: that is the next piece.
     const std::size_t mixed = target.smoothed->history.mix(commands, display.smoothing->fresh_share,
-                                                           display.smoothing->spread);
+                                                           display.smoothing->spread, back);
     shown = &target.smoothed->shown.at(mixed);
   }
   change_layout(commands, window.image,
