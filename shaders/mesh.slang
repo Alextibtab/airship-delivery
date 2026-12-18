@@ -312,7 +312,7 @@ float reflection_kept(float3 shiny, float3 smooth, float3 towards_eye, float rou
 // the middle like a small tent: an edge three pixels soft for the price of
 // four reads. The placing is Ignacio Castano's ("Shadow Mapping Summary", 2013),
 // which Filament ships as its default and Bevy in the next size up.
-float lit_share(float2 on_map, float depth) {
+float lit_share(float2 on_map, float depth, float map) {
     const float pixels = frame.shadow.y;
     // The place in pixels, and the corner between four pixels nearest to it.
     const float2 place = on_map * pixels;
@@ -328,13 +328,13 @@ float lit_share(float2 on_map, float depth) {
     const float2 from = (corner - 0.5) / pixels;
     float share = 0.0;
     share += weight_low.x * weight_low.y *
-             sun_map.SampleCmpLevelZero(from + float2(low.x, low.y) / pixels, depth);
+             sun_map.SampleCmpLevelZero(float3(from + float2(low.x, low.y) / pixels, map), depth);
     share += weight_high.x * weight_low.y *
-             sun_map.SampleCmpLevelZero(from + float2(high.x, low.y) / pixels, depth);
+             sun_map.SampleCmpLevelZero(float3(from + float2(high.x, low.y) / pixels, map), depth);
     share += weight_low.x * weight_high.y *
-             sun_map.SampleCmpLevelZero(from + float2(low.x, high.y) / pixels, depth);
+             sun_map.SampleCmpLevelZero(float3(from + float2(low.x, high.y) / pixels, map), depth);
     share += weight_high.x * weight_high.y *
-             sun_map.SampleCmpLevelZero(from + float2(high.x, high.y) / pixels, depth);
+             sun_map.SampleCmpLevelZero(float3(from + float2(high.x, high.y) / pixels, map), depth);
     return share / 16.0;
 }
 
@@ -343,12 +343,14 @@ float lit_share(float2 on_map, float depth) {
 // surface there faces, one unit long, as the mesh has it and not as a
 // picture of bumps tilts it.
 float sun_reaching(float3 place, float3 faces) {
-    const float pixel = frame.shadow.x;
     // A frame without shadows. The same for every pixel of the frame, so no
     // pixel's neighbours disagree about whether the map is read.
-    if (pixel <= 0.0) {
+    if (frame.shadow.x <= 0.0) {
         return 1.0;
     }
+    // Only the first of the frame's maps is read so far.
+    const uint map = 0;
+    const float pixel = frame.map_pixel[map];
     const float3 towards_sun = frame.towards_sun.xyz;
     // The map holds one depth for each of its pixels, and a pixel covers a
     // patch of the surface, most of which is nearer the sun or further than
@@ -365,12 +367,12 @@ float sun_reaching(float3 place, float3 faces) {
     const float facing_sun = saturate(dot(faces, towards_sun));
     const float edge_on = sqrt(1.0 - facing_sun * facing_sun);
     const float3 lifted = place + faces * (shadow_lift * edge_on * pixel);
-    const float4 on_map = mul(frame.world_to_map, float4(lifted, 1.0));
+    const float4 on_map = mul(frame.world_to_map[map], float4(lifted, 1.0));
     // Across the map x and y run from -1 to 1; a picture is read from 0 to 1.
     // Depth beyond either end of the map's reach is held to the end: beyond
     // the far end nothing is in shadow, and beyond the near end only what
     // the map has anything nearer than.
-    const float share = lit_share(on_map.xy * 0.5 + 0.5, saturate(on_map.z));
+    const float share = lit_share(on_map.xy * 0.5 + 0.5, saturate(on_map.z), float(map));
     // Shadows fade away towards the distance they reach, so that where they
     // stop is not a line across the ground. The distance is how far ahead of
     // the eye the place is, not how far from it: that is how the reach is

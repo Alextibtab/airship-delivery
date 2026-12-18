@@ -166,7 +166,8 @@ void Buffer::write(std::span<const std::byte> data, std::size_t offset) {
 
 Image::Image(const Device &device, const ImageOptions &options)
     : m_allocator{device.allocator()}, m_extent{options.extent}, m_format{options.format},
-      m_mip_levels{options.mip_levels} {
+      m_mip_levels{options.mip_levels},
+      m_layers{options.cube ? 6 : std::max(options.stack, std::uint32_t{1})} {
   if (options.extent.width == 0 || options.extent.height == 0) {
     throw Error{"An image cannot have a width or height of zero."};
   }
@@ -177,9 +178,15 @@ Image::Image(const Device &device, const ImageOptions &options)
     throw Error{std::format("The faces of a cube are square, but {} by {} was asked for.",
                             options.extent.width, options.extent.height)};
   }
+  if (options.cube && options.stack != 0) {
+    throw Error{"An image is a cube or a stack of pictures, not both."};
+  }
   // A cube map is, to Vulkan, a stack of six ordinary pictures ("array
   // layers") with a flag that allows them to be looked at as a cube.
-  const std::uint32_t layers = options.cube ? 6 : 1;
+  const std::uint32_t layers = m_layers;
+  const vk::ImageViewType shape = options.cube         ? vk::ImageViewType::eCube
+                                  : options.stack != 0 ? vk::ImageViewType::e2DArray
+                                                       : vk::ImageViewType::e2D;
   const vk::ImageCreateInfo image{
       .flags = options.cube ? vk::ImageCreateFlagBits::eCubeCompatible : vk::ImageCreateFlags{},
       .imageType = vk::ImageType::e2D,
@@ -207,16 +214,15 @@ Image::Image(const Device &device, const ImageOptions &options)
   m_allocation = memory;
 
   try {
-    m_view = vk::raii::ImageView{
-        device.handle(),
-        vk::ImageViewCreateInfo{
-            .image = m_image,
-            .viewType = options.cube ? vk::ImageViewType::eCube : vk::ImageViewType::e2D,
-            .format = options.format,
-            .subresourceRange = {.aspectMask = options.aspect,
-                                 .levelCount = options.mip_levels,
-                                 .layerCount = layers},
-        }};
+    m_view = vk::raii::ImageView{device.handle(),
+                                 vk::ImageViewCreateInfo{
+                                     .image = m_image,
+                                     .viewType = shape,
+                                     .format = options.format,
+                                     .subresourceRange = {.aspectMask = options.aspect,
+                                                          .levelCount = options.mip_levels,
+                                                          .layerCount = layers},
+                                 }};
   } catch (...) {
     // The destructor does not run for an object whose constructor threw.
     release();
@@ -231,7 +237,8 @@ Image::~Image() {
 Image::Image(Image &&other) noexcept
     : m_allocator{other.m_allocator}, m_allocation{std::exchange(other.m_allocation, nullptr)},
       m_image{std::exchange(other.m_image, nullptr)}, m_view{std::move(other.m_view)},
-      m_extent{other.m_extent}, m_format{other.m_format}, m_mip_levels{other.m_mip_levels} {}
+      m_extent{other.m_extent}, m_format{other.m_format}, m_mip_levels{other.m_mip_levels},
+      m_layers{other.m_layers} {}
 
 Image &Image::operator=(Image &&other) noexcept {
   if (this != &other) {
@@ -243,6 +250,7 @@ Image &Image::operator=(Image &&other) noexcept {
     m_extent = other.m_extent;
     m_format = other.m_format;
     m_mip_levels = other.m_mip_levels;
+    m_layers = other.m_layers;
   }
   return *this;
 }

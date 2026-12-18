@@ -291,8 +291,12 @@ std::vector<Cascade> cascades(const View &view, const Shadows &shadows, glm::vec
   return result;
 }
 
-FrameConstants shadowed(FrameConstants constants, glm::vec3 ahead, const SunView &sun,
-                        std::uint32_t pixels, float farthest) {
+FrameConstants shadowed(FrameConstants constants, glm::vec3 ahead, std::span<const Cascade> maps,
+                        std::uint32_t pixels) {
+  if (maps.empty() || maps.size() > most_cascades) {
+    throw Error{std::format("A frame's shadows are in 1 to {} maps; it was given {}.",
+                            most_cascades, maps.size())};
+  }
   // In doubles: the length of a direction of floats squares them on the
   // way, and the square of a very short or very long one is not a float.
   const glm::dvec3 given{ahead};
@@ -305,8 +309,16 @@ FrameConstants shadowed(FrameConstants constants, glm::vec3 ahead, const SunView
   // less a number that is the same for every place.
   const glm::vec3 along{given / length};
   constants.ahead = {along, -glm::dot(along, glm::vec3{constants.eye})};
-  constants.world_to_map = sun.world_to_map;
-  constants.shadow = {sun.pixel, static_cast<float>(pixels), shadow_fade_from * farthest, farthest};
+  for (std::size_t map = 0; map < maps.size(); ++map) {
+    const auto which = static_cast<int>(map);
+    constants.world_to_map.at(map) = maps[map].sun.world_to_map;
+    constants.map_pixel[which] = maps[map].sun.pixel;
+    constants.map_from[which] = maps[map].from;
+    constants.map_to[which] = maps[map].to;
+  }
+  const float farthest = maps.back().to;
+  constants.shadow = {static_cast<float>(maps.size()), static_cast<float>(pixels),
+                      shadow_fade_from * farthest, farthest};
   return constants;
 }
 

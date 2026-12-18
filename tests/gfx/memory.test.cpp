@@ -186,6 +186,35 @@ TEST_CASE("An image can be the six faces of a cube", "[gfx][memory]") {
   CHECK(device->validation_message_count() == 0);
 }
 
+TEST_CASE("An image can be a stack of pictures", "[gfx][memory]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const ImageOptions options{.extent = {.width = 16, .height = 16},
+                             .format = vk::Format::eR8G8B8A8Unorm,
+                             .usage = vk::ImageUsageFlagBits::eSampled,
+                             .stack = 3};
+  {
+    const Image stack{*device, options};
+    CHECK(stack.layers() == 3);
+    CHECK(stack.view() != nullptr);
+    // Three pictures' worth of pixels, four bytes each.
+    CHECK(memory_usage(*device).bytes_used >= 3 * 16 * 16 * 4);
+    // A stack of one is still a stack, and a plain picture is one picture.
+    ImageOptions one = options;
+    one.stack = 1;
+    CHECK(Image{*device, one}.layers() == 1);
+    one.stack = 0;
+    CHECK(Image{*device, one}.layers() == 1);
+    one.cube = true;
+    CHECK(Image{*device, one}.layers() == 6);
+  }
+  // A cube is six pictures already, and not a stack as well.
+  ImageOptions both = options;
+  both.cube = true;
+  CHECK_THROWS_WITH((Image{*device, both}), ContainsSubstring("not both"));
+  CHECK(memory_usage(*device).allocations == 0);
+  CHECK(device->validation_message_count() == 0);
+}
+
 TEST_CASE("An image with no area is an error", "[gfx][memory]") {
   const auto device = open_device({.validation = Validation::Required});
 

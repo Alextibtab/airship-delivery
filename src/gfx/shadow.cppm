@@ -125,13 +125,16 @@ struct Cascade {
 // `farthest` to all of it. Godot's figure.
 inline constexpr float shadow_fade_from = 0.8F;
 
-// A frame's values with the sun's map described in them, for the shader that
-// lights surfaces: `sun` is the view the map was drawn with, `pixels` its
-// size, and `farthest` how far ahead of the eye shadows reach
-// (Shadows::farthest). `ahead` is the way the frame's camera looks
-// (sight_line), of any length but zero; the eye is the one already in
-// `constants`. Throws Error if `ahead` has no length.
-[[nodiscard]] FrameConstants shadowed(FrameConstants constants, glm::vec3 ahead, const SunView &sun,
-                                      std::uint32_t pixels, float farthest);
+// A frame's values with the sun's maps described in them, for the shader
+// that lights surfaces: `maps` are the views the maps were drawn with,
+// nearest first, as `cascades` gives them, and `pixels` the size of each.
+// Shadows reach as far ahead of the eye as the last map does. `ahead` is the
+// way the frame's camera looks (sight_line), of any length but zero; the eye
+// is the one already in `constants`.
+//
+// Throws Error unless there are from 1 to most_cascades maps, or if `ahead`
+// has no length.
+[[nodiscard]] FrameConstants shadowed(FrameConstants constants, glm::vec3 ahead,
+                                      std::span<const Cascade> maps, std::uint32_t pixels);
 
 } // namespace airship::gfx

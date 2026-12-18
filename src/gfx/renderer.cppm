@@ -154,9 +154,9 @@ private:
     vk::raii::Fence done;
     // What every draw of the frame shares: the camera's matrix and the sun.
     FrameUniforms uniforms;
-    // The same for the pass that draws the sun's map, in which the camera's
-    // matrix is the sun's.
-    FrameUniforms from_the_sun;
+    // The same for the passes that draw the sun's maps, one for each map
+    // there may be: in each, the camera's matrix is the sun's for that map.
+    std::vector<FrameUniforms> from_the_sun;
     // Which working-out of the sky's light these point at (m_sky_number).
     std::uint64_t sky_shown = 0;
   };
@@ -187,11 +187,11 @@ private:
   // reference says so where an optional member would have to be taken on
   // trust.
   //
-  // `shadowed` says whether the sun's map is drawn first, from the slot's
-  // `from_the_sun`.
+  // `maps` is how many of the sun's maps are drawn first, from the first
+  // that many of the slot's `from_the_sun`.
   void record(const FrameSlot &slot, const Swapchain::Image &window, const SceneTarget &target,
               const ScreenPass &to_window, Colour clear, const Display &display, const Scene &scene,
-              bool shadowed, const DrawOverlay &overlay);
+              std::size_t maps, const DrawOverlay &overlay);
 
   const Device *m_device;
   Swapchain m_swapchain;

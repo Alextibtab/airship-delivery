@@ -133,19 +133,26 @@ struct FrameConstants {
   glm::vec4 roughest_level{0.0F};
   // The view's bump_strength in the first number, and three of padding.
   glm::vec4 bump_strength{1.0F, 0.0F, 0.0F, 0.0F};
-  // Takes a place in the world to its place on the sun's map
-  // (SunView::world_to_map). Not read in a frame without shadows.
-  glm::mat4 world_to_map{0.0F};
-  // About the sun's map, as `shadowed` (in :shadow) fills it in. In order:
-  // how wide one of its pixels is in the world, or 0 for a frame without
-  // shadows; how many pixels it has along a side; and the two distances from
-  // the eye between which shadows fade away.
+  // The sun's maps, as `shadowed` (in :shadow) fills them in. For each, what
+  // takes a place in the world to its place on that map
+  // (SunView::world_to_map). Only as many as the frame has are read.
+  std::array<glm::mat4, most_cascades> world_to_map{glm::mat4{0.0F}, glm::mat4{0.0F},
+                                                    glm::mat4{0.0F}, glm::mat4{0.0F}};
+  // About the maps together. In order: how many there are, or 0 for a frame
+  // without shadows; how many pixels each has along a side; and the two
+  // distances from the eye between which shadows fade away.
   glm::vec4 shadow{0.0F};
   // How far ahead of the eye a place is, which is how those distances are
   // measured: the way the camera looks, one unit long, and a fourth number
   // such that the four times a place (with a 1 after it), added up, come to
   // its distance ahead. Filled in by `shadowed` too.
   glm::vec4 ahead{0.0F};
+  // For each map in turn: how wide one of its pixels is in the world, and
+  // the stretch of the view it covers, from this far ahead of the eye to
+  // this far (Cascade::from, Cascade::to).
+  glm::vec4 map_pixel{0.0F};
+  glm::vec4 map_from{0.0F};
+  glm::vec4 map_to{0.0F};
 
   // The constants for a view and a sun, and for the light from the
   // surroundings as a SkyLight made from them gives it. The surroundings are

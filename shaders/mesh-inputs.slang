@@ -66,16 +66,22 @@ struct FrameConstants {
     // In x, what every material's bumps are applied by, on top of the
     // material's own strength: 1 unless the debug panel says otherwise.
     float4 bump_strength;
-    // Takes a place in the world to its place on the sun's map.
-    float4x4 world_to_map;
-    // About the sun's map. In x, how wide one of its pixels is in the world,
-    // or 0 in a frame without shadows; in y, how many pixels it has along a
-    // side; in z and w, the distances ahead of the eye between which
-    // shadows fade away.
+    // The sun's maps: for each, what takes a place in the world to its place
+    // on that map. Only as many as the frame has are filled in.
+    float4x4 world_to_map[4];
+    // About the maps together. In x, how many there are, or 0 in a frame
+    // without shadows; in y, how many pixels each has along a side; in z and
+    // w, the distances ahead of the eye between which shadows fade away.
     float4 shadow;
     // How far ahead of the eye a place is: this, times the place with a 1
     // after it, added up. In xyz it is the way the camera looks.
     float4 ahead;
+    // For each map in turn: how wide one of its pixels is in the world, and
+    // the stretch of the view it covers, from this far ahead of the eye to
+    // this far.
+    float4 map_pixel;
+    float4 map_from;
+    float4 map_to;
 };
 [[vk::binding(0, 0)]] ConstantBuffer<FrameConstants> frame;
 // The picture of the surroundings, read by direction (a cube map). Its mip
@@ -85,4 +91,6 @@ struct FrameConstants {
 // sun the nearest thing is, from 1 nearest it down to 0. Its sampler
 // compares: handed a place on the map and a depth, it answers how much of
 // what it read round there is no nearer the sun than that, from 0 to 1.
-[[vk::binding(2, 0)]] Sampler2DShadow sun_map;
+// There may be several, each covering more ground than the last with the
+// same pixels: they are one stack of pictures, read by a place and a number.
+[[vk::binding(2, 0)]] Sampler2DArrayShadow sun_map;

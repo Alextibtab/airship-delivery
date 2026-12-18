@@ -134,6 +134,10 @@ Renderer::Renderer(const Device &device, core::Extent size,
                 }};
     m_slots.reserve(frames_in_flight);
     for (vk::raii::CommandBuffer &buffer : buffers) {
+      std::vector<FrameUniforms> from_the_sun;
+      for (std::uint32_t map = 0; map < m_sun_map.maps(); ++map) {
+        from_the_sun.emplace_back(device, *m_frame_layout, m_sky, m_sun_map.source());
+      }
       m_slots.push_back(FrameSlot{
           .commands = std::move(buffer),
           .image_available = vk::raii::Semaphore{handle, vk::SemaphoreCreateInfo{}},
@@ -142,7 +146,7 @@ Renderer::Renderer(const Device &device, core::Extent size,
           .done = vk::raii::Fence{handle,
                                   vk::FenceCreateInfo{.flags = vk::FenceCreateFlagBits::eSignaled}},
           .uniforms = FrameUniforms{device, *m_frame_layout, m_sky, m_sun_map.source()},
-          .from_the_sun = FrameUniforms{device, *m_frame_layout, m_sky, m_sun_map.source()},
+          .from_the_sun = std::move(from_the_sun),
       });
     }
   } catch (...) {
@@ -232,23 +236,29 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     }
     if (slot.sky_shown != m_sky_number) {
       slot.uniforms.show(m_sky);
-      slot.from_the_sun.show(m_sky);
+      for (FrameUniforms &values : slot.from_the_sun) {
+        values.show(m_sky);
+      }
       slot.sky_shown = m_sky_number;
     }
     FrameConstants constants = FrameConstants::from(view, sun, m_sky.numbers());
     // The sun's map is fitted to the part of the view that shadows cover,
     // and drawn with the same values but for the matrix, which is the sun's.
     // The scene's own values are told where the map is, to read it by.
-    const bool with_shadows = view.shadows.has_value();
-    if (with_shadows) {
+    std::size_t maps_drawn = 0;
+    if (view.shadows.has_value()) {
       // There is one map so far, so only the first of the view's maps is
       // drawn, and shadows stop where it does: at `farthest` unless the view
       // asked for more maps than one.
       const Cascade first = cascades(view, *view.shadows, sun.towards, m_sun_map.pixels()).front();
-      constants = shadowed(constants, sight_line(view), first.sun, m_sun_map.pixels(), first.to);
-      FrameConstants for_the_map = constants;
-      for_the_map.view_projection = first.sun.world_to_map;
-      slot.from_the_sun.write(for_the_map);
+      const std::span<const Cascade> maps{&first, 1};
+      constants = shadowed(constants, sight_line(view), maps, m_sun_map.pixels());
+      for (std::size_t map = 0; map < maps.size(); ++map) {
+        FrameConstants for_the_map = constants;
+        for_the_map.view_projection = maps[map].sun.world_to_map;
+        slot.from_the_sun[map].write(for_the_map);
+      }
+      maps_drawn = maps.size();
     }
     slot.uniforms.write(constants);
 
@@ -289,7 +299,7 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     device.resetFences(*slot.done);
 
     const Swapchain::Image &window = m_swapchain.image(*index);
-    record(slot, window, *m_target, *m_to_window, clear, display, scene, with_shadows, overlay);
+    record(slot, window, *m_target, *m_to_window, clear, display, scene, maps_drawn, overlay);
 
     // Submit: start once the image is available, signal `drawn` when the commands
     // have run, and signal the fence so the next frame to use this slot knows
@@ -340,7 +350,7 @@ void Renderer::let_everything_finish() {
 
 void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window,
                       const SceneTarget &target, const ScreenPass &to_window, Colour clear,
-                      const Display &display, const Scene &scene, bool shadowed,
+                      const Display &display, const Scene &scene, std::size_t maps,
                       const DrawOverlay &overlay) {
   const vk::raii::CommandBuffer &commands = slot.commands;
   commands.reset();
@@ -349,8 +359,8 @@ void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window,
 
   // Before anything else, the sun's map: a pass of its own, to an image of
   // its own size. It sets its own viewport, so the window's is set after it.
-  if (shadowed) {
-    m_sun_map.draw(commands, slot.from_the_sun, scene);
+  if (maps > 0) {
+    m_sun_map.draw(commands, std::span{slot.from_the_sun}.first(maps), scene);
   }
 
   // The viewport maps the shader's -1 to 1 coordinates onto the image, and the
