@@ -129,4 +129,13 @@ void Model::draw(const vk::raii::CommandBuffer &commands,
   }
 }
 
+void Model::draw_shapes(const vk::raii::CommandBuffer &commands, const Pipeline &pipeline,
+                        const glm::mat4 &placement) const {
+  for (const ModelSource::Part &part : m_parts) {
+    // The rest of the constants are for shaders that colour things in.
+    pipeline.push(commands, {.model = placement * part.transform});
+    m_meshes[part.mesh].draw(commands);
+  }
+}
+
 } // namespace airship::gfx

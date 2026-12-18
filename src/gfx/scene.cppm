@@ -60,6 +60,10 @@ public:
   // pipeline bound at that point.
   void draw(const vk::raii::CommandBuffer &commands,
             std::span<const Pipeline, look_count> pipelines) const;
+  // Records the commands that draw the shape of every model and nothing
+  // else, for a pass that keeps only depths: a shadow map. `pipeline` must
+  // be the pipeline bound at that point.
+  void draw_shapes(const vk::raii::CommandBuffer &commands, const Pipeline &pipeline) const;
 
 private:
   struct Item {

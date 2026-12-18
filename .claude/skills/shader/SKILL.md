@@ -18,7 +18,7 @@ A shader and the program have to agree on everything that passes between them, a
 
 | In the shader | In the program |
 | --- | --- |
-| The vertex inputs and their `[[vk::location(n)]]` numbers (`shaders/mesh-inputs.slang`, shared by `mesh.slang` and `effects.slang`) | `gfx::Vertex` and `vertex_attributes` in `src/gfx/mesh.cppm` |
+| The vertex inputs and their `[[vk::location(n)]]` numbers (`shaders/mesh-inputs.slang`, shared by `mesh.slang` and `effects.slang`; `shadow.slang` declares the first alone) | `gfx::Vertex` and `vertex_attributes` in `src/gfx/mesh.cppm`, and how many a pipeline offers: `PipelineOptions::reads` in `src/gfx/pipeline.cppm` |
 | The `[[vk::push_constant]]` struct (`shaders/mesh-inputs.slang`) | `gfx::DrawConstants` in `src/gfx/pipeline.cppm`: same fields, same order |
 | `[[vk::binding(b, 0)]]`, the frame's set | `gfx::FrameConstants` in `src/gfx/frame.cppm`, and `frame_set` in `src/gfx/pipeline.cppm` |
 | A fragment shader's name in `shaders/effects.slang` | A `gfx::Look` in `src/gfx/pipeline.cppm`, and its pipeline in `scene_pipelines` in `src/gfx/renderer.cpp` |

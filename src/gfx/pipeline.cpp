@@ -39,6 +39,10 @@ Pipeline::Pipeline(const Device &device, const PipelineOptions &options)
                                                 }};
 
     // One compiled file holds both shaders; each stage names its entry point.
+    // A pipeline that draws only depths uses the first and stops there: with
+    // no fragment shader, a pixel's depth is still worked out and tested and
+    // kept, which is all a shadow map wants.
+    const std::uint32_t stage_count = options.depth_only ? 1 : 2;
     const std::array stages{
         vk::PipelineShaderStageCreateInfo{
             .stage = vk::ShaderStageFlagBits::eVertex,
@@ -55,9 +59,11 @@ Pipeline::Pipeline(const Device &device, const PipelineOptions &options)
     // the vertex shader's inputs.
     const auto binding = vertex_binding();
     const auto attributes = vertex_attributes();
-    // The tangent is the last of them, and is left off the end for a shader
-    // that does not read it.
-    const std::size_t offered = options.tangents ? attributes.size() : attributes.size() - 1;
+    // The place is the first of them and the tangent the last, so a shader
+    // that reads less is offered that many from the front.
+    const std::size_t offered = options.reads == Corners::Whole             ? attributes.size()
+                                : options.reads == Corners::WithoutTangents ? attributes.size() - 1
+                                                                            : 1;
     const vk::PipelineVertexInputStateCreateInfo vertex_input{
         .vertexBindingDescriptionCount = 1,
         .pVertexBindingDescriptions = &binding,
@@ -98,8 +104,10 @@ Pipeline::Pipeline(const Device &device, const PipelineOptions &options)
         .colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
                           vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA,
     };
+    // One colour image is drawn to, or none.
+    const std::uint32_t colour_count = options.depth_only ? 0 : 1;
     const vk::PipelineColorBlendStateCreateInfo blend{
-        .attachmentCount = 1,
+        .attachmentCount = colour_count,
         .pAttachments = &blend_attachment,
     };
     // Left out of the pipeline, so that resizing the window does not mean
@@ -115,7 +123,7 @@ Pipeline::Pipeline(const Device &device, const PipelineOptions &options)
     const vk::StructureChain<vk::GraphicsPipelineCreateInfo, vk::PipelineRenderingCreateInfo>
         create{
             vk::GraphicsPipelineCreateInfo{
-                .stageCount = static_cast<std::uint32_t>(stages.size()),
+                .stageCount = stage_count,
                 .pStages = stages.data(),
                 .pVertexInputState = &vertex_input,
                 .pInputAssemblyState = &input_assembly,
@@ -128,7 +136,7 @@ Pipeline::Pipeline(const Device &device, const PipelineOptions &options)
                 .layout = *m_layout,
             },
             vk::PipelineRenderingCreateInfo{
-                .colorAttachmentCount = 1,
+                .colorAttachmentCount = colour_count,
                 .pColorAttachmentFormats = &m_target_format,
                 .depthAttachmentFormat = depth_format,
             },

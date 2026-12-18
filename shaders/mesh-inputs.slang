@@ -1,7 +1,8 @@
 // What every shader that draws meshes is given, in one place so that the
 // files that hold such shaders cannot disagree: mesh.slang, which lights
-// surfaces, and effects.slang, which does not. Each of them reads this file in
-// with #include, which is the same as having its text written there.
+// surfaces, effects.slang, which does not, and shadow.slang, which draws
+// only how far things are from the sun. Each of them reads this file in with
+// #include, which is the same as having its text written there.
 
 // One corner as it arrives from the vertex buffer. The numbered locations are
 // how the pipeline matches these to the fields of gfx::Vertex (see

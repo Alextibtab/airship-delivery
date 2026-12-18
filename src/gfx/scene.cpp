@@ -67,4 +67,10 @@ void Scene::draw(const vk::raii::CommandBuffer &commands,
   }
 }
 
+void Scene::draw_shapes(const vk::raii::CommandBuffer &commands, const Pipeline &pipeline) const {
+  for (const Item &item : m_items) {
+    item.model.draw_shapes(commands, pipeline, item.placement);
+  }
+}
+
 } // namespace airship::gfx
