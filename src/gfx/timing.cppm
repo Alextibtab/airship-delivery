@@ -27,8 +27,10 @@ inline constexpr std::array<std::string_view, pass_count> pass_names{"Shadows", 
                                                                      "History", "To the window"};
 
 // How long one frame took on the GPU, in milliseconds: each pass, in Pass's
-// order, and the whole. A pass the frame did without (no shadows, or smooth
-// edges off) took nothing.
+// order, and the whole. Each pass's time runs from the end of the one before,
+// so what happens between two passes, such as a picture changing layout to
+// be read, is counted in the one after. A pass the frame did without (no
+// shadows, or smooth edges off) has only that, which is next to nothing.
 struct PassTimes {
   std::array<double, pass_count> passes{};
   double total = 0.0;
@@ -54,7 +56,9 @@ public:
   PassTimer(const Device &device, std::uint32_t slots);
 
   // Whether this GPU can time its work at all. Vulkan lets a GPU say no, and
-  // then nothing is written or read and `read` never has anything.
+  // then nothing is written or read and `read` never has anything. The same
+  // if the table could not be made: the times are for looking at, and the
+  // frame is drawn without them.
   [[nodiscard]] bool available() const { return m_period > 0.0; }
 
   // Records, at the start of a frame's commands and outside any pass, that
@@ -66,10 +70,15 @@ public:
   // frame did without: those take no time.
   void end(const vk::raii::CommandBuffer &commands, std::uint32_t slot, Pass pass);
 
-  // The times of the frame last recorded in `slot`, if the GPU has done it:
-  // to be called once the slot's fence has been waited for. Nothing if the
-  // slot has not been used, the GPU cannot time its work, or a time is not
-  // there (a frame that failed before it was handed to the GPU).
+  // Says that the commands recorded since `begin` for `slot` have been
+  // handed to the GPU. Until then, and after a `begin` whose commands never
+  // were (a frame that failed while being recorded), the slot has no times.
+  void submitted(std::uint32_t slot);
+
+  // The times of the frame last handed to the GPU in `slot`, if the GPU has
+  // done it: to be called once the slot's fence has been waited for. Nothing
+  // if the slot's last frame was not handed over, the GPU cannot time its
+  // work, or a time is not there.
   [[nodiscard]] std::optional<PassTimes> read(std::uint32_t slot) const;
 
 private:
@@ -81,8 +90,9 @@ private:
   double m_period = 0.0;
   // Which bits of a time the GPU fills in; the rest are to be ignored.
   std::uint64_t m_valid_mask = 0;
-  // Whether each slot's row has been cleared once: a row never cleared must
-  // not be read.
+  // Whether each slot's row was cleared and written by commands that reached
+  // the GPU: a row never cleared must not be read, and one whose clearing
+  // never ran holds an older frame's times.
   std::vector<bool> m_cleared;
 };
 

@@ -437,6 +437,7 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     // The frame is in flight from here on, whatever happens to its
     // presentation, so the next one takes the other slot, and anything retired
     // from now on has to outlast this frame.
+    m_timer.submitted(static_cast<std::uint32_t>(m_next_slot));
     m_next_slot = (m_next_slot + 1) % m_slots.size();
     m_device->retired().frame_submitted();
     ++m_frames_drawn;

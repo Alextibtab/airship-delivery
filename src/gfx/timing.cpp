@@ -17,14 +17,16 @@ PassTimer::PassTimer(const Device &device, std::uint32_t slots)
     if (bits == 0 || properties.limits.timestampPeriod <= 0.0F) {
       return;
     }
-    m_period = static_cast<double>(properties.limits.timestampPeriod);
-    m_valid_mask = bits >= 64 ? ~std::uint64_t{0} : (std::uint64_t{1} << bits) - 1;
     m_pool = vk::raii::QueryPool{device.handle(), vk::QueryPoolCreateInfo{
                                                       .queryType = vk::QueryType::eTimestamp,
                                                       .queryCount = slots * stamps,
                                                   }};
-  } catch (...) {
-    rethrow_as_gfx_error("making the table the GPU writes its times to");
+    m_valid_mask = bits >= 64 ? ~std::uint64_t{0} : (std::uint64_t{1} << bits) - 1;
+    m_period = static_cast<double>(properties.limits.timestampPeriod);
+  } catch (const vk::SystemError &) {
+    // The times are for looking at; a GPU that cannot spare the table draws
+    // without them. m_period is still nothing, which is "not available".
+    m_pool = vk::raii::QueryPool{nullptr};
   }
 }
 
@@ -33,7 +35,8 @@ void PassTimer::begin(const vk::raii::CommandBuffer &commands, std::uint32_t slo
     return;
   }
   commands.resetQueryPool(*m_pool, slot * stamps, stamps);
-  m_cleared.at(slot) = true;
+  // Not to be read until these commands are known to have reached the GPU.
+  m_cleared.at(slot) = false;
   // "None" as the stage: the time is written as soon as the GPU reaches this
   // point, before any of the frame's work has started.
   commands.writeTimestamp2(vk::PipelineStageFlagBits2::eNone, *m_pool, slot * stamps);
@@ -47,6 +50,12 @@ void PassTimer::end(const vk::raii::CommandBuffer &commands, std::uint32_t slot,
   // recorded before it has finished, which is when the pass has.
   commands.writeTimestamp2(vk::PipelineStageFlagBits2::eAllCommands, *m_pool,
                            slot * stamps + 1 + static_cast<std::uint32_t>(pass));
+}
+
+void PassTimer::submitted(std::uint32_t slot) {
+  if (available()) {
+    m_cleared.at(slot) = true;
+  }
 }
 
 std::optional<PassTimes> PassTimer::read(std::uint32_t slot) const {

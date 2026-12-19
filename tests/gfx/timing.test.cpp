@@ -16,7 +16,19 @@ constexpr std::array all_passes{Pass::Shadows, Pass::Scene, Pass::Movement, Pass
 // Some work for the GPU, so that a pass takes some time: an image cleared
 // over and over.
 void some_work(const vk::raii::CommandBuffer &commands, const Image &image, int rounds) {
+  // Each clear waits for the last to have written, or the two would write
+  // the same pixels at once.
+  const vk::MemoryBarrier2 one_after_another{
+      .srcStageMask = vk::PipelineStageFlagBits2::eClear,
+      .srcAccessMask = vk::AccessFlagBits2::eTransferWrite,
+      .dstStageMask = vk::PipelineStageFlagBits2::eClear,
+      .dstAccessMask = vk::AccessFlagBits2::eTransferWrite,
+  };
   for (int round = 0; round < rounds; ++round) {
+    if (round > 0) {
+      commands.pipelineBarrier2(
+          vk::DependencyInfo{.memoryBarrierCount = 1, .pMemoryBarriers = &one_after_another});
+    }
     commands.clearColorImage(
         image.handle(), vk::ImageLayout::eGeneral,
         vk::ClearColorValue{std::array{0.5F, 0.5F, 0.5F, 1.0F}},
@@ -75,6 +87,9 @@ TEST_CASE("A frame's passes are timed on the GPU and add up to the whole", "[gfx
       timer.end(commands, 1, pass);
     }
   });
+  // Recorded and run, but not yet said to have been handed over: nothing.
+  CHECK_FALSE(timer.read(1).has_value());
+  timer.submitted(1);
 
   const std::optional<PassTimes> times = timer.read(1);
   REQUIRE(times.has_value());
@@ -109,6 +124,39 @@ TEST_CASE("A frame whose times are not all written has none", "[gfx][timing]") {
     timer.end(commands, 0, Pass::Shadows);
     timer.end(commands, 0, Pass::Scene);
   });
+  timer.submitted(0);
+  CHECK_FALSE(timer.read(0).has_value());
+}
+
+TEST_CASE("A frame begun and never handed over has no times, old or new", "[gfx][timing]") {
+  const auto device = open_device({.validation = Validation::Required});
+  PassTimer timer{*device, 1};
+  if (!timer.available()) {
+    SKIP("This GPU cannot time its work.");
+  }
+  const auto whole_frame = [&](const vk::raii::CommandBuffer &commands) {
+    timer.begin(commands, 0);
+    for (const Pass pass : all_passes) {
+      timer.end(commands, 0, pass);
+    }
+  };
+  // A frame handed over and done: its times are there.
+  run_commands(*device, whole_frame);
+  timer.submitted(0);
+  REQUIRE(timer.read(0).has_value());
+  // The next frame in the slot is begun and then thrown away, as one that
+  // fails while being recorded is. The row still holds the frame before's
+  // times, which are not this frame's: nothing.
+  {
+    const vk::raii::CommandPool pool{
+        device->handle(), vk::CommandPoolCreateInfo{.queueFamilyIndex = device->queue_family()}};
+    vk::raii::CommandBuffers buffers{
+        device->handle(),
+        vk::CommandBufferAllocateInfo{.commandPool = *pool, .commandBufferCount = 1}};
+    buffers[0].begin(vk::CommandBufferBeginInfo{});
+    timer.begin(buffers[0], 0);
+    buffers[0].end();
+  }
   CHECK_FALSE(timer.read(0).has_value());
   CHECK(device->validation_message_count() == 0);
 }
