@@ -27,6 +27,14 @@ ImGui remembers only small things between frames, such as where a window was dra
 3. `end_frame()`: ImGui turns the description into lists of triangles.
 4. `drawer()` is handed to `gfx::Renderer::draw_frame`, which calls it at the right moment while recording the frame, so the triangles are drawn on top of the scene.
 
+## Frame times
+
+The top of the panel shows how long frames take: on the CPU (from one frame's start to the next), and on the GPU, as a whole and pass by pass (`gfx::PassTimer`, explained in [vulkan.md](vulkan.md), "Timing the GPU"). The GPU's times are a couple of frames old, since they are read only once the GPU has done the frame.
+
+Under them are two graphs of the last 240 frames, four seconds at 60 a second, kept by `core::Recent`. ImGui's `PlotLines` draws a graph from an array; the orange line across each is the budget, drawn afterwards on the same rectangle with ImGui's draw list, since its graphs have no such line. The budget is 60 frames a second for now (`frame_budget_milliseconds` in `app/main.cpp`), until the GPU it is meant for is chosen.
+
+![The top of the debug panel, with the frame-time graphs and each pass's time on the GPU](../images/debug-panel-gpu-times.png)
+
 ## Controls that change things
 
 ![The debug panel with its Sun section](../images/sun-panel.png)

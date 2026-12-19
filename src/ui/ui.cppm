@@ -25,6 +25,16 @@ struct DebugStats {
   std::uint64_t validation_messages{};
   gfx::MemoryUsage gpu_memory;
   glm::vec3 camera_position{0.0F};
+  // How long the last frame whose times are known took on the GPU, pass by
+  // pass (gfx::Renderer::gpu_times), if any are.
+  std::optional<gfx::PassTimes> gpu_times = std::nullopt;
+  // The time each of the last few seconds of frames took, oldest first, in
+  // milliseconds: from one frame's start to the next on the CPU, and on the
+  // GPU. Shown as graphs.
+  std::span<const float> cpu_history;
+  std::span<const float> gpu_history;
+  // What a frame may take, in milliseconds: drawn across the graphs.
+  double budget_milliseconds{};
 };
 
 // The scenes the debug panel offers, and the one being shown.

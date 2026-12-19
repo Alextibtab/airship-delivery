@@ -51,6 +51,32 @@ void text(std::string_view line) {
   ImGui::TextUnformatted(line.data(), line.data() + line.size());
 }
 
+// A graph of the last few seconds of frame times, with the budget drawn
+// across it. Its top is twice the budget, or more if a frame took longer, so
+// the budget line is half way up until something goes over.
+void time_graph(const char *label, std::span<const float> milliseconds, double budget) {
+  const float largest = milliseconds.empty() ? 0.0F : std::ranges::max(milliseconds);
+  const float top = std::max(2.0F * static_cast<float>(budget), 1.1F * largest);
+  const std::string caption =
+      milliseconds.empty() ? std::string{"nothing yet"}
+                           : std::format("{:.2f} ms, at most {:.2f}", milliseconds.back(), largest);
+  ImGui::PlotLines(label, milliseconds.data(), static_cast<int>(milliseconds.size()), 0,
+                   caption.c_str(), 0.0F, top, ImVec2{260.0F, 48.0F});
+  // The line is drawn on the graph just drawn, over the rectangle ImGui says
+  // it took up. ImGui's own graphs have no such line.
+  if (budget > 0.0 && top > 0.0F) {
+    // The rectangle covers the label too, to the right of the graph; the
+    // graph itself is the item's width from the left.
+    const ImVec2 top_left = ImGui::GetItemRectMin();
+    const ImVec2 bottom_right = ImGui::GetItemRectMax();
+    const float y =
+        bottom_right.y - ((bottom_right.y - top_left.y) * static_cast<float>(budget) / top);
+    ImGui::GetWindowDrawList()->AddLine(ImVec2{top_left.x, y},
+                                        ImVec2{top_left.x + ImGui::CalcItemWidth(), y},
+                                        IM_COL32(230, 120, 60, 200));
+  }
+}
+
 // A slider for a number that must stay a number in its range. It returns
 // true on the frame its value was changed, as ImGui's own does.
 //
@@ -357,6 +383,23 @@ void Overlay::debug_panel(const DebugStats &stats, float &vertical_fov, gfx::Sun
     text(std::format("{:.2f} ms per frame ({:.0f} per second)", stats.frame_milliseconds,
                      frames_per_second));
     text(std::format("{} frames, {} simulation steps", stats.frames, stats.simulation_steps));
+    if (stats.gpu_times) {
+      text(std::format("{:.2f} ms on the GPU", stats.gpu_times->total));
+    } else {
+      text("No times from the GPU yet.");
+    }
+    // The last few seconds, with the budget as a line across.
+    time_graph("CPU", stats.cpu_history, stats.budget_milliseconds);
+    time_graph("GPU", stats.gpu_history, stats.budget_milliseconds);
+    text(std::format("The line is the budget: {:.1f} ms.", stats.budget_milliseconds));
+    // Each pass's share of the GPU's time, which can be folded away.
+    if (stats.gpu_times && ImGui::TreeNodeEx("GPU passes", ImGuiTreeNodeFlags_DefaultOpen)) {
+      for (std::size_t pass = 0; pass < gfx::pass_count; ++pass) {
+        text(std::format("{:>13}  {:6.3f} ms", gfx::pass_names.at(pass),
+                         stats.gpu_times->passes.at(pass)));
+      }
+      ImGui::TreePop();
+    }
     ImGui::Separator();
     text(std::format("GPU: {}", stats.gpu_name));
     text(std::format("Validation messages: {}", stats.validation_messages));

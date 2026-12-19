@@ -105,6 +105,11 @@ struct FlyControls {
   }
 };
 
+// What a frame may take, in milliseconds: 60 frames a second. A placeholder
+// until the GPU the budget is set for is chosen (docs/PLAN.md, section 9,
+// decision 14). The debug panel draws it across its graphs of frame times.
+constexpr double frame_budget_milliseconds = 1000.0 / 60.0;
+
 constexpr std::string_view usage =
     "usage: airship-delivery [--headless] [--frames <count>] [--scene <name>]"
     " [--next-scene-every <frames>] [--resize-every <frames>] [--no-smooth-edges] [--camera-drifts]"
@@ -321,6 +326,10 @@ int run(const Options &options) {
   std::uint64_t steps = 0;
   // Averaged over recent frames, so the number on screen is readable.
   double frame_milliseconds = 0.0;
+  // The last four seconds of frame times at 60 a second, on the CPU and the
+  // GPU, for the debug panel's graphs.
+  core::Recent<float, 240> cpu_history;
+  core::Recent<float, 240> gpu_history;
   bool running = true;
   // This frame's input events, kept between frames only to reuse the memory.
   std::vector<platform::Event> events;
@@ -409,6 +418,10 @@ int run(const Options &options) {
     previous = now;
     const double milliseconds = std::chrono::duration<double, std::milli>{frame_time}.count();
     frame_milliseconds += (milliseconds - frame_milliseconds) * 0.05;
+    cpu_history.put(static_cast<float>(milliseconds));
+    if (renderer && renderer->gpu_times()) {
+      gpu_history.put(static_cast<float>(renderer->gpu_times()->total));
+    }
 
     // The camera moves in real time, not in simulation steps. A very long
     // frame (the window was being dragged, say) is cut short so that the
@@ -442,6 +455,10 @@ int run(const Options &options) {
               .validation_messages = device->validation_message_count(),
               .gpu_memory = gfx::memory_usage(*device),
               .camera_position = camera.position,
+              .gpu_times = renderer ? renderer->gpu_times() : std::nullopt,
+              .cpu_history = cpu_history.in_order(),
+              .gpu_history = gpu_history.in_order(),
+              .budget_milliseconds = frame_budget_milliseconds,
           },
           camera.vertical_fov, sun, bump_strength, display, menu);
       overlay->end_frame();
