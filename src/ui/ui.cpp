@@ -156,6 +156,40 @@ void surface_controls(float &bump_strength) {
   text("0 is flat, 1 as each material was made.");
 }
 
+// The settings of smooth edges (gfx::Smoothing, docs/notes/anti-aliasing.md),
+// for trying what each does while looking at it. Their ends are ones the
+// renderer accepts: a share of nothing would show no new frame at all, and is
+// refused (gfx::check_mix), so the share stops short of it.
+//
+// The same guard as number_slider's for the whole number: typed in with Ctrl
+// and click, any number arrives, and one past the ends is not kept.
+bool count_slider(const char *label, std::uint32_t &value, int least, int most,
+                  const char *format) {
+  int edited = static_cast<int>(value);
+  if (!ImGui::SliderInt(label, &edited, least, most, format, ImGuiSliderFlags_AlwaysClamp)) {
+    return false;
+  }
+  if (edited < least || edited > most) {
+    return false;
+  }
+  value = static_cast<std::uint32_t>(edited);
+  return true;
+}
+
+void smoothing_controls(gfx::Smoothing &smoothing) {
+  // Less of the new frame is smoother and slower to catch up with change.
+  number_slider("New frame", smoothing.fresh_share, 0.02F, 1.0F, "%.2f of the mix");
+  // Less lets less of the frames before through where the picture changes:
+  // fewer trails, and edges less smooth.
+  number_slider("Kept within", smoothing.spread, 0.0F, 4.0F, "%.2f deviations");
+  // How many spots inside a pixel the frames are drawn from before they come
+  // round again.
+  count_slider("Spots", smoothing.cycle, 1, 32, "%d in a pixel");
+  if (ImGui::Button("As they were")) {
+    smoothing = gfx::Smoothing{};
+  }
+}
+
 // The exposure, and the curve that brings light brighter than a screen's
 // white into range (docs/notes/tone-mapping.md).
 void display_controls(gfx::Display &display) {
@@ -175,6 +209,9 @@ void display_controls(gfx::Display &display) {
   bool smooth = display.smoothing.has_value();
   if (ImGui::Checkbox("Smooth edges", &smooth)) {
     display.smoothing = smooth ? std::optional{gfx::Smoothing{}} : std::nullopt;
+  }
+  if (display.smoothing.has_value()) {
+    smoothing_controls(*display.smoothing);
   }
 }
 
