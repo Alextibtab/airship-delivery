@@ -29,6 +29,7 @@ target_sources(
         sun_map.cppm
         swapchain.cppm
         texture.cppm
+        timing.cppm
   PRIVATE
     commands.cpp
     device.cpp
@@ -51,6 +52,7 @@ target_sources(
     sun_map.cpp
     swapchain.cpp
     texture.cpp
+    timing.cpp
 )
 # Public because the module's interface imports `vulkan` and `glm`, so anything
 # importing airship.gfx needs those compiled modules too.

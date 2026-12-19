@@ -1,0 +1,77 @@
+module airship.gfx;
+
+import std;
+import vulkan;
+
+namespace airship::gfx {
+
+PassTimer::PassTimer(const Device &device, std::uint32_t slots)
+    : m_device{&device}, m_cleared(slots, false) {
+  try {
+    // A GPU that cannot time its work says so in two places: the length of a
+    // tick for the device as a whole, and how many bits of a time each queue
+    // family fills in. Either being nothing means no timing.
+    const vk::PhysicalDeviceProperties properties = device.physical_device().getProperties();
+    const auto families = device.physical_device().getQueueFamilyProperties();
+    const std::uint32_t bits = families.at(device.queue_family()).timestampValidBits;
+    if (bits == 0 || properties.limits.timestampPeriod <= 0.0F) {
+      return;
+    }
+    m_period = static_cast<double>(properties.limits.timestampPeriod);
+    m_valid_mask = bits >= 64 ? ~std::uint64_t{0} : (std::uint64_t{1} << bits) - 1;
+    m_pool = vk::raii::QueryPool{device.handle(), vk::QueryPoolCreateInfo{
+                                                      .queryType = vk::QueryType::eTimestamp,
+                                                      .queryCount = slots * stamps,
+                                                  }};
+  } catch (...) {
+    rethrow_as_gfx_error("making the table the GPU writes its times to");
+  }
+}
+
+void PassTimer::begin(const vk::raii::CommandBuffer &commands, std::uint32_t slot) {
+  if (!available()) {
+    return;
+  }
+  commands.resetQueryPool(*m_pool, slot * stamps, stamps);
+  m_cleared.at(slot) = true;
+  // "None" as the stage: the time is written as soon as the GPU reaches this
+  // point, before any of the frame's work has started.
+  commands.writeTimestamp2(vk::PipelineStageFlagBits2::eNone, *m_pool, slot * stamps);
+}
+
+void PassTimer::end(const vk::raii::CommandBuffer &commands, std::uint32_t slot, Pass pass) {
+  if (!available()) {
+    return;
+  }
+  // "All commands" as the stage: the time is written once everything
+  // recorded before it has finished, which is when the pass has.
+  commands.writeTimestamp2(vk::PipelineStageFlagBits2::eAllCommands, *m_pool,
+                           slot * stamps + 1 + static_cast<std::uint32_t>(pass));
+}
+
+std::optional<PassTimes> PassTimer::read(std::uint32_t slot) const {
+  if (!available() || !m_cleared.at(slot)) {
+    return std::nullopt;
+  }
+  // Read without waiting: "not ready" if any time is missing.
+  const auto [result, ticks] =
+      m_pool.getResults<std::uint64_t>(slot * stamps, stamps, stamps * sizeof(std::uint64_t),
+                                       sizeof(std::uint64_t), vk::QueryResultFlagBits::e64);
+  if (result != vk::Result::eSuccess) {
+    return std::nullopt;
+  }
+  const auto between = [&](std::size_t from, std::size_t to) {
+    // Taken within the bits the GPU fills in, so that a clock that has gone
+    // round past its top still gives the time between.
+    const std::uint64_t elapsed = (ticks[to] - ticks[from]) & m_valid_mask;
+    return static_cast<double>(elapsed) * m_period / 1.0e6;
+  };
+  PassTimes times;
+  for (std::size_t pass = 0; pass < pass_count; ++pass) {
+    times.passes[pass] = between(pass, pass + 1);
+  }
+  times.total = between(0, pass_count);
+  return times;
+}
+
+} // namespace airship::gfx
