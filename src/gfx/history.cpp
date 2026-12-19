@@ -23,7 +23,7 @@ Image history_picture(const Device &device, const HistoryOptions &options) {
 
 ScreenSource history_source(const Device &device, vk::DescriptorSetLayout layout,
                             const HistoryOptions &options, const Image &history) {
-  const std::array views{options.fresh, history.view(), options.depth};
+  const std::array views{options.fresh, history.view(), options.depth, options.moved};
   return ScreenSource{device, layout, views, options.sampler};
 }
 

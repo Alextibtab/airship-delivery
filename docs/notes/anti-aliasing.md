@@ -16,7 +16,7 @@ Temporal was chosen because it smooths everything, and because what comes later 
 1. **Which fraction of a pixel, and moving a view by it** (`src/gfx/jitter.cppm`). This is arithmetic, with no GPU in it.
 2. A picture kept from the frame before, and a pass that mixes each new frame into it.
 3. Following the camera: finding where each pixel was in the last frame from its depth and the last frame's view.
-4. Following things that move by themselves: each draws how far it moved on screen ("Things that move by themselves", below). The picture is drawn; the history pass does not read it yet.
+4. Following things that move by themselves: each draws how far it moved on screen ("Things that move by themselves", below). The history pass adds that to what the camera's views say.
 5. The debug panel's controls, a test scene, and switching it on.
 6. Shadows made to go with it (see below).
 
@@ -32,7 +32,7 @@ Bevy uses 8 spots before repeating and Godot 16 (`taa/mod.rs` and `renderer_scen
 
 ## The mix
 
-`shaders/history.slang` is the pass that does the averaging. It is a full-screen pass like the one to the window (`docs/notes/vulkan.md`, "Passes"), but it reads three pictures: the frame just drawn, the mix so far, which is the **history**, and the frame's depths ("Where each place was"). A pass's source can now hold several pictures for this (`gfx::ScreenSource`). What it draws is both what is shown and the next frame's history.
+`shaders/history.slang` is the pass that does the averaging. It is a full-screen pass like the one to the window (`docs/notes/vulkan.md`, "Passes"), but it reads four pictures: the frame just drawn, the mix so far, which is the **history**, the frame's depths ("Where each place was") and how far each moving thing moved ("Things that move by themselves"). A pass's source can now hold several pictures for this (`gfx::ScreenSource`). What it draws is both what is shown and the next frame's history.
 
 - **A running mix, not a true average.** The result is a tenth of the new frame and nine tenths of the history (`HistoryConstants::fresh_share`; a tenth is Bevy's figure, a sixteenth Godot's). That needs one kept picture however many frames it remembers, and old frames fade out by themselves.
 - **The check.** The history is of a moment ago. Where the picture has changed since, mixing it in leaves a ghost. So the history is first pulled in to the colours the new frame has round that pixel: within so many standard deviations of the mean of its nine pixels (`HistoryConstants::spread`, 1 as Bevy has it). On a flat wall that range is nothing wide and a wrong history is thrown out whole; across an edge it is wide, and the history is kept, which is where the smoothing is wanted. Godot and Filament do the same.
@@ -74,7 +74,7 @@ The history is a picture of where things were. When the camera turns, what is at
 
 ## Things that move by themselves
 
-Where each place was is worked out from the camera's two views, and that is right for whatever stood still. A thing that moved was somewhere else as well. So a scene keeps where each of its things was in the last frame drawn (`Scene::placement_before`), and a small pass after the scene's draws, for every pixel a moving thing covers, how far the thing moved by itself (`gfx::Movement`, `shaders/moved.slang`). The history pass will add that to what the camera's views say; it does not yet.
+Where each place was is worked out from the camera's two views, and that is right for whatever stood still. A thing that moved was somewhere else as well. So a scene keeps where each of its things was in the last frame drawn (`Scene::placement_before`), and a small pass after the scene's draws, for every pixel a moving thing covers, how far the thing moved by itself (`gfx::Movement`, `shaders/moved.slang`). The history pass adds that to what the camera's views say, reading it where it reads the depth it goes by: the nearest of the five, so that the edge of a moving thing goes with the thing.
 
 **Only what moved is drawn.** The scene knows which things are not where they were (`Scene::moved`), and the pass draws those again, their shapes alone, and nothing else. In most frames that is a few things out of many.
 
@@ -88,6 +88,10 @@ Where each place was is worked out from the camera's two views, and that is righ
 
 **Behind the camera.** A place that was behind the camera a frame ago was nowhere on that frame's screen. The shader writes a distance no picture is wide enough for (`not_in_view`), so whoever reads it finds the pixel came from outside the picture and has no history.
 
+![Two edges of tumbling cubes with smooth edges off, on without following them, and on following them](../images/smooth-edges-movers.png)
+
+*Two pieces of a 2560 by 1440 frame of the `depth` scene on a GeForce RTX 4090, enlarged 4 times, while the cubes tumble. Left, smooth edges off. Middle, on, with the history read where the camera alone says: the moving edges are bent, and less smooth than still ones. Right, on, following each cube's own moving. Each is from a run of its own, so the cubes are at slightly different points of their tumble.*
+
 **Why a pass of its own**, and not one more output of the shaders that colour things in. A draw is sent its values as push constants, of which Vulkan promises room for 128 bytes. The scene's shaders use 112. Where a thing was is another matrix, 64 bytes. This pass sends two matrices and nothing else, which is the 128 exactly. It also means the scene's pass is not slowed for the many things that do not move.
 
 ## In the renderer
@@ -96,16 +100,16 @@ Smooth edges are switched on by giving `gfx::Display` a `Smoothing` (the debug p
 
 1. The sun's maps, as before, fitted to the view as it is.
 2. The scene, with its matrix moved by this frame's spot in the pixel (`gfx::jittered`). Eight spots, then round again (`Smoothing::cycle`).
-3. The history pass: the scene's picture mixed into the frames before, each place into where it was a frame ago by the camera's two views.
-4. The pass to the window, which reads the mix and not the scene's picture. The debug panel is drawn on top afterwards and is not moved or mixed.
+3. The things that moved by themselves, drawn again over the scene's depths with how far each moved (`gfx::Movement`).
+4. The history pass: the scene's picture mixed into the frames before, each place into where it was a frame ago by the camera's two views and its own moving.
+5. The pass to the window, which reads the mix and not the scene's picture. The debug panel is drawn on top afterwards and is not moved or mixed.
 
 ![Part of the shadows scene with smooth edges off and on](../images/smooth-edges-off-on.png)
 
 *Part of a 2560 by 1440 frame on a GeForce RTX 4090, the camera still. On the left the part is not enlarged; on the right a piece of the pole is enlarged 4 times. The edges of things are smoothed. The edges of shadows are not, for the reason in the last section.*
 
-- **The history is made when first asked for**, since it is two more pictures the size of the window, and goes when the window's size changes, with the picture the scene is drawn to. Switched off, it is kept but told to forget.
+- **The history is made when first asked for**, since it is three more pictures the size of the window, and goes when the window's size changes, with the picture the scene is drawn to. Switched off, it is kept but told to forget.
 - **A frame that fails** part way (the overlay throws, say) may have been recorded and never run, so the history is told to forget then too.
-- **Things that move by themselves are not followed yet.** The camera is ("Where each place was"). Something that moves across the view was not where its depth and the camera's two views say it was: its history is read from the wrong place, the check throws most of it out, and what gets through is a faint trail behind it. That is piece 4, and one reason this is still off unless asked for.
 - **A change of scene** is not something the renderer can see, so the game tells it (`Renderer::start_afresh`), and the new scene's first frame is shown alone.
 
 ## What it will and will not do for shadows

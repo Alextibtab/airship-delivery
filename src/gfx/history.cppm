@@ -11,13 +11,15 @@ export namespace airship::gfx {
 
 // Temporal anti-aliasing shows a running mix of the last several frames
 // (docs/notes/anti-aliasing.md). The mixing is a full-screen pass
-// (shaders/history.slang) that reads three pictures: the frame just drawn,
-// the mix so far, which is called the history, and the frame's depths, which
-// say where in the last frame each of its pixels was.
+// (shaders/history.slang) that reads four pictures: the frame just drawn,
+// the mix so far, which is called the history, and the frame's depths and how
+// far each moving thing moved (gfx::Movement), which together say where in the
+// last frame each of its pixels was.
 
 // How many pictures that pass reads, for create_screen_source_layout: the new
-// frame first, the history second and the depths third.
-inline constexpr std::uint32_t history_pictures = 3;
+// frame first, the history second, the depths third and how far things moved
+// fourth.
+inline constexpr std::uint32_t history_pictures = 4;
 
 // The pass's settings as its shader reads them: push constants, which must
 // match HistoryConstants in shaders/history.slang.
@@ -66,6 +68,10 @@ struct HistoryOptions {
   // and 0 infinitely far away, as the renderer keeps them. Only the first
   // part of each pixel is read, so a test may hand over a plain picture.
   vk::ImageView depth;
+  // How far each thing that moved by itself went, the same size
+  // (Movement::picture): across and down, in pictures, in the first two parts
+  // of each pixel.
+  vk::ImageView moved;
   vk::Extent2D extent;
   vk::Format format = vk::Format::eUndefined;
   // From create_screen_sampler. Must outlive the history.

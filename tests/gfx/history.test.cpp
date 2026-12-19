@@ -101,8 +101,79 @@ Picture far_away() {
   return Picture::of({0, 0, 0, 255});
 }
 
+// How far each pixel's thing moved by itself, as the pass that draws that
+// picture leaves it (gfx::Movement): across and down, in pictures. In a
+// picture 6 wide and 4 high, half across is 3 pixels and a quarter down is
+// 1, and both are exact in a 16-bit float. Nothing moved unless said.
+struct Moves {
+  std::vector<glm::vec2> each =
+      std::vector<glm::vec2>(std::size_t{Picture::extent.width} * Picture::extent.height);
+
+  [[nodiscard]] static Moves all(glm::vec2 by) {
+    Moves moves;
+    std::ranges::fill(moves.each, by);
+    return moves;
+  }
+  void set(std::uint32_t across, std::uint32_t down, glm::vec2 by) {
+    each.at(down * Picture::extent.width + across) = by;
+  }
+};
+
+// The picture of how far things moved, on the GPU, ready to be read by a
+// shader. Copied in from a buffer: a Texture holds 8-bit numbers, and these
+// can be less than nothing.
+Image moved_picture(const Device &device, const Moves &moves) {
+  const vk::Extent2D extent = Picture::extent;
+  Image image{device,
+              {.extent = extent,
+               .format = movement_format,
+               .usage = vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eTransferDst}};
+  std::vector<std::uint16_t> halves;
+  for (const glm::vec2 by : moves.each) {
+    halves.push_back(half_float(by.x));
+    halves.push_back(half_float(by.y));
+  }
+  Buffer in{device, halves.size() * sizeof(std::uint16_t), vk::BufferUsageFlagBits::eTransferSrc};
+  in.write(std::as_bytes(std::span{halves}));
+  run_commands(device, [&](const vk::raii::CommandBuffer &commands) {
+    const auto change = [&](vk::ImageLayout from, vk::ImageLayout to,
+                            vk::PipelineStageFlags2 stage_before, vk::AccessFlags2 access_before,
+                            vk::PipelineStageFlags2 stage_after, vk::AccessFlags2 access_after) {
+      const vk::ImageMemoryBarrier2 barrier{
+          .srcStageMask = stage_before,
+          .srcAccessMask = access_before,
+          .dstStageMask = stage_after,
+          .dstAccessMask = access_after,
+          .oldLayout = from,
+          .newLayout = to,
+          .srcQueueFamilyIndex = vk::QueueFamilyIgnored,
+          .dstQueueFamilyIndex = vk::QueueFamilyIgnored,
+          .image = image.handle(),
+          .subresourceRange = {.aspectMask = vk::ImageAspectFlagBits::eColor,
+                               .levelCount = 1,
+                               .layerCount = 1},
+      };
+      commands.pipelineBarrier2(
+          vk::DependencyInfo{.imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &barrier});
+    };
+    change(vk::ImageLayout::eUndefined, vk::ImageLayout::eTransferDstOptimal,
+           vk::PipelineStageFlagBits2::eNone, {}, vk::PipelineStageFlagBits2::eCopy,
+           vk::AccessFlagBits2::eTransferWrite);
+    commands.copyBufferToImage(
+        in.handle(), image.handle(), vk::ImageLayout::eTransferDstOptimal,
+        vk::BufferImageCopy{
+            .imageSubresource = {.aspectMask = vk::ImageAspectFlagBits::eColor, .layerCount = 1},
+            .imageExtent = {.width = extent.width, .height = extent.height, .depth = 1},
+        });
+    change(vk::ImageLayout::eTransferDstOptimal, vk::ImageLayout::eShaderReadOnlyOptimal,
+           vk::PipelineStageFlagBits2::eCopy, vk::AccessFlagBits2::eTransferWrite,
+           vk::PipelineStageFlagBits2::eFragmentShader, vk::AccessFlagBits2::eShaderSampledRead);
+  });
+  return image;
+}
+
 // What a test needs to draw through the history pass: the pass, reading
-// three pictures and built to draw to plain 8-bit numbers unless told otherwise.
+// four pictures and built to draw to plain 8-bit numbers unless told otherwise.
 struct Mixer {
   static constexpr vk::Format floats = vk::Format::eR16G16B16A16Sfloat;
 
@@ -124,9 +195,10 @@ struct Mixer {
   // Draws a new frame and a history through the pass and returns what
   // arrived, for a pass that draws to 8-bit numbers.
   [[nodiscard]] Picture mix(const Picture &fresh, const Picture &history,
-                            HistoryConstants constants, const Picture &depth = far_away()) const {
+                            HistoryConstants constants, const Picture &depth = far_away(),
+                            const Moves &moved = {}) const {
     Picture arrived;
-    arrived.bytes = draw(fresh, history, constants, depth);
+    arrived.bytes = draw(fresh, history, constants, depth, moved);
     return arrived;
   }
 
@@ -149,15 +221,16 @@ struct Mixer {
   // The bytes that arrived, four a pixel or eight. The pictures read are
   // stored and read as they are ("linear").
   [[nodiscard]] std::vector<std::byte> draw(const Picture &fresh, const Picture &history,
-                                            HistoryConstants constants,
-                                            const Picture &depth) const {
+                                            HistoryConstants constants, const Picture &depth,
+                                            const Moves &moved = {}) const {
     const vk::Extent2D extent = Picture::extent;
     const TextureOptions plain{
         .extent = extent, .colour_space = ColourSpace::Linear, .mipmaps = false};
     const Texture new_frame{*device, fresh.bytes, plain};
     const Texture so_far{*device, history.bytes, plain};
     const Texture depths{*device, depth.bytes, plain};
-    const std::array views{new_frame.view(), so_far.view(), depths.view()};
+    const Image moves = moved_picture(*device, moved);
+    const std::array views{new_frame.view(), so_far.view(), depths.view(), moves.view()};
     const ScreenSource source{*device, *layout, views, *sampler};
     const Image target{
         *device,
@@ -243,9 +316,11 @@ struct Frames {
   Image fresh;
   // Standing in for the scene's depths: everything infinitely far away.
   Texture depth;
+  // And for the picture of how far things moved.
+  Image moved;
   History history;
 
-  explicit Frames(const Device &gpu)
+  explicit Frames(const Device &gpu, const Moves &moves = {})
       : device{&gpu}, sampler{create_screen_sampler(gpu)},
         one_picture{create_screen_source_layout(gpu)},
         // The pass to the window, which with its usual settings copies a
@@ -263,11 +338,13 @@ struct Frames {
         depth{gpu,
               far_away().bytes,
               {.extent = Picture::extent, .colour_space = ColourSpace::Linear, .mipmaps = false}},
+        moved{moved_picture(gpu, moves)},
         history{
             gpu,
             {.code = load_spirv(std::filesystem::path{AIRSHIP_SHADER_DIRECTORY} / "history.spv"),
              .fresh = fresh.view(),
              .depth = depth.view(),
+             .moved = moved.view(),
              .extent = Picture::extent,
              .format = format,
              .sampler = *sampler}} {}
@@ -384,7 +461,7 @@ TEST_CASE("The history pass's settings are laid out as its shader reads them", "
   STATIC_CHECK(offsetof(HistoryConstants, back) == 0);
   STATIC_CHECK(offsetof(HistoryConstants, fresh_share) == 16 * sizeof(float));
   STATIC_CHECK(offsetof(HistoryConstants, spread) == 17 * sizeof(float));
-  STATIC_CHECK(history_pictures == 3);
+  STATIC_CHECK(history_pictures == 4);
   // Unless told otherwise nothing has moved.
   CHECK(HistoryConstants{}.back == glm::mat4{1.0F});
   // Unless told otherwise the pass shows the new frame alone.
@@ -909,6 +986,115 @@ TEST_CASE("A place that was behind the camera, or nowhere, has no history", "[gf
       CHECK(nowhere.at(across, down) == fresh.at(across, down));
       CHECK(without_end.at(across, down) == fresh.at(across, down));
     }
+  }
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("A thing that moved by itself is read from where it was", "[gfx][history]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const Mixer mixer{*device};
+  const Picture fresh = varied();
+  const HistoryConstants still{.fresh_share = nearly_all_history, .spread = nothing_pulled_in};
+  // Every place was half the picture, 3 pixels, further right: column 0 is
+  // mixed into the history's column 3, and columns 3 on were off the edge.
+  const Picture across = mixer.mix(fresh, numbered(), still, far_away(), Moves::all({0.5F, 0.0F}));
+  // A quarter down is a pixel: the last row has no history.
+  const Picture down = mixer.mix(fresh, numbered(), still, far_away(), Moves::all({0.0F, 0.25F}));
+  for (std::uint32_t row_at = 0; row_at < Picture::extent.height; ++row_at) {
+    for (std::uint32_t column = 0; column < Picture::extent.width; ++column) {
+      CAPTURE(column, row_at);
+      CHECK(close(across.at(column, row_at), column + 3 < Picture::extent.width
+                                                 ? grey(numbered_at(column + 3, row_at))
+                                                 : fresh.at(column, row_at)));
+      CHECK(close(down.at(column, row_at), row_at + 1 < Picture::extent.height
+                                               ? grey(numbered_at(column, row_at + 1))
+                                               : fresh.at(column, row_at)));
+    }
+  }
+  // The thing's own moving is added to the camera's: a camera that says one
+  // pixel right and a thing that went half the picture back, 3 to the left,
+  // come to 2 to the left. Column 2 is mixed into column 0.
+  const Picture both = mixer.mix(fresh, numbered(),
+                                 {.back = moved_by(1.0F, 0.0F),
+                                  .fresh_share = nearly_all_history,
+                                  .spread = nothing_pulled_in},
+                                 far_away(), Moves::all({-0.5F, 0.0F}));
+  for (std::uint32_t column = 0; column < Picture::extent.width; ++column) {
+    CAPTURE(column);
+    CHECK(close(both.at(column, row),
+                column >= 2 ? grey(numbered_at(column - 2, row)) : fresh.at(column, row)));
+  }
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("How far a thing moved is read where the nearest depth is", "[gfx][history]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const Mixer mixer{*device};
+  const Picture fresh = varied();
+  // A near thing in the right three columns, which moved by itself a pixel
+  // down; the far left three did not. As in the test of depths above, a
+  // pixel goes by the nearest of five depths, and columns 1 and 2 find the
+  // near thing two pixels off: its edge goes with it, and is read a row
+  // down. Column 0 is not.
+  Picture depths = far_away();
+  Moves moves;
+  for (std::uint32_t down = 0; down < Picture::extent.height; ++down) {
+    for (std::uint32_t across = 3; across < Picture::extent.width; ++across) {
+      depths.set(across, down, {51, 0, 0, 255});
+      moves.set(across, down, {0.0F, 0.25F});
+    }
+  }
+  const Picture edge =
+      mixer.mix(fresh, numbered(), {.fresh_share = nearly_all_history, .spread = nothing_pulled_in},
+                depths, moves);
+  CHECK(close(edge.at(0, row), grey(numbered_at(0, row))));
+  for (std::uint32_t column = 1; column < Picture::extent.width; ++column) {
+    CAPTURE(column);
+    CHECK(close(edge.at(column, row), grey(numbered_at(column, row + 1))));
+  }
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("A thing that was behind the camera has no history", "[gfx][history]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const Mixer mixer{*device};
+  const Picture fresh = varied();
+  // What the pass that draws how far things moved writes for such a place,
+  // in one column and then everywhere.
+  Moves one_column;
+  for (std::uint32_t down = 0; down < Picture::extent.height; ++down) {
+    one_column.set(0, down, glm::vec2{not_in_view});
+  }
+  const HistoryConstants still{.fresh_share = nearly_all_history, .spread = nothing_pulled_in};
+  const Picture some = mixer.mix(fresh, numbered(), still, far_away(), one_column);
+  const Picture all =
+      mixer.mix(fresh, numbered(), still, far_away(), Moves::all(glm::vec2{not_in_view}));
+  for (std::uint32_t down = 0; down < Picture::extent.height; ++down) {
+    for (std::uint32_t across = 0; across < Picture::extent.width; ++across) {
+      CAPTURE(across, down);
+      CHECK(all.at(across, down) == fresh.at(across, down));
+      if (across == 0) {
+        CHECK(some.at(across, down) == fresh.at(across, down));
+      } else {
+        CHECK(close(some.at(across, down), grey(numbered_at(across, down))));
+      }
+    }
+  }
+  // It is further than a picture the size of the largest screens is wide.
+  CHECK(not_in_view > 16384.0F);
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("A history reads how far things moved from the picture it was given", "[gfx][history]") {
+  const auto device = open_device({.validation = Validation::Required});
+  Frames frames{*device, Moves::all({0.0F, 0.25F})};
+  CHECK(frames.show(numbered()).at(2, row) == grey(numbered_at(2, row)));
+  // Everything moved a pixel down by itself: the second frame is mixed into
+  // the first's next row.
+  const Picture second = frames.show(varied(), nearly_all_history, nothing_pulled_in);
+  for (std::uint32_t column = 0; column < Picture::extent.width; ++column) {
+    CAPTURE(column);
+    CHECK(close(second.at(column, row), grey(numbered_at(column, row + 1))));
   }
   CHECK(device->validation_message_count() == 0);
 }
