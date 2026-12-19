@@ -177,8 +177,9 @@ public:
   // frame fails when it is handed to the GPU, the error is passed on as it
   // is and the renderer cannot draw again: a later draw_frame throws Error at
   // once rather than waiting for ever. A failure to show a frame that was
-  // handed over is passed on too; the frame was drawn, and the renderer can
-  // go on.
+  // handed over is passed on too, and nothing is promised after it: the
+  // window's image may still be taken (Swapchain::present), so a caller that
+  // catches it should not count on drawing on.
   //
   // `clear` is part of the scene's picture: light like any other, so it may be
   // brighter than 1, and it goes through `display` with everything else.
