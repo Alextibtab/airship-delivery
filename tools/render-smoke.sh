@@ -57,8 +57,11 @@ every_scene=false
 if [[ "${3:-}" == "--every-scene" ]]; then
   # A new scene every 30 frames. On the software GPU that is many a second.
   # And another window size every 45, so that the two do not keep step: some
-  # scenes are replaced just as the window's images are.
-  game_options=(--next-scene-every 30 --resize-every 45)
+  # scenes are replaced just as the window's images are. And frame 20 made to
+  # fail once: the renderer must put back what the frame took and draw on
+  # (the game reports it and goes on). If it did not, the next frame in that
+  # slot would wait for ever, and the run would time out.
+  game_options=(--next-scene-every 30 --resize-every 45 --fail-frame 20)
   starting_scene=false
   every_scene=true
 elif [[ -n "${3:-}" ]]; then

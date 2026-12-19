@@ -78,6 +78,8 @@ Every scene starts with smooth edges switched on ([anti-aliasing.md](anti-aliasi
 
 `--camera-drifts` moves the camera by itself: sideways and turning, one way for 120 frames and back for the next 120, the same every run. It is for looking at how a moving view is drawn, and the smoke test uses it with `--smooth-edges`, except in the starting scene, whose picture is checked point by point, so that the frames before are read from somewhere other than the same pixel.
 
+`--fail-frame <n>` makes frame number n fail once, as if the debug panel had thrown while it was being drawn. The game reports it and goes on. It is for checking that the renderer draws on after a frame fails, and the smoke test's every-scene runs use it at frame 20.
+
 ## Pictures and checks
 
 `tools/screenshot.sh` runs the game where nothing is seen, on a software GPU, and saves what it drew:

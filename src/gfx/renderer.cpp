@@ -386,7 +386,13 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     // must not be followed.
     const glm::mat4 back =
         m_view_before ? back_to(*m_view_before, view.view_projection) : glm::mat4{1.0F};
-    record(slot, window, *m_target, *m_to_window, clear, display, back, scene, maps_drawn, overlay);
+    try {
+      record(slot, window, *m_target, *m_to_window, clear, display, back, scene, maps_drawn,
+             overlay);
+    } catch (...) {
+      give_back(slot);
+      throw;
+    }
 
     // Submit: start once the image is available, signal `drawn` when the commands
     // have run, and signal the fence so the next frame to use this slot knows
@@ -434,6 +440,35 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     start_afresh();
     rethrow_as_gfx_error("drawing a frame");
   }
+}
+
+void Renderer::give_back(const FrameSlot &slot) noexcept {
+  // Three things were taken for the frame before it was recorded, and a frame
+  // that is never handed to the GPU must put each back, or the next frame to
+  // use this slot is stuck:
+  //
+  // - The slot's fence was reset, to be signalled when the frame's work is
+  //   done. The next frame in this slot waits for it, and would wait for ever.
+  // - The window's image was taken (acquired), and is given back only by
+  //   presenting it or by doing away with the swapchain.
+  // - The acquire will signal `image_available`, and a semaphore that is
+  //   signalled and never waited for cannot be handed to the next acquire.
+  //
+  // So an empty batch of work is handed to the GPU, waiting for that
+  // semaphore and signalling the fence when done, and the swapchain is
+  // rebuilt at the start of the next frame (draw_frame), which gives the
+  // image back. A device that cannot take even that is beyond saving, and
+  // what went wrong first is what is reported.
+  try {
+    const vk::SemaphoreSubmitInfo wait{
+        .semaphore = *slot.image_available,
+        .stageMask = vk::PipelineStageFlagBits2::eAllCommands,
+    };
+    m_device->queue().submit2(
+        vk::SubmitInfo2{.waitSemaphoreInfoCount = 1, .pWaitSemaphoreInfos = &wait}, *slot.done);
+  } catch (...) { // NOLINT(bugprone-empty-catch): the first error is the one to report.
+  }
+  m_rebuild = true;
 }
 
 void Renderer::let_everything_finish() {
