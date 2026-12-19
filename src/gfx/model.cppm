@@ -48,6 +48,10 @@ struct ModelSource {
     glm::vec3 emissive{0.0F};
     // Which shaders draw it.
     Look look = Look::Lit;
+    // Whether it is drawn from behind as well as from in front. A lit mesh
+    // that is not is drawn with Look::LitFrontOnly. Both sides unless said:
+    // the test scenes' shapes are made that way.
+    bool double_sided = true;
   };
   // One mesh, placed. A mesh can be placed more than once.
   struct Part {

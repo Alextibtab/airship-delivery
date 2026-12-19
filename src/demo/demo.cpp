@@ -57,6 +57,9 @@ gfx::ModelSource model_source(const assets::Model &model) {
       });
     }
     result.indices = mesh.indices;
+    // A file's mesh with no material of its own has glTF's default one,
+    // which is single-sided.
+    result.double_sided = false;
     if (const std::optional<std::size_t> index = mesh.material) {
       if (*index >= model.materials.size()) {
         throw assets::Error{std::format("A mesh uses material {}, and the model has {}.", *index,
@@ -70,6 +73,7 @@ gfx::ModelSource model_source(const assets::Model &model) {
       result.metal_rough_texture = texture_of(material.metal_rough_image, gfx::ColourSpace::Linear);
       result.normal_texture = texture_of(material.normal_image, gfx::ColourSpace::Linear);
       result.normal_scale = material.normal_scale;
+      result.double_sided = material.double_sided;
       // The loader refuses a file like this; a model made some other way
       // might still be one.
       const bool lacks_tangents =

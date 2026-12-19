@@ -789,6 +789,35 @@ TEST_CASE("The scene from a file has the file's camera and sun", "[demo]") {
   CHECK(setup.sun.towards.y > 0.0F);
 }
 
+TEST_CASE("A model's meshes are drawn from behind only if their materials say so", "[demo]") {
+  assets::Model model;
+  assets::ModelMaterial sheet;
+  sheet.double_sided = true;
+  model.materials.push_back(sheet);
+  model.materials.emplace_back();
+  const auto square = [](std::optional<std::size_t> material) {
+    assets::ModelMesh mesh;
+    mesh.vertices = {{.position = {0, 0, 0}, .normal = {0, 0, 1}},
+                     {.position = {1, 0, 0}, .normal = {0, 0, 1}},
+                     {.position = {0, 1, 0}, .normal = {0, 0, 1}}};
+    mesh.indices = {0, 1, 2};
+    mesh.material = material;
+    return mesh;
+  };
+  model.meshes = {square(0), square(1), square(std::nullopt)};
+  const gfx::ModelSource source = demo::model_source(model);
+  REQUIRE(source.meshes.size() == 3);
+  CHECK(source.meshes[0].double_sided);
+  CHECK_FALSE(source.meshes[1].double_sided);
+  // With no material, glTF's default, which is single-sided.
+  CHECK_FALSE(source.meshes[2].double_sided);
+  // And the airship's are all single-sided: its insides are not to be seen.
+  const demo::Resources files = resources();
+  for (const gfx::ModelSource::Mesh &mesh : demo::model_source(files.airship).meshes) {
+    CHECK_FALSE(mesh.double_sided);
+  }
+}
+
 TEST_CASE("The detailed airship scene is made of many more parts", "[demo]") {
   const demo::Resources files = resources();
   const auto parts = [&](std::string_view name) {

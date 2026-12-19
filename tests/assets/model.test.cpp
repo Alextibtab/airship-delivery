@@ -541,6 +541,20 @@ TEST_CASE("Cameras and lights that make no sense are refused", "[assets][model]"
       Error);
 }
 
+TEST_CASE("A material is single-sided unless it says otherwise", "[assets][model]") {
+  // glTF's default: the test model's materials say nothing.
+  const Model plain = decode_model(model_file(), "test.glb");
+  REQUIRE(plain.materials.size() == 3);
+  for (const ModelMaterial &material : plain.materials) {
+    CHECK_FALSE(material.double_sided);
+  }
+  const Model sheet = decode_model(
+      model_file(with(R"({"name": "Canvas", )", R"({"name": "Canvas", "doubleSided": true, )")),
+      "test.glb");
+  CHECK_FALSE(sheet.materials[0].double_sided);
+  CHECK(sheet.materials[1].double_sided);
+}
+
 TEST_CASE("Two nodes can share a mesh", "[assets][model]") {
   const Model model = decode_model(
       model_file(with(R"("name": "Propeller", "mesh": 1)", R"("name": "Propeller", "mesh": 0)")),

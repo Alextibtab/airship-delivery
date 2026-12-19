@@ -16,7 +16,8 @@ constexpr vk::ShaderStageFlags draw_constant_stages =
 } // namespace
 
 Pipeline::Pipeline(const Device &device, const PipelineOptions &options)
-    : m_target_format{options.target_format}, m_movement{options.movement} {
+    : m_target_format{options.target_format}, m_movement{options.movement},
+      m_front_only{options.front_only} {
   try {
     const vk::raii::Device &handle = device.handle();
     const vk::raii::ShaderModule shader = create_shader_module(device, options.code);
@@ -82,7 +83,7 @@ Pipeline::Pipeline(const Device &device, const PipelineOptions &options)
     // facing away ("culling") comes with real 3D models.
     const vk::PipelineRasterizationStateCreateInfo rasterization{
         .polygonMode = vk::PolygonMode::eFill,
-        .cullMode = vk::CullModeFlagBits::eNone,
+        .cullMode = options.front_only ? vk::CullModeFlagBits::eBack : vk::CullModeFlagBits::eNone,
         .frontFace = vk::FrontFace::eCounterClockwise,
         // "Away from the eye" is towards a smaller depth, since depth is
         // reversed: hence the minus.
@@ -124,7 +125,18 @@ Pipeline::Pipeline(const Device &device, const PipelineOptions &options)
     };
     // Left out of the pipeline, so that resizing the window does not mean
     // building a new one.
-    const std::array dynamic_states{vk::DynamicState::eViewport, vk::DynamicState::eScissor};
+    //
+    // Which side of a triangle is skipped is left out too, in a pipeline that
+    // skips backs and in the one that draws how far things moved
+    // (Pipeline::sides): a placement that mirrors a mesh turns its
+    // triangles' corners the other way round, so that its outside is what
+    // the GPU takes for the back, and the pass that draws how far things
+    // moved draws single-sided and double-sided meshes alike. It may be set
+    // while drawing since Vulkan 1.3.
+    std::vector dynamic_states{vk::DynamicState::eViewport, vk::DynamicState::eScissor};
+    if (options.front_only || options.movement) {
+      dynamic_states.push_back(vk::DynamicState::eCullMode);
+    }
     const vk::PipelineDynamicStateCreateInfo dynamic_state{
         .dynamicStateCount = static_cast<std::uint32_t>(dynamic_states.size()),
         .pDynamicStates = dynamic_states.data(),
@@ -157,6 +169,22 @@ Pipeline::Pipeline(const Device &device, const PipelineOptions &options)
   } catch (...) {
     rethrow_as_gfx_error("building a graphics pipeline");
   }
+}
+
+void Pipeline::sides(const vk::raii::CommandBuffer &commands, bool single_sided,
+                     bool mirrored) const {
+  if (!m_front_only && !m_movement) {
+    return;
+  }
+  // Which side the GPU calls the front stays the same for every mesh
+  // (anticlockwise, glTF's rule), because the lighting shader goes by it:
+  // a mirrored mesh's outside is what the GPU calls its back, and the
+  // shader turns its normal round twice to match (shaders/mesh.slang,
+  // vertex_main). So for a mirrored mesh it is the "front" that is skipped.
+  const bool skip = m_front_only || single_sided;
+  commands.setCullMode(!skip      ? vk::CullModeFlagBits::eNone
+                       : mirrored ? vk::CullModeFlagBits::eFront
+                                  : vk::CullModeFlagBits::eBack);
 }
 
 void Pipeline::bind(const vk::raii::CommandBuffer &commands) const {
