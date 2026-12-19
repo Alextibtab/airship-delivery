@@ -226,11 +226,16 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     const vk::raii::Device &device = m_device->handle();
     static_cast<void>(
         device.waitForFences(*slot.done, vk::True, std::numeric_limits<std::uint64_t>::max()));
-    // The frame that used this slot last is done, so its times are in.
-    if (const std::optional<PassTimes> times =
-            m_timer.read(static_cast<std::uint32_t>(m_next_slot))) {
-      m_gpu_times = times;
-      ++m_gpu_times_count;
+    // The frame that used this slot last is done, so its times are in. They
+    // are taken once: if no image can be had and this frame goes no further,
+    // the next try comes back to the same slot and the same times.
+    if (m_times_to_take.at(m_next_slot)) {
+      m_times_to_take.at(m_next_slot) = false;
+      if (const std::optional<PassTimes> times =
+              m_timer.read(static_cast<std::uint32_t>(m_next_slot))) {
+        m_gpu_times = times;
+        ++m_gpu_times_count;
+      }
     }
     // So every frame has finished except the one submitted last, which used
     // the other slot. Whatever was retired before that one was submitted can
@@ -440,6 +445,7 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     // presentation, so the next one takes the other slot, and anything retired
     // from now on has to outlast this frame.
     m_timer.submitted(static_cast<std::uint32_t>(m_next_slot));
+    m_times_to_take.at(m_next_slot) = true;
     m_next_slot = (m_next_slot + 1) % m_slots.size();
     m_device->retired().frame_submitted();
     ++m_frames_drawn;

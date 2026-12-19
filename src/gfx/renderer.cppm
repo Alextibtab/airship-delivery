@@ -345,6 +345,9 @@ private:
   PassTimer m_timer;
   std::optional<PassTimes> m_gpu_times;
   std::uint64_t m_gpu_times_count = 0;
+  // For each slot, whether the frame handed over in it has times not yet
+  // taken into m_gpu_times.
+  std::array<bool, frames_in_flight> m_times_to_take{};
   std::optional<ScreenPass> m_to_window;
 };
 
