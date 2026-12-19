@@ -106,6 +106,16 @@ vk::Format Model::texture_format(std::size_t texture) const {
   return m_textures[texture].format();
 }
 
+namespace {
+
+// Whether a placement mirrors what it places: it turns a triangle's corners
+// the other way round, and so which side of it is its front.
+bool mirrors(const glm::mat4 &placement) {
+  return glm::determinant(glm::mat3{placement}) < 0.0F;
+}
+
+} // namespace
+
 void Model::draw(const vk::raii::CommandBuffer &commands,
                  std::span<const Pipeline, look_count> pipelines, Look &bound,
                  const glm::mat4 &placement) const {
@@ -119,7 +129,9 @@ void Model::draw(const vk::raii::CommandBuffer &commands,
       pipeline.bind(commands);
       bound = surface.look;
     }
-    pipeline.push(commands, {.model = placement * part.transform,
+    const glm::mat4 placed = placement * part.transform;
+    pipeline.sides(commands, surface.look == Look::LitFrontOnly, mirrors(placed));
+    pipeline.push(commands, {.model = placed,
                              .colour = surface.colour,
                              .material = surface.made_of,
                              .emissive = surface.emissive});
@@ -141,9 +153,13 @@ void Model::draw_shapes(const vk::raii::CommandBuffer &commands, const Pipeline 
 void Model::draw_moved(const vk::raii::CommandBuffer &commands, const Pipeline &pipeline,
                        const glm::mat4 &placement, const glm::mat4 &before) const {
   for (const ModelSource::Part &part : m_parts) {
+    // Its sides as the scene's pass drew them, so that what was not drawn
+    // there writes nothing here.
+    const glm::mat4 placed = placement * part.transform;
+    pipeline.sides(commands, m_surfaces[part.mesh].look == Look::LitFrontOnly, mirrors(placed));
     // A part keeps its place in the model, so it moved as the model did.
-    pipeline.push(commands, MovedConstants{.model = placement * part.transform,
-                                           .model_before = before * part.transform});
+    pipeline.push(commands,
+                  MovedConstants{.model = placed, .model_before = before * part.transform});
     m_meshes[part.mesh].draw(commands);
   }
 }

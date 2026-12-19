@@ -163,6 +163,15 @@ public:
 
   // Makes this the pipeline that the draw commands recorded after it use.
   void bind(const vk::raii::CommandBuffer &commands) const;
+  // Says which sides of the triangles drawn next are drawn, for the
+  // pipelines that leave it to be said: one that skips backs
+  // (PipelineOptions::front_only), and one that draws how far things moved,
+  // which skips them only when `single_sided`. `mirrored` is whether the
+  // placement mirrors the mesh (its determinant is less than nothing), which
+  // turns its triangles' corners the other way round, so that its outside is
+  // what the GPU calls the back. Must be called before each draw with such a
+  // pipeline; with any other it does nothing.
+  void sides(const vk::raii::CommandBuffer &commands, bool single_sided, bool mirrored) const;
   // Sets the values the draw commands recorded after it see. Which of the
   // two a pipeline is sent was settled when it was built
   // (PipelineOptions::movement); the other throws Error.
@@ -176,6 +185,7 @@ private:
   vk::raii::Pipeline m_pipeline{nullptr};
   vk::Format m_target_format;
   bool m_movement;
+  bool m_front_only;
 };
 
 } // namespace airship::gfx

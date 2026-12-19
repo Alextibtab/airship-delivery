@@ -134,7 +134,11 @@ struct Stage {
                   .material_layout = *shared.layout}} {}
 
   // A scene of squares, each taken to the world by one of `where`.
-  [[nodiscard]] Scene scene(std::span<const glm::mat4> where) const {
+  // `single_sided` makes them drawn from in front only, as a glTF material
+  // is unless it says otherwise; their fronts face +Z, towards the camera
+  // below, unless `facing_away`.
+  [[nodiscard]] Scene scene(std::span<const glm::mat4> where, bool single_sided = false,
+                            bool facing_away = false) const {
     SceneSource source;
     for (const glm::mat4 &one : where) {
       ModelSource model;
@@ -144,8 +148,11 @@ struct Stage {
       model.meshes.push_back({
           .vertices = {corner(0.0F, 0.0F), corner(1.0F, 0.0F), corner(1.0F, 1.0F),
                        corner(0.0F, 1.0F)},
-          .indices = {0, 1, 2, 0, 2, 3},
+          // Anticlockwise seen from in front, which is glTF's rule.
+          .indices = facing_away ? std::vector<std::uint32_t>{0, 2, 1, 0, 3, 2}
+                                 : std::vector<std::uint32_t>{0, 1, 2, 0, 2, 3},
           .texture = std::nullopt,
+          .double_sided = !single_sided,
       });
       model.parts.push_back({.mesh = 0, .transform = part_in_model});
       source.items.push_back({.model = std::move(model), .placement = one * model_from_part});
@@ -487,5 +494,29 @@ TEST_CASE("The picture of how far things moved is the size of the scene's depths
                        .format = vk::Format::eR8G8B8A8Unorm,
                        .usage = vk::ImageUsageFlagBits::eColorAttachment}};
   CHECK_THROWS_WITH(made_with(&colours), ContainsSubstring("not depths"));
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("A single-sided thing seen from behind is not drawn as moving", "[gfx][movement]") {
+  const auto device = open_device({.validation = Validation::Required});
+  Stage stage{*device};
+  // The scene's pass skips a single-sided thing's back, so this pass must
+  // too: what it writes is read where the scene shows something else.
+  const auto moved = [&](bool single_sided, bool facing_away, const glm::mat4 &to) {
+    Scene scene = stage.scene(std::array{was_left}, single_sided, facing_away);
+    put(scene, 0, to);
+    return stage.watch(scene, scene, from_origin, from_origin);
+  };
+  // Facing the camera, single-sided or not: drawn.
+  check_block(moved(true, false, is_right), 4, 7, {-0.125F, 0.0F});
+  // Facing away: drawn only if double-sided.
+  check_block(moved(false, true, is_right), 4, 7, {-0.125F, 0.0F});
+  check_block(moved(true, true, is_right), 1, 0, {});
+  // Facing away in the mesh, and mirrored front to back (along Z) in its own
+  // space, where it lies flat at Z = 0: it stays where it was, and its front
+  // is turned to the camera. A placement that mirrors turns a triangle's
+  // corners the other way round, and the pass must know: it is drawn.
+  const glm::mat4 mirrored = glm::scale(glm::mat4{1.0F}, glm::vec3{1.0F, 1.0F, -1.0F});
+  check_block(moved(true, true, is_right * mirrored), 4, 7, {-0.125F, 0.0F});
   CHECK(device->validation_message_count() == 0);
 }
