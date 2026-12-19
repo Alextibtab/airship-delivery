@@ -312,7 +312,7 @@ float reflection_kept(float3 shiny, float3 smooth, float3 towards_eye, float rou
 // the middle like a small tent: an edge three pixels soft for the price of
 // four reads. The placing is Ignacio Castano's ("Shadow Mapping Summary", 2013),
 // which Filament ships as its default and Bevy in the next size up.
-float lit_share(float2 on_map, float depth, float map) {
+float lit_share_still(float2 on_map, float depth, float map) {
     const float pixels = frame.shadow.y;
     // The place in pixels, and the corner between four pixels nearest to it.
     const float2 place = on_map * pixels;
@@ -338,10 +338,55 @@ float lit_share(float2 on_map, float depth, float map) {
     return share / 16.0;
 }
 
+// The same, read a different way at every pixel and in every frame, for when
+// frames are mixed into the ones before them (smooth edges). A map's pixels
+// are squares, and a shadow's edge read from them steps from one to the next.
+// The filter above blurs the steps but always in the same places, so they
+// survive any number of frames averaged. This reads eight places on a disc
+// round the place instead, and turns the disc by a different angle at each
+// pixel and in each frame: what one frame gets wrong the next gets wrong
+// somewhere else, and the average of the frames is the edge without its
+// steps. On one frame alone it is grainy, which is why it is only used when
+// frames are mixed.
+//
+// The places are a "Vogel disc": each a golden angle round from the last and
+// further out by the root of its number, which spreads any count of them
+// evenly over a disc. The angle comes from "interleaved gradient noise"
+// (Jorge Jimenez, "Next Generation Post Processing in Call of Duty: Advanced
+// Warfare", 2014): a number from 0 to 1 that changes from pixel to pixel in
+// a pattern with no clumps, moved along by a fixed step each frame. Bevy's
+// "temporal" shadow filter is these two together.
+static const float disc_radius = 1.5;
+static const uint disc_reads = 8;
+float lit_share_turning(float2 on_map, float depth, float map, float2 screen) {
+    const float pixels = frame.shadow.y;
+    const float2 at = screen + 5.588238 * frame.time.y;
+    const float noise = frac(52.9829189 * frac(dot(at, float2(0.06711056, 0.00583715))));
+    const float turn = noise * 6.2831853;
+    const float golden_angle = 2.3999632;
+    float share = 0.0;
+    for (uint each = 0; each < disc_reads; each++) {
+        const float out_by = disc_radius * sqrt((float(each) + 0.5) / float(disc_reads));
+        const float angle = turn + golden_angle * float(each);
+        const float2 off = out_by * float2(cos(angle), sin(angle)) / pixels;
+        share += sun_map.SampleCmpLevelZero(float3(on_map + off, map), depth);
+    }
+    return share / float(disc_reads);
+}
+
+// Which of the two. The choice is the same for every pixel of a frame.
+float lit_share(float2 on_map, float depth, float map, float2 screen) {
+    if (frame.time.z > 0.5) {
+        return lit_share_turning(on_map, depth, map, screen);
+    }
+    return lit_share_still(on_map, depth, map);
+}
+
 // How much of the sun's light one of the frame's maps says reaches a place in
 // the world: 1 in the open, 0 in shadow, and between the two at a shadow's
-// edge. `faces` is the way the surface there faces, one unit long.
-float sun_reaching_by(uint map, float3 place, float3 faces) {
+// edge. `faces` is the way the surface there faces, one unit long. `screen`
+// is the pixel being drawn, for the filter that changes from pixel to pixel.
+float sun_reaching_by(uint map, float3 place, float3 faces, float2 screen) {
     const float pixel = frame.map_pixel[map];
     const float3 towards_sun = frame.towards_sun.xyz;
     // The map holds one depth for each of its pixels, and a pixel covers a
@@ -365,14 +410,14 @@ float sun_reaching_by(uint map, float3 place, float3 faces) {
     // Depth beyond either end of the map's reach is held to the end: beyond
     // the far end nothing is in shadow, and beyond the near end only what
     // the map has anything nearer than.
-    return lit_share(on_map.xy * 0.5 + 0.5, saturate(on_map.z), float(map));
+    return lit_share(on_map.xy * 0.5 + 0.5, saturate(on_map.z), float(map), screen);
 }
 
 // How much of the sun's light reaches a place in the world: 1 in the open, 0
 // in shadow, and between the two at a shadow's edge. `faces` is the way the
 // surface there faces, one unit long, as the mesh has it and not as a
 // picture of bumps tilts it.
-float sun_reaching(float3 place, float3 faces) {
+float sun_reaching(float3 place, float3 faces, float2 screen) {
     // A frame without shadows. The same for every pixel of the frame, so no
     // pixel's neighbours disagree about whether the maps are read.
     if (frame.shadow.x <= 0.0) {
@@ -396,7 +441,7 @@ float sun_reaching(float3 place, float3 faces) {
             break;
         }
     }
-    float share = sun_reaching_by(map, place, faces);
+    float share = sun_reaching_by(map, place, faces, screen);
     // Each map but the first starts a little before the one before it ends.
     // (map_from is that start, or where this map took over if that is later,
     // so that the mix always begins at none of the further.) Over that overlap the place is read from both and the two are mixed,
@@ -410,7 +455,7 @@ float sun_reaching(float3 place, float3 faces) {
         const float overlap_to = frame.map_to[map];
         if (away > overlap_from && overlap_to > overlap_from) {
             const float along = saturate((away - overlap_from) / (overlap_to - overlap_from));
-            share = lerp(share, sun_reaching_by(map + 1, place, faces), along);
+            share = lerp(share, sun_reaching_by(map + 1, place, faces, screen), along);
         }
     }
     // Shadows fade away towards the distance they reach, so that where they
@@ -580,7 +625,7 @@ float4 fragment_main(VertexOutput input, bool is_front : SV_IsFrontFace) : SV_Ta
     if (tilted) {
         kept = reflection_kept(shiny, lies, towards_eye, roughness);
     }
-    const float sunlit = sun_reaching(input.world, facing * flat_normal);
+    const float sunlit = sun_reaching(input.world, facing * flat_normal, input.position.xy);
     const float3 lit =
         light_from(surface.rgb, metallic, roughness, normal, shiny, towards_eye, kept, sunlit);
     // What the surface gives off by itself is added on top, whatever the

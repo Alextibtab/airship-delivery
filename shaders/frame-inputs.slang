@@ -19,7 +19,9 @@ struct FrameConstants {
     // Where the camera is, in the world.
     float4 eye;
     // In x, the seconds since what is being shown began, for shaders that
-    // move. The rest is padding.
+    // move. In y, how many frames have been drawn, and in z, 1 if frames are
+    // mixed into the ones before them and 0 if not: for the shadow filter
+    // that changes from frame to frame. w is padding.
     float4 time;
     // The light from the surroundings on a matt surface: nine colours
     // (spherical harmonics), each with one number of padding.
