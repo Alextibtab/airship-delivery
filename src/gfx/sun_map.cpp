@@ -98,24 +98,31 @@ SunMap::SunMap(const Device &device, const SunMapOptions &options)
                          vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eTransferSrc,
                 .aspect = vk::ImageAspectFlagBits::eDepth,
                 .stack = at_least_one(options.maps)}},
-      m_each{each_layer(device, m_depths)},
-      // A depth is one number, which a view hands to a shader as red. Read
-      // as red, green and blue alike, with a whole alpha, it is a grey
-      // picture: white nearest the sun, black furthest.
-      m_shown{each_layer(device, m_depths,
-                         {.r = vk::ComponentSwizzle::eR,
-                          .g = vk::ComponentSwizzle::eR,
-                          .b = vk::ComponentSwizzle::eR,
-                          .a = vk::ComponentSwizzle::eOne})},
-      m_sampler{comparing_sampler(device)} {
-  // Shown through a sampler that blends neighbouring pixels (ImGui's), which
-  // a GPU need not be able to do with depths. Where it cannot, there are no
-  // pictures to hand out.
+      m_each{each_layer(device, m_depths)}, m_sampler{comparing_sampler(device)} {
+  // The pictures for showing are for the debug panel alone, and nothing else
+  // waits on them: where they cannot be had, there are none, and the maps
+  // work as ever. They are shown through a sampler that blends neighbouring
+  // pixels (ImGui's), which a GPU need not be able to do with depths.
   const vk::FormatFeatureFlags features =
       device.physical_device().getFormatProperties(depth_format).optimalTilingFeatures;
   if (features & vk::FormatFeatureFlagBits::eSampledImageFilterLinear) {
-    for (const vk::raii::ImageView &view : m_shown) {
-      m_shown_handles.push_back(*view);
+    try {
+      // A depth is one number, which a view hands to a shader as red, with
+      // an alpha of 1. Read as red, green and blue alike it is a grey
+      // picture: white nearest the sun, black furthest. Alpha is left as it
+      // is: setting it to 1 by name on a depth view is something a GPU need
+      // not support.
+      m_shown = each_layer(device, m_depths,
+                           {.r = vk::ComponentSwizzle::eR,
+                            .g = vk::ComponentSwizzle::eR,
+                            .b = vk::ComponentSwizzle::eR,
+                            .a = vk::ComponentSwizzle::eIdentity});
+      for (const vk::raii::ImageView &view : m_shown) {
+        m_shown_handles.push_back(*view);
+      }
+    } catch (const Error &) {
+      m_shown.clear();
+      m_shown_handles.clear();
     }
   }
   // Until something is drawn, every map says that nothing is in shadow, and

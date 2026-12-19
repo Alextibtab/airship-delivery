@@ -396,6 +396,15 @@ void Overlay::sun_map_window(std::span<const vk::ImageView> maps, bool &open) {
           m_map_textures.emplace_back(ImGui_ImplVulkan_AddTexture(
               static_cast<VkImageView>(map), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL));
         }
+        // ImGui hands back an empty handle when it could not make one (and
+        // reports why through report_vulkan_result). Nothing is kept then,
+        // so the next frame tries again rather than drawing with it.
+        if (std::ranges::contains(m_map_textures, vk::DescriptorSet{})) {
+          m_map_textures.clear();
+        }
+      }
+      if (m_map_textures.empty()) {
+        text("The maps could not be shown this time.");
       }
       constexpr std::array<const char *, 4> colours{"red", "green", "blue", "yellow"};
       for (std::size_t map = 0; map < m_map_textures.size(); ++map) {
@@ -409,8 +418,8 @@ void Overlay::sun_map_window(std::span<const vk::ImageView> maps, bool &open) {
           ImGui::SameLine();
         }
       }
-      text("White is nearest the sun, black furthest. A map not used");
-      text("this frame shows what it held when it last was.");
+      text("White is nearest the sun, black furthest. A map this");
+      text("frame does not use holds nothing to go by.");
     }
   }
   ImGui::End();
