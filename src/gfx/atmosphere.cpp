@@ -64,11 +64,17 @@ double distance_to_top(double top, Ray ray) {
   return -ray.radius * ray.cos_zenith + std::sqrt(std::max(inside, 0.0));
 }
 
-// Whether a ray meets the ground: it points downwards and the same sum for
-// the ground's sphere has a solution.
+// Whether a ray meets the ground: it points downwards, and the closest it
+// comes to the planet's centre, r sqrt(1 - mu^2), is inside the ground. The
+// ray that just grazes the ground is the edge of the transmittance table,
+// and a direction is a float, which rounds it by up to a few millimetres
+// either way at the ground. So a ray counts as meeting the ground only if it
+// goes more than a metre into it.
 bool meets_ground(double ground, Ray ray) {
-  return ray.cos_zenith < 0.0 &&
-         ray.radius * ray.radius * (ray.cos_zenith * ray.cos_zenith - 1.0) + ground * ground >= 0.0;
+  constexpr double metre = 0.001;
+  const double closest =
+      ray.radius * std::sqrt(std::max(1.0 - ray.cos_zenith * ray.cos_zenith, 0.0));
+  return ray.cos_zenith < 0.0 && closest < ground - metre;
 }
 
 glm::dvec3 extinction_at(const Air &air, double height) {

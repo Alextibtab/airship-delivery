@@ -78,6 +78,15 @@ TEST_CASE("At the top of the air nothing is in the way up, and the ground lets n
   CHECK(transmittance_to_top(earth, top + 50.0F, 0.5F) == glm::vec3{1.0F});
   CHECK(transmittance_to_top(earth, 0.0F, -0.1F) == glm::vec3{0.0F});
   CHECK(transmittance_to_top(earth, 10.0F, -1.0F) == glm::vec3{0.0F});
+  // The ray from the top that grazes the ground, which is the edge of the
+  // transmittance table, gets light through, a direction a little steeper
+  // none. The grazing ray points down by sqrt(top^2 - ground^2) / top.
+  const auto grazing =
+      static_cast<float>(-std::sqrt(wide(earth.top_radius) * wide(earth.top_radius) -
+                                    wide(earth.ground_radius) * wide(earth.ground_radius)) /
+                         wide(earth.top_radius));
+  CHECK(transmittance_to_top(earth, top, grazing).r > 0.0F);
+  CHECK(transmittance_to_top(earth, top, grazing - 0.001F) == glm::vec3{0.0F});
 }
 
 TEST_CASE("Towards the horizon, red light gets through the air better than green and blue",
