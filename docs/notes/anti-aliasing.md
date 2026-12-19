@@ -139,6 +139,10 @@ So temporal anti-aliasing alone does not straighten a shadow's edge: the steps a
 | The same, within 2 | 2.31 |
 | The same, within 4 | 0.86 |
 
+![The far edge of the cube's shadow with smooth edges as before and as now](../images/shadow-edges-before-after.png)
+
+*Part of a 3840 by 2160 frame on a GeForce RTX 4090, not enlarged: the far edge of the cube's shadow, the camera still. Above, smooth edges on as they were (the same as off: 4.04). Below, with the maps moved, the filter turning and the history held within 4 deviations (0.86).*
+
 Each frame's neighbourhood is 3 by 3 pixels, and close up the steps are about a hundred pixels apart: round any one pixel the frame looks flat, the check finds little spread, and each frame's own steps come through. Held within 4 deviations the frames are averaged and the steps go. So 4 is what `Smoothing::spread` starts at. Bevy holds to 1; the looser hold is safe here because things that move are followed, and with the camera and the cubes of the `depth` scene both moving no trail showed. The debug panel's "Kept within" slider goes to 8 to try more or less.
 
 With smooth edges on, each of the sun's maps is moved by `jitter_offset`'s spot turned round, base 3 across and base 2 down so that it does not move in step with the picture, and the filter is `lit_share_turning` in `shaders/mesh.slang`: eight reads on a disc a pixel and a half across, turned by interleaved gradient noise. Off, both are as they were.
