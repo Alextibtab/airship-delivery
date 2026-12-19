@@ -16,7 +16,7 @@ Temporal was chosen because it smooths everything, and because what comes later 
 1. **Which fraction of a pixel, and moving a view by it** (`src/gfx/jitter.cppm`). This is arithmetic, with no GPU in it.
 2. A picture kept from the frame before, and a pass that mixes each new frame into it.
 3. Following the camera: finding where each pixel was in the last frame from its depth and the last frame's view.
-4. Following things that move by themselves: each draws how far it moved on screen ("Things that move by themselves", below). The shader that draws it and its pipeline are written; nothing runs them yet.
+4. Following things that move by themselves: each draws how far it moved on screen ("Things that move by themselves", below). The picture is drawn; the history pass does not read it yet.
 5. The debug panel's controls, a test scene, and switching it on.
 6. Shadows made to go with it (see below).
 
@@ -74,7 +74,7 @@ The history is a picture of where things were. When the camera turns, what is at
 
 ## Things that move by themselves
 
-Where each place was is worked out from the camera's two views, and that is right for whatever stood still. A thing that moved was somewhere else as well. So a scene keeps where each of its things was in the last frame drawn (`Scene::placement_before`), and a small pass after the scene's draws, for every pixel a moving thing covers, how far the thing moved by itself (`shaders/moved.slang`). The history pass will add that to what the camera's views say. So far there is the shader and its pipeline; the pass that runs them comes next.
+Where each place was is worked out from the camera's two views, and that is right for whatever stood still. A thing that moved was somewhere else as well. So a scene keeps where each of its things was in the last frame drawn (`Scene::placement_before`), and a small pass after the scene's draws, for every pixel a moving thing covers, how far the thing moved by itself (`gfx::Movement`, `shaders/moved.slang`). The history pass will add that to what the camera's views say; it does not yet.
 
 **Only what moved is drawn.** The scene knows which things are not where they were (`Scene::moved`), and the pass draws those again, their shapes alone, and nothing else. In most frames that is a few things out of many.
 

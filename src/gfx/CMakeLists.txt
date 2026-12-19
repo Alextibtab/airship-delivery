@@ -17,6 +17,7 @@ target_sources(
         memory.cppm
         mesh.cppm
         model.cppm
+        movement.cppm
         pipeline.cppm
         renderer.cppm
         retire.cppm
@@ -39,6 +40,7 @@ target_sources(
     memory.cpp
     mesh.cpp
     model.cpp
+    movement.cpp
     pipeline.cpp
     renderer.cpp
     scene.cpp
