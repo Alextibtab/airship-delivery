@@ -112,7 +112,8 @@ std::expected<Options, std::string> parse_options(std::span<const char *const> a
     if (argument == "--headless") {
       options.headless = true;
     } else if (argument == "--smooth-edges") {
-      options.smooth_edges = true;
+      // Taken and left alone: smooth edges are on unless --no-smooth-edges
+      // says otherwise, wherever the two are in the line.
     } else if (argument == "--no-smooth-edges") {
       options.smooth_edges = false;
     } else if (argument == "--camera-drifts") {
