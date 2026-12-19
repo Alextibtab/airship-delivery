@@ -1,0 +1,54 @@
+# The sky
+
+The sky is sunlight scattered by the air on its way to the eye. M3 draws it the way Sébastien Hillaire describes in "A Scalable and Production Ready Sky and Atmosphere Rendering Technique" (EGSR 2020), which is what Unreal Engine ships. The tables it reads are laid out as in Eric Bruneton's "Precomputed Atmospheric Scattering" (2008, and his 2017 code).
+
+It comes in pieces, each its own pull request (issues #247 to #253):
+
+1. the air described, and how much light gets through it, worked out on the CPU (`src/gfx/atmosphere.cpp`);
+2. the same into a table on the GPU, the transmittance table;
+3. a table of light scattered more than once;
+4. a table of the sky's light from every direction round the camera, and a pass drawing it behind the scene;
+5. the sun's light at the ground, coloured by the air it came through;
+6. the sky lighting the scene, in place of the grey stand-in surroundings;
+7. aerial perspective: distant things taking on the colour of the air in front of them.
+
+## The air (`gfx::Atmosphere`)
+
+Light going through air is taken out of its ray in two ways: **scattered**, sent off in another direction, or **absorbed**, turned to heat. Both together are its **extinction**. Over a short distance `dx` a fraction `extinction × dx` is taken out, so over a long ray what is left is
+
+```text
+transmittance = e^(-optical depth),    optical depth = the sum of extinction × dx along the ray
+```
+
+which is the Beer–Lambert law. Extinction is given "per kilometre", and all lengths in kilometres, as Hillaire and Bruneton give them.
+
+The air is three layers, each with its own colour and its own way of thinning out with height:
+
+| Layer | What it is | What it does | Density at height `h` |
+| --- | --- | --- | --- |
+| Rayleigh | the air's molecules | scatters blue about five times as much as red: the blue sky, the red sunset | `e^(-h / 8 km)` |
+| Mie | dust and droplets, haze | scatters all colours alike, mostly forwards (the bright glow round the sun), and absorbs a little | `e^(-h / 1.2 km)` |
+| Ozone | ozone | absorbs orange and red, scatters nothing: keeps the sky overhead blue at sunset | a tent, from none at 10 km to its most at 25 km and none again at 40 km |
+
+The numbers are the Earth's as Hillaire gives them, and are `Atmosphere`'s defaults. The ground is a sphere of 6360 km and the air ends at 6460 km.
+
+## How much gets through (`transmittance_to_top`)
+
+On the CPU the optical depth is added up along the ray in 2000 small steps, in doubles: a place is about 6400 km from the planet's centre, and a float keeps that only to about half a metre. The tests check it against cases that can be worked out exactly:
+
+- straight up from the ground, each layer's thickness is an integral of its density with a closed form, `8 km × (1 − e^(−100/8))` for the Rayleigh layer, and the ozone tent's area is its half width, 15 km. 94% of red light gets through and 76% of blue;
+- in air that does not thin out, a level ray from the ground is as long as the line from there to the top's sphere, `√(6460² − 6360²)` km;
+- from the top of the air going up, all of it; into the ground, none.
+
+The GPU's tables use far fewer steps (Hillaire's 40) and are checked against this one.
+
+## The transmittance table
+
+Every pass that draws the sky needs the transmittance from many places towards the sun, and adding it up each time would be slow. So it is worked out once into a table, 256 × 64, that the passes read, and remade only when the air changes.
+
+A place and a direction are two numbers: the height, and the cosine of the direction's angle from straight up. The table does not hold them evenly, which would waste most of it on directions that differ little. Bruneton's layout instead uses two distances:
+
+- **down** is the distance from the place to its horizon, from none at the ground to the most at the top;
+- **across** is the distance along the ray to the top of the air, from the shortest (straight up) to the longest (the ray that grazes the ground).
+
+That gives more of the table to what changes most: the ground, where the haze is, and the horizon, where the ray goes through the most air. Rays that meet the ground get no light from beyond it, so they are not in the table. `transmittance_table_spot` and `transmittance_table_place` go from one to the other; the corners are the ground looking up and level, and the top looking up and grazing the ground.

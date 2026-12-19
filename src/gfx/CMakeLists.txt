@@ -6,6 +6,7 @@ target_sources(
   PUBLIC
     FILE_SET CXX_MODULES
       FILES
+        atmosphere.cppm
         commands.cppm
         device.cppm
         environment.cppm
@@ -31,6 +32,7 @@ target_sources(
         texture.cppm
         timing.cppm
   PRIVATE
+    atmosphere.cpp
     commands.cpp
     device.cpp
     environment.cpp
