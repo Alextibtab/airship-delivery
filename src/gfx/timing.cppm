@@ -78,7 +78,7 @@ public:
   // The times of the frame last handed to the GPU in `slot`, if the GPU has
   // done it: to be called once the slot's fence has been waited for. Nothing
   // if the slot's last frame was not handed over, the GPU cannot time its
-  // work, or a time is not there.
+  // work, a time is not there, or there was not the memory to read them.
   [[nodiscard]] std::optional<PassTimes> read(std::uint32_t slot) const;
 
 private:

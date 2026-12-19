@@ -63,10 +63,21 @@ std::optional<PassTimes> PassTimer::read(std::uint32_t slot) const {
     return std::nullopt;
   }
   // Read without waiting: "not ready" if any time is missing.
-  const auto [result, ticks] =
-      m_pool.getResults<std::uint64_t>(slot * stamps, stamps, stamps * sizeof(std::uint64_t),
-                                       sizeof(std::uint64_t), vk::QueryResultFlagBits::e64);
-  if (result != vk::Result::eSuccess) {
+  std::vector<std::uint64_t> ticks;
+  try {
+    auto [result, read] =
+        m_pool.getResults<std::uint64_t>(slot * stamps, stamps, stamps * sizeof(std::uint64_t),
+                                         sizeof(std::uint64_t), vk::QueryResultFlagBits::e64);
+    if (result != vk::Result::eSuccess) {
+      return std::nullopt;
+    }
+    ticks = std::move(read);
+  } catch (const vk::OutOfHostMemoryError &) {
+    // Times are for looking at: one that could not be read for want of
+    // memory is skipped. A lost device is not passed over here; the frame
+    // finds it out as it would anyway.
+    return std::nullopt;
+  } catch (const vk::OutOfDeviceMemoryError &) {
     return std::nullopt;
   }
   const auto between = [&](std::size_t from, std::size_t to) {
