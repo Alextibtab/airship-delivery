@@ -90,6 +90,7 @@ airship_add_test(
     gfx/sky_light.test.cpp
     gfx/sun_map.test.cpp
     gfx/texture.test.cpp
+    gfx/timing.test.cpp
   LIBRARIES airship::gfx airship::tests_gpu
 )
 target_compile_definitions(gfx_tests PRIVATE AIRSHIP_SHADER_DIRECTORY="${AIRSHIP_SHADER_DIRECTORY}")

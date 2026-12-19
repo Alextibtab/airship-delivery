@@ -377,3 +377,16 @@ Vulkan itself is a C API. Vulkan-Hpp is the official C++ wrapper around it, and 
 - **Errors are exceptions.** A Vulkan call that returns an error code throws a `vk::SystemError`. `airship.gfx` catches these at its boundary and rethrows `airship::gfx::Error`, so no other module needs to know about Vulkan's types.
 
 `vk::StructureChain` is the last oddity. Vulkan extends a struct by linking further structs to it through a `pNext` pointer. `StructureChain<A, B>` holds both and does the linking; `get<A>()` returns the first one, ready to pass to Vulkan.
+
+## Timing the GPU
+
+How long a frame takes on the CPU says little about how long it takes on the GPU: the CPU records commands and hands them over, and the GPU works through them later, at its own pace. To time the GPU's work, the GPU itself writes down the time.
+
+A **query pool** is a small table the GPU writes into and the CPU reads back. One of the "timestamp" kind holds times: `writeTimestamp2` in a command buffer has the GPU write its clock into one row when it gets that far. The stage given with it says how far "that far" is: `eNone` writes as soon as the command is reached, `eAllCommands` once everything recorded before it has finished. `gfx::PassTimer` writes one before a frame's first pass and one after each pass, and a pass's time is the difference between two.
+
+Some things to know about it:
+
+- **The clock counts in ticks**, and how long a tick lasts is the device's `timestampPeriod`, in nanoseconds. A queue family also says how many bits of a time it fills in (`timestampValidBits`); the rest are not to be read. Either being zero means the GPU cannot time its work at all, and then nothing is written.
+- **A row must be cleared before it is written** (`resetQueryPool`, recorded in the frame's own commands) and must not be read before it has been cleared once.
+- **The times are ready only once the GPU has done the frame.** Reading them sooner either waits or finds nothing. So they are read when the frame's slot comes round again, after its fence has been waited for, which the renderer does anyway: nothing waits for the times, and what is shown is a couple of frames old. Each slot has its own rows, so a frame's times are not written over by the next frame before they are read.
+- **A pass that a frame does without** (no shadows, or smooth edges off) is still ended, and its time is nothing.

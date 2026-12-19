@@ -118,7 +118,8 @@ Renderer::Renderer(const Device &device, core::Extent size,
       m_history_code{load_spirv(shader_directory / "history.spv")},
       m_moved_code{load_spirv(shader_directory / "moved.spv")},
       m_screen_sampler{create_screen_sampler(device)},
-      m_screen_source_layout{create_screen_source_layout(device)} {
+      m_screen_source_layout{create_screen_source_layout(device)},
+      m_timer{device, frames_in_flight} {
   try {
     const vk::raii::Device &handle = device.handle();
     m_pool = vk::raii::CommandPool{
@@ -225,6 +226,11 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     const vk::raii::Device &device = m_device->handle();
     static_cast<void>(
         device.waitForFences(*slot.done, vk::True, std::numeric_limits<std::uint64_t>::max()));
+    // The frame that used this slot last is done, so its times are in.
+    if (const std::optional<PassTimes> times =
+            m_timer.read(static_cast<std::uint32_t>(m_next_slot))) {
+      m_gpu_times = times;
+    }
     // So every frame has finished except the one submitted last, which used
     // the other slot. Whatever was retired before that one was submitted can
     // be destroyed now.
@@ -432,6 +438,7 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     // The frame is in flight from here on, whatever happens to its
     // presentation, so the next one takes the other slot, and anything retired
     // from now on has to outlast this frame.
+    m_timer.submitted(static_cast<std::uint32_t>(m_next_slot));
     m_next_slot = (m_next_slot + 1) % m_slots.size();
     m_device->retired().frame_submitted();
     ++m_frames_drawn;
@@ -503,12 +510,17 @@ void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window, Sce
   commands.reset();
   commands.begin(
       vk::CommandBufferBeginInfo{.flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit});
+  // Each pass is timed on the GPU (PassTimer): a time before the first, and
+  // one after each, whether the frame has that pass or not.
+  const auto row = static_cast<std::uint32_t>(&slot - m_slots.data());
+  m_timer.begin(commands, row);
 
   // Before anything else, the sun's map: a pass of its own, to an image of
   // its own size. It sets its own viewport, so the window's is set after it.
   if (maps > 0) {
     m_sun_map.draw(commands, std::span{slot.from_the_sun}.first(maps), scene);
   }
+  m_timer.end(commands, row, Pass::Shadows);
 
   // The viewport maps the shader's -1 to 1 coordinates onto the image, and the
   // scissor cuts off anything outside it. Both are set here and not in the
@@ -594,12 +606,14 @@ void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window, Sce
   // the one already bound.
   scene.draw(commands, m_pipelines);
   commands.endRendering();
+  m_timer.end(commands, row, Pass::Scene);
   // For smooth edges, the things that moved by themselves are drawn again
   // over the depths, writing how far they moved (gfx::Movement). With the
   // same frame values, so that their depths agree with the scene's.
   if (smoothed) {
     target.smoothed->movement.draw(commands, slot.uniforms, scene);
   }
+  m_timer.end(commands, row, Pass::Movement);
 
   // The second pass: the scene's picture, to the window's image.
   //
@@ -634,6 +648,7 @@ void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window, Sce
                                                            display.smoothing->spread, back);
     shown = &target.smoothed->shown.at(mixed);
   }
+  m_timer.end(commands, row, Pass::History);
   change_layout(commands, window.image,
                 {.from = vk::ImageLayout::eUndefined,
                  .to = vk::ImageLayout::eColorAttachmentOptimal,
@@ -662,6 +677,7 @@ void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window, Sce
     overlay(*commands, m_swapchain.format());
   }
   commands.endRendering();
+  m_timer.end(commands, row, Pass::Window);
 
   change_layout(commands, window.image,
                 {.from = vk::ImageLayout::eColorAttachmentOptimal,

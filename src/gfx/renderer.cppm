@@ -21,6 +21,7 @@ import :sky_light;
 import :sun_map;
 import :swapchain;
 import :texture;
+import :timing;
 
 export namespace airship::gfx {
 
@@ -158,6 +159,12 @@ public:
   // edges on, the next frame is then shown alone and not mixed into the
   // frames before it. Without, it does nothing.
   void start_afresh();
+
+  // How long the last frame whose times are known took on the GPU, pass by
+  // pass (PassTimer). A frame's times are known a couple of frames after it
+  // was drawn, when its slot comes round again. Nothing before then, or on a
+  // GPU that cannot time its work.
+  [[nodiscard]] const std::optional<PassTimes> &gpu_times() const { return m_gpu_times; }
 
   // Draws and presents one frame, waiting for the display's refresh. Returns
   // false if nothing could be drawn: the window has no area or is hidden, or the
@@ -330,6 +337,9 @@ private:
   std::optional<glm::mat4> m_view_before;
   vk::raii::Sampler m_screen_sampler;
   vk::raii::DescriptorSetLayout m_screen_source_layout;
+  // Times each pass on the GPU, one row for each frame slot.
+  PassTimer m_timer;
+  std::optional<PassTimes> m_gpu_times;
   std::optional<ScreenPass> m_to_window;
 };
 
