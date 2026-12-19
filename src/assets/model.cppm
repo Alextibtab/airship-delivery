@@ -89,11 +89,58 @@ struct ModelNode {
   std::vector<std::size_t> meshes;
 };
 
+// A camera placed in a model's file, so that the file can say where it is
+// seen from (a test scene, say). Only cameras with perspective are read; a
+// file's orthographic cameras are left out.
+struct ModelCamera {
+  std::string name;
+  // Takes the camera's own space to the model's. The camera is at its own
+  // origin, looking along its -Z with +Y up, as glTF has it.
+  glm::mat4 transform{1.0F};
+  // How much it sees from the bottom of the view to the top, in radians.
+  float vertical_fov{};
+  // Width over height, if the file says; otherwise the window's.
+  std::optional<float> aspect;
+  // The nearest it sees, and the furthest if the file says: without one it
+  // sees for ever.
+  float near{};
+  std::optional<float> far;
+};
+
+// What kind of light a file's light is (glTF's KHR_lights_punctual).
+enum class LightKind : std::uint8_t {
+  // Parallel rays from far away, like the sun's. Where it is does not matter,
+  // only which way it shines.
+  Directional,
+  // Out in every direction from one place.
+  Point,
+  // Out from one place in a cone.
+  Spot,
+};
+
+// A light placed in a model's file (the KHR_lights_punctual extension).
+struct ModelLight {
+  std::string name;
+  LightKind kind = LightKind::Directional;
+  // Linear red, green and blue.
+  glm::vec3 colour{1.0F};
+  // How bright, in the extension's units: lux for a directional light,
+  // candela for the others. 1 if the file does not say.
+  float intensity = 1.0F;
+  // Takes the light's own space to the model's. The light is at its own
+  // origin and shines along its -Z.
+  glm::mat4 transform{1.0F};
+};
+
 // A 3D model as read from a file.
 struct Model {
   std::vector<ModelMesh> meshes;
   // The parts that have something to draw, parents before their children.
   std::vector<ModelNode> nodes;
+  // The cameras and lights placed in the file's scene, in the order the
+  // scene's nodes are walked: parents before their children.
+  std::vector<ModelCamera> cameras;
+  std::vector<ModelLight> lights;
   std::vector<ModelMaterial> materials;
   // The pictures the materials use, decoded, each once however many materials
   // use it. One used as a base colour holds sRGB bytes, as a PNG file does

@@ -438,13 +438,60 @@ void check_node_trees(const Source &source) {
   }
 }
 
+// A file's camera, placed by `transform`, or nothing for one without
+// perspective.
+std::optional<ModelCamera> read_camera(const Source &source, const fastgltf::Camera &camera,
+                                       const glm::mat4 &transform) {
+  const auto *const perspective = std::get_if<fastgltf::Camera::Perspective>(&camera.camera);
+  if (perspective == nullptr) {
+    return std::nullopt;
+  }
+  // The format's own checks (validate) do not look at the numbers.
+  if (!(perspective->yfov > 0.0F && perspective->yfov < glm::pi<float>()) ||
+      !(perspective->znear > 0.0F) ||
+      (perspective->zfar.has_value() && !(*perspective->zfar > perspective->znear)) ||
+      (perspective->aspectRatio.has_value() && !(*perspective->aspectRatio > 0.0F))) {
+    refuse(source.name, "has a camera that cannot see anything");
+  }
+  return ModelCamera{
+      .name = std::string{camera.name},
+      .transform = transform,
+      .vertical_fov = perspective->yfov,
+      .aspect = perspective->aspectRatio.has_value()
+                    ? std::optional<float>{*perspective->aspectRatio}
+                    : std::nullopt,
+      .near = perspective->znear,
+      .far =
+          perspective->zfar.has_value() ? std::optional<float>{*perspective->zfar} : std::nullopt,
+  };
+}
+
+// A file's light, placed by `transform`.
+ModelLight read_light(const Source &source, const fastgltf::Light &light,
+                      const glm::mat4 &transform) {
+  const glm::vec3 colour{light.color[0], light.color[1], light.color[2]};
+  if (!glm::all(glm::greaterThanEqual(colour, glm::vec3{0.0F})) ||
+      !std::isfinite(colour.r + colour.g + colour.b) || !(light.intensity >= 0.0F) ||
+      !std::isfinite(light.intensity)) {
+    refuse(source.name, "has a light whose colour or brightness is not a number of light");
+  }
+  const LightKind kind = light.type == fastgltf::LightType::Directional ? LightKind::Directional
+                         : light.type == fastgltf::LightType::Spot      ? LightKind::Spot
+                                                                        : LightKind::Point;
+  return ModelLight{.name = std::string{light.name},
+                    .kind = kind,
+                    .colour = colour,
+                    .intensity = light.intensity,
+                    .transform = transform};
+}
+
 // Walks the tree of nodes from the scene's roots, multiplying each node's
-// transform onto its parent's, and records the nodes that have a mesh.
-// `meshes_of[i]` lists the Model::meshes made from the file's mesh i. What the
-// nodes take is taken out of `room`.
-std::vector<ModelNode> read_nodes(const Source &source,
-                                  const std::vector<std::vector<std::size_t>> &meshes_of,
-                                  std::size_t &room) {
+// transform onto its parent's, and records the nodes that have a mesh, and
+// the cameras and lights the nodes place, in `model`. `meshes_of[i]` lists
+// the Model::meshes made from the file's mesh i. What they take is taken out
+// of `room`.
+void read_nodes(const Source &source, const std::vector<std::vector<std::size_t>> &meshes_of,
+                Model &model, std::size_t &room) {
   const fastgltf::Asset &asset = source.asset;
   if (asset.scenes.empty()) {
     refuse(source.name, "has no scene");
@@ -469,7 +516,7 @@ std::vector<ModelNode> read_nodes(const Source &source,
   // reached twice if the scene itself is wrong: it names a node twice, or one
   // that hangs from another.
   std::vector<bool> seen(asset.nodes.size(), false);
-  std::vector<ModelNode> nodes;
+  std::vector<ModelNode> &nodes = model.nodes;
   while (!pending.empty()) {
     const Pending next = pending.back();
     pending.pop_back();
@@ -499,11 +546,28 @@ std::vector<ModelNode> read_nodes(const Source &source,
           .meshes = meshes,
       });
     }
+    if (node.cameraIndex.has_value()) {
+      if (*node.cameraIndex >= asset.cameras.size()) {
+        refuse_damaged(source.name);
+      }
+      if (std::optional<ModelCamera> camera =
+              read_camera(source, asset.cameras[*node.cameraIndex], transform)) {
+        take(room, 1, sizeof(ModelCamera) + camera->name.size(), source.name);
+        model.cameras.push_back(std::move(*camera));
+      }
+    }
+    if (node.lightIndex.has_value()) {
+      if (*node.lightIndex >= asset.lights.size()) {
+        refuse_damaged(source.name);
+      }
+      ModelLight light = read_light(source, asset.lights[*node.lightIndex], transform);
+      take(room, 1, sizeof(ModelLight) + light.name.size(), source.name);
+      model.lights.push_back(std::move(light));
+    }
     for (const std::size_t child : node.children | std::views::reverse) {
       pending.push_back({.node = child, .parent = transform});
     }
   }
-  return nodes;
 }
 
 // fastgltf's own check of the file, validate(), follows a few of the file's
@@ -642,9 +706,10 @@ Model decode_model(std::span<const std::byte> file, std::string_view name,
     refuse(name, std::format("could not be read ({})", reason(data.error())));
   }
   // The empty path is the folder to look in for separate data files, which a
-  // .glb does not have. No optional extensions of the format are switched on,
-  // so a file that needs one is refused here.
-  fastgltf::Parser parser;
+  // .glb does not have. One optional extension of the format is switched on,
+  // the one that places lights (KHR_lights_punctual); a file that needs any
+  // other is refused here.
+  fastgltf::Parser parser{fastgltf::Extensions::KHR_lights_punctual};
   auto parsed = parser.loadGltfBinary(data.get(), std::filesystem::path{});
   if (parsed.error() != fastgltf::Error::None) {
     refuse(name, std::format("is not a binary glTF (.glb) model that can be read ({})",
@@ -669,7 +734,7 @@ Model decode_model(std::span<const std::byte> file, std::string_view name,
       model.meshes.push_back(read_mesh(source, primitive, room));
     }
   }
-  model.nodes = read_nodes(source, meshes_of, room);
+  read_nodes(source, meshes_of, model, room);
   return model;
 }
 

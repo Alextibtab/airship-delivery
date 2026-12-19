@@ -436,6 +436,102 @@ TEST_CASE("A model's nodes carry their place in the whole model", "[assets][mode
   CHECK(close(propeller.transform * glm::vec4{1, 0, 0, 1}, {1, 3, 1}));
 }
 
+// The description with a camera and a light placed in it. "Empty" is moved
+// five metres along Z and given two children: "Eye", a metre above it, which
+// holds a camera, and "Lamp", turned a quarter turn about X so that its -Z
+// points down, which holds a light.
+std::string with_camera_and_light(std::string_view camera = R"({"type": "perspective",
+     "perspective": {"yfov": 0.8, "znear": 0.1, "zfar": 100, "aspectRatio": 1.5}})",
+                                  std::string_view light = R"({"type": "directional",
+     "color": [1, 0.5, 0.25], "intensity": 3})") {
+  const std::string json = with(R"({"name": "Empty"})",
+                                R"({"name": "Empty", "translation": [0, 0, 5], "children": [3, 4]},
+    {"name": "Eye", "camera": 0, "translation": [0, 1, 0]},
+    {"name": "Lamp", "rotation": [-0.70710678, 0, 0, 0.70710678],
+     "extensions": {"KHR_lights_punctual": {"light": 0}}})");
+  return with(R"("meshes": [)",
+              std::format(R"("extensionsUsed": ["KHR_lights_punctual"],
+  "extensions": {{"KHR_lights_punctual": {{"lights": [{}]}}}},
+  "cameras": [{}],
+  "meshes": [)",
+                          light, camera),
+              json);
+}
+
+TEST_CASE("A model's cameras and lights are placed where its nodes put them", "[assets][model]") {
+  const Model model = decode_model(model_file(with_camera_and_light()), "test.glb");
+
+  REQUIRE(model.cameras.size() == 1);
+  const ModelCamera &camera = model.cameras[0];
+  // Placed by both nodes: five metres along Z and one up.
+  CHECK(close(camera.transform * glm::vec4{0, 0, 0, 1}, {0, 1, 5}));
+  // Looking the way its own -Z goes, which nothing has turned.
+  CHECK(close(camera.transform * glm::vec4{0, 0, -1, 0}, {0, 0, -1}));
+  CHECK(camera.vertical_fov == 0.8F);
+  CHECK(camera.aspect == 1.5F);
+  CHECK(camera.near == 0.1F);
+  CHECK(camera.far == 100.0F);
+
+  REQUIRE(model.lights.size() == 1);
+  const ModelLight &light = model.lights[0];
+  CHECK(light.name.empty());
+  CHECK(light.kind == LightKind::Directional);
+  CHECK(close(light.colour, {1, 0.5F, 0.25F}));
+  CHECK(light.intensity == 3.0F);
+  // A quarter turn about X takes -Z to -Y: it shines straight down.
+  CHECK(close(light.transform * glm::vec4{0, 0, -1, 0}, {0, -1, 0}));
+
+  // And the meshes are as before: the new nodes have none.
+  CHECK(model.nodes.size() == 2);
+}
+
+TEST_CASE("A camera without perspective is left out, and the rest is read", "[assets][model]") {
+  const Model model = decode_model(
+      model_file(with_camera_and_light(
+          R"({"type": "orthographic", "orthographic": {"xmag": 1, "ymag": 1, "znear": 0.1, "zfar": 10}})",
+          R"({"type": "spot", "spot": {"outerConeAngle": 0.5}})")),
+      "test.glb");
+  CHECK(model.cameras.empty());
+  REQUIRE(model.lights.size() == 1);
+  // Nothing said of colour or brightness: white, and 1.
+  CHECK(model.lights[0].kind == LightKind::Spot);
+  CHECK(close(model.lights[0].colour, {1, 1, 1}));
+  CHECK(model.lights[0].intensity == 1.0F);
+  // And a model with neither has none.
+  const Model plain = decode_model(model_file(), "test.glb");
+  CHECK(plain.cameras.empty());
+  CHECK(plain.lights.empty());
+}
+
+TEST_CASE("Cameras and lights that make no sense are refused", "[assets][model]") {
+  const auto refused = [](std::string_view camera, std::string_view light) {
+    return decode_model(model_file(with_camera_and_light(camera, light)), "test.glb");
+  };
+  const std::string_view sun = R"({"type": "directional"})";
+  // A camera that sees nothing is refused by the format's own checks; one
+  // that sees all the way round, or ends before it starts, by the loader's.
+  CHECK_THROWS_AS(
+      refused(R"({"type": "perspective", "perspective": {"yfov": 0, "znear": 0.1}})", sun), Error);
+  CHECK_THROWS_WITH(
+      refused(R"({"type": "perspective", "perspective": {"yfov": 4, "znear": 0.1}})", sun),
+      ContainsSubstring("cannot see anything"));
+  CHECK_THROWS_WITH(
+      refused(R"({"type": "perspective", "perspective": {"yfov": 1, "znear": 2, "zfar": 1}})", sun),
+      ContainsSubstring("cannot see anything"));
+  // A light of less than no colour, or less than no brightness.
+  const std::string_view eye =
+      R"({"type": "perspective", "perspective": {"yfov": 1, "znear": 0.1}})";
+  CHECK_THROWS_WITH(refused(eye, R"({"type": "point", "color": [1, -1, 1]})"),
+                    ContainsSubstring("not a number of light"));
+  CHECK_THROWS_WITH(refused(eye, R"({"type": "point", "intensity": -2})"),
+                    ContainsSubstring("not a number of light"));
+  // A node that names a camera there is not.
+  CHECK_THROWS_AS(
+      decode_model(model_file(with(R"("camera": 0)", R"("camera": 7)", with_camera_and_light())),
+                   "test.glb"),
+      Error);
+}
+
 TEST_CASE("Two nodes can share a mesh", "[assets][model]") {
   const Model model = decode_model(
       model_file(with(R"("name": "Propeller", "mesh": 1)", R"("name": "Propeller", "mesh": 0)")),
