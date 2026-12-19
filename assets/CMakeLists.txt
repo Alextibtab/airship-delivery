@@ -7,6 +7,7 @@ airship_copy_assets(
   OUTPUT_DIRECTORY "${AIRSHIP_ASSET_DIRECTORY}"
   FILES
     CREDITS.md
+    khronos/MetalRoughSpheres.glb
     models/airship.glb
     models/airship-mk2.glb
     scenes/test-scene.glb

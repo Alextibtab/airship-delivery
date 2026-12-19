@@ -173,6 +173,8 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
+          # The large assets kept with Git LFS (.gitattributes).
+          lfs: true
       # Packages vcpkg has already built, so they are not rebuilt on every run.
       # The path is set by VCPKG_DEFAULT_BINARY_CACHE in the image.
       - name: Restore vcpkg packages
@@ -282,6 +284,8 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
+          # The large assets kept with Git LFS (.gitattributes).
+          lfs: true
       - name: Restore vcpkg packages
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

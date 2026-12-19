@@ -768,3 +768,21 @@ TEST_CASE("Indexes that the format checker would follow are checked first", "[as
                       ContainsSubstring("refers to data that is not in the file"));
   }
 }
+
+TEST_CASE("Khronos' metal and roughness spheres can be read", "[assets][model]") {
+  // A standard test model, kept with Git LFS (assets/khronos/). A checkout
+  // without Git LFS has a small text pointer there instead, which is
+  // refused: this is what notices.
+  const Model model =
+      load_model(std::filesystem::path{AIRSHIP_ASSET_DIRECTORY} / "khronos/MetalRoughSpheres.glb");
+  // One material for every sphere, its colour and its metal and roughness
+  // from two pictures, and the spheres themselves in a few meshes.
+  REQUIRE(model.materials.size() == 1);
+  CHECK(model.materials[0].base_colour_image.has_value());
+  CHECK(model.materials[0].metal_rough_image.has_value());
+  CHECK(model.images.size() == 2);
+  CHECK(model.meshes.size() == 5);
+  CHECK(model.nodes.size() == 5);
+  CHECK(model.cameras.empty());
+  CHECK(model.lights.empty());
+}

@@ -27,6 +27,7 @@ RUN echo "Server=https://archive.archlinux.org/repos/${ARCH_SNAPSHOT}/\$repo/os/
       cmake \
       curl \
       git \
+      git-lfs \
       imagemagick \
       libglvnd \
       libx11 \
