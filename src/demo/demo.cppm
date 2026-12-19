@@ -71,7 +71,10 @@ inline constexpr float lux_per_unit = 683.0F;
 
 // A model read from a file, shown as a scene: from the first camera the file
 // places, if it places one, and under the first directional light, if it has
-// one, as the sun. Without them, from where model_alone would look and under
+// one, as the sun. Of the camera, where it is, the way it looks and how much
+// it sees from top to bottom are taken; not its roll, since the game's camera
+// is one that turns and tilts but never leans, nor its shape, since the
+// picture is the window's shape. Without them, from where model_alone would look and under
 // its sun. The model must outlive what is returned, as with model_source.
 [[nodiscard]] Setup file_scene(const assets::Model &model);
 

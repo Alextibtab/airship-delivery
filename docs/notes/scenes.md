@@ -52,7 +52,7 @@ scene.emplace(*device, setup.content, renderer->surroundings());
 
 ## Scenes that are files
 
-A scene can be a `.glb` file instead of a function (`demo::file_scene`): its meshes are drawn as one model, from the first camera the file places and under its first directional light as the sun, with the neutral tone curve, since a file's sun may be brighter than a screen's white. Without a camera or a sun, it is seen as a model alone is. So Blender can serve as the editor for a test scene. Its sun's strength, written by Blender in lux, is divided by 683 (`demo::lux_per_unit`), so a Blender sun of strength 1 is the game's 1.
+A scene can be a `.glb` file instead of a function (`demo::file_scene`): its meshes are drawn as one model, from the first camera the file places and under its first directional light as the sun, with the neutral tone curve, since a file's sun may be brighter than a screen's white. Without a camera or a sun, it is seen as a model alone is. Of a file's camera the game takes where it is, the way it looks and its field of view from top to bottom; not its roll, since the game's camera turns and tilts but never leans, nor its shape, since the picture is the window's shape. So Blender can serve as the editor for a test scene. Its sun's strength, written by Blender in lux, is divided by 683 (`demo::lux_per_unit`), so a Blender sun of strength 1 is the game's 1.
 
 ![The scene from a file](../images/scene-from-a-file.png)
 

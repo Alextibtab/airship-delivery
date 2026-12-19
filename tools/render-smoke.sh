@@ -163,10 +163,14 @@ expected_airship=("231,222,202" "183,179,168" "135,107,83" "183,87,84")
 panel_point="60,60"
 expected_panel="38,38,38"
 # With --every-scene: how many times each scene must have been drawn and then
-# replaced, and how long the game has to get there. Twice, so that each is
-# also built a second time after having been taken off the GPU.
+# replaced, and how long the game has for each scene to get there. Twice, so
+# that each is also built a second time after having been taken off the GPU.
+# The time is per scene, so that adding a scene does not eat into the others':
+# the sanitizer build with smooth edges on CI's software GPU needs about
+# four seconds a scene, and a stuck game still fails long before the step's
+# five minutes.
 every_scene_rounds=2
-every_scene_limit_seconds=60
+every_scene_seconds_each=8
 time_limit_seconds=30
 quit_limit_seconds=15
 
@@ -336,6 +340,7 @@ if [[ $every_scene == true ]]; then
   # Let it go round until every scene has been drawn and replaced, however
   # long a frame takes on this machine, then take the picture again so that it
   # is a recent one.
+  every_scene_limit_seconds=$((every_scene_seconds_each * $(wc -l <<<"$scene_names")))
   deadline=$((SECONDS + every_scene_limit_seconds))
   while true; do
     kill -0 "$game_pid" 2>/dev/null || fail "the game exited while changing scenes"
