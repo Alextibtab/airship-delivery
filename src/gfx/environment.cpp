@@ -63,7 +63,7 @@ std::array<float, 9> harmonics(glm::vec3 d) {
 // first's binary digits mirrored about the point).
 glm::vec2 spread(std::uint32_t index, std::uint32_t count) {
   std::uint32_t bits = index;
-  bits = (bits << 16U) | (bits >> 16U);
+  bits = std::rotl(bits, 16);
   bits = ((bits & 0x55555555U) << 1U) | ((bits & 0xAAAAAAAAU) >> 1U);
   bits = ((bits & 0x33333333U) << 2U) | ((bits & 0xCCCCCCCCU) >> 2U);
   bits = ((bits & 0x0F0F0F0FU) << 4U) | ((bits & 0xF0F0F0F0U) >> 4U);
@@ -166,7 +166,7 @@ glm::vec3 CubeImage::towards(glm::vec3 direction) const {
   // In pixels, measured between pixel centres, and kept on the face: at a
   // face's edge the blend is with the edge pixel again, not with the
   // neighbouring face, which is close enough for light this smooth.
-  const float limit = static_cast<float>(size - 1);
+  const auto limit = static_cast<float>(size - 1);
   const float x = std::clamp((a + 1.0F) * 0.5F * static_cast<float>(size) - 0.5F, 0.0F, limit);
   const float y = std::clamp((b + 1.0F) * 0.5F * static_cast<float>(size) - 0.5F, 0.0F, limit);
   const auto left = static_cast<std::uint32_t>(x);
@@ -270,7 +270,7 @@ std::vector<CubeImage> blurred_by_roughness(const CubeImage &surroundings, std::
   // number of binary digits it has. Asked this way, and not by halving it
   // `levels` times to see, because shifting a number by more places than it
   // has is not defined.
-  if (levels > static_cast<std::uint32_t>(std::bit_width(surroundings.size))) {
+  if (std::cmp_greater(levels, std::bit_width(surroundings.size))) {
     throw Error{std::format("A cube {} pixels a side cannot be halved into {} levels.",
                             surroundings.size, levels)};
   }
@@ -292,7 +292,7 @@ std::vector<CubeImage> blurred_by_roughness(const Surroundings &surroundings, st
   if (levels == 0) {
     throw Error{"The blurred copies of the surroundings need at least one level."};
   }
-  if (levels > static_cast<std::uint32_t>(std::bit_width(size))) {
+  if (std::cmp_greater(levels, std::bit_width(size))) {
     throw Error{
         std::format("A cube {} pixels a side cannot be halved into {} levels.", size, levels)};
   }

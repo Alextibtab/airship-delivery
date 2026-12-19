@@ -1141,9 +1141,9 @@ TEST_CASE("A model draws each of its meshes with that mesh's own pictures", "[gf
 
     const glm::vec3 drawn =
         lit.draw(made_of(0.0F, 0.0F), {.model = &model, .pipelines = &pipelines});
-    const std::span<const std::byte> numbers = meshes[mesh].numbers
-                                                   ? source.textures[*meshes[mesh].numbers].pixels
-                                                   : std::span<const std::byte>{Lit::white};
+    const std::optional<std::size_t> &picture = meshes[mesh].numbers;
+    const std::span<const std::byte> numbers =
+        picture ? source.textures[*picture].pixels : std::span<const std::byte>{Lit::white};
     Surface wanted = made_of(0.8F * as_number(numbers[2]), 0.9F * as_number(numbers[1]));
     wanted.base = glm::vec3{0.9F, 0.5F, 0.2F} *
                   (meshes[mesh].colour ? glm::vec3{1.0F, 1.0F, 0.0F} : glm::vec3{1.0F});
@@ -1703,8 +1703,8 @@ float sun_reaching(std::span<const float> depths, const SunView &sun, glm::vec3 
     for (int column = 0; column < 4; ++column) {
       const int x = static_cast<int>(corner.x) - 2 + column;
       const int y = static_cast<int>(corner.y) - 2 + row;
-      const bool on_the_map = x >= 0 && y >= 0 && x < static_cast<int>(Lit::shadow_pixels) &&
-                              y < static_cast<int>(Lit::shadow_pixels);
+      const bool on_the_map = x >= 0 && y >= 0 && std::cmp_less(x, Lit::shadow_pixels) &&
+                              std::cmp_less(y, Lit::shadow_pixels);
       // Off the map there is nothing nearer the sun than anything.
       const float held = on_the_map ? depths[static_cast<std::size_t>(y) * Lit::shadow_pixels +
                                              static_cast<std::size_t>(x)]

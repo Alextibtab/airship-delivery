@@ -39,6 +39,7 @@ vk::raii::DescriptorSetLayout create_screen_source_layout(const Device &device,
   try {
     // One binding for each picture, numbered from source_binding up.
     std::vector<vk::DescriptorSetLayoutBinding> sources;
+    sources.reserve(pictures);
     for (std::uint32_t picture = 0; picture < pictures; ++picture) {
       sources.push_back({
           .binding = source_binding + picture,

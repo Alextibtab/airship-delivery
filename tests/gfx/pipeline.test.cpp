@@ -71,7 +71,7 @@ TEST_CASE("A pipeline builds from the compiled mesh shader", "[gfx][pipeline]") 
 TEST_CASE("What the pass that draws how far things moved is sent is two matrices",
           "[gfx][pipeline]") {
   // The shader declares the same struct and reads these bytes as they are.
-  STATIC_CHECK(sizeof(MovedConstants) == 2 * 16 * sizeof(float));
+  STATIC_CHECK(sizeof(MovedConstants) == std::size_t{2} * 16 * sizeof(float));
   STATIC_CHECK(offsetof(MovedConstants, model_before) == 16 * sizeof(float));
   // Every Vulkan GPU takes at least 128 bytes of push constants, and this is
   // all of them.

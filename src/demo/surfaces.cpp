@@ -77,9 +77,11 @@ float noise(float u, float v, int cells, int which) {
 float ragged(float u, float v, int cells, int which) {
   float total = 0.0F;
   float strength = 0.5F;
+  int fineness = cells;
   for (int layer = 0; layer < 4; ++layer) {
-    total += strength * noise(u, v, cells << layer, which + layer);
+    total += strength * noise(u, v, fineness, which + layer);
     strength *= 0.5F;
+    fineness *= 2;
   }
   return total / 0.9375F;
 }
@@ -90,7 +92,7 @@ float ragged(float u, float v, int cells, int which) {
 Spot riveted_plates(float u, float v) {
   const float x = glm::fract(u * 2.0F);
   const float y = glm::fract(v * 2.0F);
-  const float from_edge = std::min(std::min(x, 1.0F - x), std::min(y, 1.0F - y));
+  const float from_edge = std::min({x, 1.0F - x, y, 1.0F - y});
   const float in_groove = 1.0F - eased(0.012F, 0.03F, from_edge);
   // The nearest of the four rivets, each a little way in from a corner.
   const glm::vec2 to_rivet{std::min(x, 1.0F - x) - 0.1F, std::min(y, 1.0F - y) - 0.1F};

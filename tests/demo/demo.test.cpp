@@ -360,9 +360,8 @@ TEST_CASE("The surface pictures stage shows each made-up surface plain and with 
 
   const auto shows = [](const gfx::TextureSource &texture, const assets::Image &picture,
                         gfx::ColourSpace as) {
-    return texture.colour_space == as &&
-           texture.extent.width == static_cast<std::uint32_t>(picture.size.width) &&
-           texture.extent.height == static_cast<std::uint32_t>(picture.size.height) &&
+    return texture.colour_space == as && std::cmp_equal(texture.extent.width, picture.size.width) &&
+           std::cmp_equal(texture.extent.height, picture.size.height) &&
            std::ranges::equal(texture.pixels, picture.pixels);
   };
   const auto place_of = [&](std::size_t part) { return glm::vec3{balls.parts[part].transform[3]}; };
@@ -389,10 +388,15 @@ TEST_CASE("The surface pictures stage shows each made-up surface plain and with 
     REQUIRE(pictured.texture);
     REQUIRE(pictured.metal_rough_texture);
     REQUIRE(pictured.normal_texture);
-    CHECK(shows(balls.textures[*pictured.texture], surface.colours, gfx::ColourSpace::Srgb));
-    CHECK(shows(balls.textures[*pictured.metal_rough_texture], surface.numbers,
+    // (Looked up with at() and a number past the end if missing, though
+    // REQUIRE has made sure of them: clang-tidy cannot see that it has.)
+    const std::size_t none = balls.textures.size();
+    CHECK(shows(balls.textures.at(pictured.texture.value_or(none)), surface.colours,
+                gfx::ColourSpace::Srgb));
+    CHECK(shows(balls.textures.at(pictured.metal_rough_texture.value_or(none)), surface.numbers,
                 gfx::ColourSpace::Linear));
-    CHECK(shows(balls.textures[*pictured.normal_texture], surface.bumps, gfx::ColourSpace::Linear));
+    CHECK(shows(balls.textures.at(pictured.normal_texture.value_or(none)), surface.bumps,
+                gfx::ColourSpace::Linear));
     // Nothing of its own is laid over them: the pictures are multiplied
     // with these, and the bumps are as deep as their picture says.
     CHECK(pictured.colour == glm::vec4{1.0F});
@@ -454,6 +458,7 @@ TEST_CASE("The depth stage's cubes go round and through the squares", "[demo]") 
   const demo::Setup setup = demo::find_scene("depth")->build(files);
   REQUIRE(setup.animate != nullptr);
   std::vector<glm::mat4> as_built;
+  as_built.reserve(setup.content.items.size());
   for (const gfx::SceneSource::Item &item : setup.content.items) {
     as_built.push_back(item.placement);
   }
@@ -493,7 +498,8 @@ TEST_CASE("The depth stage's cubes go round and through the squares", "[demo]") 
   // in a lap, which takes a little over ten seconds, it is on both sides.
   float nearest = 0.0F;
   float furthest = 0.0F;
-  for (float seconds = 0.0F; seconds < 11.0F; seconds += 0.25F) {
+  for (int quarter = 0; quarter < 44; ++quarter) {
+    const float seconds = 0.25F * static_cast<float>(quarter);
     const float z = place_of(after(seconds)[2]).z;
     nearest = std::max(nearest, z);
     furthest = std::min(furthest, z);
@@ -650,6 +656,7 @@ TEST_CASE("The shadows stage's ball goes round over the ground", "[demo]") {
   const demo::Setup setup = demo::find_scene("shadows")->build(files);
   REQUIRE(setup.animate != nullptr);
   std::vector<glm::mat4> as_built;
+  as_built.reserve(setup.content.items.size());
   for (const gfx::SceneSource::Item &item : setup.content.items) {
     as_built.push_back(item.placement);
   }

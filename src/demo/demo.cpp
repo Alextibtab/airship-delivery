@@ -149,12 +149,30 @@ gfx::ModelSource::Mesh cube() {
   // right, up and out make a right-handed set and the corners below go round
   // anticlockwise.
   constexpr std::array faces{
-      Face{{0, 0, 1}, {1, 0, 0}, {0, 1, 0}, {0.80F, 0.05F, 0.04F}},   // front, red
-      Face{{0, 0, -1}, {-1, 0, 0}, {0, 1, 0}, {0.02F, 0.45F, 0.40F}}, // back, teal
-      Face{{1, 0, 0}, {0, 0, -1}, {0, 1, 0}, {0.90F, 0.55F, 0.02F}},  // right, yellow
-      Face{{-1, 0, 0}, {0, 0, 1}, {0, 1, 0}, {0.12F, 0.08F, 0.50F}},  // left, violet
-      Face{{0, 1, 0}, {1, 0, 0}, {0, 0, -1}, {0.85F, 0.85F, 0.80F}},  // top, off-white
-      Face{{0, -1, 0}, {1, 0, 0}, {0, 0, 1}, {0.05F, 0.30F, 0.05F}},  // bottom, green
+      Face{.out = {0, 0, 1},
+           .right = {1, 0, 0},
+           .up = {0, 1, 0},
+           .colour = {0.80F, 0.05F, 0.04F}}, // front, red
+      Face{.out = {0, 0, -1},
+           .right = {-1, 0, 0},
+           .up = {0, 1, 0},
+           .colour = {0.02F, 0.45F, 0.40F}}, // back, teal
+      Face{.out = {1, 0, 0},
+           .right = {0, 0, -1},
+           .up = {0, 1, 0},
+           .colour = {0.90F, 0.55F, 0.02F}}, // right, yellow
+      Face{.out = {-1, 0, 0},
+           .right = {0, 0, 1},
+           .up = {0, 1, 0},
+           .colour = {0.12F, 0.08F, 0.50F}}, // left, violet
+      Face{.out = {0, 1, 0},
+           .right = {1, 0, 0},
+           .up = {0, 0, -1},
+           .colour = {0.85F, 0.85F, 0.80F}}, // top, off-white
+      Face{.out = {0, -1, 0},
+           .right = {1, 0, 0},
+           .up = {0, 0, 1},
+           .colour = {0.05F, 0.30F, 0.05F}}, // bottom, green
   };
   gfx::ModelSource::Mesh mesh;
   for (const Face &face : faces) {
@@ -452,14 +470,38 @@ struct Stuff {
 // each reflects head-on, which is what a metal's base colour means.
 constexpr std::array material_rows{
     // Red paint, white plastic: not metal, from polished to chalky.
-    Stuff{{0.6F, 0.05F, 0.04F, 1.0F}, 0.0F, 0.0F, 0.0F, 1.0F},
-    Stuff{{0.8F, 0.8F, 0.8F, 1.0F}, 0.0F, 0.0F, 0.0F, 1.0F},
+    Stuff{.colour = {0.6F, 0.05F, 0.04F, 1.0F},
+          .metallic_from = 0.0F,
+          .metallic_to = 0.0F,
+          .roughness_from = 0.0F,
+          .roughness_to = 1.0F},
+    Stuff{.colour = {0.8F, 0.8F, 0.8F, 1.0F},
+          .metallic_from = 0.0F,
+          .metallic_to = 0.0F,
+          .roughness_from = 0.0F,
+          .roughness_to = 1.0F},
     // Gold, copper, iron: metal, from polished to chalky.
-    Stuff{{1.0F, 0.766F, 0.336F, 1.0F}, 1.0F, 1.0F, 0.0F, 1.0F},
-    Stuff{{0.955F, 0.637F, 0.538F, 1.0F}, 1.0F, 1.0F, 0.0F, 1.0F},
-    Stuff{{0.56F, 0.57F, 0.58F, 1.0F}, 1.0F, 1.0F, 0.0F, 1.0F},
+    Stuff{.colour = {1.0F, 0.766F, 0.336F, 1.0F},
+          .metallic_from = 1.0F,
+          .metallic_to = 1.0F,
+          .roughness_from = 0.0F,
+          .roughness_to = 1.0F},
+    Stuff{.colour = {0.955F, 0.637F, 0.538F, 1.0F},
+          .metallic_from = 1.0F,
+          .metallic_to = 1.0F,
+          .roughness_from = 0.0F,
+          .roughness_to = 1.0F},
+    Stuff{.colour = {0.56F, 0.57F, 0.58F, 1.0F},
+          .metallic_from = 1.0F,
+          .metallic_to = 1.0F,
+          .roughness_from = 0.0F,
+          .roughness_to = 1.0F},
     // Blue, fairly smooth, from not metal at all to wholly metal.
-    Stuff{{0.1F, 0.25F, 0.6F, 1.0F}, 0.0F, 1.0F, 0.35F, 0.35F},
+    Stuff{.colour = {0.1F, 0.25F, 0.6F, 1.0F},
+          .metallic_from = 0.0F,
+          .metallic_to = 1.0F,
+          .roughness_from = 0.35F,
+          .roughness_to = 0.35F},
 };
 // Eleven to a row, so that each is a tenth further along than the last.
 constexpr int material_columns = 11;

@@ -175,7 +175,7 @@ TEST_CASE("An image can be the six faces of a cube", "[gfx][memory]") {
     CHECK(cube.view() != nullptr);
     // Six faces of four half-floats a pixel, and the smaller copies: more
     // than one face's worth, which is all a plain image of this size takes.
-    CHECK(memory_usage(*device).bytes_used >= 6 * 8 * 8 * 8);
+    CHECK(memory_usage(*device).bytes_used >= std::uint64_t{6} * 8 * 8 * 8);
   }
 
   // The faces of a cube are square.
@@ -197,7 +197,7 @@ TEST_CASE("An image can be a stack of pictures", "[gfx][memory]") {
     CHECK(stack.layers() == 3);
     CHECK(stack.view() != nullptr);
     // Three pictures' worth of pixels, four bytes each.
-    CHECK(memory_usage(*device).bytes_used >= 3 * 16 * 16 * 4);
+    CHECK(memory_usage(*device).bytes_used >= std::uint64_t{3} * 16 * 16 * 4);
     // A stack of one is still a stack, and a plain picture is one picture.
     ImageOptions one = options;
     one.stack = 1;

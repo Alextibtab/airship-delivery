@@ -119,4 +119,4 @@ fi
 if [[ $strict == true ]]; then
   exit 1
 fi
-echo "These are advice for now and do not fail the run."
+echo "These are advice in this run (no --strict) and do not fail it."

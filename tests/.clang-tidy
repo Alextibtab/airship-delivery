@@ -1,0 +1,10 @@
+# The tests are checked as the rest is (../.clang-tidy), but for one check:
+#
+# - bugprone-throwing-static-initialization: objects to a constant made before
+#   main whose constructor may throw, which is any glm vector or a path. In a
+#   test program such a failure ends it at start-up, which is as loud as a
+#   failed test, and the tests' fixed cameras and pictures read best as
+#   constants.
+InheritParentConfig: true
+Checks: >
+  -bugprone-throwing-static-initialization

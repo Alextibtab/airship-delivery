@@ -137,6 +137,7 @@ Renderer::Renderer(const Device &device, core::Extent size,
     m_slots.reserve(frames_in_flight);
     for (vk::raii::CommandBuffer &buffer : buffers) {
       std::vector<FrameUniforms> from_the_sun;
+      from_the_sun.reserve(m_sun_map.maps());
       for (std::uint32_t map = 0; map < m_sun_map.maps(); ++map) {
         from_the_sun.emplace_back(device, *m_frame_layout, m_sky, m_sun_map.source());
       }

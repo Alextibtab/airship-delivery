@@ -40,6 +40,7 @@ std::vector<CubeImage> plain_levels_of(const Surroundings &given) {
   if (surroundings.overhead == surroundings.horizon && surroundings.horizon == surroundings.below) {
     // The same from everywhere: every blurred copy is that one colour.
     std::vector<CubeImage> levels;
+    levels.reserve(SkyLight::plain_levels);
     for (std::uint32_t level = 0; level < SkyLight::plain_levels; ++level) {
       levels.push_back(make_cube(SkyLight::plain_size >> level,
                                  [&](glm::vec3) { return surroundings.horizon; }));

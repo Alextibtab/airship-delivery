@@ -41,6 +41,7 @@ jobs:
       packages: write
     with:
       package_label: test-${{ inputs.name }}-${{ github.run_number }}
+      advisory_tidy: true
 
   publish:
     name: Publish the test build
