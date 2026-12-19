@@ -16,8 +16,12 @@ enum class Look : std::uint8_t {
   Lit = 0,
   Rings = 1,
   Plasma = 2,
+  // Lit, and drawn only from in front: a triangle seen from behind is not
+  // drawn at all. For a single-sided surface (ModelSource::Mesh::double_sided),
+  // which a mesh asks for by that and not by this; the model picks it.
+  LitFrontOnly = 3,
 };
-inline constexpr std::size_t look_count = 3;
+inline constexpr std::size_t look_count = 4;
 
 // How much of each corner of a mesh (gfx::Vertex) a vertex shader reads. A
 // pipeline should offer a shader only the inputs it declares: the validation
@@ -57,6 +61,8 @@ struct PipelineOptions {
   // already, exactly as far away, and "nearer than what is there" has to let
   // it through.
   bool movement = false;
+  // Draw a triangle only when its front is towards the camera (Look::LitFrontOnly).
+  bool front_only = false;
   // The pixel format of the image that will be drawn to.
   vk::Format target_format = vk::Format::eUndefined;
   // What the shaders are given for the whole frame (create_frame_layout) and

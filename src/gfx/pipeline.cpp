@@ -82,7 +82,7 @@ Pipeline::Pipeline(const Device &device, const PipelineOptions &options)
     // facing away ("culling") comes with real 3D models.
     const vk::PipelineRasterizationStateCreateInfo rasterization{
         .polygonMode = vk::PolygonMode::eFill,
-        .cullMode = vk::CullModeFlagBits::eNone,
+        .cullMode = options.front_only ? vk::CullModeFlagBits::eBack : vk::CullModeFlagBits::eNone,
         .frontFace = vk::FrontFace::eCounterClockwise,
         // "Away from the eye" is towards a smaller depth, since depth is
         // reversed: hence the minus.

@@ -46,7 +46,7 @@ TEST_CASE("A pipeline builds from each of the effects shader's fragment shaders"
                              .material_layout = *material_layout}};
     CHECK(pipeline.target_format() == vk::Format::eR16G16B16A16Sfloat);
   }
-  CHECK(look_count == 3);
+  CHECK(look_count == 4);
   CHECK(device->validation_message_count() == 0);
 }
 

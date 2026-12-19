@@ -227,6 +227,7 @@ void read_materials(const Source &source, Model &model, std::size_t &room) {
         .normal_image = std::nullopt,
         .normal_scale = 1.0F,
         .emissive = {glow.x(), glow.y(), glow.z()},
+        .double_sided = material.doubleSided,
     };
     // The format says both run from 0 to 1, and the lighting maths divides by
     // expressions of them. Written this way round so that a value that is not

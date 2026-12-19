@@ -93,7 +93,7 @@ Model::Model(const Device &device, const ModelSource &source, const ModelSurroun
                     0.0F},
         .emissive = glm::vec4{mesh.emissive, 0.0F},
         .material = material,
-        .look = mesh.look,
+        .look = mesh.look == Look::Lit && !mesh.double_sided ? Look::LitFrontOnly : mesh.look,
     });
   }
 }

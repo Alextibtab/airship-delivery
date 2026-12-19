@@ -75,6 +75,10 @@ struct ModelMaterial {
   // Light the surface gives off by itself, as a lamp's glass does: linear
   // red, green and blue. Black for nearly everything.
   glm::vec3 emissive{0.0F};
+  // Whether the surface is to be seen from behind as well as from in front.
+  // glTF says not, unless the material says so: a closed shape's insides are
+  // never meant to be seen, and a thin sheet's back is.
+  bool double_sided = false;
 };
 
 // A named part of a model: where it is, and which meshes are drawn there.
