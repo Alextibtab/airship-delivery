@@ -27,6 +27,9 @@ PassTimer::PassTimer(const Device &device, std::uint32_t slots)
     // The times are for looking at; a GPU that cannot spare the table draws
     // without them. m_period is still nothing, which is "not available".
     m_pool = vk::raii::QueryPool{nullptr};
+  } catch (const std::bad_alloc &) {
+    // Nor can a machine that cannot spare the memory to ask about it.
+    m_pool = vk::raii::QueryPool{nullptr};
   }
 }
 
@@ -62,25 +65,24 @@ std::optional<PassTimes> PassTimer::read(std::uint32_t slot) const {
   if (!available() || !m_cleared.at(slot)) {
     return std::nullopt;
   }
-  // Read without waiting: "not ready" if any time is missing.
-  std::vector<std::uint64_t> ticks;
+  // Read without waiting: "not ready" if any time is missing. Read into a
+  // fixed array (getResult, not getResults, which allocates a list), so that
+  // nothing here needs memory but Vulkan itself.
+  std::array<std::uint64_t, stamps> ticks{};
   try {
-    auto [result, read] =
-        m_pool.getResults<std::uint64_t>(slot * stamps, stamps, stamps * sizeof(std::uint64_t),
-                                         sizeof(std::uint64_t), vk::QueryResultFlagBits::e64);
+    const auto [result, read] = m_pool.getResult<std::array<std::uint64_t, stamps>>(
+        slot * stamps, stamps, sizeof(std::uint64_t), vk::QueryResultFlagBits::e64);
     if (result != vk::Result::eSuccess) {
       return std::nullopt;
     }
-    ticks = std::move(read);
+    ticks = read;
   } catch (const vk::OutOfHostMemoryError &) {
     // Times are for looking at: one that could not be read for want of
-    // memory is skipped. A lost device is not passed over here; the frame
-    // finds it out as it would anyway.
+    // memory is skipped. Anything else, a lost device above all, is passed
+    // on: and std::bad_alloc is not caught here, since it could stand for a
+    // lost device whose error there was no memory to report.
     return std::nullopt;
   } catch (const vk::OutOfDeviceMemoryError &) {
-    return std::nullopt;
-  } catch (const std::bad_alloc &) {
-    // The list the times are read into could not be had.
     return std::nullopt;
   }
   const auto between = [&](std::size_t from, std::size_t to) {
