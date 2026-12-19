@@ -165,6 +165,10 @@ public:
   // was drawn, when its slot comes round again. Nothing before then, or on a
   // GPU that cannot time its work.
   [[nodiscard]] const std::optional<PassTimes> &gpu_times() const { return m_gpu_times; }
+  // How many frames' times have come in so far: it goes up by one each time
+  // gpu_times is a new frame's, and not while no frame is drawn (a
+  // minimised window, say). For keeping a history without repeats.
+  [[nodiscard]] std::uint64_t gpu_times_count() const { return m_gpu_times_count; }
 
   // Draws and presents one frame, waiting for the display's refresh. Returns
   // false if nothing could be drawn: the window has no area or is hidden, or the
@@ -340,6 +344,10 @@ private:
   // Times each pass on the GPU, one row for each frame slot.
   PassTimer m_timer;
   std::optional<PassTimes> m_gpu_times;
+  std::uint64_t m_gpu_times_count = 0;
+  // For each slot, whether the frame handed over in it has times not yet
+  // taken into m_gpu_times.
+  std::array<bool, frames_in_flight> m_times_to_take{};
   std::optional<ScreenPass> m_to_window;
 };
 

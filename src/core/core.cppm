@@ -3,4 +3,5 @@ export module airship.core;
 
 export import :extent;
 export import :overloaded;
+export import :recent;
 export import :time;

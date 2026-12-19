@@ -51,6 +51,37 @@ void text(std::string_view line) {
   ImGui::TextUnformatted(line.data(), line.data() + line.size());
 }
 
+// A graph of the last few seconds of frame times, with the budget drawn
+// across it. Its top is twice the budget, or more if a frame took longer, so
+// the budget line is half way up until something goes over.
+void time_graph(const char *label, std::span<const float> milliseconds, double budget) {
+  const float largest = milliseconds.empty() ? 0.0F : std::ranges::max(milliseconds);
+  // Past twice the budget, a tenth more than the largest, so that it is not
+  // drawn against the very top.
+  const float twice = 2.0F * static_cast<float>(budget);
+  const float top = largest > twice ? 1.1F * largest : twice;
+  const std::string caption =
+      milliseconds.empty() ? std::string{"nothing yet"}
+                           : std::format("{:.2f} ms, at most {:.2f}", milliseconds.back(), largest);
+  constexpr ImVec2 size{260.0F, 48.0F};
+  ImGui::PlotLines(label, milliseconds.data(), static_cast<int>(milliseconds.size()), 0,
+                   caption.c_str(), 0.0F, top, size);
+  // The line is drawn on the graph just drawn. ImGui's own graphs have no
+  // such line. The graph's frame is `size` from the top left of the item
+  // (whose rectangle also takes in the label, to its right), and the values
+  // are plotted inside it, the frame's padding in from each side: the line
+  // is placed within that same inner rectangle.
+  if (budget > 0.0 && top > 0.0F) {
+    const ImVec2 padding = ImGui::GetStyle().FramePadding;
+    const ImVec2 corner = ImGui::GetItemRectMin();
+    const ImVec2 inner_min{corner.x + padding.x, corner.y + padding.y};
+    const ImVec2 inner_max{corner.x + size.x - padding.x, corner.y + size.y - padding.y};
+    const float y = inner_max.y - ((inner_max.y - inner_min.y) * static_cast<float>(budget) / top);
+    ImGui::GetWindowDrawList()->AddLine(ImVec2{inner_min.x, y}, ImVec2{inner_max.x, y},
+                                        IM_COL32(230, 120, 60, 200));
+  }
+}
+
 // A slider for a number that must stay a number in its range. It returns
 // true on the frame its value was changed, as ImGui's own does.
 //
@@ -357,6 +388,23 @@ void Overlay::debug_panel(const DebugStats &stats, float &vertical_fov, gfx::Sun
     text(std::format("{:.2f} ms per frame ({:.0f} per second)", stats.frame_milliseconds,
                      frames_per_second));
     text(std::format("{} frames, {} simulation steps", stats.frames, stats.simulation_steps));
+    if (stats.gpu_times) {
+      text(std::format("{:.2f} ms on the GPU", stats.gpu_times->total));
+    } else {
+      text("No times from the GPU yet.");
+    }
+    // The last few seconds, with the budget as a line across.
+    time_graph("CPU", stats.cpu_history, stats.budget_milliseconds);
+    time_graph("GPU", stats.gpu_history, stats.budget_milliseconds);
+    text(std::format("The line is the budget: {:.1f} ms.", stats.budget_milliseconds));
+    // Each pass's share of the GPU's time, which can be folded away.
+    if (stats.gpu_times && ImGui::TreeNodeEx("GPU passes", ImGuiTreeNodeFlags_DefaultOpen)) {
+      for (std::size_t pass = 0; pass < gfx::pass_count; ++pass) {
+        text(std::format("{:>13}  {:6.3f} ms", gfx::pass_names.at(pass),
+                         stats.gpu_times->passes.at(pass)));
+      }
+      ImGui::TreePop();
+    }
     ImGui::Separator();
     text(std::format("GPU: {}", stats.gpu_name));
     text(std::format("Validation messages: {}", stats.validation_messages));
