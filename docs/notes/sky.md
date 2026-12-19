@@ -52,3 +52,7 @@ A place and a direction are two numbers: the height, and the cosine of the direc
 - **across** is the distance along the ray to the top of the air, from the shortest (straight up) to the longest (the ray that grazes the ground).
 
 That gives more of the table to what changes most: the ground, where the haze is, and the horizon, where the ray goes through the most air. Rays that meet the ground get no light from beyond it, so they are not in the table. `transmittance_table_spot` and `transmittance_table_place` go from one to the other; the corners are the ground looking up and level, and the top looking up and grazing the ground.
+
+The GPU fills it (`gfx::SkyTables`, `shaders/transmittance.slang`) with a full-screen pass, as the frame's later passes are drawn, except that this one reads no picture: each pixel works out its place and direction from where it is in the table and adds up the air along that ray in Hillaire's 40 steps. The air is sent as push constants (`gfx::AtmosphereConstants`), the same numbers as `Atmosphere`. The pixels are half floats, red, green and blue. Each pixel's middle stands for a spot from 0 to 1, the first and last pixels' middles being 0 and 1 exactly (Bruneton's `GetUnitRangeFromTextureCoord`), so the edges of the range, straight up and the grazing ray, are in the table and not half a pixel short of it.
+
+Over every pixel, the table is within 0.003 of the CPU's 2000 steps.

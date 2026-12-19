@@ -54,7 +54,9 @@ struct ScreenPassOptions {
   const char *fragment_entry = "fragment_main";
   // The pixel format of the image that will be drawn to.
   vk::Format target_format = vk::Format::eUndefined;
-  // From create_screen_source_layout. Must outlive the pass.
+  // From create_screen_source_layout. Must outlive the pass. Left out for a
+  // pass that reads no picture, such as one that works out a table from its
+  // settings alone: that pass is drawn without a ScreenSource.
   vk::DescriptorSetLayout source_layout;
   // How many bytes of settings the fragment shader is sent with each draw, as
   // push constants (the struct it marks `[[vk::push_constant]]`). None for a
@@ -82,12 +84,16 @@ public:
   // Throws Error if there are more or fewer.
   void draw(const vk::raii::CommandBuffer &commands, const ScreenSource &source,
             std::span<const std::byte> constants = {}) const;
+  // The same for a pass built with no source layout, which reads no picture.
+  // Each of the two throws Error if used for the other kind of pass.
+  void draw(const vk::raii::CommandBuffer &commands, std::span<const std::byte> constants) const;
 
 private:
   vk::raii::PipelineLayout m_layout{nullptr};
   vk::raii::Pipeline m_pipeline{nullptr};
   vk::Format m_target_format;
   std::uint32_t m_constants_size;
+  bool m_reads_pictures;
 };
 
 } // namespace airship::gfx
