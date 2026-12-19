@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.0.5](https://github.com/Alextibtab/airship-delivery/compare/v0.0.4...v0.0.5) (2026-12-19)
+
+
+### Features
+
+* **assets:** read the cameras and lights a glTF file places ([#238](https://github.com/Alextibtab/airship-delivery/issues/238)) ([3397b04](https://github.com/Alextibtab/airship-delivery/commit/3397b04dd1f1549fed22656615c7ab07abdab149))
+* **demo:** show a glTF file as a scene, from its camera and under its sun ([#239](https://github.com/Alextibtab/airship-delivery/issues/239)) ([2bc904a](https://github.com/Alextibtab/airship-delivery/commit/2bc904ad8f1581667464318ad7738adb334d3a05))
+* **gfx:** colour what each shadow map covers, from the debug panel ([#236](https://github.com/Alextibtab/airship-delivery/issues/236)) ([6824026](https://github.com/Alextibtab/airship-delivery/commit/68240267daa10a48e3a7b3fde6e14f37d532f394))
+* **gfx:** time each pass of a frame on the GPU ([#233](https://github.com/Alextibtab/airship-delivery/issues/233)) ([df0eeaa](https://github.com/Alextibtab/airship-delivery/commit/df0eeaa166b67fd2960d76297540867ea63ce81f))
+* **ui:** show frame times on the CPU and GPU in the debug panel ([#234](https://github.com/Alextibtab/airship-delivery/issues/234)) ([bb237c3](https://github.com/Alextibtab/airship-delivery/commit/bb237c373900846d39d17b4349a4fe5724c76864))
+* **ui:** show the sun's shadow maps as pictures, from the debug panel ([#237](https://github.com/Alextibtab/airship-delivery/issues/237)) ([6ef81a9](https://github.com/Alextibtab/airship-delivery/commit/6ef81a91d1f2ffb08689af214000730a2399c07c))
+
+
+### Bug Fixes
+
+* **gfx:** draw on after a frame fails while it is recorded ([#231](https://github.com/Alextibtab/airship-delivery/issues/231)) ([791cf04](https://github.com/Alextibtab/airship-delivery/commit/791cf04c1f1a502b0002d976df521dcce7ebb38a))
+
 ## [0.0.4](https://github.com/Alextibtab/airship-delivery/compare/v0.0.3...v0.0.4) (2026-12-19)
 
 
