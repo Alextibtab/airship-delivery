@@ -64,8 +64,16 @@ struct Smoothing {
   // How much of what is shown is the newest frame, and how far the frames
   // before may be from its neighbourhood before they are pulled in
   // (HistoryConstants has both at length).
+  //
+  // The spread is 4 and not the 1 Bevy uses. Shadows' edges are what decide
+  // it: the steps of a shadow map's pixels can be a hundred screen pixels
+  // apart close up, where every frame's 3 by 3 neighbourhood looks flat, and
+  // held to 1 deviation each frame's own steps came through the mix. At 4
+  // they are averaged away (docs/notes/anti-aliasing.md, "What it will and
+  // will not do for shadows"). Things that move are followed, so the looser
+  // hold does not leave them trailing; the panel's slider is there to check.
   float fresh_share = 0.1F;
-  float spread = 1.0F;
+  float spread = 4.0F;
 };
 
 // How the finished picture of the scene is brought to the window.

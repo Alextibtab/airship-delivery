@@ -18,7 +18,7 @@ Temporal was chosen because it smooths everything, and because what comes later 
 3. Following the camera: finding where each pixel was in the last frame from its depth and the last frame's view.
 4. Following things that move by themselves: each draws how far it moved on screen ("Things that move by themselves", below). The history pass adds that to what the camera's views say.
 5. The debug panel's controls, and switching it on (both in).
-6. Shadows made to go with it (see below).
+6. Shadows made to go with it (see below; in).
 
 ## Which fractions
 
@@ -129,3 +129,20 @@ Measured on 2026-12-18, on a GeForce RTX 4090 at 3840 by 2160, on the stepped ed
 | The sixteen frames with the maps moved simply averaged: the most there is to be had | 0.6 |
 
 So temporal anti-aliasing alone does not straighten a shadow's edge: the steps are in the map, which is the same every frame, and averaging the same thing changes nothing. Moving the map each frame, as the camera's picture is moved, puts the steps somewhere else each time, and the noisy filter is what lets the check accept the average. The two together, on top of the pass, are piece 6. This was measured for a still camera only, and without the camera's own move, which smooths an edge by a pixel and not by the several pixels these steps are tall.
+
+**In the renderer, measured again** on 2026-12-19, the same card and size, on the far edge of the cube's shadow seen from a metre and a half, after a few seconds still. This time the real pass, not a script:
+
+| Smooth edges | Steps |
+| --- | --- |
+| Off, or on without the two changes | 4.04 |
+| On, maps moved and the filter turning, history kept within 1 deviation | 2.66 |
+| The same, within 2 | 2.31 |
+| The same, within 4 | 0.86 |
+
+![The far edge of the cube's shadow with smooth edges as before and as now](../images/shadow-edges-before-after.png)
+
+*Part of a 3840 by 2160 frame on a GeForce RTX 4090, not enlarged: the far edge of the cube's shadow, the camera still. Above, smooth edges on as they were (the same as off: 4.04). Below, with the maps moved, the filter turning and the history held within 4 deviations (0.86).*
+
+Each frame's neighbourhood is 3 by 3 pixels, and close up the steps are about a hundred pixels apart: round any one pixel the frame looks flat, the check finds little spread, and each frame's own steps come through. Held within 4 deviations the frames are averaged and the steps go. So 4 is what `Smoothing::spread` starts at. Bevy holds to 1; the looser hold is safe here because things that move are followed, and with the camera and the cubes of the `depth` scene both moving no trail showed. The debug panel's "Kept within" slider goes to 8 to try more or less.
+
+With smooth edges on, each of the sun's maps is moved by `jitter_offset`'s spot turned round, base 3 across and base 2 down so that it does not move in step with the picture, and the filter is `lit_share_turning` in `shaders/mesh.slang`: eight reads on a disc a pixel and a half across, turned by interleaved gradient noise. Off, both are as they were.
