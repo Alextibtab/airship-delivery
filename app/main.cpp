@@ -26,6 +26,12 @@ struct Options {
   // drag the window's edge, that the renderer copes with its images being
   // replaced while it draws.
   std::optional<std::uint64_t> resize_every;
+  // Make the frame with this number fail once, as if the debug panel had
+  // thrown while it was being drawn, report it and go on. If that frame is
+  // not drawn at all (the window had no image to give), the next one that is
+  // fails instead. For checking that the renderer draws on after a frame
+  // fails, with nobody there to make one.
+  std::optional<std::uint64_t> fail_frame;
   // Print the scenes' names, one to a line, and do nothing else.
   bool list_scenes = false;
   // Start every scene with smooth edges switched on, as the debug panel's
@@ -102,6 +108,7 @@ struct FlyControls {
 constexpr std::string_view usage =
     "usage: airship-delivery [--headless] [--frames <count>] [--scene <name>]"
     " [--next-scene-every <frames>] [--resize-every <frames>] [--no-smooth-edges] [--camera-drifts]"
+    " [--fail-frame <frame>]"
     " [--list-scenes]";
 
 // Returns the parsed options, or a message describing what was wrong.
@@ -121,7 +128,7 @@ std::expected<Options, std::string> parse_options(std::span<const char *const> a
     } else if (argument == "--list-scenes") {
       options.list_scenes = true;
     } else if (argument == "--frames" || argument == "--next-scene-every" ||
-               argument == "--resize-every") {
+               argument == "--resize-every" || argument == "--fail-frame") {
       if (++i == arguments.size()) {
         return std::unexpected(std::format("{} needs a count", argument));
       }
@@ -133,6 +140,8 @@ std::expected<Options, std::string> parse_options(std::span<const char *const> a
       }
       if (argument == "--frames") {
         options.max_frames = count;
+      } else if (argument == "--fail-frame") {
+        options.fail_frame = count;
       } else if (count == 0) {
         return std::unexpected(std::format("{} needs a count above zero", argument));
       } else if (argument == "--next-scene-every") {
@@ -303,6 +312,8 @@ int run(const Options &options) {
 
   // The simulation will advance in fixed steps of one sixtieth of a second, however
   // long each frame takes. Nothing is simulated yet; the steps are only counted.
+  // Whether --fail-frame's failure has happened yet.
+  bool failed_on_purpose = false;
   core::FixedTimestep clock{core::Duration{std::chrono::seconds{1}} / 60};
   auto previous = std::chrono::steady_clock::now();
 
@@ -478,20 +489,41 @@ int run(const Options &options) {
                                      static_cast<float>(window_size.height)) *
                        camera.view()
                  : glm::mat4{1.0F};
-    const bool drawn =
-        renderer && scene &&
-        renderer->draw_frame(
-            sky,
-            {.view_projection = view_projection,
-             .eye = camera.position,
-             .time = scene_seconds,
-             .bump_strength = bump_strength,
-             // Shadows need a camera's view,
-             // which a window with no shape
-             // does not give.
-             .shadows = has_area ? std::optional{gfx::Shadows{.nearest = camera.near_plane}}
-                                 : std::nullopt},
-            sun, display, *scene, overlay ? overlay->drawer() : gfx::DrawOverlay{});
+    // From the frame --fail-frame names until it has happened once, the
+    // debug panel's drawing is replaced by something that throws, and says
+    // that it did. Only that is reported and passed over: any other failure,
+    // on that frame or another, ends the game, as before.
+    bool thrown_on_purpose = false;
+    const bool failing = options.fail_frame && frames >= *options.fail_frame && !failed_on_purpose;
+    gfx::DrawOverlay drawer = overlay ? overlay->drawer() : gfx::DrawOverlay{};
+    if (failing) {
+      drawer = [&thrown_on_purpose](auto, auto) {
+        thrown_on_purpose = true;
+        throw std::runtime_error{"this frame was made to fail (--fail-frame)"};
+      };
+    }
+    bool drawn = false;
+    try {
+      drawn = renderer && scene &&
+              renderer->draw_frame(
+                  sky,
+                  {.view_projection = view_projection,
+                   .eye = camera.position,
+                   .time = scene_seconds,
+                   .bump_strength = bump_strength,
+                   // Shadows need a camera's view,
+                   // which a window with no shape
+                   // does not give.
+                   .shadows = has_area ? std::optional{gfx::Shadows{.nearest = camera.near_plane}}
+                                       : std::nullopt},
+                  sun, display, *scene, drawer);
+    } catch (const std::exception &error) {
+      if (!thrown_on_purpose) {
+        throw;
+      }
+      failed_on_purpose = true;
+      std::println("Frame {} failed, as asked: {}. Drawing on.", frames, error.what());
+    }
     if (drawn) {
       ++drawn_frames;
     } else {

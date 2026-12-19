@@ -189,6 +189,9 @@ void Renderer::start_afresh() {
 
 bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const Display &display,
                           Scene &scene, const DrawOverlay &overlay) {
+  if (m_stuck) {
+    throw Error{"The renderer cannot draw again: a frame that failed could not be put back."};
+  }
   try {
     // Settings the history pass would refuse are refused here, before the
     // frame is begun: once the window's image has been taken, a frame that
@@ -386,7 +389,13 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     // must not be followed.
     const glm::mat4 back =
         m_view_before ? back_to(*m_view_before, view.view_projection) : glm::mat4{1.0F};
-    record(slot, window, *m_target, *m_to_window, clear, display, back, scene, maps_drawn, overlay);
+    try {
+      record(slot, window, *m_target, *m_to_window, clear, display, back, scene, maps_drawn,
+             overlay);
+    } catch (...) {
+      give_back(slot);
+      throw;
+    }
 
     // Submit: start once the image is available, signal `drawn` when the commands
     // have run, and signal the fence so the next frame to use this slot knows
@@ -402,16 +411,24 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
         .semaphore = *window.drawn,
         .stageMask = vk::PipelineStageFlagBits2::eAllCommands,
     };
-    m_device->queue().submit2(
-        vk::SubmitInfo2{
-            .waitSemaphoreInfoCount = 1,
-            .pWaitSemaphoreInfos = &wait,
-            .commandBufferInfoCount = 1,
-            .pCommandBufferInfos = &commands,
-            .signalSemaphoreInfoCount = 1,
-            .pSignalSemaphoreInfos = &signal,
-        },
-        *slot.done);
+    try {
+      m_device->queue().submit2(
+          vk::SubmitInfo2{
+              .waitSemaphoreInfoCount = 1,
+              .pWaitSemaphoreInfos = &wait,
+              .commandBufferInfoCount = 1,
+              .pCommandBufferInfos = &commands,
+              .signalSemaphoreInfoCount = 1,
+              .pSignalSemaphoreInfos = &signal,
+          },
+          *slot.done);
+    } catch (...) {
+      // Not handed over, so the slot's fence, reset above, will never be
+      // signalled. Putting it back would mean handing over more work, which
+      // just failed; the renderer says it cannot draw again instead.
+      m_stuck = true;
+      throw;
+    }
     // The frame is in flight from here on, whatever happens to its
     // presentation, so the next one takes the other slot, and anything retired
     // from now on has to outlast this frame.
@@ -434,6 +451,40 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     start_afresh();
     rethrow_as_gfx_error("drawing a frame");
   }
+}
+
+void Renderer::give_back(const FrameSlot &slot) noexcept {
+  // Three things were taken for the frame before it was recorded, and a frame
+  // that is never handed to the GPU must put each back, or the next frame to
+  // use this slot is stuck:
+  //
+  // - The slot's fence was reset, to be signalled when the frame's work is
+  //   done. The next frame in this slot waits for it, and would wait for ever.
+  // - The window's image was taken (acquired), and is given back only by
+  //   presenting it or by doing away with the swapchain.
+  // - The acquire will signal `image_available`, and a semaphore that is
+  //   signalled and never waited for cannot be handed to the next acquire.
+  //
+  // So an empty batch of work is handed to the GPU, waiting for that
+  // semaphore and signalling the fence when done, and the swapchain is
+  // rebuilt at the start of the next frame (draw_frame), which gives the
+  // image back. If even that cannot be handed over, the renderer is marked
+  // as unable to draw (m_stuck), and what went wrong first is what is
+  // reported.
+  try {
+    const vk::SemaphoreSubmitInfo wait{
+        .semaphore = *slot.image_available,
+        .stageMask = vk::PipelineStageFlagBits2::eAllCommands,
+    };
+    m_device->queue().submit2(
+        vk::SubmitInfo2{.waitSemaphoreInfoCount = 1, .pWaitSemaphoreInfos = &wait}, *slot.done);
+  } catch (...) {
+    // The first error is the one reported. The slot's fence will never be
+    // signalled now (the GPU may only have run out of memory, and not be
+    // lost), so the next frame in this slot would wait for ever.
+    m_stuck = true;
+  }
+  m_rebuild = true;
 }
 
 void Renderer::let_everything_finish() {

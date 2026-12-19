@@ -115,6 +115,8 @@ struct DisplayConstants {
 // a thing would be remembered somewhere it was never drawn.
 //
 // If it throws, the frame is abandoned and the exception leaves draw_frame.
+// The renderer can draw the next frame as usual, as long as putting back
+// what the frame took succeeds (Renderer::draw_frame says more).
 using DrawOverlay = std::function<void(vk::CommandBuffer commands, vk::Format target_format)>;
 
 // How many frames may be "in flight": recorded by the CPU and handed to the
@@ -168,6 +170,17 @@ public:
   // A view that asks for shadows (View::shadows) has the sun's map drawn for
   // it first. Throws Error if such a view is not a camera's.
   //
+  // A frame that throws while it is being recorded (from `overlay`, say) is
+  // not drawn, and leaves the renderer able to draw the next one: what it had
+  // taken is put back (give_back). With smooth edges on, the next is shown
+  // alone, as after start_afresh. If even putting it back fails, or the
+  // frame fails when it is handed to the GPU, the error is passed on as it
+  // is and the renderer cannot draw again: a later draw_frame throws Error at
+  // once rather than waiting for ever. A failure to show a frame that was
+  // handed over is passed on too, and nothing is promised after it: the
+  // window's image may still be taken (Swapchain::present), so a caller that
+  // catches it should not count on drawing on.
+  //
   // `clear` is part of the scene's picture: light like any other, so it may be
   // brighter than 1, and it goes through `display` with everything else.
   //
@@ -204,6 +217,11 @@ private:
     // Which working-out of the sky's light these point at (m_sky_number).
     std::uint64_t sky_shown = 0;
   };
+
+  // Puts back what a frame took before it was recorded, when recording it
+  // failed and it will not be handed to the GPU: its fence, the window's
+  // image and the semaphore the image was taken with.
+  void give_back(const FrameSlot &slot) noexcept;
 
   // For a frame that cannot be drawn: the window has no images, or none could
   // be had in time. That can last, as with a minimised or hidden window, while
@@ -255,6 +273,10 @@ private:
   Swapchain m_swapchain;
   core::Extent m_size;
   bool m_rebuild = false;
+  // Set when a frame slot was left waiting on a fence nothing will signal: a
+  // frame that failed could not be put back (give_back). The renderer cannot
+  // draw again, and says so rather than wait.
+  bool m_stuck = false;
 
   // Command buffers are allocated from a pool, which owns their memory.
   vk::raii::CommandPool m_pool{nullptr};

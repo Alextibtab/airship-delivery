@@ -57,8 +57,11 @@ every_scene=false
 if [[ "${3:-}" == "--every-scene" ]]; then
   # A new scene every 30 frames. On the software GPU that is many a second.
   # And another window size every 45, so that the two do not keep step: some
-  # scenes are replaced just as the window's images are.
-  game_options=(--next-scene-every 30 --resize-every 45)
+  # scenes are replaced just as the window's images are. And frame 20 made to
+  # fail once: the renderer must put back what the frame took and draw on
+  # (the game reports it and goes on). If it did not, the next frame in that
+  # slot would wait for ever, and the run would time out.
+  game_options=(--next-scene-every 30 --resize-every 45 --fail-frame 20)
   starting_scene=false
   every_scene=true
 elif [[ -n "${3:-}" ]]; then
@@ -368,6 +371,10 @@ if [[ $every_scene == true ]]; then
   window_sizes=$({ grep '^Window: ' "$work/game.log" || true; } | sort -u | wc -l)
   ((window_sizes >= 2)) ||
     fail "the window was to change size during the run and did not"
+  # And the frame made to fail did, once: the checks above then show the game
+  # drew on after it.
+  failed=$({ grep -c '^Frame [0-9]* failed, as asked: ' "$work/game.log" || true; })
+  ((failed == 1)) || fail "a frame was to fail once on purpose, and $failed did"
 fi
 
 cat "$work/game.log"
