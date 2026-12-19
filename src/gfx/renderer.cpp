@@ -227,7 +227,8 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     static_cast<void>(
         device.waitForFences(*slot.done, vk::True, std::numeric_limits<std::uint64_t>::max()));
     // The frame that used this slot last is done, so its times are in.
-    if (std::optional<PassTimes> times = m_timer.read(static_cast<std::uint32_t>(m_next_slot))) {
+    if (const std::optional<PassTimes> times =
+            m_timer.read(static_cast<std::uint32_t>(m_next_slot))) {
       m_gpu_times = times;
     }
     // So every frame has finished except the one submitted last, which used

@@ -93,21 +93,24 @@ TEST_CASE("A frame's passes are timed on the GPU and add up to the whole", "[gfx
 
   const std::optional<PassTimes> times = timer.read(1);
   REQUIRE(times.has_value());
+  // (Copied out, with a stand-in that REQUIRE has ruled out, because
+  // clang-tidy cannot see that REQUIRE has.)
+  const PassTimes got = times.value_or(PassTimes{});
   // The other slot's row is its own, and still has nothing.
   CHECK_FALSE(timer.read(0).has_value());
   double sum = 0.0;
   for (std::size_t pass = 0; pass < pass_count; ++pass) {
-    CAPTURE(pass, times->passes.at(pass));
-    CHECK(times->passes.at(pass) >= 0.0);
-    sum += times->passes.at(pass);
+    CAPTURE(pass, got.passes.at(pass));
+    CHECK(got.passes.at(pass) >= 0.0);
+    sum += got.passes.at(pass);
   }
   // Each pass is the time between one mark and the next, so the passes are
   // the whole, and the whole is less than a second: the units are right.
-  CHECK(std::abs(sum - times->total) < 1e-9);
-  CHECK(times->total > 0.0);
-  CHECK(times->total < 1000.0);
+  CHECK(std::abs(sum - got.total) < 1e-9);
+  CHECK(got.total > 0.0);
+  CHECK(got.total < 1000.0);
   // Read again, the same.
-  CHECK(timer.read(1)->total == times->total);
+  CHECK(timer.read(1).value_or(PassTimes{}).total == got.total);
   CHECK(device->validation_message_count() == 0);
 }
 
