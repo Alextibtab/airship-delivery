@@ -411,16 +411,24 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
         .semaphore = *window.drawn,
         .stageMask = vk::PipelineStageFlagBits2::eAllCommands,
     };
-    m_device->queue().submit2(
-        vk::SubmitInfo2{
-            .waitSemaphoreInfoCount = 1,
-            .pWaitSemaphoreInfos = &wait,
-            .commandBufferInfoCount = 1,
-            .pCommandBufferInfos = &commands,
-            .signalSemaphoreInfoCount = 1,
-            .pSignalSemaphoreInfos = &signal,
-        },
-        *slot.done);
+    try {
+      m_device->queue().submit2(
+          vk::SubmitInfo2{
+              .waitSemaphoreInfoCount = 1,
+              .pWaitSemaphoreInfos = &wait,
+              .commandBufferInfoCount = 1,
+              .pCommandBufferInfos = &commands,
+              .signalSemaphoreInfoCount = 1,
+              .pSignalSemaphoreInfos = &signal,
+          },
+          *slot.done);
+    } catch (...) {
+      // Not handed over, so the slot's fence, reset above, will never be
+      // signalled. Putting it back would mean handing over more work, which
+      // just failed; the renderer says it cannot draw again instead.
+      m_stuck = true;
+      throw;
+    }
     // The frame is in flight from here on, whatever happens to its
     // presentation, so the next one takes the other slot, and anything retired
     // from now on has to outlast this frame.

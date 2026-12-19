@@ -115,7 +115,8 @@ struct DisplayConstants {
 // a thing would be remembered somewhere it was never drawn.
 //
 // If it throws, the frame is abandoned and the exception leaves draw_frame.
-// The renderer can draw the next frame as usual.
+// The renderer can draw the next frame as usual, as long as putting back
+// what the frame took succeeds (Renderer::draw_frame says more).
 using DrawOverlay = std::function<void(vk::CommandBuffer commands, vk::Format target_format)>;
 
 // How many frames may be "in flight": recorded by the CPU and handed to the
@@ -173,9 +174,11 @@ public:
   // not drawn, and leaves the renderer able to draw the next one: what it had
   // taken is put back (give_back). With smooth edges on, the next is shown
   // alone, as after start_afresh. If even putting it back fails, or the
-  // frame fails when it is handed to the GPU or shown, the error is passed on
-  // as it is, and the renderer may not be able to draw again: a later
-  // draw_frame then throws Error at once rather than waiting for ever.
+  // frame fails when it is handed to the GPU, the error is passed on as it
+  // is and the renderer cannot draw again: a later draw_frame throws Error at
+  // once rather than waiting for ever. A failure to show a frame that was
+  // handed over is passed on too; the frame was drawn, and the renderer can
+  // go on.
   //
   // `clear` is part of the scene's picture: light like any other, so it may be
   // brighter than 1, and it goes through `display` with everything else.
