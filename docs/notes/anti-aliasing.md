@@ -98,7 +98,9 @@ Where each place was is worked out from the camera's two views, and that is righ
 
 Smooth edges are switched on by giving `gfx::Display` a `Smoothing` (the debug panel's "Smooth edges" tick box, or `--smooth-edges` on the command line). They are off unless asked for. With the tick box ticked, three sliders under it change `Smoothing`'s settings while you look: the new frame's share of the mix, how many deviations from its neighbourhood the history is kept within, and how many spots in a pixel the frames are drawn from. "As they were" puts all three back.
 
-![The smooth-edges sliders in the debug panel](../images/smooth-edges-panel.png) A frame is then drawn like this:
+![The smooth-edges sliders in the debug panel](../images/smooth-edges-panel.png)
+
+A frame is then drawn like this:
 
 1. The sun's maps, as before, fitted to the view as it is.
 2. The scene, with its matrix moved by this frame's spot in the pixel (`gfx::jittered`). Eight spots, then round again (`Smoothing::cycle`).
