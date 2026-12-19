@@ -37,6 +37,13 @@ struct DebugStats {
   double budget_milliseconds{};
 };
 
+// Ways of looking at the sun's shadow maps, from the debug panel
+// (docs/notes/shadows.md, "Seeing the maps").
+struct ShadowViews {
+  // Colour what is lit by which map it was read from (gfx::View::colour_stretches).
+  bool colour_stretches = false;
+};
+
 // The scenes the debug panel offers, and the one being shown.
 struct SceneMenu {
   // One title for each scene, in the order they are listed.
@@ -75,7 +82,8 @@ public:
   // bumps is applied by: gfx::View::bump_strength) and `display` (the
   // exposure and the tone-mapping curve).
   void debug_panel(const DebugStats &stats, float &vertical_fov, gfx::Sun &sun,
-                   float &bump_strength, gfx::Display &display, SceneMenu &scenes);
+                   float &bump_strength, gfx::Display &display, ShadowViews &shadows,
+                   SceneMenu &scenes);
   void end_frame();
 
   // Draws what was built between begin_frame and end_frame. Pass it to

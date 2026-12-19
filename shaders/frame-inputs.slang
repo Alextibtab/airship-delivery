@@ -21,7 +21,9 @@ struct FrameConstants {
     // In x, the seconds since what is being shown began, for shaders that
     // move. In y, how many frames have been drawn, and in z, 1 if frames are
     // mixed into the ones before them and 0 if not: for the shadow filter
-    // that changes from frame to frame. w is padding.
+    // that changes from frame to frame. In w, 1 if what is lit is to be
+    // coloured by which of the sun's maps it was read from, for the debug
+    // panel (gfx::View::colour_stretches).
     float4 time;
     // The light from the surroundings on a matt surface: nine colours
     // (spherical harmonics), each with one number of padding.

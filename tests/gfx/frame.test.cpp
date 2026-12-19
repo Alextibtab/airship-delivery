@@ -146,6 +146,14 @@ TEST_CASE("The frame constants say the camera has not moved unless told", "[gfx]
   CHECK(constants.view_before == looking);
 }
 
+TEST_CASE("The frame constants say whether to colour the maps' stretches", "[gfx][frame]") {
+  // In the time's last number, which the shader reads as on above a half.
+  CHECK(FrameConstants::from({}, Sun{}).time.w == 0.0F);
+  CHECK(FrameConstants::from({.colour_stretches = true}, Sun{}).time.w == 1.0F);
+  // And the view's own time is still in the first.
+  CHECK(FrameConstants::from({.time = 2.5F, .colour_stretches = true}, Sun{}).time.x == 2.5F);
+}
+
 TEST_CASE("The frame constants carry how strongly bumps are applied", "[gfx][frame]") {
   // As each material was made, unless the view says otherwise.
   CHECK(FrameConstants::from({}, Sun{}).bump_strength == glm::vec4{1.0F, 0.0F, 0.0F, 0.0F});

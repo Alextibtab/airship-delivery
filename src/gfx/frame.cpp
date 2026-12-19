@@ -94,7 +94,7 @@ FrameConstants FrameConstants::from(const View &view, const Sun &sun, const SkyN
       .towards_sun = glm::vec4{*towards, 0.0F},
       .sun_colour = glm::vec4{sun.colour, 0.0F},
       .eye = glm::vec4{view.eye, 0.0F},
-      .time = glm::vec4{view.time, 0.0F, 0.0F, 0.0F},
+      .time = glm::vec4{view.time, 0.0F, 0.0F, view.colour_stretches ? 1.0F : 0.0F},
       .matt_light = matt_light,
       .roughest_level =
           glm::vec4{static_cast<float>(std::max(sky.levels, 1U) - 1U), 0.0F, 0.0F, 0.0F},

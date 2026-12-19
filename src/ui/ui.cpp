@@ -221,6 +221,13 @@ void smoothing_controls(gfx::Smoothing &smoothing) {
   }
 }
 
+// Ways of looking at the sun's maps (docs/notes/shadows.md).
+void shadow_controls(ShadowViews &shadows) {
+  ImGui::Checkbox("Colour each map's stretch", &shadows.colour_stretches);
+  text("Red is the nearest map, then green, blue and yellow.");
+  text("Where two mix, so do their colours.");
+}
+
 // The exposure, and the curve that brings light brighter than a screen's
 // white into range (docs/notes/tone-mapping.md).
 void display_controls(gfx::Display &display) {
@@ -380,7 +387,8 @@ void Overlay::begin_frame() {
 }
 
 void Overlay::debug_panel(const DebugStats &stats, float &vertical_fov, gfx::Sun &sun,
-                          float &bump_strength, gfx::Display &display, SceneMenu &scenes) {
+                          float &bump_strength, gfx::Display &display, ShadowViews &shadows,
+                          SceneMenu &scenes) {
   ImGui::SetNextWindowPos(ImVec2{12.0F, 12.0F}, ImGuiCond_FirstUseEver);
   if (ImGui::Begin("Debug", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
     const double frames_per_second =
@@ -434,6 +442,11 @@ void Overlay::debug_panel(const DebugStats &stats, float &vertical_fov, gfx::Sun
     }
     if (ImGui::CollapsingHeader("Display", ImGuiTreeNodeFlags_DefaultOpen)) {
       display_controls(display);
+    }
+    // Closed to begin with: for looking into how shadows are made, not for
+    // everyday use.
+    if (ImGui::CollapsingHeader("Shadow maps")) {
+      shadow_controls(shadows);
     }
   }
   // End is called whether or not Begin returned true; that is ImGui's rule.
