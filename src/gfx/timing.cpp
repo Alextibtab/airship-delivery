@@ -79,6 +79,9 @@ std::optional<PassTimes> PassTimer::read(std::uint32_t slot) const {
     return std::nullopt;
   } catch (const vk::OutOfDeviceMemoryError &) {
     return std::nullopt;
+  } catch (const std::bad_alloc &) {
+    // The list the times are read into could not be had.
+    return std::nullopt;
   }
   const auto between = [&](std::size_t from, std::size_t to) {
     // Taken within the bits the GPU fills in, so that a clock that has gone
