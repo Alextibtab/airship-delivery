@@ -17,7 +17,7 @@ Temporal was chosen because it smooths everything, and because what comes later 
 2. A picture kept from the frame before, and a pass that mixes each new frame into it.
 3. Following the camera: finding where each pixel was in the last frame from its depth and the last frame's view.
 4. Following things that move by themselves: each draws how far it moved on screen ("Things that move by themselves", below). The history pass adds that to what the camera's views say.
-5. The debug panel's controls (in), and switching it on.
+5. The debug panel's controls, and switching it on (both in).
 6. Shadows made to go with it (see below).
 
 ## Which fractions
@@ -96,7 +96,7 @@ Where each place was is worked out from the camera's two views, and that is righ
 
 ## In the renderer
 
-Smooth edges are switched on by giving `gfx::Display` a `Smoothing` (the debug panel's "Smooth edges" tick box, or `--smooth-edges` on the command line). They are off unless asked for. With the tick box ticked, three sliders under it change `Smoothing`'s settings while you look: the new frame's share of the mix, how many deviations from its neighbourhood the history is kept within, and how many spots in a pixel the frames are drawn from. "As they were" puts all three back.
+Smooth edges are switched on by giving `gfx::Display` a `Smoothing` (the debug panel's "Smooth edges" tick box). They are on unless switched off, there or with `--no-smooth-edges` on the command line. With the tick box ticked, three sliders under it change `Smoothing`'s settings while you look: the new frame's share of the mix, how many deviations from its neighbourhood the history is kept within, and how many spots in a pixel the frames are drawn from. "As they were" puts all three back.
 
 ![The smooth-edges sliders in the debug panel](../images/smooth-edges-panel.png)
 

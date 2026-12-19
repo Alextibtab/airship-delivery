@@ -33,8 +33,10 @@
 # GPU driver generally cannot present to Xvfb.
 set -euo pipefail
 
-# --smooth-edges, last, is handed to the game: every scene is then drawn with
-# smooth edges, each frame mixed into the ones before it.
+# --smooth-edges, last, has every scene drawn with smooth edges, each frame
+# mixed into the ones before it. Without it the game is told
+# --no-smooth-edges: smooth edges are on unless it is, and the plain way of
+# drawing is checked too.
 smooth_edges=false
 if [[ $# -gt 0 && "${!#}" == "--smooth-edges" ]]; then
   smooth_edges=true
@@ -72,6 +74,8 @@ if [[ "$smooth_edges" == true ]]; then
   if [[ "$starting_scene" == false ]]; then
     game_options+=(--camera-drifts)
   fi
+else
+  game_options+=(--no-smooth-edges)
 fi
 
 # What the picture must show. Points are x,y in a 1280 by 720 window, colours

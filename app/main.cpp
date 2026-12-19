@@ -29,9 +29,10 @@ struct Options {
   // Print the scenes' names, one to a line, and do nothing else.
   bool list_scenes = false;
   // Start every scene with smooth edges switched on, as the debug panel's
-  // tick box does. For checking that way of drawing with nobody there to
-  // tick it.
-  bool smooth_edges = false;
+  // tick box does. They are, unless --no-smooth-edges says otherwise: that
+  // is for checking the plain way of drawing with nobody there to untick it.
+  // (--smooth-edges is still taken, and says what is so anyway.)
+  bool smooth_edges = true;
   // Move the camera by itself: sideways and turning, one way for two seconds
   // of frames and back for the next two, as if someone held a key and moved
   // the mouse. For checking how a moving view is drawn with nobody there to
@@ -100,7 +101,7 @@ struct FlyControls {
 
 constexpr std::string_view usage =
     "usage: airship-delivery [--headless] [--frames <count>] [--scene <name>]"
-    " [--next-scene-every <frames>] [--resize-every <frames>] [--smooth-edges] [--camera-drifts]"
+    " [--next-scene-every <frames>] [--resize-every <frames>] [--no-smooth-edges] [--camera-drifts]"
     " [--list-scenes]";
 
 // Returns the parsed options, or a message describing what was wrong.
@@ -111,7 +112,10 @@ std::expected<Options, std::string> parse_options(std::span<const char *const> a
     if (argument == "--headless") {
       options.headless = true;
     } else if (argument == "--smooth-edges") {
-      options.smooth_edges = true;
+      // Taken and left alone: smooth edges are on unless --no-smooth-edges
+      // says otherwise, wherever the two are in the line.
+    } else if (argument == "--no-smooth-edges") {
+      options.smooth_edges = false;
     } else if (argument == "--camera-drifts") {
       options.camera_drifts = true;
     } else if (argument == "--list-scenes") {
