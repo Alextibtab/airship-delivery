@@ -18,6 +18,9 @@ struct Resources {
   assets::Image checker;
   assets::Model airship;
   assets::Model detailed_airship;
+  // A test scene that is a file, with its own camera and sun
+  // (assets/scenes/test-scene.glb).
+  assets::Model test_scene;
 };
 
 // Reads them from the folder the game's assets are in. Throws assets::Error if
@@ -59,6 +62,21 @@ struct Setup {
   // content has them. Nothing for a scene that stands still.
   void (*animate)(float seconds, std::span<glm::mat4> placements) = nullptr;
 };
+
+// How many lux of a file's sun make the game's 1, a screen's white on a white
+// surface facing it. Blender writes a sun's strength, in watts a square
+// metre, as lux by multiplying by 683 (the exporter's "standard" units), so
+// a Blender sun of strength 1 is the game's 1.
+inline constexpr float lux_per_unit = 683.0F;
+
+// A model read from a file, shown as a scene: from the first camera the file
+// places, if it places one, and under the first directional light, if it has
+// one, as the sun. Of the camera, where it is, the way it looks and how much
+// it sees from top to bottom are taken; not its roll, since the game's camera
+// is one that turns and tilts but never leans, nor its shape, since the
+// picture is the window's shape. Without them, from where model_alone would look and under
+// its sun. The model must outlive what is returned, as with model_source.
+[[nodiscard]] Setup file_scene(const assets::Model &model);
 
 // A scene in the list: what it is called, and how to build it.
 struct Entry {

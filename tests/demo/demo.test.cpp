@@ -729,6 +729,66 @@ TEST_CASE("Each airship scene shows one airship alone, standing on the origin", 
   CHECK(setup.camera_position.y > setup.camera_target.y);
 }
 
+TEST_CASE("A file's scene is seen from its camera, under its sun", "[demo]") {
+  assets::Model model;
+  // A camera three metres up and ten back, looking along its own -Z, which
+  // a quarter turn about the upright axis has swung round to -X.
+  model.cameras.push_back({
+      .transform = glm::translate(glm::mat4{1.0F}, glm::vec3{0.0F, 3.0F, 10.0F}) *
+                   glm::rotate(glm::mat4{1.0F}, glm::half_pi<float>(), glm::vec3{0.0F, 1.0F, 0.0F}),
+      .vertical_fov = 0.7F,
+      .near = 0.1F,
+  });
+  // A point light first, which is not a sun, and then a directional one
+  // shining straight down, warm and at 1366 lux: two of the game's units.
+  model.lights.push_back({.kind = assets::LightKind::Point, .intensity = 5000.0F});
+  model.lights.push_back({
+      .kind = assets::LightKind::Directional,
+      .colour = {1.0F, 0.5F, 0.25F},
+      .intensity = 1366.0F,
+      .transform =
+          glm::rotate(glm::mat4{1.0F}, -glm::half_pi<float>(), glm::vec3{1.0F, 0.0F, 0.0F}),
+  });
+
+  const demo::Setup setup = demo::file_scene(model);
+  CHECK(glm::distance(setup.camera_position, glm::vec3{0.0F, 3.0F, 10.0F}) < 1e-5F);
+  // Looking along -X: one metre ahead is one metre that way.
+  CHECK(glm::distance(setup.camera_target, glm::vec3{-1.0F, 3.0F, 10.0F}) < 1e-5F);
+  CHECK(setup.camera_view == 0.7F);
+  // Shining down, so the sun is straight up.
+  CHECK(glm::distance(setup.sun.towards, glm::vec3{0.0F, 1.0F, 0.0F}) < 1e-5F);
+  CHECK(glm::distance(setup.sun.colour, glm::vec3{2.0F, 1.0F, 0.5F}) < 1e-5F);
+  CHECK(setup.display.tone_map == gfx::ToneMap::Neutral);
+}
+
+TEST_CASE("A file with no camera or sun is seen as a model alone would be", "[demo]") {
+  const demo::Resources files = resources();
+  const demo::Setup alone = demo::find_scene("airship")->build(files);
+  const demo::Setup from_file = demo::file_scene(files.airship);
+  // The same sun and the same side of it, round a lower middle.
+  CHECK(from_file.sun.towards == alone.sun.towards);
+  CHECK(from_file.sun.colour == alone.sun.colour);
+  CHECK(from_file.camera_target == glm::vec3{0.0F, 1.0F, 0.0F});
+  CHECK(from_file.camera_position.z < 0.0F);
+}
+
+TEST_CASE("The scene from a file has the file's camera and sun", "[demo]") {
+  const demo::Resources files = resources();
+  REQUIRE(files.test_scene.cameras.size() == 1);
+  REQUIRE(files.test_scene.lights.size() == 1);
+  const demo::Entry *const entry = demo::find_scene("scene-from-a-file");
+  REQUIRE(entry != nullptr);
+  const demo::Setup setup = entry->build(files);
+  // tools/blender/make-test-scene.py puts the camera at Blender's
+  // (2, -13, 6), which is the game's (2, 6, 13), with a 45 degree view, and
+  // the sun at strength 2.5 in a warm white.
+  CHECK(glm::distance(setup.camera_position, glm::vec3{2.0F, 6.0F, 13.0F}) < 1e-4F);
+  CHECK(std::abs(setup.camera_view - glm::radians(45.0F)) < 1e-5F);
+  CHECK(glm::distance(setup.sun.colour, 2.5F * glm::vec3{1.0F, 0.95F, 0.85F}) < 1e-4F);
+  // And the sun is above the ground.
+  CHECK(setup.sun.towards.y > 0.0F);
+}
+
 TEST_CASE("The detailed airship scene is made of many more parts", "[demo]") {
   const demo::Resources files = resources();
   const auto parts = [&](std::string_view name) {
