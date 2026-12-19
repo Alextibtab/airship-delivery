@@ -169,9 +169,13 @@ public:
   // A view that asks for shadows (View::shadows) has the sun's map drawn for
   // it first. Throws Error if such a view is not a camera's.
   //
-  // A frame that throws is not drawn, and leaves the renderer able to draw
-  // the next one: what it had taken is put back (give_back). With smooth
-  // edges on, the next is shown alone, as after start_afresh.
+  // A frame that throws while it is being recorded (from `overlay`, say) is
+  // not drawn, and leaves the renderer able to draw the next one: what it had
+  // taken is put back (give_back). With smooth edges on, the next is shown
+  // alone, as after start_afresh. If even putting it back fails, or the
+  // frame fails when it is handed to the GPU or shown, the error is passed on
+  // as it is, and the renderer may not be able to draw again: a later
+  // draw_frame then throws Error at once rather than waiting for ever.
   //
   // `clear` is part of the scene's picture: light like any other, so it may be
   // brighter than 1, and it goes through `display` with everything else.
@@ -265,6 +269,10 @@ private:
   Swapchain m_swapchain;
   core::Extent m_size;
   bool m_rebuild = false;
+  // Set when a frame slot was left waiting on a fence nothing will signal: a
+  // frame that failed could not be put back (give_back). The renderer cannot
+  // draw again, and says so rather than wait.
+  bool m_stuck = false;
 
   // Command buffers are allocated from a pool, which owns their memory.
   vk::raii::CommandPool m_pool{nullptr};

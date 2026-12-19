@@ -371,6 +371,10 @@ if [[ $every_scene == true ]]; then
   window_sizes=$({ grep '^Window: ' "$work/game.log" || true; } | sort -u | wc -l)
   ((window_sizes >= 2)) ||
     fail "the window was to change size during the run and did not"
+  # And the frame made to fail did, once: the checks above then show the game
+  # drew on after it.
+  failed=$({ grep -c '^Frame [0-9]* failed, as asked: ' "$work/game.log" || true; })
+  ((failed == 1)) || fail "a frame was to fail once on purpose, and $failed did"
 fi
 
 cat "$work/game.log"

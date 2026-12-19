@@ -27,8 +27,10 @@ struct Options {
   // replaced while it draws.
   std::optional<std::uint64_t> resize_every;
   // Make the frame with this number fail once, as if the debug panel had
-  // thrown while it was being drawn, report it and go on. For checking that
-  // the renderer draws on after a frame fails, with nobody there to make one.
+  // thrown while it was being drawn, report it and go on. If that frame is
+  // not drawn at all (the window had no image to give), the next one that is
+  // fails instead. For checking that the renderer draws on after a frame
+  // fails, with nobody there to make one.
   std::optional<std::uint64_t> fail_frame;
   // Print the scenes' names, one to a line, and do nothing else.
   bool list_scenes = false;
@@ -310,6 +312,8 @@ int run(const Options &options) {
 
   // The simulation will advance in fixed steps of one sixtieth of a second, however
   // long each frame takes. Nothing is simulated yet; the steps are only counted.
+  // Whether --fail-frame's failure has happened yet.
+  bool failed_on_purpose = false;
   core::FixedTimestep clock{core::Duration{std::chrono::seconds{1}} / 60};
   auto previous = std::chrono::steady_clock::now();
 
@@ -485,13 +489,16 @@ int run(const Options &options) {
                                      static_cast<float>(window_size.height)) *
                        camera.view()
                  : glm::mat4{1.0F};
-    // On the frame --fail-frame names, the debug panel's drawing is replaced
-    // by something that throws, and what comes of it is reported and passed
-    // over. Any other failure ends the game, as before.
-    const bool failing = options.fail_frame == frames;
+    // From the frame --fail-frame names until it has happened once, the
+    // debug panel's drawing is replaced by something that throws, and says
+    // that it did. Only that is reported and passed over: any other failure,
+    // on that frame or another, ends the game, as before.
+    bool thrown_on_purpose = false;
+    const bool failing = options.fail_frame && frames >= *options.fail_frame && !failed_on_purpose;
     gfx::DrawOverlay drawer = overlay ? overlay->drawer() : gfx::DrawOverlay{};
     if (failing) {
-      drawer = [](auto, auto) {
+      drawer = [&thrown_on_purpose](auto, auto) {
+        thrown_on_purpose = true;
         throw std::runtime_error{"this frame was made to fail (--fail-frame)"};
       };
     }
@@ -511,9 +518,10 @@ int run(const Options &options) {
                                        : std::nullopt},
                   sun, display, *scene, drawer);
     } catch (const std::exception &error) {
-      if (!failing) {
+      if (!thrown_on_purpose) {
         throw;
       }
+      failed_on_purpose = true;
       std::println("Frame {} failed, as asked: {}. Drawing on.", frames, error.what());
     }
     if (drawn) {

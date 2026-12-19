@@ -189,6 +189,9 @@ void Renderer::start_afresh() {
 
 bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const Display &display,
                           Scene &scene, const DrawOverlay &overlay) {
+  if (m_stuck) {
+    throw Error{"The renderer cannot draw again: a frame that failed could not be put back."};
+  }
   try {
     // Settings the history pass would refuse are refused here, before the
     // frame is begun: once the window's image has been taken, a frame that
@@ -457,8 +460,9 @@ void Renderer::give_back(const FrameSlot &slot) noexcept {
   // So an empty batch of work is handed to the GPU, waiting for that
   // semaphore and signalling the fence when done, and the swapchain is
   // rebuilt at the start of the next frame (draw_frame), which gives the
-  // image back. A device that cannot take even that is beyond saving, and
-  // what went wrong first is what is reported.
+  // image back. If even that cannot be handed over, the renderer is marked
+  // as unable to draw (m_stuck), and what went wrong first is what is
+  // reported.
   try {
     const vk::SemaphoreSubmitInfo wait{
         .semaphore = *slot.image_available,
@@ -466,7 +470,11 @@ void Renderer::give_back(const FrameSlot &slot) noexcept {
     };
     m_device->queue().submit2(
         vk::SubmitInfo2{.waitSemaphoreInfoCount = 1, .pWaitSemaphoreInfos = &wait}, *slot.done);
-  } catch (...) { // NOLINT(bugprone-empty-catch): the first error is the one to report.
+  } catch (...) {
+    // The first error is the one reported. The slot's fence will never be
+    // signalled now (the GPU may only have run out of memory, and not be
+    // lost), so the next frame in this slot would wait for ever.
+    m_stuck = true;
   }
   m_rebuild = true;
 }
