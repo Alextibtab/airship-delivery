@@ -56,23 +56,28 @@ void text(std::string_view line) {
 // the budget line is half way up until something goes over.
 void time_graph(const char *label, std::span<const float> milliseconds, double budget) {
   const float largest = milliseconds.empty() ? 0.0F : std::ranges::max(milliseconds);
-  const float top = std::max(2.0F * static_cast<float>(budget), 1.1F * largest);
+  // Past twice the budget, a tenth more than the largest, so that it is not
+  // drawn against the very top.
+  const float twice = 2.0F * static_cast<float>(budget);
+  const float top = largest > twice ? 1.1F * largest : twice;
   const std::string caption =
       milliseconds.empty() ? std::string{"nothing yet"}
                            : std::format("{:.2f} ms, at most {:.2f}", milliseconds.back(), largest);
+  constexpr ImVec2 size{260.0F, 48.0F};
   ImGui::PlotLines(label, milliseconds.data(), static_cast<int>(milliseconds.size()), 0,
-                   caption.c_str(), 0.0F, top, ImVec2{260.0F, 48.0F});
-  // The line is drawn on the graph just drawn, over the rectangle ImGui says
-  // it took up. ImGui's own graphs have no such line.
+                   caption.c_str(), 0.0F, top, size);
+  // The line is drawn on the graph just drawn. ImGui's own graphs have no
+  // such line. The graph's frame is `size` from the top left of the item
+  // (whose rectangle also takes in the label, to its right), and the values
+  // are plotted inside it, the frame's padding in from each side: the line
+  // is placed within that same inner rectangle.
   if (budget > 0.0 && top > 0.0F) {
-    // The rectangle covers the label too, to the right of the graph; the
-    // graph itself is the item's width from the left.
-    const ImVec2 top_left = ImGui::GetItemRectMin();
-    const ImVec2 bottom_right = ImGui::GetItemRectMax();
-    const float y =
-        bottom_right.y - ((bottom_right.y - top_left.y) * static_cast<float>(budget) / top);
-    ImGui::GetWindowDrawList()->AddLine(ImVec2{top_left.x, y},
-                                        ImVec2{top_left.x + ImGui::CalcItemWidth(), y},
+    const ImVec2 padding = ImGui::GetStyle().FramePadding;
+    const ImVec2 corner = ImGui::GetItemRectMin();
+    const ImVec2 inner_min{corner.x + padding.x, corner.y + padding.y};
+    const ImVec2 inner_max{corner.x + size.x - padding.x, corner.y + size.y - padding.y};
+    const float y = inner_max.y - ((inner_max.y - inner_min.y) * static_cast<float>(budget) / top);
+    ImGui::GetWindowDrawList()->AddLine(ImVec2{inner_min.x, y}, ImVec2{inner_max.x, y},
                                         IM_COL32(230, 120, 60, 200));
   }
 }

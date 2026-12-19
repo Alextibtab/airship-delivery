@@ -230,6 +230,7 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     if (const std::optional<PassTimes> times =
             m_timer.read(static_cast<std::uint32_t>(m_next_slot))) {
       m_gpu_times = times;
+      ++m_gpu_times_count;
     }
     // So every frame has finished except the one submitted last, which used
     // the other slot. Whatever was retired before that one was submitted can

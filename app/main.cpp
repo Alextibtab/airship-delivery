@@ -330,6 +330,8 @@ int run(const Options &options) {
   // GPU, for the debug panel's graphs.
   core::Recent<float, 240> cpu_history;
   core::Recent<float, 240> gpu_history;
+  // How many GPU times the renderer had last time one was put in.
+  std::uint64_t gpu_times_seen = 0;
   bool running = true;
   // This frame's input events, kept between frames only to reuse the memory.
   std::vector<platform::Event> events;
@@ -419,8 +421,14 @@ int run(const Options &options) {
     const double milliseconds = std::chrono::duration<double, std::milli>{frame_time}.count();
     frame_milliseconds += (milliseconds - frame_milliseconds) * 0.05;
     cpu_history.put(static_cast<float>(milliseconds));
-    if (renderer && renderer->gpu_times()) {
-      gpu_history.put(static_cast<float>(renderer->gpu_times()->total));
+    // A GPU time only when a new one has come in: while no frame is drawn
+    // (the window is minimised, say) the last stays as it was, and is not
+    // to be put in again and again.
+    if (renderer && renderer->gpu_times_count() != gpu_times_seen) {
+      gpu_times_seen = renderer->gpu_times_count();
+      if (const auto &times = renderer->gpu_times()) {
+        gpu_history.put(static_cast<float>(times->total));
+      }
     }
 
     // The camera moves in real time, not in simulation steps. A very long
