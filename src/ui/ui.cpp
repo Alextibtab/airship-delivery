@@ -181,7 +181,7 @@ void smoothing_controls(gfx::Smoothing &smoothing) {
   number_slider("New frame", smoothing.fresh_share, 0.02F, 1.0F, "%.2f of the mix");
   // Less lets less of the frames before through where the picture changes:
   // fewer trails, and edges less smooth.
-  number_slider("Kept within", smoothing.spread, 0.0F, 4.0F, "%.2f deviations");
+  number_slider("Kept within", smoothing.spread, 0.0F, 8.0F, "%.2f deviations");
   // How many spots inside a pixel the frames are drawn from before they come
   // round again.
   count_slider("Spots", smoothing.cycle, 1, 32, "%d in a pixel");
