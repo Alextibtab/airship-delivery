@@ -392,6 +392,9 @@ void Overlay::sun_map_window(std::span<const vk::ImageView> maps, bool &open) {
       // made by its Vulkan backend.
       if (m_map_textures.size() != maps.size()) {
         m_map_textures.clear();
+        // What went wrong in ImGui before this, if anything, to tell it from
+        // what goes wrong here.
+        const vk::Result failed_before = m_backend_failure;
         for (const vk::ImageView map : maps) {
           m_map_textures.emplace_back(ImGui_ImplVulkan_AddTexture(
               static_cast<VkImageView>(map), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL));
@@ -400,7 +403,16 @@ void Overlay::sun_map_window(std::span<const vk::ImageView> maps, bool &open) {
         // reports why through report_vulkan_result). Nothing is kept then,
         // so the next frame tries again rather than drawing with it.
         if (std::ranges::contains(m_map_textures, vk::DescriptorSet{})) {
+          // The ones that were made are given back to ImGui's small pool.
+          for (const vk::DescriptorSet made : m_map_textures) {
+            if (made) {
+              ImGui_ImplVulkan_RemoveTexture(static_cast<VkDescriptorSet>(made));
+            }
+          }
           m_map_textures.clear();
+          // And the failure ImGui reported is put aside: the pictures are for
+          // looking at, and the frame is drawn without them.
+          m_backend_failure = failed_before;
         }
       }
       if (m_map_textures.empty()) {

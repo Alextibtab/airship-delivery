@@ -123,6 +123,9 @@ SunMap::SunMap(const Device &device, const SunMapOptions &options)
     } catch (const Error &) {
       m_shown.clear();
       m_shown_handles.clear();
+    } catch (const std::bad_alloc &) {
+      m_shown.clear();
+      m_shown_handles.clear();
     }
   }
   // Until something is drawn, every map says that nothing is in shadow, and
