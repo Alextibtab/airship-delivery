@@ -74,7 +74,7 @@ Nothing in this waits for the GPU. The old scene's models are destroyed a frame 
 
 `--resize-every <frames>` is its companion: it makes the window smaller, then its opening size again, every so many frames, as if someone were dragging its edge. Each change makes the renderer replace the images it draws to (the swapchain), which nothing else does where the game runs out of sight.
 
-`--smooth-edges` starts every scene with smooth edges switched on ([anti-aliasing.md](anti-aliasing.md)), as the debug panel's tick box does. With the two above it shows that the pictures kept between frames are replaced with the window's images without trouble.
+Every scene starts with smooth edges switched on ([anti-aliasing.md](anti-aliasing.md)). `--no-smooth-edges` starts them with it off, as unticking the debug panel's tick box does; `--smooth-edges` is still taken, and says what is so anyway. With the two above, either shows that the pictures kept between frames are replaced with the window's images without trouble.
 
 `--camera-drifts` moves the camera by itself: sideways and turning, one way for 120 frames and back for the next 120, the same every run. It is for looking at how a moving view is drawn, and the smoke test uses it with `--smooth-edges`, except in the starting scene, whose picture is checked point by point, so that the frames before are read from somewhere other than the same pixel.
 
