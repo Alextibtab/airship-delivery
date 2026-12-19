@@ -103,3 +103,9 @@ The debug panel's "Shadow maps" section has ways of looking at how the shadows a
 ![The shadows scene with each map's stretch coloured](../images/shadow-stretches.png)
 
 *The shadows scene at 2560 by 1440 on a GeForce RTX 4090, reduced to half size, with the debug panel cut off: the nearest map's stretch is red, under the grass's green, and the further ones green, blue and yellow.*
+
+**Show the maps** opens a window with each of the sun's maps as a grey picture: white nearest the sun, black furthest, as the sun sees the scene from above and to one side. The first map covers a short stretch by the eye in fine detail, so its things are large; each map after it covers more ground with the same pixels. The pictures are views of the maps with their one number read as red, green and blue alike (`SunMap::pictures`), shown through ImGui's own sampler, which blends neighbouring pixels: a GPU need not be able to blend depths, and on one that cannot, the window says so instead.
+
+![The sun's four maps of the shadows scene](../images/shadow-map-pictures.png)
+
+*The window on a GeForce RTX 4090, not enlarged.*

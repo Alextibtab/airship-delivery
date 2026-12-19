@@ -22,8 +22,10 @@ std::uint32_t at_least_one(std::uint32_t maps) {
   return maps;
 }
 
-// A view of each picture in a stack on its own.
-std::vector<vk::raii::ImageView> each_layer(const Device &device, const Image &stack) {
+// A view of each picture in a stack on its own. `seen_as` says which part of
+// a pixel each of red, green, blue and alpha reads: as it is, by default.
+std::vector<vk::raii::ImageView> each_layer(const Device &device, const Image &stack,
+                                            const vk::ComponentMapping &seen_as = {}) {
   try {
     std::vector<vk::raii::ImageView> views;
     views.reserve(stack.layers());
@@ -33,6 +35,7 @@ std::vector<vk::raii::ImageView> each_layer(const Device &device, const Image &s
                              .image = stack.handle(),
                              .viewType = vk::ImageViewType::e2D,
                              .format = stack.format(),
+                             .components = seen_as,
                              .subresourceRange = {.aspectMask = vk::ImageAspectFlagBits::eDepth,
                                                   .levelCount = 1,
                                                   .baseArrayLayer = layer,
@@ -95,7 +98,26 @@ SunMap::SunMap(const Device &device, const SunMapOptions &options)
                          vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eTransferSrc,
                 .aspect = vk::ImageAspectFlagBits::eDepth,
                 .stack = at_least_one(options.maps)}},
-      m_each{each_layer(device, m_depths)}, m_sampler{comparing_sampler(device)} {
+      m_each{each_layer(device, m_depths)},
+      // A depth is one number, which a view hands to a shader as red. Read
+      // as red, green and blue alike, with a whole alpha, it is a grey
+      // picture: white nearest the sun, black furthest.
+      m_shown{each_layer(device, m_depths,
+                         {.r = vk::ComponentSwizzle::eR,
+                          .g = vk::ComponentSwizzle::eR,
+                          .b = vk::ComponentSwizzle::eR,
+                          .a = vk::ComponentSwizzle::eOne})},
+      m_sampler{comparing_sampler(device)} {
+  // Shown through a sampler that blends neighbouring pixels (ImGui's), which
+  // a GPU need not be able to do with depths. Where it cannot, there are no
+  // pictures to hand out.
+  const vk::FormatFeatureFlags features =
+      device.physical_device().getFormatProperties(depth_format).optimalTilingFeatures;
+  if (features & vk::FormatFeatureFlagBits::eSampledImageFilterLinear) {
+    for (const vk::raii::ImageView &view : m_shown) {
+      m_shown_handles.push_back(*view);
+    }
+  }
   // Until something is drawn, every map says that nothing is in shadow, and
   // is in the layout a shader reads: so a frame with no shadows can be drawn
   // with the maps in their place and no pass run for them.

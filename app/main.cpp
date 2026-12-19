@@ -469,6 +469,8 @@ int run(const Options &options) {
               .cpu_history = cpu_history.in_order(),
               .gpu_history = gpu_history.in_order(),
               .budget_milliseconds = frame_budget_milliseconds,
+              .sun_maps = renderer ? renderer->sun_map_pictures()
+                                   : decltype(renderer->sun_map_pictures()){},
           },
           camera.vertical_fov, sun, bump_strength, display, shadow_views, menu);
       overlay->end_frame();

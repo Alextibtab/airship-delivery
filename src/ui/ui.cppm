@@ -35,6 +35,11 @@ struct DebugStats {
   std::span<const float> gpu_history;
   // What a frame may take, in milliseconds: drawn across the graphs.
   double budget_milliseconds{};
+  // The sun's maps as grey pictures (gfx::Renderer::sun_map_pictures), for
+  // showing when the panel asks. They must last as long as the overlay does
+  // and stay the same views: the overlay makes ImGui textures of them once.
+  // None on a GPU that cannot show them.
+  std::span<const vk::ImageView> sun_maps;
 };
 
 // Ways of looking at the sun's shadow maps, from the debug panel
@@ -42,6 +47,8 @@ struct DebugStats {
 struct ShadowViews {
   // Colour what is lit by which map it was read from (gfx::View::colour_stretches).
   bool colour_stretches = false;
+  // Show the maps themselves, as grey pictures, in a window of their own.
+  bool show_maps = false;
 };
 
 // The scenes the debug panel offers, and the one being shown.
@@ -105,6 +112,8 @@ private:
   void build_pipeline(vk::Format target_format);
   // Throws Error if a Vulkan call made by ImGui has failed since the last check.
   void throw_if_backend_failed(std::string_view action);
+  // A window showing each of the sun's maps, open while `open` is.
+  void sun_map_window(std::span<const vk::ImageView> maps, bool &open);
 
   platform::Context *m_context;
   const gfx::Device *m_device;
@@ -112,6 +121,8 @@ private:
   vk::Format m_pipeline_format = vk::Format::eUndefined;
   // The most recent error from a Vulkan call made inside ImGui, or eSuccess.
   vk::Result m_backend_failure = vk::Result::eSuccess;
+  // ImGui's handle for each map's picture, made the first time they are shown.
+  std::vector<vk::DescriptorSet> m_map_textures;
 };
 
 } // namespace airship::ui
