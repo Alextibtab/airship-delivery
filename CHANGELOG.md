@@ -1,5 +1,68 @@
 # Changelog
 
+## [0.0.4](https://github.com/Alextibtab/airship-delivery/compare/v0.0.3...v0.0.4) (2026-12-19)
+
+
+### Features
+
+* **app:** start with smooth edges on ([#226](https://github.com/Alextibtab/airship-delivery/issues/226)) ([ae6b05f](https://github.com/Alextibtab/airship-delivery/commit/ae6b05fe23ea156f26877cd0db1979226799a524))
+* **assets:** read a material's picture of bumps and the tangents it is laid by ([#167](https://github.com/Alextibtab/airship-delivery/issues/167)) ([d1e97cf](https://github.com/Alextibtab/airship-delivery/commit/d1e97cfc4968fb036ffae2333dc4741be5310724))
+* **assets:** read a material's picture of how metallic and how rough it is ([#163](https://github.com/Alextibtab/airship-delivery/issues/163)) ([1664c53](https://github.com/Alextibtab/airship-delivery/commit/1664c53e91747bf60c763637fe670449c11fd84b))
+* **assets:** read how metallic and how rough a material is, and its glow ([#136](https://github.com/Alextibtab/airship-delivery/issues/136)) ([752a87e](https://github.com/Alextibtab/airship-delivery/commit/752a87e001c41cbb070f8df8ea76f3567b9ba0fb))
+* **demo:** a scene for shadows to fall in ([#191](https://github.com/Alextibtab/airship-delivery/issues/191)) ([d5bd7c1](https://github.com/Alextibtab/airship-delivery/commit/d5bd7c14df744fbd81a38eb99e92ece69c811789))
+* **demo:** a scene that shows a surface's pictures ([#173](https://github.com/Alextibtab/airship-delivery/issues/173)) ([58177b5](https://github.com/Alextibtab/airship-delivery/commit/58177b5ed0edd3d05605456583fd0a341d4a1d15))
+* **demo:** a sky for the balls to reflect, and its colours in the panel ([#159](https://github.com/Alextibtab/airship-delivery/issues/159)) ([0645d1e](https://github.com/Alextibtab/airship-delivery/commit/0645d1e5005613acc126d5a9b15253d47e7284f5))
+* **demo:** a stage in bright light, with exposure and tone mapping in the panel ([#134](https://github.com/Alextibtab/airship-delivery/issues/134)) ([8377158](https://github.com/Alextibtab/airship-delivery/commit/8377158f1f0452e68892f92f70ecbba9b6afc41a))
+* **demo:** a stage of balls that differ only in what they are made of ([#142](https://github.com/Alextibtab/airship-delivery/issues/142)) ([ad30565](https://github.com/Alextibtab/airship-delivery/commit/ad3056530fabf375d4f391c1070d626492b12c73))
+* **demo:** animated shaders for the triangle and the square ([#146](https://github.com/Alextibtab/airship-delivery/issues/146)) ([b1659ea](https://github.com/Alextibtab/airship-delivery/commit/b1659ea174c87337b7d32e82654be83152602c62))
+* **demo:** made-up materials whose pictures are worked out, not drawn ([#171](https://github.com/Alextibtab/airship-delivery/issues/171)) ([47c891e](https://github.com/Alextibtab/airship-delivery/commit/47c891ea66150f9611a18d766f02d6a4a076ff5f))
+* **demo:** scenes that move, and three tumbling cubes in the depth stage ([#144](https://github.com/Alextibtab/airship-delivery/issues/144)) ([09f0f33](https://github.com/Alextibtab/airship-delivery/commit/09f0f3316203a94bb255f44da9d66d9abf14a0ce))
+* **gfx:** a cube map on the GPU, for the surroundings ([#151](https://github.com/Alextibtab/airship-delivery/issues/151)) ([b8415ee](https://github.com/Alextibtab/airship-delivery/commit/b8415eeeeb805913683790ae5038a2a4745d8991))
+* **gfx:** a picture for how metallic and how rough each place on a surface is ([#161](https://github.com/Alextibtab/airship-delivery/issues/161)) ([c0cb4e0](https://github.com/Alextibtab/airship-delivery/commit/c0cb4e00d20676c930827b11108b9d12a268b5ec))
+* **gfx:** a picture of bumps, to tilt the way each place on a surface faces ([#165](https://github.com/Alextibtab/airship-delivery/issues/165)) ([677a2a9](https://github.com/Alextibtab/airship-delivery/commit/677a2a902ecb87cdaf91116484494d49f2400ecb))
+* **gfx:** a pipeline and shader that draw a scene's shapes into a shadow map ([#187](https://github.com/Alextibtab/airship-delivery/issues/187)) ([b277844](https://github.com/Alextibtab/airship-delivery/commit/b27784449dd23c568d31d63201bb944e0323a85c))
+* **gfx:** add a full-screen pass ([#129](https://github.com/Alextibtab/airship-delivery/issues/129)) ([0d33a39](https://github.com/Alextibtab/airship-delivery/commit/0d33a39e03580588681ed2d965fd382f3ba0d982))
+* **gfx:** add the pass that mixes each frame into the ones before it ([#205](https://github.com/Alextibtab/airship-delivery/issues/205)) ([244f40c](https://github.com/Alextibtab/airship-delivery/commit/244f40cc4151162d90401f9f4ffc9709a5b41981))
+* **gfx:** add the shader and pipeline that draw how far a thing moved ([#218](https://github.com/Alextibtab/airship-delivery/issues/218)) ([f7d874f](https://github.com/Alextibtab/airship-delivery/commit/f7d874fac63d8d916ff5444aae0261c166896f81))
+* **gfx:** carry the light from the surroundings to the shader ([#153](https://github.com/Alextibtab/airship-delivery/issues/153)) ([b70cbbd](https://github.com/Alextibtab/airship-delivery/commit/b70cbbd4f4f312a75564236b2f6fe15ad564aa67))
+* **gfx:** carry what a surface is made of, and where the camera is, to the shader ([#138](https://github.com/Alextibtab/airship-delivery/issues/138)) ([a1fc507](https://github.com/Alextibtab/airship-delivery/commit/a1fc507165b681cf32669a7bda4456019868f756))
+* **gfx:** destroy a scene's GPU objects later, without waiting for the GPU ([#123](https://github.com/Alextibtab/airship-delivery/issues/123)) ([d5444bc](https://github.com/Alextibtab/airship-delivery/commit/d5444bc8d80d27591ce45d93c2170dc6be48b54c))
+* **gfx:** divide a view's shadows among several maps ([#197](https://github.com/Alextibtab/airship-delivery/issues/197)) ([7040568](https://github.com/Alextibtab/airship-delivery/commit/70405684d3daad1358df99f65bb9d51db9d9d1b6))
+* **gfx:** draw a picture of how far each moving thing moved ([#220](https://github.com/Alextibtab/airship-delivery/issues/220)) ([04adee6](https://github.com/Alextibtab/airship-delivery/commit/04adee6a57f14466941e3a756365c1e9e21d3106))
+* **gfx:** draw the scene to an image of our own ([#130](https://github.com/Alextibtab/airship-delivery/issues/130)) ([1f9d96e](https://github.com/Alextibtab/airship-delivery/commit/1f9d96ed29675f297f9f397ac71f42935dec5934))
+* **gfx:** draw the sun's map every frame for a view that asks for shadows ([#189](https://github.com/Alextibtab/airship-delivery/issues/189)) ([44b3ab2](https://github.com/Alextibtab/airship-delivery/commit/44b3ab2010e1f78f618bda10166537900f115564))
+* **gfx:** draw with smooth edges when asked, each frame mixed into the ones before ([#209](https://github.com/Alextibtab/airship-delivery/issues/209)) ([c03e078](https://github.com/Alextibtab/airship-delivery/commit/c03e0786aca74c912e2992c796f24f390d942186))
+* **gfx:** follow things that move by themselves when smoothing edges ([#222](https://github.com/Alextibtab/airship-delivery/issues/222)) ([67d7edc](https://github.com/Alextibtab/airship-delivery/commit/67d7edc9e8910842b0fcacf525b9235e106a47de))
+* **gfx:** hand the sun's map to the shaders with the frame's values ([#193](https://github.com/Alextibtab/airship-delivery/issues/193)) ([2fae6e6](https://github.com/Alextibtab/airship-delivery/commit/2fae6e638c68af4a26724c40515f7c07f88bc4d0))
+* **gfx:** keep light in its real range and tone map it for the screen ([#132](https://github.com/Alextibtab/airship-delivery/issues/132)) ([849d6b1](https://github.com/Alextibtab/airship-delivery/commit/849d6b13200833d6895fe3c8086e01b0155bfeb7))
+* **gfx:** keep the mix of the frames so far, in two pictures drawn in turn ([#207](https://github.com/Alextibtab/airship-delivery/issues/207)) ([14892d8](https://github.com/Alextibtab/airship-delivery/commit/14892d8e3c022629bcb044e0d34c20e60620393f))
+* **gfx:** keep the sun's maps as a stack, with room for one per cascade ([#199](https://github.com/Alextibtab/airship-delivery/issues/199)) ([4c66469](https://github.com/Alextibtab/airship-delivery/commit/4c664694baa57363e4cbc260483106a0d080ce8a))
+* **gfx:** keep where each thing in a scene was in the last frame drawn ([#216](https://github.com/Alextibtab/airship-delivery/issues/216)) ([f121ff6](https://github.com/Alextibtab/airship-delivery/commit/f121ff613c6e237f8280886ba045eba25d3b1bae))
+* **gfx:** let two frames be in flight at once ([#120](https://github.com/Alextibtab/airship-delivery/issues/120)) ([5f25f13](https://github.com/Alextibtab/airship-delivery/commit/5f25f13b30de98912a26dbf0d71fe715ea1c2050))
+* **gfx:** light each place from the sharpest shadow map that covers it ([#201](https://github.com/Alextibtab/airship-delivery/issues/201)) ([b88eab6](https://github.com/Alextibtab/airship-delivery/commit/b88eab630cc582df49705c50236bd76b686895b5))
+* **gfx:** light surfaces as metal or not, rough or smooth ([#140](https://github.com/Alextibtab/airship-delivery/issues/140)) ([631a913](https://github.com/Alextibtab/airship-delivery/commit/631a9137bc51fac7a1ee420d855ba116654bc059))
+* **gfx:** light surfaces with their surroundings ([#155](https://github.com/Alextibtab/airship-delivery/issues/155)) ([86cfeb1](https://github.com/Alextibtab/airship-delivery/commit/86cfeb163104968d7f55ff16649fbbe045a391bb))
+* **gfx:** read the frames before from where each place was, by its depth ([#212](https://github.com/Alextibtab/airship-delivery/issues/212)) ([df3bcef](https://github.com/Alextibtab/airship-delivery/commit/df3bcef0bc4b59a01ca743b9bfec9f18b8de98a6))
+* **gfx:** rebuild the swapchain without waiting for the GPU ([#126](https://github.com/Alextibtab/airship-delivery/issues/126)) ([7f4f415](https://github.com/Alextibtab/airship-delivery/commit/7f4f415e30ba0ea9c47e7384e5e41a113134a047))
+* **gfx:** straighten shadows' edges when smoothing ([#229](https://github.com/Alextibtab/airship-delivery/issues/229)) ([47a6993](https://github.com/Alextibtab/airship-delivery/commit/47a6993629983f6fd3db4067f6d2ba5a13878eec))
+* **gfx:** surfaces lit by the sun read its map, with soft edges ([#195](https://github.com/Alextibtab/airship-delivery/issues/195)) ([0503a58](https://github.com/Alextibtab/airship-delivery/commit/0503a58beb96b4de0e810923fef0e2cda06e2f51))
+* **gfx:** tell the history pass where the camera was, so a moving view stays sharp ([#214](https://github.com/Alextibtab/airship-delivery/issues/214)) ([9c0596b](https://github.com/Alextibtab/airship-delivery/commit/9c0596b5a93793a5fdeb3a09fc4378af1bef1b44))
+* **gfx:** work out the ball round the part of a view that shadows cover ([#183](https://github.com/Alextibtab/airship-delivery/issues/183)) ([e581762](https://github.com/Alextibtab/airship-delivery/commit/e5817628712ee861355f5a5c6938d794ebb2b98a))
+* **gfx:** work out the spot in a pixel each frame is drawn from ([#203](https://github.com/Alextibtab/airship-delivery/issues/203)) ([fa24bbd](https://github.com/Alextibtab/airship-delivery/commit/fa24bbdfce8d89af3a8126509c79b9fd57721c78))
+* **gfx:** work out the sun's view of what shadows cover ([#185](https://github.com/Alextibtab/airship-delivery/issues/185)) ([a128e79](https://github.com/Alextibtab/airship-delivery/commit/a128e796e6da899f3ee1d6d823b96656d4175b2b))
+* **gfx:** work out what surfaces need from a picture of their surroundings ([#149](https://github.com/Alextibtab/airship-delivery/issues/149)) ([9ad101e](https://github.com/Alextibtab/airship-delivery/commit/9ad101ec3aa9a23cbe9846f5639711b2c0bc4776))
+* **ui:** a slider for how strongly every picture of bumps is applied ([#175](https://github.com/Alextibtab/airship-delivery/issues/175)) ([68c3c0d](https://github.com/Alextibtab/airship-delivery/commit/68c3c0df89fd3ab454a9ce18a712a468c851b86a))
+* **ui:** a slider for how wide the camera sees ([#180](https://github.com/Alextibtab/airship-delivery/issues/180)) ([bf45e5f](https://github.com/Alextibtab/airship-delivery/commit/bf45e5f3d59bfd5c6ad6e9bca312692b4d803e0f))
+* **ui:** add sliders for the smooth-edges settings to the debug panel ([#224](https://github.com/Alextibtab/airship-delivery/issues/224)) ([ec2600f](https://github.com/Alextibtab/airship-delivery/commit/ec2600f7c684145ddebb92bf551cfe7566bf1625))
+
+
+### Bug Fixes
+
+* **gfx:** keep what a bumped surface mirrors above the surface ([#181](https://github.com/Alextibtab/airship-delivery/issues/181)) ([69bbaf1](https://github.com/Alextibtab/airship-delivery/commit/69bbaf1225650260dd02a1304d8fda1cf763a960))
+* **gfx:** leave a place flat where its tangent gives no direction ([#169](https://github.com/Alextibtab/airship-delivery/issues/169)) ([7ac9663](https://github.com/Alextibtab/airship-delivery/commit/7ac9663bef2989b4c8b5b4ea4272477a864dee09))
+* **gfx:** take surroundings too bright for the cube map as the brightest it holds ([#157](https://github.com/Alextibtab/airship-delivery/issues/157)) ([02b05a9](https://github.com/Alextibtab/airship-delivery/commit/02b05a9f17fbcce1143206a425e4ba6d297f2dc5))
+* **ui:** keep a typed value only if it is a number the control can hold ([#177](https://github.com/Alextibtab/airship-delivery/issues/177)) ([b5e8a01](https://github.com/Alextibtab/airship-delivery/commit/b5e8a01efaf6aa53fef9dd971796dd70dc46490d))
+
 ## [0.0.3](https://github.com/Alextibtab/airship-delivery/compare/v0.0.2...v0.0.3) (2026-12-14)
 
 
