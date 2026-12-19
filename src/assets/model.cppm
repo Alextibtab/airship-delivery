@@ -93,18 +93,18 @@ struct ModelNode {
 // seen from (a test scene, say). Only cameras with perspective are read; a
 // file's orthographic cameras are left out.
 struct ModelCamera {
-  std::string name;
+  std::string name{};
   // Takes the camera's own space to the model's. The camera is at its own
   // origin, looking along its -Z with +Y up, as glTF has it.
   glm::mat4 transform{1.0F};
   // How much it sees from the bottom of the view to the top, in radians.
   float vertical_fov{};
   // Width over height, if the file says; otherwise the window's.
-  std::optional<float> aspect;
+  std::optional<float> aspect{};
   // The nearest it sees, and the furthest if the file says: without one it
   // sees for ever.
   float near{};
-  std::optional<float> far;
+  std::optional<float> far{};
 };
 
 // What kind of light a file's light is (glTF's KHR_lights_punctual).
@@ -120,7 +120,7 @@ enum class LightKind : std::uint8_t {
 
 // A light placed in a model's file (the KHR_lights_punctual extension).
 struct ModelLight {
-  std::string name;
+  std::string name{};
   LightKind kind = LightKind::Directional;
   // Linear red, green and blue.
   glm::vec3 colour{1.0F};
