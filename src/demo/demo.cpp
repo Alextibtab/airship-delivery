@@ -803,6 +803,10 @@ Setup model_alone(const assets::Model &model, float middle) {
   return setup;
 }
 
+Setup test_scene(const Resources &resources) {
+  return file_scene(resources.test_scene);
+}
+
 // The placeholder airship, which is 11 m tall.
 Setup airship_alone(const Resources &resources) {
   return model_alone(resources.airship, 5.5F);
@@ -881,6 +885,11 @@ constexpr std::array entries{
           .title = "Detailed airship",
           .about = "The detailed airship alone: many parts, twelve materials, no pictures.",
           .build = detailed_airship_alone},
+    Entry{.name = "scene-from-a-file",
+          .title = "Scene from a file",
+          .about = "A scene that is a .glb file made in Blender, seen from the camera it "
+                   "places, under the sun it places (tools/blender/make-test-scene.py).",
+          .build = test_scene},
 };
 
 // The stage the game starts in. Not the latest: tools/render-smoke.sh checks
@@ -895,7 +904,36 @@ Resources load_resources(const std::filesystem::path &asset_directory) {
       .checker = assets::load_image(asset_directory / "textures/uv-checker.png"),
       .airship = assets::load_model(asset_directory / "models/airship.glb"),
       .detailed_airship = assets::load_model(asset_directory / "models/airship-mk2.glb"),
+      .test_scene = assets::load_model(asset_directory / "scenes/test-scene.glb"),
   };
+}
+
+Setup file_scene(const assets::Model &model) {
+  // Without a camera or a sun of its own, the file is seen as one model
+  // alone would be, round the middle of its first two metres.
+  Setup setup = model_alone(model, 1.0F);
+  if (!model.cameras.empty()) {
+    const assets::ModelCamera &camera = model.cameras.front();
+    // A camera is at its own origin, looking along its -Z.
+    setup.camera_position = glm::vec3{camera.transform * glm::vec4{0.0F, 0.0F, 0.0F, 1.0F}};
+    const glm::vec3 ahead{camera.transform * glm::vec4{0.0F, 0.0F, -1.0F, 0.0F}};
+    setup.camera_target = setup.camera_position + glm::normalize(ahead);
+    setup.camera_view = camera.vertical_fov;
+  }
+  const auto sun =
+      std::ranges::find(model.lights, assets::LightKind::Directional, &assets::ModelLight::kind);
+  if (sun != model.lights.end()) {
+    // A light shines along its own -Z; the sun is the other way.
+    const glm::vec3 shines{sun->transform * glm::vec4{0.0F, 0.0F, -1.0F, 0.0F}};
+    if (glm::length(shines) > 0.0F) {
+      setup.sun.towards = -glm::normalize(shines);
+    }
+    setup.sun.colour = sun->colour * (sun->intensity / lux_per_unit);
+  }
+  // A file's sun may be brighter than a screen's white, as a real one is,
+  // so the light is brought into range by a curve and not cut off.
+  setup.display.tone_map = gfx::ToneMap::Neutral;
+  return setup;
 }
 
 std::span<const Entry> scenes() {
