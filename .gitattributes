@@ -4,6 +4,11 @@
 *.slang linguist-language=HLSL
 
 *.glb binary
+
+# Large files that are not ours are kept with Git LFS: the repository holds a
+# small pointer and GitHub keeps the file. Everything else, our own small
+# models included, stays in plain git (docs/PLAN.md, "Asset storage").
+assets/khronos/** filter=lfs diff=lfs merge=lfs -text
 *.blend binary
 *.png binary
 *.jpg binary

@@ -6,7 +6,7 @@ Written in C++26 with named modules, rendered with Vulkan. Early days: the plan 
 
 ## Building
 
-Both platforms need CMake 4.5, Ninja, and [vcpkg](https://vcpkg.io) with `VCPKG_ROOT` pointing at it. Linux builds with Clang 23. Windows builds with MSVC from Visual Studio 2026, from a "x64 Native Tools" command prompt so the compiler is on the `PATH`.
+Both platforms need CMake 4.5, Ninja, [Git LFS](https://git-lfs.com) (for the large third-party models under `assets/khronos/`; run `git lfs install` once, before cloning, or `git lfs pull` after), and [vcpkg](https://vcpkg.io) with `VCPKG_ROOT` pointing at it. Linux builds with Clang 23. Windows builds with MSVC from Visual Studio 2026, from a "x64 Native Tools" command prompt so the compiler is on the `PATH`.
 
 ```sh
 cmake --workflow --preset dev      # configure, build and run the tests (Debug)

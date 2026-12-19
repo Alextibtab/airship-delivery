@@ -245,7 +245,7 @@ Proven in M0 PR 5: the `windows-2025-vs2026` runner (Visual Studio 2026, MSVC 19
 ### Asset storage
 
 - Generated and CC0 low-poly models are a few kilobytes to a few hundred kilobytes each, so they go in plain git to begin with.
-- Git LFS (10 GiB storage and 10 GiB monthly bandwidth free) is added when audio and textures make the repo heavy.
+- Git LFS (10 GiB storage and 10 GiB monthly bandwidth free) keeps large files that are not ours, under `assets/khronos/`: added on 2026-12-19 for Khronos' MetalRoughSpheres test model (11 MB, nearly all of it geometry). The rest stays in plain git until audio and textures make the repo heavy.
 - Paid or otherwise non-redistributable assets never go into a public repository. If we buy any, they live in a separate private repository that CI fetches with a token.
 
 ---
