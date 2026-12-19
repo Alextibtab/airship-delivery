@@ -226,6 +226,7 @@ void shadow_controls(ShadowViews &shadows) {
   ImGui::Checkbox("Colour each map's stretch", &shadows.colour_stretches);
   text("Red is the nearest map, then green, blue and yellow.");
   text("Where two mix, so do their colours.");
+  ImGui::Checkbox("Show the maps", &shadows.show_maps);
 }
 
 // The exposure, and the curve that brings light brighter than a screen's
@@ -342,7 +343,8 @@ Overlay::Overlay(platform::Context &context, const platform::Window &window,
   info.QueueFamily = device.queue_family();
   info.Queue = static_cast<VkQueue>(*device.queue());
   // Lets ImGui create its own small pool for the font texture.
-  info.DescriptorPoolSize = IMGUI_IMPL_VULKAN_MINIMUM_SAMPLED_IMAGE_POOL_SIZE;
+  // And room for one more picture for each of the sun's maps (sun_map_window).
+  info.DescriptorPoolSize = IMGUI_IMPL_VULKAN_MINIMUM_SAMPLED_IMAGE_POOL_SIZE + gfx::most_cascades;
   info.MinImageCount = buffer_sets;
   info.ImageCount = buffer_sets;
   // We draw with dynamic rendering (no render pass objects). ImGui's pipeline
@@ -378,6 +380,61 @@ Overlay::~Overlay() {
   ImGui_ImplVulkan_Shutdown();
   ImGui_ImplSDL3_Shutdown();
   ImGui::DestroyContext();
+}
+
+void Overlay::sun_map_window(std::span<const vk::ImageView> maps, bool &open) {
+  ImGui::SetNextWindowPos(ImVec2{460.0F, 12.0F}, ImGuiCond_FirstUseEver);
+  if (ImGui::Begin("The sun's maps", &open, ImGuiWindowFlags_AlwaysAutoResize)) {
+    if (maps.empty()) {
+      text("This GPU cannot show them: it cannot blend depths.");
+    } else {
+      // ImGui's handle for a picture is a descriptor set that points at it,
+      // made by its Vulkan backend.
+      if (m_map_textures.size() != maps.size()) {
+        m_map_textures.clear();
+        // What went wrong in ImGui before this, if anything, to tell it from
+        // what goes wrong here.
+        const vk::Result failed_before = m_backend_failure;
+        for (const vk::ImageView map : maps) {
+          m_map_textures.emplace_back(ImGui_ImplVulkan_AddTexture(
+              static_cast<VkImageView>(map), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL));
+        }
+        // ImGui hands back an empty handle when it could not make one (and
+        // reports why through report_vulkan_result). Nothing is kept then,
+        // so the next frame tries again rather than drawing with it.
+        if (std::ranges::contains(m_map_textures, vk::DescriptorSet{})) {
+          // The ones that were made are given back to ImGui's small pool.
+          for (const vk::DescriptorSet made : m_map_textures) {
+            if (made) {
+              ImGui_ImplVulkan_RemoveTexture(static_cast<VkDescriptorSet>(made));
+            }
+          }
+          m_map_textures.clear();
+          // And the failure ImGui reported is put aside: the pictures are for
+          // looking at, and the frame is drawn without them.
+          m_backend_failure = failed_before;
+        }
+      }
+      if (m_map_textures.empty()) {
+        text("The maps could not be shown this time.");
+      }
+      constexpr std::array<const char *, 4> colours{"red", "green", "blue", "yellow"};
+      for (std::size_t map = 0; map < m_map_textures.size(); ++map) {
+        ImGui::BeginGroup();
+        text(std::format("Map {} ({})", map + 1, colours.at(map % colours.size())));
+        ImGui::Image(static_cast<ImTextureID>(reinterpret_cast<std::uintptr_t>(
+                         static_cast<VkDescriptorSet>(m_map_textures[map]))),
+                     ImVec2{256.0F, 256.0F});
+        ImGui::EndGroup();
+        if (map % 2 == 0 && map + 1 < m_map_textures.size()) {
+          ImGui::SameLine();
+        }
+      }
+      text("White is nearest the sun, black furthest. A map this");
+      text("frame does not use holds nothing to go by.");
+    }
+  }
+  ImGui::End();
 }
 
 void Overlay::begin_frame() {
@@ -451,6 +508,10 @@ void Overlay::debug_panel(const DebugStats &stats, float &vertical_fov, gfx::Sun
   }
   // End is called whether or not Begin returned true; that is ImGui's rule.
   ImGui::End();
+  // The maps' window is a window of its own, after the panel's.
+  if (shadows.show_maps) {
+    sun_map_window(stats.sun_maps, shadows.show_maps);
+  }
 }
 
 void Overlay::end_frame() {

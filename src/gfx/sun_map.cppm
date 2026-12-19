@@ -71,6 +71,12 @@ public:
   }
   [[nodiscard]] std::uint32_t pixels() const { return m_depths.extent().width; }
   [[nodiscard]] std::uint32_t maps() const { return m_depths.layers(); }
+  // Each map as a grey picture, for showing (the debug panel): white nearest
+  // the sun, black furthest. Read without comparing, in the layout a shader
+  // reads, which the maps are in whenever no pass is drawing them. They are
+  // to be read through a sampler that blends neighbouring pixels; on a GPU
+  // that cannot blend depths there are none.
+  [[nodiscard]] std::span<const vk::ImageView> pictures() const { return m_shown_handles; }
 
 private:
   // A pass for each of the first `count` maps, with `shapes` called in the
@@ -85,6 +91,9 @@ private:
   // layers in one pass, with a geometry shader or multiview to say which
   // triangle goes to which. A pass for each needs neither.)
   std::vector<vk::raii::ImageView> m_each;
+  // The same, read as grey (pictures), and their plain handles.
+  std::vector<vk::raii::ImageView> m_shown;
+  std::vector<vk::ImageView> m_shown_handles;
   vk::raii::Sampler m_sampler;
 };
 

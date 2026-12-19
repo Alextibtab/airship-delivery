@@ -206,6 +206,10 @@ public:
   // no picture on it. They belong to this renderer, so a scene made with them
   // must be destroyed before it.
   [[nodiscard]] ModelSurroundings surroundings() const;
+  // The sun's maps as grey pictures, for the debug panel (SunMap::pictures).
+  [[nodiscard]] std::span<const vk::ImageView> sun_map_pictures() const {
+    return m_sun_map.pictures();
+  }
 
 private:
   // What one frame in flight has to itself. The renderer has frames_in_flight

@@ -22,8 +22,10 @@ std::uint32_t at_least_one(std::uint32_t maps) {
   return maps;
 }
 
-// A view of each picture in a stack on its own.
-std::vector<vk::raii::ImageView> each_layer(const Device &device, const Image &stack) {
+// A view of each picture in a stack on its own. `seen_as` says which part of
+// a pixel each of red, green, blue and alpha reads: as it is, by default.
+std::vector<vk::raii::ImageView> each_layer(const Device &device, const Image &stack,
+                                            const vk::ComponentMapping &seen_as = {}) {
   try {
     std::vector<vk::raii::ImageView> views;
     views.reserve(stack.layers());
@@ -33,6 +35,7 @@ std::vector<vk::raii::ImageView> each_layer(const Device &device, const Image &s
                              .image = stack.handle(),
                              .viewType = vk::ImageViewType::e2D,
                              .format = stack.format(),
+                             .components = seen_as,
                              .subresourceRange = {.aspectMask = vk::ImageAspectFlagBits::eDepth,
                                                   .levelCount = 1,
                                                   .baseArrayLayer = layer,
@@ -96,6 +99,35 @@ SunMap::SunMap(const Device &device, const SunMapOptions &options)
                 .aspect = vk::ImageAspectFlagBits::eDepth,
                 .stack = at_least_one(options.maps)}},
       m_each{each_layer(device, m_depths)}, m_sampler{comparing_sampler(device)} {
+  // The pictures for showing are for the debug panel alone, and nothing else
+  // waits on them: where they cannot be had, there are none, and the maps
+  // work as ever. They are shown through a sampler that blends neighbouring
+  // pixels (ImGui's), which a GPU need not be able to do with depths.
+  const vk::FormatFeatureFlags features =
+      device.physical_device().getFormatProperties(depth_format).optimalTilingFeatures;
+  if (features & vk::FormatFeatureFlagBits::eSampledImageFilterLinear) {
+    try {
+      // A depth is one number, which a view hands to a shader as red, with
+      // an alpha of 1. Read as red, green and blue alike it is a grey
+      // picture: white nearest the sun, black furthest. Alpha is left as it
+      // is: setting it to 1 by name on a depth view is something a GPU need
+      // not support.
+      m_shown = each_layer(device, m_depths,
+                           {.r = vk::ComponentSwizzle::eR,
+                            .g = vk::ComponentSwizzle::eR,
+                            .b = vk::ComponentSwizzle::eR,
+                            .a = vk::ComponentSwizzle::eIdentity});
+      for (const vk::raii::ImageView &view : m_shown) {
+        m_shown_handles.push_back(*view);
+      }
+    } catch (const Error &) {
+      m_shown.clear();
+      m_shown_handles.clear();
+    } catch (const std::bad_alloc &) {
+      m_shown.clear();
+      m_shown_handles.clear();
+    }
+  }
   // Until something is drawn, every map says that nothing is in shadow, and
   // is in the layout a shader reads: so a frame with no shadows can be drawn
   // with the maps in their place and no pass run for them.
