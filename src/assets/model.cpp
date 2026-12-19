@@ -447,10 +447,14 @@ std::optional<ModelCamera> read_camera(const Source &source, const fastgltf::Cam
     return std::nullopt;
   }
   // The format's own checks (validate) do not look at the numbers.
+  // A number too large for a float arrives as one without end, which the
+  // comparisons let through, so those are asked after by name.
   if (!(perspective->yfov > 0.0F && perspective->yfov < glm::pi<float>()) ||
-      !(perspective->znear > 0.0F) ||
-      (perspective->zfar.has_value() && !(*perspective->zfar > perspective->znear)) ||
-      (perspective->aspectRatio.has_value() && !(*perspective->aspectRatio > 0.0F))) {
+      !(perspective->znear > 0.0F) || !std::isfinite(perspective->znear) ||
+      (perspective->zfar.has_value() &&
+       (!(*perspective->zfar > perspective->znear) || !std::isfinite(*perspective->zfar))) ||
+      (perspective->aspectRatio.has_value() &&
+       (!(*perspective->aspectRatio > 0.0F) || !std::isfinite(*perspective->aspectRatio)))) {
     refuse(source.name, "has a camera that cannot see anything");
   }
   return ModelCamera{

@@ -518,6 +518,15 @@ TEST_CASE("Cameras and lights that make no sense are refused", "[assets][model]"
   CHECK_THROWS_WITH(
       refused(R"({"type": "perspective", "perspective": {"yfov": 1, "znear": 2, "zfar": 1}})", sun),
       ContainsSubstring("cannot see anything"));
+  // And numbers too large for a float, which arrive as ones without end.
+  for (
+      const std::string_view endless :
+      {R"({"type": "perspective", "perspective": {"yfov": 1, "znear": 1e39}})",
+       R"({"type": "perspective", "perspective": {"yfov": 1, "znear": 0.1, "zfar": 1e39}})",
+       R"({"type": "perspective", "perspective": {"yfov": 1, "znear": 0.1, "aspectRatio": 1e39}})"}) {
+    CAPTURE(endless);
+    CHECK_THROWS_WITH(refused(endless, sun), ContainsSubstring("cannot see anything"));
+  }
   // A light of less than no colour, or less than no brightness.
   const std::string_view eye =
       R"({"type": "perspective", "perspective": {"yfov": 1, "znear": 0.1}})";
