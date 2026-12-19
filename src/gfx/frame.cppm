@@ -102,6 +102,10 @@ struct View {
   // view without them. Only a camera's view can have them: one whose matrix
   // has perspective and belongs to `eye`.
   std::optional<Shadows> shadows = std::nullopt;
+  // Colour what is lit by which of the sun's maps it was read from: red,
+  // green, blue and yellow from the nearest, mixed where one hands over to
+  // the next (docs/notes/shadows.md, "Seeing the maps"). For the debug panel.
+  bool colour_stretches = false;
 };
 
 // The values that every draw in a frame shares. They are written once per
@@ -125,7 +129,8 @@ struct FrameConstants {
   glm::vec4 eye{0.0F};
   // The view's time in the first number. The renderer fills in the next two:
   // how many frames it has drawn, and 1 if smooth edges are on (the shadow
-  // filter changes from frame to frame then). One of padding.
+  // filter changes from frame to frame then). In the last, 1 if the view
+  // asks for its stretches to be coloured (View::colour_stretches).
   glm::vec4 time{0.0F};
   // The light from the surroundings on a matt surface: nine colours, each
   // three numbers and one of padding (SkyNumbers::matt).

@@ -413,11 +413,21 @@ float sun_reaching_by(uint map, float3 place, float3 faces, float2 screen) {
     return lit_share(on_map.xy * 0.5 + 0.5, saturate(on_map.z), float(map), screen);
 }
 
+// A colour for each of the sun's maps, for seeing which stretch of the view
+// each covers (gfx::View::colour_stretches): red, green, blue and yellow,
+// pale enough that what is lit and what is in shadow still shows.
+static const float3 stretch_colours[4] = {
+    float3(1.0, 0.45, 0.45), float3(0.45, 1.0, 0.45), float3(0.45, 0.55, 1.0), float3(1.0, 0.95, 0.35),
+};
+
 // How much of the sun's light reaches a place in the world: 1 in the open, 0
 // in shadow, and between the two at a shadow's edge. `faces` is the way the
 // surface there faces, one unit long, as the mesh has it and not as a
-// picture of bumps tilts it.
-float sun_reaching(float3 place, float3 faces, float2 screen) {
+// picture of bumps tilts it. `stretch` is set to the colour of the map the
+// place was read from (stretch_colours), mixed as the maps are where one
+// hands over to the next, or white in a frame without shadows.
+float sun_reaching(float3 place, float3 faces, float2 screen, out float3 stretch) {
+    stretch = float3(1.0, 1.0, 1.0);
     // A frame without shadows. The same for every pixel of the frame, so no
     // pixel's neighbours disagree about whether the maps are read.
     if (frame.shadow.x <= 0.0) {
@@ -442,6 +452,7 @@ float sun_reaching(float3 place, float3 faces, float2 screen) {
         }
     }
     float share = sun_reaching_by(map, place, faces, screen);
+    stretch = stretch_colours[map];
     // Each map but the first starts a little before the one before it ends.
     // (map_from is that start, or where this map took over if that is later,
     // so that the mix always begins at none of the further.) Over that overlap the place is read from both and the two are mixed,
@@ -456,6 +467,7 @@ float sun_reaching(float3 place, float3 faces, float2 screen) {
         if (away > overlap_from && overlap_to > overlap_from) {
             const float along = saturate((away - overlap_from) / (overlap_to - overlap_from));
             share = lerp(share, sun_reaching_by(map + 1, place, faces, screen), along);
+            stretch = lerp(stretch, stretch_colours[map + 1], along);
         }
     }
     // Shadows fade away towards the distance they reach, so that where they
@@ -625,9 +637,15 @@ float4 fragment_main(VertexOutput input, bool is_front : SV_IsFrontFace) : SV_Ta
     if (tilted) {
         kept = reflection_kept(shiny, lies, towards_eye, roughness);
     }
-    const float sunlit = sun_reaching(input.world, facing * flat_normal, input.position.xy);
-    const float3 lit =
+    float3 stretch;
+    const float sunlit = sun_reaching(input.world, facing * flat_normal, input.position.xy, stretch);
+    float3 lit =
         light_from(surface.rgb, metallic, roughness, normal, shiny, towards_eye, kept, sunlit);
+    // Coloured by which of the sun's maps the place was read from, when the
+    // debug panel asks (frame.time.w).
+    if (frame.time.w > 0.5) {
+        lit *= stretch;
+    }
     // What the surface gives off by itself is added on top, whatever the
     // light.
     return float4(lit + draw.emissive.rgb, surface.a);

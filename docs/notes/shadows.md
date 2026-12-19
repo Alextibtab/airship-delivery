@@ -93,3 +93,13 @@ Left, one map out to 30 m. Middle, four maps out to 150 m. Right, the same scene
 Still to come: controls in the debug panel for how many maps, where the first ends and how far they reach.
 
 One limit is known already. Places in the world are floats, and a float has about seven digits. Tens of kilometres from the middle of the world the map's whole-pixel steps stop being whole, and shadows there will shimmer. The cure is to draw everything relative to the camera, which is a change to the whole renderer and not to shadows.
+
+## Seeing the maps
+
+The debug panel's "Shadow maps" section has ways of looking at how the shadows are made.
+
+**Colour each map's stretch** tints everything lit by which map it was read from: red for the nearest, then green, blue and yellow (`gfx::View::colour_stretches`, and `stretch_colours` in `shaders/mesh.slang`). Where one map hands over to the next the colours mix, as the maps do. It shows where each map's stretch begins and ends, how much of the view each covers, and where a shadow's edge gets softer because it is read from a further map.
+
+![The shadows scene with each map's stretch coloured](../images/shadow-stretches.png)
+
+*The shadows scene at 2560 by 1440 on a GeForce RTX 4090, reduced to half size, with the debug panel cut off: the nearest map's stretch is red, under the grass's green, and the further ones green, blue and yellow.*

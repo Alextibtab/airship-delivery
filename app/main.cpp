@@ -252,6 +252,8 @@ int run(const Options &options) {
   // What every picture of bumps is applied by: as each was made, until the
   // panel's slider says otherwise.
   float bump_strength = 1.0F;
+  // How the sun's maps are to be looked at, from the panel.
+  ui::ShadowViews shadow_views;
 
   // The scene also says where it is first seen from.
   scene::Camera camera;
@@ -468,7 +470,7 @@ int run(const Options &options) {
               .gpu_history = gpu_history.in_order(),
               .budget_milliseconds = frame_budget_milliseconds,
           },
-          camera.vertical_fov, sun, bump_strength, display, menu);
+          camera.vertical_fov, sun, bump_strength, display, shadow_views, menu);
       overlay->end_frame();
       wanted = menu.current;
     }
@@ -540,7 +542,8 @@ int run(const Options &options) {
                    // which a window with no shape
                    // does not give.
                    .shadows = has_area ? std::optional{gfx::Shadows{.nearest = camera.near_plane}}
-                                       : std::nullopt},
+                                       : std::nullopt,
+                   .colour_stretches = shadow_views.colour_stretches},
                   sun, display, *scene, drawer);
     } catch (const std::exception &error) {
       if (!thrown_on_purpose) {
