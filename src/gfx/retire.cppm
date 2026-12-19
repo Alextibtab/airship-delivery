@@ -36,7 +36,7 @@ public:
     // step leaves `object` where it was.
     m_entries.push_back({.last_frame = m_submitted, .object = nullptr});
     try {
-      m_entries.back().object = std::make_unique<Holder<T>>(std::move(object));
+      m_entries.back().object = std::make_unique<Holder<T>>(std::forward<T>(object));
     } catch (...) {
       m_entries.pop_back();
       throw;

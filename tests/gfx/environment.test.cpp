@@ -135,7 +135,7 @@ TEST_CASE("A cube filled from a rule gives the rule back", "[gfx][environment]")
   const CubeImage cube = gfx::make_cube(32, rule);
 
   CHECK(cube.size == 32);
-  CHECK(cube.pixels.size() == 6 * 32 * 32);
+  CHECK(cube.pixels.size() == std::size_t{6} * 32 * 32);
   // Close and not exact: between pixels the cube blends, and at the very edge
   // of a face it does not look round the corner.
   for (const glm::vec3 direction : all_round(500)) {
@@ -295,7 +295,8 @@ TEST_CASE("The surroundings are blurred more for each step of roughness", "[gfx]
     CHECK(levels[0].pixels == sharp.pixels);
     for (std::size_t level = 0; level < levels.size(); ++level) {
       CHECK(levels[level].size == 32U >> level);
-      CHECK(levels[level].pixels.size() == 6 * levels[level].size * levels[level].size);
+      CHECK(levels[level].pixels.size() ==
+            std::size_t{6} * levels[level].size * levels[level].size);
     }
   }
   SECTION("a little above the edge gets darker, and a little below it lighter") {

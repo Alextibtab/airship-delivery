@@ -1,5 +1,5 @@
-# Run with tools/tidy.sh after a build. CI runs it on every pull request and
-# reports what it finds without failing; see docs/PLAN.md section 5.
+# Run with tools/tidy.sh after a build. CI runs it on every pull request, and
+# a finding fails the run; see docs/PLAN.md section 5.
 #
 # Whole groups of checks are switched on, and single checks switched off (the
 # lines starting with a minus) where they cost more than they find here:
@@ -9,6 +9,14 @@
 # - modernize-use-trailing-return-type: a matter of style, and not ours.
 # - performance-enum-size: wants every small enum stored in one byte. None of
 #   ours is kept in numbers large enough for three bytes each to matter.
+# - readability-redundant-member-init: calls the `{}` after a member such as
+#   `std::optional<std::size_t> image{};` redundant. It is not, here: the build
+#   warns (as an error) when a designated initializer leaves out a member that
+#   has no initializer of its own, and the `{}` is what lets a struct be
+#   written with only the members that matter.
+# - clang-analyzer-optin.core.EnumCastOutOfRange: reports Catch2's own header,
+#   which combines flags of an enum into values the enum does not list, as
+#   flags do. Nothing of ours casts to an enum.
 Checks: >
   -*,
   bugprone-*,
@@ -21,8 +29,10 @@ Checks: >
   -modernize-use-trailing-return-type,
   performance-*,
   -performance-enum-size,
+  -clang-analyzer-optin.core.EnumCastOutOfRange,
   readability-identifier-naming,
   readability-redundant-*,
+  -readability-redundant-member-init,
   readability-container-size-empty
 WarningsAsErrors: ''
 HeaderFilterRegex: '^(src|app|tests|tools)/'

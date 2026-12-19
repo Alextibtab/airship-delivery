@@ -335,7 +335,7 @@ TEST_CASE("One pixel of the map is the same width everywhere, and the size it sa
     CAPTURE(pixels);
     const SunView sun = sun_view(ball.ball(), {0.35F, 0.80F, 0.50F}, pixels, 100.0F);
     // The box is the ball and a pixel and a half more each side.
-    const float count = static_cast<float>(pixels);
+    const auto count = static_cast<float>(pixels);
     CHECK(std::abs(sun.pixel - 2.0F * ball.radius / (count - 3.0F)) <= 1e-5F * sun.pixel);
     // The two directions across the map are at right angles to each other
     // and to the sun, and a step of one pixel's width along either moves a
@@ -430,7 +430,7 @@ TEST_CASE("The ball stays a whole pixel clear of the map's edge wherever the ste
   // neighbours could leave the map; and not much more, or the map's pixels
   // are being wasted on ground outside the ball.
   for (const std::uint32_t pixels : {8U, 64U}) {
-    const float count = static_cast<float>(pixels);
+    const auto count = static_cast<float>(pixels);
     for (const glm::vec3 towards_sun :
          {glm::vec3{0.0F, 1.0F, 0.0F}, glm::vec3{0.35F, 0.80F, 0.50F}}) {
       CAPTURE(pixels, towards_sun.x);
@@ -570,7 +570,7 @@ TEST_CASE("A view's sight line is the way its camera looks", "[gfx][shadow]") {
        {Looking{}, Looking{.eye = {3.0F, 40.0F, -7.0F}, .at = {20.0F, 31.0F, 9.0F}},
         Looking{.eye = {-2.8F, 3.6F, 10.5F},
                 .at = {-2.8F, 0.8F, 0.0F},
-                .half_tangent = 0.577F,
+                .half_tangent = std::numbers::inv_sqrt3_v<float>,
                 .aspect = 16.0F / 9.0F}}) {
     const glm::vec3 line = sight_line(looking.view());
     CAPTURE(line.x, line.y, line.z);
@@ -727,7 +727,7 @@ TEST_CASE("A view's shadow maps cover it from the nearest shadow to the farthest
   // than its own stretch would be seen to.
   const Looking wide{.eye = {3.0F, 40.0F, -7.0F},
                      .at = {20.0F, 31.0F, 9.0F},
-                     .half_tangent = 0.577F,
+                     .half_tangent = std::numbers::inv_sqrt3_v<float>,
                      .aspect = 16.0F / 9.0F};
   const Looking narrow{
       .eye = {3.0F, 40.0F, -7.0F}, .at = {20.0F, 31.0F, 9.0F}, .half_tangent = 0.2F};

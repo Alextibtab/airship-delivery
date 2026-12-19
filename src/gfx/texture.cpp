@@ -181,7 +181,7 @@ std::uint16_t half_float(float value) {
 
 float from_half_float(std::uint16_t half) {
   const std::uint32_t sign = (half & 0x8000U) << 16U;
-  const std::uint32_t exponent = (half >> 10U) & 0x1FU;
+  const std::uint32_t exponent = (std::uint32_t{half} >> 10U) & 0x1FU;
   const std::uint32_t digits = half & 0x3FFU;
   if (exponent == 0) {
     // Nothing, or a subnormal: a whole number of steps of 2 to the power -24.

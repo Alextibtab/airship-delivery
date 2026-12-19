@@ -21,6 +21,13 @@ on:
           commit that started the run.
         type: string
         default: ""
+      advisory_tidy:
+        description: >-
+          Report clang-tidy's findings without failing the run. For test
+          builds, which try a branch before it is finished; pull requests and
+          previews are held to them.
+        type: boolean
+        default: false
       trusted_image:
         description: >-
           Build the toolchain image in this run and use exactly that, never one
@@ -240,21 +247,28 @@ jobs:
       # clang-tidy reads the code the way the compiler does, so it runs after
       # the build, which leaves behind the compiled module interfaces it needs.
       # One build is enough, and it comes last so that it holds nothing else up.
-      # For now its findings are advice: each is marked on the line it is about
-      # and listed in the run's summary, and the step still passes. The step
-      # fails only if clang-tidy cannot read a file at all. Add --strict once it
-      # reports nothing, and findings then fail the run.
+      # Each finding is marked on the line it is about and listed in the run's
+      # summary, and fails the run (--strict). A test build asks for them as
+      # advice only (advisory_tidy): it is for trying a branch on another
+      # machine before it is finished, and a lint finding should not stop that.
+      # In a pull request there are no inputs, so it is strict.
       #
       # Not when another workflow names the commit to build, which is how a
       # release is built. That commit was checked as a pull request and again
       # on main. It can also be older than this file, with no tools/tidy.sh in
       # it, and a release must not be held up by that.
-      - name: clang-tidy (advisory)
+      - name: clang-tidy
         if: ${{ matrix.preset == 'asan' && !inputs.ref }}
         timeout-minutes: 15
         env:
           PRESET: ${{ matrix.preset }}
-        run: tools/tidy.sh "build/$PRESET"
+          ADVISORY: ${{ inputs.advisory_tidy && 'yes' || 'no' }}
+        run: |
+          if [[ "$ADVISORY" == yes ]]; then
+            tools/tidy.sh "build/$PRESET"
+          else
+            tools/tidy.sh "build/$PRESET" --strict
+          fi
 
   # Windows builds with MSVC and Ninja, the only combination CMake supports for
   # `import std` on Windows. It runs directly on the runner, not in the CI image.

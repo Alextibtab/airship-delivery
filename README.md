@@ -34,7 +34,7 @@ For now it opens a sky-blue window with two squares passing through each other a
 git config core.hooksPath tools/hooks
 ```
 
-`tools/tidy.sh build/dev` runs [clang-tidy](https://clang.llvm.org/extra/clang-tidy/) over the sources and lists what it finds. It needs a finished build in the folder it is given, because clang-tidy reads the compiled module interfaces the build leaves there. The checks are chosen in `.clang-tidy`. CI runs it on every pull request; for now its findings are advice and do not fail the run.
+`tools/tidy.sh build/dev` runs [clang-tidy](https://clang.llvm.org/extra/clang-tidy/) over the sources and lists what it finds. It needs a finished build in the folder it is given, because clang-tidy reads the compiled module interfaces the build leaves there. The checks are chosen in `.clang-tidy`. CI runs it on every pull request, and a finding fails the run; `tools/tidy.sh build/dev --strict` does the same locally. (Test builds only report them.)
 
 To make the archive a player would download, build the `release` preset and then run `tools/package.sh release` (`windows-release` on Windows). It writes the archive to `build/<preset>/packages/` and checks it by extracting it and starting the game. CI does this for every pull request and attaches the archives to the run. How previews, test builds and releases are published is in [docs/RELEASING.md](docs/RELEASING.md).
 

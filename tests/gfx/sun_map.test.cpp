@@ -298,6 +298,7 @@ TEST_CASE("Each of the sun's maps holds what was drawn into it", "[gfx][shadow]"
       sun_view({.centre = {0.5, 0.0, -0.5}, .radius = 5.0}, towards_sun, pixels, 3.0F),
       sun_view({.centre = {-1.0, 0.0, 2.0}, .radius = 11.0}, towards_sun, pixels, 3.0F)};
   std::vector<std::vector<float>> alone;
+  alone.reserve(suns.size());
   for (const SunView &sun : suns) {
     alone.push_back(depths_from(*device, {{&scene}}, sun, pixels));
   }

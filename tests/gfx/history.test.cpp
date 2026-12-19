@@ -25,13 +25,15 @@ struct Picture {
 
   void set(std::uint32_t across, std::uint32_t down, Pixel pixel) {
     for (std::size_t part = 0; part < 4; ++part) {
-      bytes.at((down * extent.width + across) * 4 + part) = static_cast<std::byte>(pixel.at(part));
+      bytes.at(((std::size_t{down} * extent.width) + across) * 4 + part) =
+          static_cast<std::byte>(pixel.at(part));
     }
   }
   [[nodiscard]] Pixel at(std::uint32_t across, std::uint32_t down) const {
     Pixel pixel{};
     for (std::size_t part = 0; part < 4; ++part) {
-      pixel.at(part) = std::to_integer<int>(bytes.at((down * extent.width + across) * 4 + part));
+      pixel.at(part) =
+          std::to_integer<int>(bytes.at(((std::size_t{down} * extent.width) + across) * 4 + part));
     }
     return pixel;
   }
@@ -82,7 +84,7 @@ bool close(Pixel one, Pixel other) {
 // A 16-bit "half" float, as an image of that format holds them, as a float:
 // one bit of sign, five of exponent and ten of fraction.
 float from_half(std::uint16_t half) {
-  const int exponent = (half >> 10) & 0x1F;
+  const auto exponent = static_cast<int>((std::uint32_t{half} >> 10U) & 0x1FU);
   const auto fraction = static_cast<float>(half & 0x3FF);
   const float sign = (half & 0x8000) != 0 ? -1.0F : 1.0F;
   if (exponent == 0) {
@@ -211,7 +213,8 @@ struct Mixer {
     std::array<float, 3> light{};
     for (std::size_t part = 0; part < 3; ++part) {
       std::uint16_t half = 0;
-      std::memcpy(&half, &bytes.at((down * Picture::extent.width + across) * 8 + part * 2),
+      std::memcpy(&half,
+                  &bytes.at(((std::size_t{down} * Picture::extent.width) + across) * 8 + part * 2),
                   sizeof(half));
       light.at(part) = from_half(half);
     }

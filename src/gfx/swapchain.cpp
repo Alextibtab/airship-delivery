@@ -83,6 +83,7 @@ Swapchain::~Swapchain() {
     // ones. Making the list can itself fail, for want of memory, which is why
     // it is inside the try.
     std::vector<vk::Fence> waiting;
+    waiting.reserve(m_presents.size());
     for (const vk::raii::Fence &fence : m_presents) {
       waiting.push_back(*fence);
     }

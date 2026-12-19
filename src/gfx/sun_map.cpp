@@ -26,6 +26,7 @@ std::uint32_t at_least_one(std::uint32_t maps) {
 std::vector<vk::raii::ImageView> each_layer(const Device &device, const Image &stack) {
   try {
     std::vector<vk::raii::ImageView> views;
+    views.reserve(stack.layers());
     for (std::uint32_t layer = 0; layer < stack.layers(); ++layer) {
       views.emplace_back(device.handle(),
                          vk::ImageViewCreateInfo{
