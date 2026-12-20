@@ -438,3 +438,18 @@ TEST_CASE("The sky is blue overhead at noon, and redder towards the setting sun"
   const glm::vec3 overhead = sunset.at(sunset.extent.width / 2, 0);
   CHECK(towards_sun.r / towards_sun.b > 2.0F * (overhead.r / overhead.b));
 }
+
+TEST_CASE("Haze that sends nearly all its light onwards still gives a finite sky",
+          "[gfx][sky][gpu]") {
+  const auto device = open_device({.validation = Validation::Required});
+  // Looking straight at an overhead sun through haze of asymmetry 0.9999:
+  // the phase function's 1 + g^2 - 2g rounds to nothing in floats if it is
+  // worked out that way.
+  Atmosphere forward{};
+  forward.mie_asymmetry = 0.9999F;
+  const Table table =
+      table_drawn(*device, forward, Which::SkyView, {.height = 0.1F, .cos_sun = 1.0F});
+  CHECK(std::ranges::all_of(table.pixels, [](glm::vec3 pixel) {
+    return std::isfinite(pixel.r) && std::isfinite(pixel.g) && std::isfinite(pixel.b);
+  }));
+}
