@@ -727,6 +727,50 @@ Setup shadows(const Resources &resources) {
   return setup;
 }
 
+// The sky drawn from the air (docs/notes/sky.md): the shadows scene, seen
+// from low down looking out to the horizon, so that most of the picture is
+// sky. The sun's height in the debug panel runs it from noon to sunset.
+Setup sky(const Resources &resources) {
+  Setup setup = shadows(resources);
+  setup.sun.air = gfx::Atmosphere{};
+  // The shadows scene's ground ends 80 m out. Beyond it the sky's pass shows
+  // the planet's own ground, kilometres off and plain grey, so a field of
+  // the same grass runs out to the horizon under it, 40 km across and a
+  // couple of centimetres lower so that the two do not fight over which is
+  // in front.
+  gfx::ModelSource field;
+  constexpr float half = 20000.0F;
+  gfx::ModelSource::Mesh &grass = field.meshes.emplace_back();
+  for (const glm::vec2 corner :
+       {glm::vec2{-1, -1}, glm::vec2{-1, 1}, glm::vec2{1, 1}, glm::vec2{1, -1}}) {
+    grass.vertices.push_back({.position = {half * corner.x, -0.02F, half * corner.y},
+                              .colour = {1.0F, 1.0F, 1.0F},
+                              .normal = {0.0F, 1.0F, 0.0F}});
+  }
+  grass.indices = {0, 1, 2, 0, 2, 3};
+  grass.colour = {0.33F, 0.42F, 0.24F, 1.0F};
+  field.parts.push_back({.mesh = 0});
+  setup.content.items.push_back({.model = std::move(field)});
+  // A sun in the afternoon, to the camera's left and ahead of it, so that the
+  // glow round it is in the picture.
+  setup.sun.towards =
+      gfx::direction_towards({.bearing = glm::radians(320.0F), .elevation = glm::radians(20.0F)});
+  // From head height at the edge of the ground, looking north and a little
+  // up.
+  setup.camera_position = {-2.8F, 1.7F, 14.0F};
+  setup.camera_target = {-2.8F, 3.0F, 0.0F};
+  setup.camera_view = glm::radians(70.0F);
+  // The sky is about a sixth as bright as a white surface in the sun, as it
+  // is outdoors, and the exposure is raised to suit, as a camera's would
+  // be. Until the sky lights the scene itself (docs/notes/sky.md, piece 6),
+  // the light from the surroundings is set by hand to about what this sky
+  // gives: the grey stand-in of the other scenes is several times brighter,
+  // and would make the ground glow beside it.
+  setup.sun.surroundings = gfx::Surroundings::even({0.025F, 0.035F, 0.055F});
+  setup.display.exposure_stops = 3.0F;
+  return setup;
+}
+
 // One model alone, standing on the world's origin with its nose to the north
 // (-Z), seen from ahead of it and to its left. `middle` is the height of the
 // point looked at, and the camera is 34 m from it: right for something about
@@ -894,6 +938,11 @@ constexpr std::array entries{
           .about = "A scene that is a .glb file made in Blender, seen from the camera it "
                    "places, under the sun it places (tools/blender/make-test-scene.py).",
           .build = test_scene},
+    Entry{.name = "sky",
+          .title = "Sky",
+          .about = "The sky worked out from the air, behind the shadows scene. Lower the sun "
+                   "for a sunset.",
+          .build = sky},
 };
 
 // The stage the game starts in. Not the latest: tools/render-smoke.sh checks

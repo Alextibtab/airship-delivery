@@ -17,6 +17,7 @@ import :pipeline;
 import :scene;
 import :screen;
 import :shadow;
+import :sky;
 import :sky_light;
 import :sun_map;
 import :swapchain;
@@ -280,8 +281,8 @@ private:
   // `back` takes a place in this frame to where it was in the last one, for
   // the history pass (HistoryConstants).
   void record(const FrameSlot &slot, const Swapchain::Image &window, SceneTarget &target,
-              const ScreenPass &to_window, Colour clear, const Display &display,
-              const glm::mat4 &back, const Scene &scene, std::size_t maps,
+              const ScreenPass &to_window, Colour clear, const View &view, const Sun &sun,
+              const Display &display, const glm::mat4 &back, const Scene &scene, std::size_t maps,
               const DrawOverlay &overlay);
 
   const Device *m_device;
@@ -325,6 +326,8 @@ private:
   // The sun's picture of the scene, drawn before the scene itself in any
   // frame whose view asks for shadows. Nothing reads it yet.
   SunMap m_sun_map;
+  // The sky drawn from the air, for a frame whose sun has some (Sun::air).
+  Sky m_atmosphere;
   // Empty until the first frame, and replaced when the window's size changes.
   std::optional<SceneTarget> m_target;
 

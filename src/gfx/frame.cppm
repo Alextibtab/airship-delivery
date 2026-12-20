@@ -3,6 +3,7 @@ export module airship.gfx:frame;
 import std;
 import glm;
 import vulkan;
+import :atmosphere;
 import :device;
 import :environment;
 import :memory;
@@ -29,6 +30,12 @@ struct Sun {
   // shader needs from these each time they change, which is quick while they
   // are one colour and takes a moment when they are not (gfx::SkyLight).
   Surroundings surroundings = Surroundings::even({0.25F, 0.28F, 0.35F});
+  // The air the sun shines through. When there is one, the sky is drawn from
+  // it behind the scene, in place of the clear colour, and `colour` is the
+  // sun's light above the air (docs/notes/sky.md). The sunlight on the scene
+  // is not yet coloured by the air, nor are the surroundings: those are
+  // pieces to come.
+  std::optional<Atmosphere> air{};
 };
 
 // A direction in the sky as two angles, in radians, which are easier to set by
