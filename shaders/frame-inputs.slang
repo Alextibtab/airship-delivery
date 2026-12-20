@@ -57,6 +57,10 @@ struct FrameConstants {
     // place and reach, and its colour and size. As many slots as
     // gfx::most_point_lights.
     float4 light_count;
+    // A second light from far away, without shadows: the moon, or the sun
+    // while the moon has the shadows (gfx::FrameConstants).
+    float4 towards_second;
+    float4 second_colour;
     float4 light_places[16];
     float4 light_colours[16];
 };

@@ -151,6 +151,7 @@ SkyTables::SkyTables(const Device &device, const SkyTablesOptions &options)
                        .source_layout = *m_two_tables,
                        .constants_size = sizeof(SkyViewConstants)}},
       m_sky_view{table_image(device, sky_view_table_extent)},
+      m_moon_view{table_image(device, sky_view_table_extent)},
       m_both_sources{device, *m_two_tables,
                      std::array{m_transmittance.view(), m_multiple_scattering.view()}, *m_sampler} {
 }
@@ -190,6 +191,7 @@ vk::raii::DescriptorSetLayout create_sky_layout(const Device &device) {
     const std::array bindings{
         picture(0),
         picture(1),
+        picture(3),
         vk::DescriptorSetLayoutBinding{
             .binding = 2,
             .descriptorType = vk::DescriptorType::eUniformBuffer,
@@ -227,7 +229,7 @@ Sky::Sky(const Device &device, const SkyOptions &options)
         vk::DescriptorPoolSize{.type = vk::DescriptorType::eUniformBuffer,
                                .descriptorCount = slots},
         vk::DescriptorPoolSize{.type = vk::DescriptorType::eCombinedImageSampler,
-                               .descriptorCount = 2 * slots},
+                               .descriptorCount = 3 * slots},
     };
     m_pool = vk::raii::DescriptorPool{
         handle, vk::DescriptorPoolCreateInfo{
@@ -250,6 +252,9 @@ Sky::Sky(const Device &device, const SkyOptions &options)
         vk::DescriptorImageInfo{.sampler = m_tables.sampler(),
                                 .imageView = m_tables.transmittance().view(),
                                 .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal},
+        vk::DescriptorImageInfo{.sampler = m_tables.sampler(),
+                                .imageView = m_tables.moon_view().view(),
+                                .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal},
     };
     for (std::size_t slot = 0; slot < options.slots; ++slot) {
       const Buffer &values =
@@ -268,6 +273,11 @@ Sky::Sky(const Device &device, const SkyOptions &options)
                                  .descriptorType = vk::DescriptorType::eCombinedImageSampler,
                                  .pImageInfo = &pictures[1]},
           vk::WriteDescriptorSet{.dstSet = *m_sets[slot],
+                                 .dstBinding = 3,
+                                 .descriptorCount = 1,
+                                 .descriptorType = vk::DescriptorType::eCombinedImageSampler,
+                                 .pImageInfo = &pictures[2]},
+          vk::WriteDescriptorSet{.dstSet = *m_sets[slot],
                                  .dstBinding = 2,
                                  .descriptorCount = 1,
                                  .descriptorType = vk::DescriptorType::eUniformBuffer,
@@ -281,7 +291,7 @@ Sky::Sky(const Device &device, const SkyOptions &options)
 }
 
 void Sky::prepare(const vk::raii::CommandBuffer &commands, const Atmosphere &air, glm::vec3 eye,
-                  glm::vec3 towards_sun) {
+                  glm::vec3 towards_sun, std::optional<glm::vec3> towards_moon) {
   if (!m_made_for || *m_made_for != air) {
     m_tables.draw(commands, air);
     m_made_for = air;
@@ -294,10 +304,28 @@ void Sky::prepare(const vk::raii::CommandBuffer &commands, const Atmosphere &air
     throw Error{"The sun needs a direction: its `towards` has no length."};
   }
   m_tables.draw_view(commands, air, height, towards->y);
+  // The moon's table is made whether or not there is a moon: the pass reads
+  // it either way, and must find it in the layout for reading. Without a
+  // moon it is never shown.
+  m_tables.draw_moon_view(
+      commands, air, height,
+      towards_moon ? one_unit_long(*towards_moon).value_or(glm::vec3{0.0F, -1.0F, 0.0F}).y : -1.0F);
+}
+
+void SkyTables::draw_moon_view(const vk::raii::CommandBuffer &commands,
+                               const Atmosphere &atmosphere, float height, float cos_moon) const {
+  check(atmosphere);
+  const SkyViewConstants constants{
+      .air = atmosphere_constants(atmosphere),
+      .radius = atmosphere.ground_radius + height,
+      .cos_sun = std::clamp(cos_moon, -1.0F, 1.0F),
+  };
+  fill(commands, m_sky_view_pass, m_moon_view, std::as_bytes(std::span{&constants, 1}),
+       &m_both_sources);
 }
 
 void Sky::draw(const vk::raii::CommandBuffer &commands, std::size_t slot,
-               const glm::mat4 &view_projection, glm::vec3 eye, const Sun &sun) {
+               const glm::mat4 &view_projection, glm::vec3 eye, const Sun &sun, float time) {
   if (slot >= m_values.size()) {
     throw Error{std::format("The sky has values for {} frames in flight; it was asked for slot {}.",
                             m_values.size(), slot)};
@@ -306,7 +334,7 @@ void Sky::draw(const vk::raii::CommandBuffer &commands, std::size_t slot,
     throw Error{"The sky cannot be drawn before its tables have been prepared."};
   }
   const Atmosphere &air = *m_made_for;
-  const SkyValues values{
+  SkyValues values{
       .from_screen = glm::inverse(view_projection),
       .eye = {eye, air.ground_radius + (std::max(eye.y, 0.0F) / 1000.0F)},
       .towards_sun = {one_unit_long(sun.towards).value_or(glm::vec3{0.0F, 1.0F, 0.0F}),
@@ -319,6 +347,32 @@ void Sky::draw(const vk::raii::CommandBuffer &commands, std::size_t slot,
                          (2.0F * std::numbers::pi_v<float> * (1.0F - std::cos(sun_angular_radius))),
                      air.top_radius},
   };
+  const auto patch = [](float radius) {
+    return 2.0F * std::numbers::pi_v<float> * (1.0F - std::cos(radius));
+  };
+  if (sun.moon) {
+    const Moon &moon = *sun.moon;
+    values.moon_towards = {one_unit_long(moon.towards).value_or(glm::vec3{0.0F, -1.0F, 0.0F}),
+                           std::cos(moon_angular_radius * std::max(moon.disc_size, 0.0F))};
+    values.moon_sky = {moon.colour * sun.style.sky_tint * sun.style.sky_brightness, 1.0F};
+    // As the sun's: the real moon's light over the real moon's patch of sky.
+    values.moon_disc = {moon.colour * moon.disc_tint * moon.disc_brightness /
+                            patch(moon_angular_radius),
+                        std::clamp(moon.phase, 0.0F, 1.0F)};
+  }
+  if (sun.stars) {
+    const Stars &stars = *sun.stars;
+    const float shown = stars_shown(stars, sky_angles(sun.towards).elevation);
+    // About two thousand stars at a density of 1: 64 cells to a side of
+    // each of the cube's six faces, a twelfth of them with a star. The
+    // chance is held below two thirds, which is about eight times as many.
+    constexpr float cells = 64.0F;
+    const float chance = std::clamp(0.08F * stars.density, 0.0F, 0.65F);
+    values.stars = {std::max(stars.brightness, 0.0F) * shown, cells, chance,
+                    std::clamp(stars.twinkle, 0.0F, 1.0F)};
+    values.star_tint = {glm::max(stars.tint, glm::vec3{0.0F}), std::max(stars.twinkle_speed, 0.0F)};
+  }
+  values.time = {time, 0.0F, 0.0F, 0.0F};
   m_values[slot].write(std::as_bytes(std::span{&values, 1}));
   m_pass.draw(commands, *m_sets[slot]);
 }

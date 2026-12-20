@@ -751,6 +751,7 @@ void add_orb(gfx::ModelSource &model, std::vector<gfx::PointLight> &lights, glm:
 }
 
 Setup sky(const Resources &resources);
+Setup lights(const Resources &resources);
 
 // Coloured orbs at dusk, each lighting what is near it (docs/notes/lights.md):
 // the shadows scene with the sun a little below the horizon, so that the
@@ -780,6 +781,35 @@ Setup lights(const Resources &resources) {
   setup.camera_position = {-2.8F, 2.6F, 11.0F};
   setup.camera_target = {-0.5F, 0.6F, 0.0F};
   setup.camera_view = glm::radians(60.0F);
+  return setup;
+}
+
+// Night (docs/notes/night.md): the orbs' scene with the sun well below the
+// horizon, a moon a little past half, low in the north, ahead of the camera,
+// and stars.
+Setup night(const Resources &resources) {
+  Setup setup = lights(resources);
+  setup.sun.towards =
+      gfx::direction_towards({.bearing = glm::radians(320.0F), .elevation = glm::radians(-25.0F)});
+  gfx::Moon moon;
+  moon.towards =
+      gfx::direction_towards({.bearing = glm::radians(25.0F), .elevation = glm::radians(22.0F)});
+  // Styled to be seen: five times the real moon's size, and its disc far
+  // dimmer than its light would make it. At its real brightness beside the
+  // night sky the tone curve takes the whole disc to white, its dark side
+  // and all, and its phase does not show.
+  moon.disc_size = 5.0F;
+  moon.disc_brightness = 0.001F;
+  setup.sun.moon = moon;
+  setup.sun.stars = gfx::Stars{};
+  // The light from the surroundings at night, by hand until the sky lights
+  // the scene: a little of the moonlit sky's blue.
+  setup.sun.surroundings = gfx::Surroundings::even({0.0012F, 0.0016F, 0.0028F});
+  setup.display.exposure_stops = 3.5F;
+  // Looking north, up towards the moon, over the orbs.
+  setup.camera_position = {-1.0F, 2.2F, 10.0F};
+  setup.camera_target = {1.5F, 2.4F, 0.0F};
+  setup.camera_view = glm::radians(70.0F);
   return setup;
 }
 
@@ -1004,6 +1034,11 @@ constexpr std::array entries{
           .about = "Coloured orbs at dusk, each lighting what is near it. Change them under "
                    "Lights.",
           .build = lights},
+    Entry{.name = "night",
+          .title = "Night",
+          .about = "A moon past half and twinkling stars over the orbs. Change them under Moon "
+                   "and Stars.",
+          .build = night},
 };
 
 // The stage the game starts in. Not the latest: tools/render-smoke.sh checks

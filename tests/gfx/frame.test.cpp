@@ -17,13 +17,16 @@ TEST_CASE("The frame constants are laid out as the shader declares them", "[gfx]
   // A matrix, fifteen groups of four floats, a matrix for each of the sun's
   // maps, five groups more, and a last matrix.
   STATIC_CHECK(most_cascades == 4);
-  // Then the point lights: their count, and two groups of four for each.
+  // Then the point lights' count, the second light (two groups of four),
+  // and two groups of four for each point light.
   STATIC_CHECK(sizeof(FrameConstants) ==
-               (16 + 15 * 4 + 4 * 16 + 5 * 4 + 16 + 4 + most_point_lights * 8) * sizeof(float));
+               (16 + 15 * 4 + 4 * 16 + 5 * 4 + 16 + 4 + 8 + most_point_lights * 8) * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, light_count) == 176 * sizeof(float));
-  STATIC_CHECK(offsetof(FrameConstants, light_places) == 180 * sizeof(float));
+  STATIC_CHECK(offsetof(FrameConstants, towards_second) == 180 * sizeof(float));
+  STATIC_CHECK(offsetof(FrameConstants, second_colour) == 184 * sizeof(float));
+  STATIC_CHECK(offsetof(FrameConstants, light_places) == 188 * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, light_colours) ==
-               (180 + most_point_lights * 4) * sizeof(float));
+               (188 + most_point_lights * 4) * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, view_before) == 160 * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, bump_strength) == 72 * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, world_to_map) == 76 * sizeof(float));
@@ -355,4 +358,35 @@ TEST_CASE("The frame carries up to the most point lights there can be", "[gfx][f
   CHECK(constants.light_colours[0] == glm::vec4{0.0F, 0.5F, 1.0F, constants.light_colours[0].w});
   CHECK(constants.light_colours[0].w > 0.0F);
   CHECK(FrameConstants::from({}, Sun{}).light_count.x == 0.0F);
+}
+
+TEST_CASE("The moon lights the scene through the air as the sun does", "[gfx][frame][night]") {
+  Sun sun{};
+  CHECK(moon_on_scene(sun, {}).colour == glm::vec3{0.0F});
+  sun.air = Atmosphere{};
+  CHECK(moon_on_scene(sun, {}).colour == glm::vec3{0.0F});
+  Moon moon{};
+  moon.towards = {0.0F, 1.0F, 0.0F};
+  moon.colour = glm::vec3{1.0F};
+  sun.moon = moon;
+  // Overhead from the ground: the hand-worked 94.0% of red and 76.2% of
+  // blue (tests/gfx/atmosphere.test.cpp).
+  const Moonlight overhead = moon_on_scene(sun, {});
+  CHECK_THAT(overhead.colour.r, Catch::Matchers::WithinAbs(0.940, 0.001));
+  CHECK_THAT(overhead.colour.b, Catch::Matchers::WithinAbs(0.762, 0.001));
+  CHECK(overhead.towards == glm::vec3{0.0F, 1.0F, 0.0F});
+  sun.moon->air_on_moonlight = 0.0F;
+  CHECK(moon_on_scene(sun, {}).colour == glm::vec3{1.0F});
+}
+
+TEST_CASE("The stars fade in between two heights of the sun", "[gfx][frame][night]") {
+  Stars stars{};
+  stars.gone_above = glm::radians(-2.0F);
+  stars.full_below = glm::radians(-12.0F);
+  CHECK(stars_shown(stars, glm::radians(10.0F)) == 0.0F);
+  CHECK(stars_shown(stars, glm::radians(-2.0F)) == 0.0F);
+  CHECK(stars_shown(stars, glm::radians(-12.0F)) == 1.0F);
+  CHECK(stars_shown(stars, glm::radians(-40.0F)) == 1.0F);
+  // Halfway, half: the smooth step's middle.
+  CHECK_THAT(stars_shown(stars, glm::radians(-7.0F)), Catch::Matchers::WithinAbs(0.5, 1e-5));
 }

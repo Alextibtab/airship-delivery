@@ -105,11 +105,16 @@ public:
   // leaves the others.
   void draw_view(const vk::raii::CommandBuffer &commands, const Atmosphere &atmosphere,
                  float height, float cos_sun) const;
+  // The same for the moon's light, into a table of its own: the air lit by
+  // the moon as the sky view is by the sun.
+  void draw_moon_view(const vk::raii::CommandBuffer &commands, const Atmosphere &atmosphere,
+                      float height, float cos_moon) const;
 
   // The tables. Each can be read by a shader and copied out of.
   [[nodiscard]] const Image &transmittance() const { return m_transmittance; }
   [[nodiscard]] const Image &multiple_scattering() const { return m_multiple_scattering; }
   [[nodiscard]] const Image &sky_view() const { return m_sky_view; }
+  [[nodiscard]] const Image &moon_view() const { return m_moon_view; }
   // How the sky's passes read the tables: blending between pixels, and
   // holding to the edge beyond it.
   [[nodiscard]] vk::Sampler sampler() const { return *m_sampler; }
@@ -126,6 +131,7 @@ private:
   vk::raii::DescriptorSetLayout m_two_tables;
   ScreenPass m_sky_view_pass;
   Image m_sky_view;
+  Image m_moon_view;
   // What the sky-view pass reads: the transmittance and multiple-scattering
   // tables.
   ScreenSource m_both_sources;
@@ -134,6 +140,8 @@ private:
 // The sun's radius as seen from the Earth, in radians: a little over a
 // quarter of a degree.
 inline constexpr float sun_angular_radius = 0.004651F;
+// The moon's, a little smaller.
+inline constexpr float moon_angular_radius = 0.004520F;
 
 // What the pass that draws the sky reads (shaders/sky.slang), from a uniform
 // buffer of the Sky's own, one for each frame in flight. Only groups of four
@@ -153,6 +161,19 @@ struct SkyValues {
   // How bright the sun's disc is, above the air (per steradian), times the
   // style's disc brightness. In w the top of the air's radius.
   glm::vec4 disc_light{0.0F};
+  // The moon: towards it, and in w the cosine of its disc's radius; what its
+  // sky-view table is multiplied by, and in w 1 if there is a moon; how
+  // bright its disc is, and in w how much it shows its phase.
+  glm::vec4 moon_towards{0.0F, 1.0F, 0.0F, 1.0F};
+  glm::vec4 moon_sky{0.0F};
+  glm::vec4 moon_disc{0.0F};
+  // The stars: how bright (with how much of them shows), how many cells to
+  // a side of each face of the cube they are laid out on, the chance a cell
+  // has one, and how much they twinkle; their tint, and in w how fast they
+  // twinkle; and in x of the last, the scene's time in seconds.
+  glm::vec4 stars{0.0F};
+  glm::vec4 star_tint{0.0F};
+  glm::vec4 time{0.0F};
 };
 
 // What a Sky is built from.
@@ -183,15 +204,15 @@ public:
   // Records what has to be done before the sky is drawn, outside any
   // rendering: the transmittance and multiple-scattering tables, if `air` is
   // not the air they were last made for, and the sky view for a camera at
-  // `eye` (in metres, its height being y) and a sun `towards_sun`. The
-  // passes set the viewport and the scissor to the tables' sizes. Throws
-  // Error if the air fails `check`.
+  // `eye` (in metres, its height being y) and a sun `towards_sun`, and for a
+  // moon `towards_moon` if there is one. The passes set the viewport and the
+  // scissor to the tables' sizes. Throws Error if the air fails `check`.
   //
   // Which air the tables hold is settled here, when the passes are recorded.
   // So the commands must be run; if a recording is thrown away instead, call
   // `forget`.
   void prepare(const vk::raii::CommandBuffer &commands, const Atmosphere &air, glm::vec3 eye,
-               glm::vec3 towards_sun);
+               glm::vec3 towards_sun, std::optional<glm::vec3> towards_moon = std::nullopt);
   // Makes the next `prepare` remake the tables whatever the air.
   void forget() { m_made_for.reset(); }
 
@@ -205,8 +226,10 @@ public:
   // options' `slots`: its values are written now, so the GPU must have
   // finished the last commands recorded for the same slot, as it has when
   // the renderer records a frame. Throws Error for a slot there is not.
+  // The sun's moon and stars are drawn too, if it has them; `time` is the
+  // scene's seconds, which the stars twinkle by.
   void draw(const vk::raii::CommandBuffer &commands, std::size_t slot,
-            const glm::mat4 &view_projection, glm::vec3 eye, const Sun &sun);
+            const glm::mat4 &view_projection, glm::vec3 eye, const Sun &sun, float time = 0.0F);
 
   [[nodiscard]] const SkyTables &tables() const { return m_tables; }
 

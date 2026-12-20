@@ -576,7 +576,9 @@ float3 light_from(float3 world, float3 base, float metallic, float roughness, fl
     const float3 sun = lit_by(base, metallic, alpha, normal, shiny, towards_eye, facing_eye,
                               frame.towards_sun.xyz, frame.sun_colour.rgb * sunlit);
     const float3 lamps =
-        point_lights_on(world, base, metallic, alpha, normal, shiny, towards_eye, facing_eye);
+        point_lights_on(world, base, metallic, alpha, normal, shiny, towards_eye, facing_eye) +
+        lit_by(base, metallic, alpha, normal, shiny, towards_eye, facing_eye,
+               frame.towards_second.xyz, frame.second_colour.rgb);
 
     // The sky and everything else round the scene. The same split as for the
     // sun. The matt part is the light gathered from the whole half of the
