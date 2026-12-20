@@ -63,6 +63,9 @@ struct FrameConstants {
     float4 second_colour;
     float4 light_places[16];
     float4 light_colours[16];
+    // What the light from the surroundings is multiplied by
+    // (gfx::Sun::surroundings_tint).
+    float4 surroundings_tint;
 };
 [[vk::binding(0, 0)]] ConstantBuffer<FrameConstants> frame;
 // The picture of the surroundings, read by direction (a cube map). Its mip

@@ -8,6 +8,7 @@ target_sources(
       FILES
         atmosphere.cppm
         commands.cppm
+        day.cppm
         device.cppm
         environment.cppm
         frame.cppm
@@ -35,6 +36,7 @@ target_sources(
   PRIVATE
     atmosphere.cpp
     commands.cpp
+    day.cpp
     device.cpp
     environment.cpp
     frame.cpp

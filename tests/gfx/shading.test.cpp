@@ -2129,3 +2129,17 @@ TEST_CASE("A point light lights a surface as the sun would from the same way",
   CHECK(close(lit(at(0.00005F, 1000.0F, 0.1F)), lit(at(0.1F))));
   CHECK(device->validation_message_count() == 0);
 }
+
+TEST_CASE("The surroundings' tint multiplies their light on a surface", "[gfx][shading][day]") {
+  const auto device = open_device({.validation = Validation::Required});
+  Lit drawing{*device};
+  // No sun: the surroundings alone light it, matt and mirrored both.
+  Surface surface{.roughness = 0.4F};
+  surface.sun.colour = glm::vec3{0.0F};
+  surface.sun.surroundings = Surroundings::even({0.1F, 0.2F, 0.3F});
+  const glm::vec3 plain = drawing.draw(surface);
+  surface.sun.surroundings_tint = {0.5F, 1.0F, 2.0F};
+  const glm::vec3 tinted = drawing.draw(surface);
+  CHECK(close(tinted, plain * glm::vec3{0.5F, 1.0F, 2.0F}));
+  CHECK(device->validation_message_count() == 0);
+}

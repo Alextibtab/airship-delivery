@@ -752,6 +752,7 @@ void add_orb(gfx::ModelSource &model, std::vector<gfx::PointLight> &lights, glm:
 
 Setup sky(const Resources &resources);
 Setup lights(const Resources &resources);
+Setup night(const Resources &resources);
 
 // Coloured orbs at dusk, each lighting what is near it (docs/notes/lights.md):
 // the shadows scene with the sun a little below the horizon, so that the
@@ -810,6 +811,25 @@ Setup night(const Resources &resources) {
   setup.camera_position = {-1.0F, 2.2F, 10.0F};
   setup.camera_target = {1.5F, 2.4F, 0.0F};
   setup.camera_view = glm::radians(70.0F);
+  return setup;
+}
+
+// A day and a night (docs/notes/night.md, "Day and night"): the orbs' scene
+// with the sun and the moon moving by the time of day, a day every two
+// minutes, the stars coming out at night, and the light from the
+// surroundings and the exposure following the sun.
+Setup day_and_night(const Resources &resources) {
+  Setup setup = night(resources);
+  setup.cycle = gfx::DayCycle{};
+  // The cycle's surroundings are the light's colour itself: the scene's are
+  // white, and the cycle tints them (gfx::Sun::surroundings_tint).
+  setup.sun.surroundings = gfx::Surroundings::even({1.0F, 1.0F, 1.0F});
+  // The light stops sinking at 6 degrees, so that shadows at dawn and dusk
+  // stay a sensible length (gfx::SkyStyle::lowest_light).
+  setup.sun.style.lowest_light = glm::radians(6.0F);
+  // Looking south, where the sun and the moon are highest.
+  setup.camera_position = {-1.0F, 2.2F, -9.0F};
+  setup.camera_target = {0.5F, 3.5F, 2.0F};
   return setup;
 }
 
@@ -1039,6 +1059,11 @@ constexpr std::array entries{
           .about = "A moon past half and twinkling stars over the orbs. Change them under Moon "
                    "and Stars.",
           .build = night},
+    Entry{.name = "day-and-night",
+          .title = "Day and night",
+          .about = "A day every two minutes: the sun and the moon cross the sky, the stars come "
+                   "out, and the orbs show at night. Change it under Time of day.",
+          .build = day_and_night},
 };
 
 // The stage the game starts in. Not the latest: tools/render-smoke.sh checks

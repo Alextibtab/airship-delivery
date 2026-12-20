@@ -117,6 +117,12 @@ struct Sun {
   // The moon and the stars, for a sun with air.
   std::optional<Moon> moon{};
   std::optional<Stars> stars{};
+  // What the light from the surroundings is multiplied by, on the scene.
+  // Changing the surroundings themselves works their light out again, which
+  // waits for the GPU; this changes nothing but a number sent with each
+  // frame, so it may change every frame, as the time of day does
+  // (DayCycle).
+  glm::vec3 surroundings_tint{1.0F};
 };
 
 // A direction in the sky as two angles, in radians, which are easier to set by
@@ -318,6 +324,8 @@ struct FrameConstants {
   glm::vec4 second_colour{0.0F};
   std::array<glm::vec4, most_point_lights> light_places{};
   std::array<glm::vec4, most_point_lights> light_colours{};
+  // What the light from the surroundings is multiplied by (Sun::surroundings_tint).
+  glm::vec4 surroundings_tint{1.0F};
 
   // The constants for a view and a sun, and for the light from the
   // surroundings as a SkyLight made from them gives it. The surroundings are

@@ -19,8 +19,12 @@ TEST_CASE("The frame constants are laid out as the shader declares them", "[gfx]
   STATIC_CHECK(most_cascades == 4);
   // Then the point lights' count, the second light (two groups of four),
   // and two groups of four for each point light.
+  // And last, the surroundings' tint.
   STATIC_CHECK(sizeof(FrameConstants) ==
-               (16 + 15 * 4 + 4 * 16 + 5 * 4 + 16 + 4 + 8 + most_point_lights * 8) * sizeof(float));
+               (16 + 15 * 4 + 4 * 16 + 5 * 4 + 16 + 4 + 8 + most_point_lights * 8 + 4) *
+                   sizeof(float));
+  STATIC_CHECK(offsetof(FrameConstants, surroundings_tint) ==
+               (188 + most_point_lights * 8) * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, light_count) == 176 * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, towards_second) == 180 * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, second_colour) == 184 * sizeof(float));

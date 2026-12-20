@@ -588,9 +588,10 @@ float3 light_from(float3 world, float3 base, float metallic, float roughness, fl
     // the top at this angle. (Adding up light times material over every
     // direction is too slow, so each is added up alone, ahead of time, and
     // the two answers multiplied: the "split sum".)
-    const float3 matt = matt_light_on(normal);
+    const float3 matt = matt_light_on(normal) * frame.surroundings_tint.rgb;
     const float3 mirrored = reflect(-towards_eye, shiny);
-    const float3 seen_in_it = surroundings.SampleLevel(mirrored, blurred_copy).rgb * kept;
+    const float3 seen_in_it =
+        surroundings.SampleLevel(mirrored, blurred_copy).rgb * kept * frame.surroundings_tint.rgb;
     const float2 glow = glow_reflected(roughness, facing_eye);
     const float plain_glow = 0.04 * glow.x + glow.y;
     const float3 not_metal = base * (1.0 - plain_glow) * matt + plain_glow * seen_in_it;

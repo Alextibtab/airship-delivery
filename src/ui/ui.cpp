@@ -291,6 +291,35 @@ void star_controls(gfx::Stars &stars) {
   ImGui::PopID();
 }
 
+// The day and night's dials (gfx::DayCycle, docs/notes/night.md): the time and
+// how fast it goes, where on the planet and when in the year, the moon's age,
+// and the look by time of day. While it has a cycle the scene's sun and moon
+// are placed by it, and their own bearing and height sliders are overruled.
+void day_controls(gfx::DayCycle &cycle) {
+  ImGui::PushID("day");
+  number_slider("Time", cycle.hours, 0.0F, 23.99F, "%.2f hours");
+  ImGui::Checkbox("Running", &cycle.running);
+  number_slider("Speed", cycle.hours_per_second, 0.0F, 4.0F, "%.2f hours a second");
+  float latitude = glm::degrees(cycle.latitude);
+  if (number_slider("Latitude", latitude, -89.0F, 89.0F, "%.0f degrees")) {
+    cycle.latitude = glm::radians(latitude);
+  }
+  float season = glm::degrees(cycle.season);
+  if (number_slider("Season", season, -23.44F, 23.44F, "%.1f degrees")) {
+    cycle.season = glm::radians(season);
+  }
+  text("Season: the sun over the equator; +23 midsummer, -23 midwinter.");
+  number_slider("Moon's age", cycle.moon_age, 0.0F, gfx::lunar_month, "%.1f days");
+  text("0 new, 7 half, 15 full, 22 half.");
+  light_colour("Surroundings by day", cycle.day_surroundings);
+  light_colour("At twilight", cycle.twilight_surroundings);
+  light_colour("At night", cycle.night_surroundings);
+  number_slider("Exposure by day", cycle.day_exposure, -4.0F, 12.0F, "%.1f stops");
+  number_slider("At twilight", cycle.twilight_exposure, -4.0F, 12.0F, "%.1f stops");
+  number_slider("At night", cycle.night_exposure, -4.0F, 12.0F, "%.1f stops");
+  ImGui::PopID();
+}
+
 // The scene's point lights (gfx::PointLight): for each, its colour, how far
 // it reaches and how big it is, and one dial for all of their brightness.
 void light_controls(std::vector<gfx::PointLight> &lights) {
@@ -593,8 +622,9 @@ void Overlay::begin_frame() {
 }
 
 void Overlay::debug_panel(const DebugStats &stats, float &vertical_fov, gfx::Sun &sun,
-                          std::vector<gfx::PointLight> &lights, float &bump_strength,
-                          gfx::Display &display, ShadowViews &shadows, SceneMenu &scenes) {
+                          std::vector<gfx::PointLight> &lights, std::optional<gfx::DayCycle> &cycle,
+                          float &bump_strength, gfx::Display &display, ShadowViews &shadows,
+                          SceneMenu &scenes) {
   ImGui::SetNextWindowPos(ImVec2{12.0F, 12.0F}, ImGuiCond_FirstUseEver);
   if (ImGui::Begin("Debug", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
     const double frames_per_second =
@@ -639,6 +669,9 @@ void Overlay::debug_panel(const DebugStats &stats, float &vertical_fov, gfx::Sun
     // A heading that folds away what is under it, open to begin with.
     if (ImGui::CollapsingHeader("Camera", ImGuiTreeNodeFlags_DefaultOpen)) {
       camera_controls(vertical_fov);
+    }
+    if (cycle && ImGui::CollapsingHeader("Time of day", ImGuiTreeNodeFlags_DefaultOpen)) {
+      day_controls(*cycle);
     }
     if (ImGui::CollapsingHeader("Sun", ImGuiTreeNodeFlags_DefaultOpen)) {
       sun_controls(sun);

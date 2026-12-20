@@ -245,6 +245,8 @@ int run(const Options &options) {
   gfx::Sun sun = setup.sun;
   // And its lights, which the panel can change too.
   std::vector<gfx::PointLight> lights = setup.lights;
+  // And its day and night, if it has one.
+  std::optional<gfx::DayCycle> cycle = setup.cycle;
   // And how the picture is brought to the screen, which the panel can change
   // too.
   gfx::Display display = setup.display;
@@ -301,6 +303,7 @@ int run(const Options &options) {
     sky = setup.sky;
     sun = setup.sun;
     lights = setup.lights;
+    cycle = setup.cycle;
     display = setup.display;
     if (options.smooth_edges) {
       display.smoothing = gfx::Smoothing{};
@@ -475,7 +478,7 @@ int run(const Options &options) {
               .sun_maps = renderer ? renderer->sun_map_pictures()
                                    : decltype(renderer->sun_map_pictures()){},
           },
-          camera.vertical_fov, sun, lights, bump_strength, display, shadow_views, menu);
+          camera.vertical_fov, sun, lights, cycle, bump_strength, display, shadow_views, menu);
       overlay->end_frame();
       wanted = menu.current;
     }
@@ -504,6 +507,22 @@ int run(const Options &options) {
     // read before a scene shown this frame began.
     const float scene_seconds =
         std::chrono::duration<float>{std::chrono::steady_clock::now() - scene_shown}.count();
+    // A scene with a day and a night: the time of day moves on with the
+    // frame's time, and places the sun and the moon, and the light from the
+    // surroundings and the exposure follow the sun.
+    if (cycle) {
+      if (cycle->running) {
+        cycle->hours = gfx::hours_after(*cycle, cycle->hours,
+                                        std::chrono::duration<float>{frame_time}.count());
+      }
+      sun.towards = gfx::sun_at(*cycle, cycle->hours);
+      if (sun.moon) {
+        sun.moon->towards = gfx::moon_at(*cycle, cycle->hours);
+      }
+      const float elevation = gfx::sky_angles(sun.towards).elevation;
+      sun.surroundings_tint = gfx::surroundings_at(*cycle, elevation);
+      display.exposure_stops = gfx::exposure_at(*cycle, elevation);
+    }
     if (setup.animate != nullptr) {
       setup.animate(scene_seconds, placements);
       for (std::size_t i = 0; scene && i < placements.size(); ++i) {

@@ -48,6 +48,10 @@ struct Setup {
   // Lights at places in the scene, beside the sun (gfx::PointLight). The
   // debug panel can change them.
   std::vector<gfx::PointLight> lights;
+  // For a scene with a day and a night: the time of day, which moves the sun
+  // and the moon and sets the look each frame (gfx::DayCycle). The debug
+  // panel can stop it, or set the time.
+  std::optional<gfx::DayCycle> cycle;
   // How the picture is brought to the screen: the exposure, and the curve
   // that deals with light brighter than a screen's white.
   gfx::Display display;
