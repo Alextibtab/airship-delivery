@@ -70,6 +70,29 @@ TEST_CASE("A level ray from the ground goes as far as the horizon of the top of 
   CHECK_THAT(transmittance_to_top(even, 0.0F, 0.0F).g, WithinRel(expected, 1e-5F));
 }
 
+TEST_CASE("A layer far thinner than the Earth's is still added up accurately",
+          "[gfx][atmosphere]") {
+  // Haze 10 m thick and nothing else: straight up, its thickness is
+  // 0.01 (1 - e^(-100 / 0.01)), all but exactly 0.01 km, and the light left
+  // e^(-10 * 0.01) = e^-0.1. 2000 even steps of 50 m would miss most of it.
+  Atmosphere thin{};
+  thin.rayleigh_scattering = glm::vec3{0.0F};
+  thin.ozone_absorption = glm::vec3{0.0F};
+  thin.mie_absorption = 0.0F;
+  thin.mie_scattering = 10.0F;
+  thin.mie_height = 0.01F;
+  CHECK_THAT(transmittance_to_top(thin, 0.0F, 1.0F).g,
+             WithinRel(static_cast<float>(std::exp(-0.1)), 1e-4F));
+}
+
+TEST_CASE("There is no air above the top", "[gfx][atmosphere]") {
+  // A shell of air 1 km thick: 2 km up is above it.
+  Atmosphere shell{};
+  shell.top_radius = shell.ground_radius + 1.0F;
+  CHECK(extinction(shell, 2.0F) == glm::vec3{0.0F});
+  CHECK(extinction(shell, 0.5F).r > 0.0F);
+}
+
 TEST_CASE("At the top of the air nothing is in the way up, and the ground lets nothing through",
           "[gfx][atmosphere]") {
   const float top = earth.top_radius - earth.ground_radius;
@@ -167,7 +190,10 @@ TEST_CASE("An atmosphere that cannot be worked out is refused", "[gfx][atmospher
   CHECK_THROWS_WITH(check(glowing), ContainsSubstring("below 0"));
   Atmosphere flat{};
   flat.rayleigh_height = 0.0F;
-  CHECK_THROWS_WITH(check(flat), ContainsSubstring("more than 0"));
+  CHECK_THROWS_WITH(check(flat), ContainsSubstring("at least 10 m"));
+  Atmosphere film{};
+  film.ozone_half_width = 0.005F;
+  CHECK_THROWS_WITH(check(film), ContainsSubstring("at least 10 m"));
   Atmosphere broken{};
   broken.ozone_absorption.g = std::numeric_limits<float>::quiet_NaN();
   CHECK_THROWS_WITH(check(broken), ContainsSubstring("ordinary number"));

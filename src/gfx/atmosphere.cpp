@@ -128,15 +128,24 @@ void check(const Atmosphere &atmosphere) {
   if (!std::ranges::all_of(coefficients, [](float coefficient) { return coefficient >= 0.0F; })) {
     throw Error{"How much an atmosphere scatters and absorbs cannot be below 0."};
   }
-  if (!(atmosphere.rayleigh_height > 0.0F) || !(atmosphere.mie_height > 0.0F) ||
-      !(atmosphere.ozone_half_width > 0.0F)) {
+  // Thinner than 10 m, a layer would need more steps than transmittance_to_top
+  // can take to be added up accurately.
+  constexpr float thinnest = 0.01F;
+  if (!(atmosphere.rayleigh_height >= thinnest) || !(atmosphere.mie_height >= thinnest) ||
+      !(atmosphere.ozone_half_width >= thinnest)) {
     throw Error{"The heights over which an atmosphere's layers thin out, and the ozone's half "
-                "width, must be more than 0."};
+                "width, must be at least 10 m (0.01 km)."};
   }
 }
 
 glm::vec3 extinction(const Atmosphere &atmosphere, float height) {
-  return glm::vec3{extinction_at(air_of(atmosphere), wide(height))};
+  const Air air = air_of(atmosphere);
+  // Above the top there is no air, however far the layers' profiles would
+  // reach.
+  if (wide(height) > air.top - air.ground) {
+    return glm::vec3{0.0F};
+  }
+  return glm::vec3{extinction_at(air, wide(height))};
 }
 
 glm::vec3 transmittance_to_top(const Atmosphere &atmosphere, float height, float cos_zenith) {
@@ -146,13 +155,18 @@ glm::vec3 transmittance_to_top(const Atmosphere &atmosphere, float height, float
     return glm::vec3{0.0F};
   }
   // The air along the ray, added up a step at a time, each step's density
-  // taken at its middle ("the midpoint rule"). 2000 steps put the haze's
-  // thickness straight up within a hundred-thousandth of the exact sum: the
-  // rule's error is about the square of a step over its scale height, over
-  // 24.
-  constexpr int steps = 2000;
+  // taken at its middle ("the midpoint rule"). The rule's error is about the
+  // square of a step over a layer's scale height, over 24, so the steps are
+  // set by the thinnest layer: as many as would cross the air straight up
+  // in steps a 24th of it. For the Earth's air that is 2000, which puts the
+  // haze's thickness straight up within a hundred-thousandth of the exact
+  // sum. `check` refuses layers thinner than 10 m, which keeps the count
+  // within reach.
+  const double thinnest = std::min({air.rayleigh_height, air.mie_height, air.ozone_half_width});
+  const auto steps = static_cast<int>(
+      std::clamp(std::ceil((air.top - air.ground) / (thinnest / 24.0)), 2000.0, 1e7));
   const double length = distance_to_top(air.top, ray);
-  const double step = length / steps;
+  const double step = length / static_cast<double>(steps);
   glm::dvec3 depth{0.0};
   for (int index = 0; index < steps; ++index) {
     const double radius = radius_along(ray, (static_cast<double>(index) + 0.5) * step);

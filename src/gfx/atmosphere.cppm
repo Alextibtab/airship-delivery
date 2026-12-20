@@ -54,12 +54,13 @@ struct Atmosphere {
 // Throws Error unless an atmosphere is one the working-out can use: every
 // number an ordinary number, the radii more than 0 with the top above the
 // ground, the coefficients not below 0, and the heights and the ozone's half
-// width more than 0.
+// width at least 0.01 km: 10 m. A layer thinner than that would take more
+// steps to add up than transmittance_to_top can afford.
 void check(const Atmosphere &atmosphere);
 
 // How much light the air takes out of a ray per kilometre at a height above
 // the ground, in kilometres: scattered and absorbed, all three layers
-// together ("extinction").
+// together ("extinction"). Above the top of the air, none.
 [[nodiscard]] glm::vec3 extinction(const Atmosphere &atmosphere, float height);
 
 // How much of the light that sets out from a place along a direction reaches
@@ -71,8 +72,9 @@ void check(const Atmosphere &atmosphere);
 // Light is the same both ways, so it is also how much of the sun's light
 // reaches the place from that direction.
 //
-// The air along the ray is added up in small steps, enough that the result is
-// within a few hundred thousandths of the exact one. The GPU's tables take
+// The air along the ray is added up in small steps, each a 24th of the
+// thinnest layer's height or less, enough that the result is within a few
+// hundred thousandths of the exact one. The GPU's tables take
 // fewer, and are checked against this.
 [[nodiscard]] glm::vec3 transmittance_to_top(const Atmosphere &atmosphere, float height,
                                              float cos_zenith);
