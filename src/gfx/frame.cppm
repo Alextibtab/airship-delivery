@@ -36,7 +36,8 @@ struct SkyStyle {
   float lowest_light = 0.0F;
   // How big the sun's disc looks, as a multiple of the real sun's, which is
   // a little over half a degree across. Bigger, it is as bright as before,
-  // only bigger: it does not light the scene any more.
+  // only bigger: it does not light the scene any more. Held to at most 100
+  // times, a disc some 54 degrees across.
   float disc_size = 1.0F;
   // How bright the disc is, as a multiple of what the sun's light makes it.
   float disc_brightness = 1.0F;

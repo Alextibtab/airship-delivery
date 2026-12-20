@@ -323,3 +323,11 @@ TEST_CASE("The style keeps the light from sinking below a chosen height", "[gfx]
   sun.style.lowest_light = glm::radians(10.0F);
   CHECK(sun_on_scene(sun, {}).towards == sun.towards);
 }
+
+TEST_CASE("A lowest light of nothing leaves a set sun where it is", "[gfx][frame][sky]") {
+  Sun sun{};
+  sun.air = Atmosphere{};
+  sun.style.air_on_sunlight = 0.0F;
+  sun.towards = direction_towards({.bearing = 0.0F, .elevation = glm::radians(-30.0F)});
+  CHECK(sun_on_scene(sun, {}).towards == sun.towards);
+}

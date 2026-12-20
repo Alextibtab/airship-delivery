@@ -609,7 +609,11 @@ TEST_CASE("The sky's tint and brightness change the sky and not the sun's disc",
   // The disc is as it was.
   const glm::vec3 disc = sky_drawn(*device, earth, eye, towards, plain).at(8, 8);
   const glm::vec3 styled_disc = sky_drawn(*device, earth, eye, towards, styled).at(8, 8);
-  CHECK_THAT(styled_disc.g, WithinAbs(double{disc.g}, 0.01 * double{disc.g}));
+  // All three colours: the tint and brightness give red 2 and blue 0.5, so
+  // a disc wrongly styled with the sky would differ in both.
+  for (int part = 0; part < 3; ++part) {
+    CHECK_THAT(styled_disc[part], WithinAbs(double{disc[part]}, 0.01 * double{disc[part]}));
+  }
 }
 
 TEST_CASE("A bigger sun is as bright, only bigger", "[gfx][sky][gpu]") {

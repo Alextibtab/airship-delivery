@@ -64,7 +64,7 @@ Sun sun_on_scene(const Sun &sun, glm::vec3 eye) {
   const float amount = std::clamp(sun.style.air_on_sunlight, 0.0F, 1.0F);
   lit.colour = sun.colour * glm::mix(glm::vec3{1.0F}, through, amount);
   const SkyAngles angles = sky_angles(sun.towards);
-  if (angles.elevation < sun.style.lowest_light) {
+  if (sun.style.lowest_light > 0.0F && angles.elevation < sun.style.lowest_light) {
     lit.towards =
         direction_towards({.bearing = angles.bearing, .elevation = sun.style.lowest_light});
   }
