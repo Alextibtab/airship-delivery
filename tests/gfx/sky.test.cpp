@@ -301,7 +301,7 @@ Table sky_drawn(const Device &device, const Atmosphere &air, glm::vec3 eye, glm:
     commands.setViewport(
         0, vk::Viewport{.width = 16.0F, .height = 16.0F, .minDepth = 0.0F, .maxDepth = 1.0F});
     commands.setScissor(0, vk::Rect2D{.extent = extent});
-    sky.draw(commands, looking(eye, forward), eye, sun);
+    sky.draw(commands, 0, looking(eye, forward), eye, sun);
     commands.endRendering();
     barrier(commands, vk::ImageLayout::eColorAttachmentOptimal,
             vk::ImageLayout::eTransferSrcOptimal,
@@ -635,4 +635,29 @@ TEST_CASE("A bigger sun is as bright, only bigger", "[gfx][sky][gpu]") {
   // In the middle both are the same brightness.
   CHECK_THAT(big_drawn.at(8, 8).g,
              WithinAbs(double{real_drawn.at(8, 8).g}, 0.01 * double{real_drawn.at(8, 8).g}));
+}
+
+TEST_CASE("The sky has values for each frame in flight, and no more", "[gfx][sky][gpu]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const std::filesystem::path shaders{AIRSHIP_SHADER_DIRECTORY};
+  const std::vector<std::uint32_t> transmittance = load_spirv(shaders / "transmittance.spv");
+  const std::vector<std::uint32_t> multiple = load_spirv(shaders / "multiple-scattering.spv");
+  const std::vector<std::uint32_t> sky_view = load_spirv(shaders / "sky-view.spv");
+  const std::vector<std::uint32_t> sky_code = load_spirv(shaders / "sky.spv");
+  const SkyOptions options{.transmittance_code = transmittance,
+                           .multiple_scattering_code = multiple,
+                           .sky_view_code = sky_view,
+                           .sky_code = sky_code,
+                           .target_format = sky_table_format,
+                           .slots = 2};
+  Sky sky{*device, options};
+  CHECK_THROWS_WITH(run_commands(*device,
+                                 [&](const vk::raii::CommandBuffer &commands) {
+                                   sky.prepare(commands, Atmosphere{}, {}, {0.0F, 1.0F, 0.0F});
+                                   sky.draw(commands, 2, glm::mat4{1.0F}, {}, Sun{});
+                                 }),
+                    ContainsSubstring("slot 2"));
+  SkyOptions none = options;
+  none.slots = 0;
+  CHECK_THROWS_WITH((Sky{*device, none}), ContainsSubstring("at least one"));
 }

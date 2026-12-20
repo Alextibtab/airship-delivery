@@ -12,7 +12,7 @@ namespace {
 // exactly as many bytes as this one has, so nothing may come between them.
 static_assert(sizeof(AtmosphereConstants) == 16 * sizeof(float));
 static_assert(sizeof(SkyViewConstants) == 18 * sizeof(float));
-static_assert(sizeof(SkyConstants) == 128);
+static_assert(sizeof(SkyValues) % 16 == 0);
 
 // Changes a table's layout (renderer.cpp explains layouts and barriers).
 void change_layout(const vk::raii::CommandBuffer &commands, vk::Image image, vk::ImageLayout from,
@@ -177,20 +177,108 @@ void SkyTables::draw_view(const vk::raii::CommandBuffer &commands, const Atmosph
        &m_both_sources);
 }
 
+vk::raii::DescriptorSetLayout create_sky_layout(const Device &device) {
+  try {
+    const auto picture = [](std::uint32_t binding) {
+      return vk::DescriptorSetLayoutBinding{
+          .binding = binding,
+          .descriptorType = vk::DescriptorType::eCombinedImageSampler,
+          .descriptorCount = 1,
+          .stageFlags = vk::ShaderStageFlagBits::eFragment,
+      };
+    };
+    const std::array bindings{
+        picture(0),
+        picture(1),
+        vk::DescriptorSetLayoutBinding{
+            .binding = 2,
+            .descriptorType = vk::DescriptorType::eUniformBuffer,
+            .descriptorCount = 1,
+            .stageFlags = vk::ShaderStageFlagBits::eFragment,
+        },
+    };
+    return vk::raii::DescriptorSetLayout{
+        device.handle(), vk::DescriptorSetLayoutCreateInfo{
+                             .bindingCount = static_cast<std::uint32_t>(bindings.size()),
+                             .pBindings = bindings.data(),
+                         }};
+  } catch (...) {
+    rethrow_as_gfx_error("describing what the sky's pass reads");
+  }
+}
+
 Sky::Sky(const Device &device, const SkyOptions &options)
     : m_tables{device,
                {.transmittance_code = options.transmittance_code,
                 .multiple_scattering_code = options.multiple_scattering_code,
                 .sky_view_code = options.sky_view_code}},
-      m_layout{create_screen_source_layout(device, 2)},
-      m_pass{device,
-             {.code = options.sky_code,
-              .target_format = options.target_format,
-              .source_layout = *m_layout,
-              .constants_size = sizeof(SkyConstants)}},
-      m_source{device, *m_layout,
-               std::array{m_tables.sky_view().view(), m_tables.transmittance().view()},
-               m_tables.sampler()} {}
+      m_layout{create_sky_layout(device)}, m_pass{device,
+                                                  {.code = options.sky_code,
+                                                   .target_format = options.target_format,
+                                                   .source_layout = *m_layout,
+                                                   .constants_size = 0}} {
+  if (options.slots == 0) {
+    throw Error{"The sky needs values for at least one frame in flight."};
+  }
+  try {
+    const vk::raii::Device &handle = device.handle();
+    const auto slots = static_cast<std::uint32_t>(options.slots);
+    const std::array sizes{
+        vk::DescriptorPoolSize{.type = vk::DescriptorType::eUniformBuffer,
+                               .descriptorCount = slots},
+        vk::DescriptorPoolSize{.type = vk::DescriptorType::eCombinedImageSampler,
+                               .descriptorCount = 2 * slots},
+    };
+    m_pool = vk::raii::DescriptorPool{
+        handle, vk::DescriptorPoolCreateInfo{
+                    // The sets are freed one by one when the sky is destroyed.
+                    .flags = vk::DescriptorPoolCreateFlagBits::eFreeDescriptorSet,
+                    .maxSets = slots,
+                    .poolSizeCount = static_cast<std::uint32_t>(sizes.size()),
+                    .pPoolSizes = sizes.data(),
+                }};
+    const std::vector<vk::DescriptorSetLayout> layouts(options.slots, *m_layout);
+    m_sets = vk::raii::DescriptorSets{handle, vk::DescriptorSetAllocateInfo{
+                                                  .descriptorPool = *m_pool,
+                                                  .descriptorSetCount = slots,
+                                                  .pSetLayouts = layouts.data(),
+                                              }};
+    const std::array pictures{
+        vk::DescriptorImageInfo{.sampler = m_tables.sampler(),
+                                .imageView = m_tables.sky_view().view(),
+                                .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal},
+        vk::DescriptorImageInfo{.sampler = m_tables.sampler(),
+                                .imageView = m_tables.transmittance().view(),
+                                .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal},
+    };
+    for (std::size_t slot = 0; slot < options.slots; ++slot) {
+      const Buffer &values =
+          m_values.emplace_back(device, sizeof(SkyValues), vk::BufferUsageFlagBits::eUniformBuffer);
+      const vk::DescriptorBufferInfo buffer{
+          .buffer = values.handle(), .offset = 0, .range = sizeof(SkyValues)};
+      const std::array writes{
+          vk::WriteDescriptorSet{.dstSet = *m_sets[slot],
+                                 .dstBinding = 0,
+                                 .descriptorCount = 1,
+                                 .descriptorType = vk::DescriptorType::eCombinedImageSampler,
+                                 .pImageInfo = &pictures[0]},
+          vk::WriteDescriptorSet{.dstSet = *m_sets[slot],
+                                 .dstBinding = 1,
+                                 .descriptorCount = 1,
+                                 .descriptorType = vk::DescriptorType::eCombinedImageSampler,
+                                 .pImageInfo = &pictures[1]},
+          vk::WriteDescriptorSet{.dstSet = *m_sets[slot],
+                                 .dstBinding = 2,
+                                 .descriptorCount = 1,
+                                 .descriptorType = vk::DescriptorType::eUniformBuffer,
+                                 .pBufferInfo = &buffer},
+      };
+      handle.updateDescriptorSets(writes, nullptr);
+    }
+  } catch (...) {
+    rethrow_as_gfx_error("making what the sky's pass reads");
+  }
+}
 
 void Sky::prepare(const vk::raii::CommandBuffer &commands, const Atmosphere &air, glm::vec3 eye,
                   glm::vec3 towards_sun) {
@@ -208,13 +296,17 @@ void Sky::prepare(const vk::raii::CommandBuffer &commands, const Atmosphere &air
   m_tables.draw_view(commands, air, height, towards->y);
 }
 
-void Sky::draw(const vk::raii::CommandBuffer &commands, const glm::mat4 &view_projection,
-               glm::vec3 eye, const Sun &sun) const {
+void Sky::draw(const vk::raii::CommandBuffer &commands, std::size_t slot,
+               const glm::mat4 &view_projection, glm::vec3 eye, const Sun &sun) {
+  if (slot >= m_values.size()) {
+    throw Error{std::format("The sky has values for {} frames in flight; it was asked for slot {}.",
+                            m_values.size(), slot)};
+  }
   if (!m_made_for) {
     throw Error{"The sky cannot be drawn before its tables have been prepared."};
   }
   const Atmosphere &air = *m_made_for;
-  const SkyConstants constants{
+  const SkyValues values{
       .from_screen = glm::inverse(view_projection),
       .eye = {eye, air.ground_radius + (std::max(eye.y, 0.0F) / 1000.0F)},
       .towards_sun = {one_unit_long(sun.towards).value_or(glm::vec3{0.0F, 1.0F, 0.0F}),
@@ -227,7 +319,8 @@ void Sky::draw(const vk::raii::CommandBuffer &commands, const glm::mat4 &view_pr
                          (2.0F * std::numbers::pi_v<float> * (1.0F - std::cos(sun_angular_radius))),
                      air.top_radius},
   };
-  m_pass.draw(commands, m_source, std::as_bytes(std::span{&constants, 1}));
+  m_values[slot].write(std::as_bytes(std::span{&values, 1}));
+  m_pass.draw(commands, *m_sets[slot]);
 }
 
 } // namespace airship::gfx

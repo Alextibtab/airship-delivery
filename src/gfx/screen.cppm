@@ -84,6 +84,11 @@ public:
   // Throws Error if there are more or fewer.
   void draw(const vk::raii::CommandBuffer &commands, const ScreenSource &source,
             std::span<const std::byte> constants = {}) const;
+  // The same with a descriptor set made elsewhere against the pass's source
+  // layout, for a pass whose layout holds more than pictures (a uniform
+  // buffer, say), which a ScreenSource does not make.
+  void draw(const vk::raii::CommandBuffer &commands, vk::DescriptorSet set,
+            std::span<const std::byte> constants = {}) const;
   // The same for a pass built with no source layout, which reads no picture.
   // Each of the two throws Error if used for the other kind of pass.
   void draw(const vk::raii::CommandBuffer &commands, std::span<const std::byte> constants) const;

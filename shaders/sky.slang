@@ -5,13 +5,13 @@
 
 #include "atmosphere.slang"
 
-// The sky-view table and the transmittance table, read with blending
-// (gfx::Sky): bindings 0 and 1 of set 0.
+// The sky-view table and the transmittance table, read with blending, and the
+// pass's values (gfx::Sky): bindings 0, 1 and 2 of set 0.
 [[vk::binding(0, 0)]] Sampler2D sky_view_table;
 [[vk::binding(1, 0)]] Sampler2D transmittance_table;
 
-// As gfx::SkyConstants.
-struct SkyConstants {
+// As gfx::SkyValues.
+struct SkyValues {
     // Takes a place on the screen, across and down from -1 to 1, and a depth,
     // back to the world: the inverse of the camera's view and projection.
     float4x4 from_screen;
@@ -28,7 +28,7 @@ struct SkyConstants {
     // of the air's radius.
     float4 disc_light;
 };
-[[vk::push_constant]] SkyConstants sky;
+[[vk::binding(2, 0)]] ConstantBuffer<SkyValues> sky;
 
 // The sky-view table's size: gfx::sky_view_table_extent.
 static const float2 SKY_VIEW_SIZE = float2(192.0, 108.0);

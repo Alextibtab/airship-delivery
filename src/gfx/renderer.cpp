@@ -123,7 +123,8 @@ Renderer::Renderer(const Device &device, core::Extent size,
            .multiple_scattering_code = load_spirv(shader_directory / "multiple-scattering.spv"),
            .sky_view_code = load_spirv(shader_directory / "sky-view.spv"),
            .sky_code = load_spirv(shader_directory / "sky.spv"),
-           .target_format = scene_colour_format}},
+           .target_format = scene_colour_format,
+           .slots = frames_in_flight}},
       m_display_code{load_spirv(shader_directory / "display.spv")},
       m_history_code{load_spirv(shader_directory / "history.spv")},
       m_moved_code{load_spirv(shader_directory / "moved.spv")},
@@ -609,7 +610,7 @@ void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window, Sce
         .colorAttachmentCount = 1,
         .pColorAttachments = &sky_attachment,
     });
-    m_atmosphere.draw(commands, view.view_projection, view.eye, sun);
+    m_atmosphere.draw(commands, row, view.view_projection, view.eye, sun);
     commands.endRendering();
     change_layout(commands, target.colour.handle(),
                   {.from = vk::ImageLayout::eColorAttachmentOptimal,

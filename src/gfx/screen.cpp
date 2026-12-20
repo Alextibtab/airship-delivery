@@ -199,6 +199,11 @@ ScreenPass::ScreenPass(const Device &device, const ScreenPassOptions &options)
 
 void ScreenPass::draw(const vk::raii::CommandBuffer &commands, const ScreenSource &source,
                       std::span<const std::byte> constants) const {
+  draw(commands, source.set(), constants);
+}
+
+void ScreenPass::draw(const vk::raii::CommandBuffer &commands, vk::DescriptorSet set,
+                      std::span<const std::byte> constants) const {
   if (!m_reads_pictures) {
     throw Error{"A full-screen pass that reads no picture was given one to read."};
   }
@@ -207,7 +212,7 @@ void ScreenPass::draw(const vk::raii::CommandBuffer &commands, const ScreenSourc
                             m_constants_size, constants.size())};
   }
   commands.bindPipeline(vk::PipelineBindPoint::eGraphics, *m_pipeline);
-  commands.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, *m_layout, source_set, source.set(),
+  commands.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, *m_layout, source_set, set,
                               nullptr);
   if (!constants.empty()) {
     commands.pushConstants<std::byte>(*m_layout, vk::ShaderStageFlagBits::eFragment, 0, constants);
