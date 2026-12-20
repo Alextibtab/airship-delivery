@@ -159,8 +159,9 @@ void sun_controls(gfx::Sun &sun) {
   float height = glm::degrees(angles.elevation);
   bool moved = number_slider("Bearing", bearing, 0.0F, 360.0F, "%.0f degrees");
   // Stops short of straight overhead, where the bearing means nothing and
-  // would be lost.
-  moved |= number_slider("Height", height, 0.0F, 89.0F, "%.0f degrees");
+  // would be lost. With air the sun may set: below the horizon its light no
+  // longer reaches the scene, and the sky goes dark.
+  moved |= number_slider("Height", height, sun.air ? -30.0F : 0.0F, 89.0F, "%.0f degrees");
   if (moved) {
     sun.towards = gfx::direction_towards(
         {.bearing = glm::radians(bearing), .elevation = glm::radians(height)});
@@ -173,6 +174,73 @@ void sun_controls(gfx::Sun &sun) {
   light_colour("From below", sun.surroundings.below);
   text("Bearing 0 is north (-Z), 90 east (+X).");
   text("1 is a screen's white. Light may be brighter.");
+}
+
+// A slider for a number shown as a multiple of `unit`, for coefficients that
+// are a few thousandths: the air's scattering per kilometre is shown in
+// thousandths. The limits are in the shown units.
+bool scaled_slider(const char *label, float &value, float unit, float least, float most,
+                   const char *format) {
+  float shown = value / unit;
+  if (!number_slider(label, shown, least, most, format)) {
+    return false;
+  }
+  value = shown * unit;
+  return true;
+}
+
+// The same for each of red, green and blue, with one slider each.
+bool scaled_colour(const char *label, glm::vec3 &value, float unit, float most) {
+  bool moved = false;
+  ImGui::PushID(label);
+  const std::array<const char *, 3> parts{"red", "green", "blue"};
+  for (int part = 0; part < 3; ++part) {
+    const std::string name =
+        std::format("{} ({})", label, parts.at(static_cast<std::size_t>(part)));
+    moved |= scaled_slider(name.c_str(), value[part], unit, 0.0F, most, "%.2f");
+  }
+  ImGui::PopID();
+  return moved;
+}
+
+// The dials for how the sky looks (gfx::SkyStyle), and the air's own numbers
+// (gfx::Atmosphere), for a scene whose sun has air (docs/notes/sky.md,
+// "Dials"). Every slider stops at numbers gfx::check accepts, and the tables
+// are remade when the air changes, which takes well under a millisecond.
+void sky_controls(gfx::Sun &sun) {
+  if (!sun.air) {
+    text("This scene's sun has no air, and so no sky.");
+    return;
+  }
+  gfx::SkyStyle &style = sun.style;
+  text("How it looks:");
+  number_slider("Air on sunlight", style.air_on_sunlight, 0.0F, 1.0F, "%.2f");
+  float lowest = glm::degrees(style.lowest_light);
+  if (number_slider("Lowest light", lowest, 0.0F, 30.0F, "%.0f degrees")) {
+    style.lowest_light = glm::radians(lowest);
+  }
+  number_slider("Sun's size", style.disc_size, 0.25F, 20.0F, "%.2f times");
+  number_slider("Sun's brightness", style.disc_brightness, 0.0F, 4.0F, "%.2f times");
+  number_slider("Sky's brightness", style.sky_brightness, 0.0F, 4.0F, "%.2f times");
+  light_colour("Sky's tint", style.sky_tint);
+  if (ImGui::Button("Style as the air has it")) {
+    style = gfx::SkyStyle{};
+  }
+
+  ImGui::Separator();
+  text("The air (per km, in thousandths; heights in km):");
+  gfx::Atmosphere &air = *sun.air;
+  scaled_colour("Molecules", air.rayleigh_scattering, 1e-3F, 100.0F);
+  number_slider("Molecules' height", air.rayleigh_height, 0.5F, 30.0F, "%.1f km");
+  scaled_slider("Haze", air.mie_scattering, 1e-3F, 0.0F, 100.0F, "%.2f");
+  scaled_slider("Haze's absorption", air.mie_absorption, 1e-3F, 0.0F, 20.0F, "%.2f");
+  number_slider("Haze's height", air.mie_height, 0.1F, 10.0F, "%.2f km");
+  number_slider("Haze's glow", air.mie_asymmetry, 0.0F, 0.99F, "%.2f");
+  scaled_colour("Ozone", air.ozone_absorption, 1e-3F, 10.0F);
+  number_slider("Ground's albedo", air.ground_albedo, 0.0F, 1.0F, "%.2f");
+  if (ImGui::Button("The Earth's air")) {
+    air = gfx::Atmosphere{};
+  }
 }
 
 // What every material's picture of bumps is applied by, for seeing what the
@@ -493,6 +561,9 @@ void Overlay::debug_panel(const DebugStats &stats, float &vertical_fov, gfx::Sun
     }
     if (ImGui::CollapsingHeader("Sun", ImGuiTreeNodeFlags_DefaultOpen)) {
       sun_controls(sun);
+    }
+    if (ImGui::CollapsingHeader("Sky", sun.air ? ImGuiTreeNodeFlags_DefaultOpen : 0)) {
+      sky_controls(sun);
     }
     if (ImGui::CollapsingHeader("Surfaces", ImGuiTreeNodeFlags_DefaultOpen)) {
       surface_controls(bump_strength);
