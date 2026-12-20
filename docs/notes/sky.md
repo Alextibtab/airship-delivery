@@ -58,3 +58,23 @@ The GPU fills it (`gfx::SkyTables`, `shaders/transmittance.slang`) with a full-s
 For the Earth's air, every pixel of the table is within 0.003 of the CPU's working-out (measured on an RTX 4090), and the test holds it to 0.005.
 
 That is a measurement for air like the Earth's, not a promise for every atmosphere `check` accepts. Forty even steps over a 100 km ray are 2.5 km long, which is enough for the Earth's thinnest layer, the 1.2 km of haze, and not for layers much thinner: a 10 m layer of thick haze, which the CPU adds up correctly, falls between the steps and is missed. Hillaire's method rests on a fixed number of steps in every pass, and the passes drawn each frame (the sky's own, and aerial perspective) cannot afford more. So the tables are for Earth-like air, with no layer much thinner than a kilometre.
+
+## Light scattered more than once
+
+Light that is scattered once comes straight from the sun, and the passes that draw the sky add it up along each view ray themselves. But scattered light is scattered again, and again: that light keeps the sky bright and blue when the sun is low, and without it a sunset sky is far too dark. Following every bounce would need a ray per bounce.
+
+Hillaire's way round it (2020, section 5.5) rests on one observation: after the first bounce the light has been mixed so thoroughly that it arrives at a place from every direction about equally. If so, each further bounce passes on the same share `f` of what reached it, and all the bounces after the first add up as a geometric series:
+
+```text
+second order × (1 + f + f² + …) = second order / (1 − f)
+```
+
+So for each place `shaders/multiple-scattering.slang` adds up two things over 64 directions spread evenly over the sphere round it, 20 steps along each, out to the ground or to the top:
+
+- the **second order**: sunlight scattered once somewhere along that direction, as if alike in every direction, and coming back towards the place, plus the sunlight the ground sends back (its albedo over π, `Atmosphere::ground_albedo`);
+- **`f`**: how much of light arriving from everywhere alike the air round the place would send back to it.
+
+The table holds `second order / (1 − f)`, for 32 heights of the sun (across, the cosine from −1 to 1) and 32 heights in the air (down). It reads the transmittance table for the sunlight at each step, through a sampler that blends between pixels, and it is filled right after it. A pass that draws the sky adds `table × scattering` at each step, on top of the light scattered once.
+
+The tests check it against the same sum worked out on the CPU in doubles (within 0.2% on an RTX 4090), and against a case with an exact answer: with no air and a white ground, on the ground with the sun overhead, half the directions see the ground fully lit, and the light arriving is `2π × (1/π) / 4π = 1/(2π)`. Air that only absorbs gives nothing.
+

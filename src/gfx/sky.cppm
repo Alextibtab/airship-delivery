@@ -11,9 +11,10 @@ import :screen;
 export namespace airship::gfx {
 
 // The tables the sky is drawn from, worked out on the GPU from an
-// Atmosphere (docs/notes/sky.md). So far there is one: the transmittance
+// Atmosphere (docs/notes/sky.md). So far there are two: the transmittance
 // table, how much light gets from each place and direction in the air to the
-// top of it.
+// top of it, and the multiple-scattering table, the light that reaches each
+// height after scattering more than once, for each height of the sun.
 
 // The air as the shaders are sent it: push constants, which must match
 // AtmosphereConstants in shaders/atmosphere.slang. Each three-number colour
@@ -30,6 +31,7 @@ struct AtmosphereConstants {
   float mie_absorption = 0.0F;
   float ozone_centre = 0.0F;
   float ozone_half_width = 0.0F;
+  float ground_albedo = 0.0F;
 };
 
 // An atmosphere's numbers, laid out for the shaders.
@@ -41,14 +43,21 @@ struct AtmosphereConstants {
 // pixels at 0 and 1.
 inline constexpr vk::Extent2D transmittance_table_extent{.width = 256, .height = 64};
 
+// The multiple-scattering table's size, Hillaire's. Across is the cosine of
+// the sun from straight up, from -1 to 1; down, the height, from the ground
+// to the top. The first and last pixels' middles are the ends.
+inline constexpr vk::Extent2D multiple_scattering_table_extent{.width = 32, .height = 32};
+
 // The tables' pixels: four 16-bit floats, red, green, blue and one unused.
 // Half floats hold a transmittance to about a thousandth.
 inline constexpr vk::Format sky_table_format = vk::Format::eR16G16B16A16Sfloat;
 
 // What SkyTables are built from.
 struct SkyTablesOptions {
-  // Compiled shaders/transmittance.slang (see load_spirv).
+  // Compiled shaders/transmittance.slang and
+  // shaders/multiple-scattering.slang (see load_spirv).
   std::span<const std::uint32_t> transmittance_code;
+  std::span<const std::uint32_t> multiple_scattering_code;
 };
 
 // The tables, and the passes that fill them.
@@ -70,12 +79,22 @@ public:
   // a kilometre fall between the steps (docs/notes/sky.md).
   void draw(const vk::raii::CommandBuffer &commands, const Atmosphere &atmosphere) const;
 
-  // The transmittance table. It can be read by a shader and copied out of.
+  // The tables. Each can be read by a shader and copied out of.
   [[nodiscard]] const Image &transmittance() const { return m_transmittance; }
+  [[nodiscard]] const Image &multiple_scattering() const { return m_multiple_scattering; }
+  // How the sky's passes read the tables: blending between pixels, and
+  // holding to the edge beyond it.
+  [[nodiscard]] vk::Sampler sampler() const { return *m_sampler; }
 
 private:
+  vk::raii::Sampler m_sampler;
+  vk::raii::DescriptorSetLayout m_one_table;
   ScreenPass m_transmittance_pass;
   Image m_transmittance;
+  ScreenPass m_multiple_scattering_pass;
+  Image m_multiple_scattering;
+  // What the multiple-scattering pass reads: the transmittance table.
+  ScreenSource m_transmittance_source;
 };
 
 } // namespace airship::gfx

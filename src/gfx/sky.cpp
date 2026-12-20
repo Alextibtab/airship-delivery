@@ -8,9 +8,9 @@ namespace airship::gfx {
 
 namespace {
 
-// The shader's struct is 14 numbers of four bytes, and the pass is built for
+// The shader's struct is 15 numbers of four bytes, and the pass is built for
 // exactly as many bytes as this one has, so nothing may come between them.
-static_assert(sizeof(AtmosphereConstants) == 14 * sizeof(float));
+static_assert(sizeof(AtmosphereConstants) == 15 * sizeof(float));
 
 // Changes a table's layout (renderer.cpp explains layouts and barriers).
 void change_layout(const vk::raii::CommandBuffer &commands, vk::Image image, vk::ImageLayout from,
@@ -35,9 +35,36 @@ void change_layout(const vk::raii::CommandBuffer &commands, vk::Image image, vk:
       vk::DependencyInfo{.imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &barrier});
 }
 
-// Fills the whole of `table` with one draw of `pass`.
+vk::raii::Sampler create_table_sampler(const Device &device) {
+  try {
+    return vk::raii::Sampler{device.handle(),
+                             vk::SamplerCreateInfo{
+                                 .magFilter = vk::Filter::eLinear,
+                                 .minFilter = vk::Filter::eLinear,
+                                 .mipmapMode = vk::SamplerMipmapMode::eNearest,
+                                 .addressModeU = vk::SamplerAddressMode::eClampToEdge,
+                                 .addressModeV = vk::SamplerAddressMode::eClampToEdge,
+                                 .addressModeW = vk::SamplerAddressMode::eClampToEdge,
+                             }};
+  } catch (...) {
+    rethrow_as_gfx_error("creating the sky tables' sampler");
+  }
+}
+
+Image table_image(const Device &device, vk::Extent2D extent) {
+  return Image{device,
+               {.extent = extent,
+                .format = sky_table_format,
+                // Drawn to, read by the sky's other passes, and copied out of
+                // by tests.
+                .usage = vk::ImageUsageFlagBits::eColorAttachment |
+                         vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eTransferSrc}};
+}
+
+// Fills the whole of `table` with one draw of `pass`, reading `source` if it
+// is given.
 void fill(const vk::raii::CommandBuffer &commands, const ScreenPass &pass, const Image &table,
-          std::span<const std::byte> constants) {
+          std::span<const std::byte> constants, const ScreenSource *source = nullptr) {
   // What the table held is not wanted: every pixel is drawn. It may have been
   // read since it was last filled, by a fragment shader or by a copy (a test
   // copies tables out), and that reading must be over before the drawing
@@ -67,7 +94,11 @@ void fill(const vk::raii::CommandBuffer &commands, const ScreenPass &pass, const
                               .maxDepth = 1.0F,
                           });
   commands.setScissor(0, vk::Rect2D{.extent = extent});
-  pass.draw(commands, constants);
+  if (source != nullptr) {
+    pass.draw(commands, *source, constants);
+  } else {
+    pass.draw(commands, constants);
+  }
   commands.endRendering();
   change_layout(
       commands, table.handle(), vk::ImageLayout::eColorAttachmentOptimal,
@@ -90,29 +121,35 @@ AtmosphereConstants atmosphere_constants(const Atmosphere &atmosphere) {
       .mie_absorption = atmosphere.mie_absorption,
       .ozone_centre = atmosphere.ozone_centre,
       .ozone_half_width = atmosphere.ozone_half_width,
+      .ground_albedo = atmosphere.ground_albedo,
   };
 }
 
 SkyTables::SkyTables(const Device &device, const SkyTablesOptions &options)
-    : m_transmittance_pass{device,
+    : m_sampler{create_table_sampler(device)}, m_one_table{create_screen_source_layout(device, 1)},
+      m_transmittance_pass{device,
                            {.code = options.transmittance_code,
                             .target_format = sky_table_format,
                             // It reads no picture: the air is all it needs.
                             .source_layout = {},
                             .constants_size = sizeof(AtmosphereConstants)}},
-      m_transmittance{device,
-                      {.extent = transmittance_table_extent,
-                       .format = sky_table_format,
-                       // Drawn to, read by the sky's other passes, and copied
-                       // out of by tests.
-                       .usage = vk::ImageUsageFlagBits::eColorAttachment |
-                                vk::ImageUsageFlagBits::eSampled |
-                                vk::ImageUsageFlagBits::eTransferSrc}} {}
+      m_transmittance{table_image(device, transmittance_table_extent)},
+      m_multiple_scattering_pass{device,
+                                 {.code = options.multiple_scattering_code,
+                                  .target_format = sky_table_format,
+                                  .source_layout = *m_one_table,
+                                  .constants_size = sizeof(AtmosphereConstants)}},
+      m_multiple_scattering{table_image(device, multiple_scattering_table_extent)},
+      m_transmittance_source{device, *m_one_table, m_transmittance.view(), *m_sampler} {}
 
 void SkyTables::draw(const vk::raii::CommandBuffer &commands, const Atmosphere &atmosphere) const {
   check(atmosphere);
   const AtmosphereConstants constants = atmosphere_constants(atmosphere);
-  fill(commands, m_transmittance_pass, m_transmittance, std::as_bytes(std::span{&constants, 1}));
+  const auto bytes = std::as_bytes(std::span{&constants, 1});
+  // The transmittance first: the multiple scattering reads it, and fill
+  // leaves it ready for that.
+  fill(commands, m_transmittance_pass, m_transmittance, bytes);
+  fill(commands, m_multiple_scattering_pass, m_multiple_scattering, bytes, &m_transmittance_source);
 }
 
 } // namespace airship::gfx
