@@ -74,7 +74,7 @@ So for each place `shaders/multiple-scattering.slang` adds up two things over 64
 - the **second order**: sunlight scattered once somewhere along that direction, as if alike in every direction, and coming back towards the place, plus the sunlight the ground sends back (its albedo over π, `Atmosphere::ground_albedo`);
 - **`f`**: how much of light arriving from everywhere alike the air round the place would send back to it.
 
-The table holds `second order / (1 − f)`, for 32 heights of the sun (across, the cosine from −1 to 1) and 32 heights in the air (down). It reads the transmittance table for the sunlight at each step, through a sampler that blends between pixels, and it is filled right after it. A pass that draws the sky adds `table × scattering` at each step, on top of the light scattered once.
+The table holds `second order / (1 − f)` (with `1 − f` held to at least 0.01, so that air far thicker than the Earth's, where `f` nears 1, gives a large number rather than an endless one; in the Earth's air `f` is a few hundredths), for 32 heights of the sun (across, the cosine from −1 to 1) and 32 heights in the air (down). It reads the transmittance table for the sunlight at each step, through a sampler that blends between pixels, and it is filled right after it. A pass that draws the sky adds `table × scattering` at each step, on top of the light scattered once.
 
 The tests check it against the same sum worked out on the CPU in doubles (within 0.2% on an RTX 4090), and against a case with an exact answer: with no air and a white ground, on the ground with the sun overhead, half the directions see the ground fully lit, and the light arriving is `2π × (1/π) / 4π = 1/(2π)`. Air that only absorbs gives nothing.
 

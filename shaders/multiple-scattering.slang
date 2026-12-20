@@ -66,6 +66,16 @@ float to_sphere(float3 start, float3 direction, float radius) {
     return near >= 0.0 ? near : (far >= 0.0 ? far : -1.0);
 }
 
+// How far a ray from a place inside the air, or on its top, goes before it
+// leaves it: the far one of the two places it meets the top's sphere. The
+// near one is behind the place, or the place itself when it is on the top,
+// which is not where the ray leaves.
+float to_top(float3 start, float3 direction, float top) {
+    const float b = dot(start, direction);
+    const float c = dot(start, start) - top * top;
+    return -b + sqrt(max(b * b - c, 0.0));
+}
+
 // How much of the sun's light reaches a place, from the transmittance table.
 // None where the ground is between them. The ground is taken as a metre
 // lower for that test, as Hillaire's code does, or a place on the ground
@@ -106,7 +116,7 @@ float4 fragment_main(VertexOutput input) : SV_Target {
             // Out to the ground, or to the top of the air.
             const float to_ground = to_sphere(place, direction, air.ground_radius);
             const bool meets_ground = to_ground >= 0.0;
-            const float out = meets_ground ? to_ground : to_sphere(place, direction, air.top_radius);
+            const float out = meets_ground ? to_ground : to_top(place, direction, air.top_radius);
             const float step = max(out, 0.0) / float(STEPS);
 
             float3 light = float3(0.0);
@@ -146,5 +156,9 @@ float4 fragment_main(VertexOutput input) : SV_Target {
     const float count = float(SIDE * SIDE);
     second_order /= count;
     share /= count;
-    return float4(second_order / (1.0 - share), 1.0);
+    // In air like the Earth's the share sent back is a few hundredths. In
+    // air far thicker it nears 1, and the series grows without end; it is
+    // held to at most a hundred times the second order, rather than become
+    // infinite. The tables are for air like the Earth's (docs/notes/sky.md).
+    return float4(second_order / max(1.0 - share, 0.01), 1.0);
 }

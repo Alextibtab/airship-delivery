@@ -120,6 +120,14 @@ double to_sphere(glm::dvec3 start, glm::dvec3 direction, double radius) {
   return -b + root >= 0.0 ? -b + root : -1.0;
 }
 
+// How far a ray from inside the air, or on its top, goes before it leaves:
+// the far place it meets the top's sphere.
+double to_top(glm::dvec3 start, glm::dvec3 direction, double top) {
+  const double b = glm::dot(start, direction);
+  const double c = glm::dot(start, start) - (top * top);
+  return -b + std::sqrt(std::max((b * b) - c, 0.0));
+}
+
 // Hillaire's sum for the multiple-scattering table, worked out on the CPU in
 // doubles for one height and one height of the sun, with the sun's light
 // through the air from transmittance_to_top rather than the table. The same
@@ -150,7 +158,7 @@ glm::dvec3 multiple_scattering_on_cpu(const Atmosphere &air, double height, doub
       const double to_ground = to_sphere(place, direction, ground);
       const bool meets_ground = to_ground >= 0.0;
       const double out =
-          meets_ground ? to_ground : to_sphere(place, direction, double{air.top_radius});
+          meets_ground ? to_ground : to_top(place, direction, double{air.top_radius});
       const double step = out / 20.0;
       glm::dvec3 light{0.0};
       glm::dvec3 sent_back{0.0};
@@ -185,7 +193,7 @@ glm::dvec3 multiple_scattering_on_cpu(const Atmosphere &air, double height, doub
   }
   second_order /= 64.0;
   share /= 64.0;
-  return second_order / (1.0 - share);
+  return second_order / glm::max(1.0 - share, glm::dvec3{0.01});
 }
 
 // Air with nothing in it.
@@ -310,6 +318,34 @@ TEST_CASE("The multiple-scattering table holds what the CPU works out", "[gfx][s
       CHECK_THAT(drawn[part], WithinAbs(expected[part], std::max(0.01 * expected[part], 1e-5)));
     }
   }
+}
+
+TEST_CASE("At the top of the air, light still comes up through it", "[gfx][sky][gpu]") {
+  const auto device = open_device({.validation = Validation::Required});
+  // The top row is a place on the top of the air, and the row below one
+  // 3 km lower: the light there differs little. A direction from the top
+  // that goes down through the air and out again has to be followed to
+  // where it leaves, and not stopped where it starts, which is also on the
+  // top's sphere. Stopped there, with the sun on the horizon (the middle
+  // column), the top row lost a sixth of its light (84% of the row below,
+  // measured on an RTX 4090); followed, it has 95%.
+  const Atmosphere earth{};
+  const Table table = table_drawn(*device, earth, Which::MultipleScattering);
+  const std::uint32_t top = table.extent.height - 1;
+  CHECK(table.at(16, top).b > 0.9F * table.at(16, top - 1).b);
+}
+
+TEST_CASE("Air far thicker than the Earth's gives a finite table", "[gfx][sky][gpu]") {
+  const auto device = open_device({.validation = Validation::Required});
+  // Air that scatters a kilometre's worth of light every kilometre, with no
+  // thinning: nearly all of it comes back, and 1 / (1 - f) would be endless.
+  Atmosphere thick = empty_air();
+  thick.rayleigh_scattering = glm::vec3{1.0F};
+  thick.rayleigh_height = 1e8F;
+  const Table table = table_drawn(*device, thick, Which::MultipleScattering);
+  CHECK(std::ranges::all_of(table.pixels, [](glm::vec3 pixel) {
+    return std::isfinite(pixel.r) && std::isfinite(pixel.g) && std::isfinite(pixel.b);
+  }));
 }
 
 TEST_CASE("A brighter ground lights the air above it more", "[gfx][sky][gpu]") {
