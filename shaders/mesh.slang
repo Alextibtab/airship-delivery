@@ -475,42 +475,23 @@ float sun_reaching(float3 place, float3 faces, float2 screen, out float3 stretch
     return lerp(share, 1.0, smoothstep(frame.shadow.z, frame.shadow.w, away));
 }
 
-// The light that leaves a surface of colour `base` towards the eye. `normal`
-// is the way the surface faces and `towards_eye` the way to the camera, both
-// one unit long. `sunlit` is how much of the sun's light gets there
-// (sun_reaching). `shiny` is the way it faces for what it mirrors
-// (turned_back, above) and `kept` how much of the surroundings' reflection
-// gets through (reflection_kept): `normal` itself and all of it, for a
-// surface with no bumps.
-float3 light_from(float3 base, float metallic, float roughness, float3 normal, float3 shiny,
-                  float3 towards_eye, float kept, float sunlit) {
-    // Which of the surroundings' blurred copies a surface this rough
-    // reflects: the first for a mirror, the last for the roughest.
-    const float blurred_copy = saturate(roughness) * frame.roughest_level.x;
-    // A roughness of zero is a perfect mirror, in which the sun, a single
-    // direction here, would be a highlight of no size and endless brightness.
-    // 0.089 is the lower limit Filament uses, small enough to look polished.
-    // The surroundings have no such trouble, and are read above as asked.
-    roughness = clamp(roughness, 0.089, 1.0);
-    // Squared, because that makes equal steps of roughness look like equal
-    // steps (the specification's rule).
-    const float alpha = roughness * roughness;
-
-    const float3 towards_sun = frame.towards_sun.xyz;
+// The light that one source, from one direction, sends off a surface towards
+// the eye: `light` is the source's light on a white surface facing it
+// squarely, and `towards_light` the way to it, one unit long. The sun and
+// every point light are added up with this. The rest is as light_from,
+// below, explains.
+float3 lit_by(float3 base, float metallic, float alpha, float3 normal, float3 shiny,
+              float3 towards_eye, float facing_eye, float3 towards_light, float3 light) {
     // The cosine of the angle between two unit vectors is their dot product:
     // 1 when they agree, 0 at a right angle, negative when opposed. A surface
-    // turned away from the sun gets none of its light. The eye can end up
-    // just behind a surface where normals are blended across a curved mesh;
-    // the small lower limit keeps the sums below away from zero there.
-    // The matt light goes by the way the bumped surface faces, and what is
-    // mirrored by `shiny`.
-    const float matt_facing_sun = saturate(dot(normal, towards_sun));
-    const float facing_sun = saturate(dot(shiny, towards_sun));
-    const float facing_eye = max(abs(dot(shiny, towards_eye)), 1e-4);
-    // Halfway between the sun and the eye: the way a facet has to face to
+    // turned away from the light gets none of it. The matt light goes by the
+    // way the bumped surface faces, and what is mirrored by `shiny`.
+    const float matt_facing = saturate(dot(normal, towards_light));
+    const float facing = saturate(dot(shiny, towards_light));
+    // Halfway between the light and the eye: the way a facet has to face to
     // bounce the one to the other. If the two are exactly opposite there is
     // no halfway, and no light arrives from in front anyway.
-    const float3 between = towards_sun + towards_eye;
+    const float3 between = towards_light + towards_eye;
     const float3 halfway = dot(between, between) > 1e-8 ? normalize(between) : shiny;
 
     // Every surface reflects more at a glancing angle, up to everything when
@@ -524,18 +505,74 @@ float3 light_from(float3 base, float metallic, float roughness, float3 normal, f
     const float plain_top = lerp(0.04, 1.0, glancing);
     const float3 metal_top = lerp(base, float3(1.0), glancing);
 
-    // The sun. Sun::colour is the light on a white surface facing it, so the
-    // light arriving is pi times that, and the diffuse part's division by pi
-    // has already been done: both sides here are multiplied through by pi.
+    // `light` is the light on a white surface facing the source, so the light
+    // arriving is pi times that, and the diffuse part's division by pi has
+    // already been done: both sides here are multiplied through by pi.
     float highlight = 0.0;
-    if (facing_sun > 0.0) {
+    if (facing > 0.0) {
         highlight = pi * facets_facing(saturate(dot(shiny, halfway)), alpha) *
-                    facets_visible(facing_sun, facing_eye, alpha) * facing_sun;
+                    facets_visible(facing, facing_eye, alpha) * facing;
     }
-    const float3 sun =
-        frame.sun_colour.rgb * sunlit *
-        lerp(lerp(base * matt_facing_sun, float3(highlight), plain_top), metal_top * highlight,
-             metallic);
+    return light *
+           lerp(lerp(base * matt_facing, float3(highlight), plain_top), metal_top * highlight, metallic);
+}
+
+// The light of the point lights (gfx::PointLight) on a surface at `world`.
+// Each falls off with the square of the distance, held at its size so that
+// it does not grow without end close to it, and is brought smoothly to
+// nothing at its reach by the window (1 - (d / reach)^4)^2, the one Frostbite
+// and Unreal use, so that it ends without an edge.
+float3 point_lights_on(float3 world, float3 base, float metallic, float alpha, float3 normal,
+                       float3 shiny, float3 towards_eye, float facing_eye) {
+    float3 total = float3(0.0);
+    const uint count = uint(frame.light_count.x);
+    for (uint index = 0; index < count; ++index) {
+        const float3 to_light = frame.light_places[index].xyz - world;
+        const float distance_squared = dot(to_light, to_light);
+        const float reach = frame.light_places[index].w;
+        const float ratio = distance_squared / (reach * reach);
+        if (ratio >= 1.0) {
+            continue;
+        }
+        const float size = frame.light_colours[index].w;
+        const float window = saturate(1.0 - ratio * ratio);
+        const float strength = window * window / max(distance_squared, size * size);
+        total += lit_by(base, metallic, alpha, normal, shiny, towards_eye, facing_eye,
+                        to_light * rsqrt(max(distance_squared, 1e-8)),
+                        frame.light_colours[index].rgb * strength);
+    }
+    return total;
+}
+
+// The light that leaves a surface of colour `base` at `world` towards the
+// eye. `normal` is the way the surface faces and `towards_eye` the way to the
+// camera, both one unit long. `sunlit` is how much of the sun's light gets
+// there (sun_reaching). `shiny` is the way it faces for what it mirrors
+// (turned_back, above) and `kept` how much of the surroundings' reflection
+// gets through (reflection_kept): `normal` itself and all of it, for a
+// surface with no bumps.
+float3 light_from(float3 world, float3 base, float metallic, float roughness, float3 normal, float3 shiny,
+                  float3 towards_eye, float kept, float sunlit) {
+    // Which of the surroundings' blurred copies a surface this rough
+    // reflects: the first for a mirror, the last for the roughest.
+    const float blurred_copy = saturate(roughness) * frame.roughest_level.x;
+    // A roughness of zero is a perfect mirror, in which the sun, a single
+    // direction here, would be a highlight of no size and endless brightness.
+    // 0.089 is the lower limit Filament uses, small enough to look polished.
+    // The surroundings have no such trouble, and are read above as asked.
+    roughness = clamp(roughness, 0.089, 1.0);
+    // Squared, because that makes equal steps of roughness look like equal
+    // steps (the specification's rule).
+    const float alpha = roughness * roughness;
+    // The eye can end up just behind a surface where normals are blended
+    // across a curved mesh; the small lower limit keeps the sums away from
+    // zero there.
+    const float facing_eye = max(abs(dot(shiny, towards_eye)), 1e-4);
+
+    const float3 sun = lit_by(base, metallic, alpha, normal, shiny, towards_eye, facing_eye,
+                              frame.towards_sun.xyz, frame.sun_colour.rgb * sunlit);
+    const float3 lamps =
+        point_lights_on(world, base, metallic, alpha, normal, shiny, towards_eye, facing_eye);
 
     // The sky and everything else round the scene. The same split as for the
     // sun. The matt part is the light gathered from the whole half of the
@@ -554,7 +591,7 @@ float3 light_from(float3 base, float metallic, float roughness, float3 normal, f
     const float3 metal = (base * glow.x + glow.y) * seen_in_it;
     const float3 from_surroundings = lerp(not_metal, metal, metallic);
 
-    return sun + from_surroundings;
+    return sun + lamps + from_surroundings;
 }
 
 [shader("fragment")]
@@ -640,7 +677,7 @@ float4 fragment_main(VertexOutput input, bool is_front : SV_IsFrontFace) : SV_Ta
     float3 stretch;
     const float sunlit = sun_reaching(input.world, facing * flat_normal, input.position.xy, stretch);
     float3 lit =
-        light_from(surface.rgb, metallic, roughness, normal, shiny, towards_eye, kept, sunlit);
+        light_from(input.world, surface.rgb, metallic, roughness, normal, shiny, towards_eye, kept, sunlit);
     // Coloured by which of the sun's maps the place was read from, when the
     // debug panel asks (frame.time.w).
     if (frame.time.w > 0.5) {

@@ -243,6 +243,30 @@ void sky_controls(gfx::Sun &sun) {
   }
 }
 
+// The scene's point lights (gfx::PointLight): for each, its colour, how far
+// it reaches and how big it is, and one dial for all of their brightness.
+void light_controls(std::vector<gfx::PointLight> &lights) {
+  // All at once: a brightness by which every light's colour is multiplied
+  // when the slider is let go of a step at a time. Shown as 1 always; a
+  // drag to 2 doubles them all.
+  float all = 1.0F;
+  if (number_slider("All brighter", all, 0.25F, 4.0F, "%.2f times") && all > 0.0F) {
+    for (gfx::PointLight &light : lights) {
+      light.colour *= all;
+    }
+  }
+  for (std::size_t index = 0; index < lights.size(); ++index) {
+    gfx::PointLight &light = lights[index];
+    ImGui::PushID(static_cast<int>(index));
+    const std::string name = std::format("Light {}", index + 1);
+    light_colour(name.c_str(), light.colour);
+    number_slider("Reach", light.reach, 0.5F, 50.0F, "%.1f m");
+    number_slider("Size", light.size, 0.01F, 2.0F, "%.2f m");
+    ImGui::PopID();
+  }
+  text("Colour: the light on a white surface a metre away.");
+}
+
 // What every material's picture of bumps is applied by, for seeing what the
 // pictures do (docs/notes/materials.md, "Bumps"). It changes nothing in a
 // scene with no such pictures.
@@ -512,8 +536,8 @@ void Overlay::begin_frame() {
 }
 
 void Overlay::debug_panel(const DebugStats &stats, float &vertical_fov, gfx::Sun &sun,
-                          float &bump_strength, gfx::Display &display, ShadowViews &shadows,
-                          SceneMenu &scenes) {
+                          std::vector<gfx::PointLight> &lights, float &bump_strength,
+                          gfx::Display &display, ShadowViews &shadows, SceneMenu &scenes) {
   ImGui::SetNextWindowPos(ImVec2{12.0F, 12.0F}, ImGuiCond_FirstUseEver);
   if (ImGui::Begin("Debug", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
     const double frames_per_second =
@@ -564,6 +588,9 @@ void Overlay::debug_panel(const DebugStats &stats, float &vertical_fov, gfx::Sun
     }
     if (ImGui::CollapsingHeader("Sky", sun.air ? ImGuiTreeNodeFlags_DefaultOpen : 0)) {
       sky_controls(sun);
+    }
+    if (!lights.empty() && ImGui::CollapsingHeader("Lights", ImGuiTreeNodeFlags_DefaultOpen)) {
+      light_controls(lights);
     }
     if (ImGui::CollapsingHeader("Surfaces", ImGuiTreeNodeFlags_DefaultOpen)) {
       surface_controls(bump_strength);
