@@ -61,7 +61,8 @@ struct Moon {
   // SkyStyle::air_on_sunlight does the sun's.
   float air_on_moonlight = 1.0F;
   // How big its disc looks, as a multiple of the real moon's, about half a
-  // degree across. Bigger, it is as bright, only bigger.
+  // degree across. Bigger, it is as bright, only bigger. Held to at most 100
+  // times, as the sun's is.
   float disc_size = 1.0F;
   // How bright its disc is, as a multiple of what its light makes it, and
   // its colour.
