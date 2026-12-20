@@ -159,6 +159,10 @@ glm::vec3 extinction(const Atmosphere &atmosphere, float height) {
 }
 
 glm::vec3 transmittance_to_top(const Atmosphere &atmosphere, float height, float cos_zenith) {
+  // Refused before anything is worked out: a number that is not one would
+  // reach the count of steps below, and turning it into an integer is not
+  // defined.
+  check(atmosphere);
   const Air air = air_of(atmosphere);
   const Ray ray = ray_from(air, height, cos_zenith);
   if (meets_ground(air.ground, ray)) {

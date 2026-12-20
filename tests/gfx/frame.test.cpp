@@ -295,3 +295,11 @@ TEST_CASE("A very long direction to the sun lights the scene as a short one does
   sun.towards = glm::vec3{0.0F};
   CHECK_THROWS_WITH(sun_on_scene(sun, {}), Catch::Matchers::ContainsSubstring("no length"));
 }
+
+TEST_CASE("Air that cannot be worked out is refused before the sunlight is", "[gfx][frame][sky]") {
+  Sun sun{};
+  sun.air = Atmosphere{};
+  sun.air->top_radius = std::numeric_limits<float>::quiet_NaN();
+  sun.towards = {0.0F, 1.0F, 0.0F};
+  CHECK_THROWS_WITH(sun_on_scene(sun, {}), Catch::Matchers::ContainsSubstring("ordinary number"));
+}

@@ -89,7 +89,8 @@ void check(const Atmosphere &atmosphere);
 // The air along the ray is added up in small steps, each a 24th of the
 // thinnest layer's height or less, enough that the result is within a few
 // hundred thousandths of the exact one. The GPU's tables take
-// fewer, and are checked against this.
+// fewer, and are checked against this. Throws Error if the atmosphere fails
+// `check`.
 [[nodiscard]] glm::vec3 transmittance_to_top(const Atmosphere &atmosphere, float height,
                                              float cos_zenith);
 
