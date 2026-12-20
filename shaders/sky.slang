@@ -81,6 +81,11 @@ float2 seen_from(AtmosphereConstants air, float radius, float3 direction, float3
 // pixels: 1 inside, 0 outside.
 float in_disc(float3 direction, float3 towards, float cos_radius) {
     const float edge = (1.0 - cos_radius) * 0.2;
+    // A disc of no size covers nothing; smoothstep with both ends the same is
+    // not defined.
+    if (edge <= 0.0) {
+        return 0.0;
+    }
     return smoothstep(cos_radius - edge, cos_radius + edge, dot(direction, towards));
 }
 
