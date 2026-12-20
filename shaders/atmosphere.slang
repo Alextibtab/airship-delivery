@@ -3,6 +3,8 @@
 // src/gfx/atmosphere.cpp, which is the reference these are tested against;
 // docs/notes/sky.md explains it. Lengths are in kilometres.
 
+static const float PI = 3.14159265358979;
+
 // The air, as gfx::AtmosphereConstants sends it (src/gfx/sky.cppm): sent as
 // push constants with each table's draw.
 struct AtmosphereConstants {
@@ -19,6 +21,8 @@ struct AtmosphereConstants {
     float ozone_half_width;
     // The share of light the ground sends back, alike for every colour.
     float ground_albedo;
+    // How much the haze sends light onwards (Atmosphere::mie_asymmetry).
+    float mie_asymmetry;
 };
 
 // How much light the air takes out of a ray per kilometre, `height` km above
@@ -82,3 +86,117 @@ float2 transmittance_spot(AtmosphereConstants air, float radius, float cos_zenit
                          max(longest_to_top - shortest_to_top, 1e-6);
     return float2(saturate(across), to_horizon / longest);
 }
+
+// How much light the air's molecules and its haze scatter per kilometre,
+// `height` km above the ground: their part of the extinction that is not
+// absorbed.
+float3 rayleigh_scattering(AtmosphereConstants air, float height) {
+    return air.rayleigh_scattering * exp(-height / air.rayleigh_height);
+}
+float mie_scattering(AtmosphereConstants air, float height) {
+    return air.mie_scattering * exp(-height / air.mie_height);
+}
+
+// Where scattered light goes: the share of it, per steradian, that leaves
+// at an angle whose cosine from its old direction is `cos_angle` ("phase
+// functions"). Each adds up to 1 over the whole sphere.
+//
+// The air's molecules send light forwards and backwards alike, and less to
+// the sides: 3 / (16 pi) (1 + cos^2).
+float rayleigh_phase(float cos_angle) {
+    return 3.0 / (16.0 * PI) * (1.0 + cos_angle * cos_angle);
+}
+// The haze sends most of it onwards, by its asymmetry g. Cornette and
+// Shanks' form of Henyey and Greenstein's, as Hillaire uses.
+float mie_phase(float cos_angle, float g) {
+    const float k = 3.0 / (8.0 * PI) * (1.0 - g * g) / (2.0 + g * g);
+    return k * (1.0 + cos_angle * cos_angle) / pow(1.0 + g * g - 2.0 * g * cos_angle, 1.5);
+}
+
+// How far along a ray from `start` in `direction` it meets a sphere round the
+// planet's centre, or -1 if it does not ahead of it.
+float to_sphere(float3 start, float3 direction, float radius) {
+    const float b = dot(start, direction);
+    const float c = dot(start, start) - radius * radius;
+    const float inside = b * b - c;
+    if (inside < 0.0) {
+        return -1.0;
+    }
+    const float root = sqrt(inside);
+    const float near = -b - root;
+    const float far = -b + root;
+    return near >= 0.0 ? near : (far >= 0.0 ? far : -1.0);
+}
+
+// How far a ray from a place inside the air, or on its top, goes before it
+// leaves it: the far one of the two places it meets the top's sphere. The
+// near one is behind the place, or the place itself when it is on the top,
+// which is not where the ray leaves.
+float to_top(float3 start, float3 direction, float top) {
+    const float b = dot(start, direction);
+    const float c = dot(start, start) - top * top;
+    return -b + sqrt(max(b * b - c, 0.0));
+}
+
+// The transmittance table's size: gfx::transmittance_table_extent.
+static const float2 TRANSMITTANCE_SIZE = float2(256.0, 64.0);
+
+// How much of the sun's light reaches a place, from the transmittance table.
+// None where the ground is between them. The ground is taken as a metre
+// lower for that test, as Hillaire's code does, or a place on the ground
+// would be in its own shadow. The planet's centre is the origin.
+float3 sunlight_at(AtmosphereConstants air, Sampler2D transmittance, float3 place, float3 sun) {
+    const float radius = length(place);
+    const float cos_zenith = dot(place / radius, sun);
+    const float3 through =
+        transmittance
+            .SampleLevel(texture_from_spot(transmittance_spot(air, radius, cos_zenith), TRANSMITTANCE_SIZE), 0.0)
+            .rgb;
+    const float shadow = to_sphere(place, sun, air.ground_radius - 0.001) >= 0.0 ? 0.0 : 1.0;
+    return through * shadow;
+}
+
+// The sky-view table's layout, Hillaire's (2020, section 5.3). Across is the
+// direction round from the sun: the cosine of the angle between the view's
+// direction and the sun's, both laid flat, from 1 (towards the sun) to -1
+// (away), squared so that more of the table is near the sun. Down is the
+// angle from straight up, from 0 at the top to the horizon at the middle and
+// straight down at the bottom, squared towards the horizon either side,
+// where the sky changes fastest. The horizon is where a ray just grazes the
+// ground, which is below level for a camera above it.
+//
+// `radius` is the camera's, from the planet's centre. Returns the cosine of
+// the angle from straight up, and the cosine round from the sun.
+float2 sky_view_direction(AtmosphereConstants air, float radius, float2 spot) {
+    const float to_horizon = sqrt(max(radius * radius - air.ground_radius * air.ground_radius, 0.0));
+    // How far below level the horizon is, and its angle from straight up.
+    const float below = acos(clamp(to_horizon / radius, -1.0, 1.0));
+    const float horizon = PI - below;
+    float zenith;
+    if (spot.y < 0.5) {
+        const float c = 1.0 - 2.0 * spot.y;
+        zenith = horizon * (1.0 - c * c);
+    } else {
+        const float c = spot.y * 2.0 - 1.0;
+        zenith = horizon + below * c * c;
+    }
+    const float c = spot.x * spot.x;
+    return float2(cos(zenith), -(c * 2.0 - 1.0));
+}
+
+// The other way: where in the sky-view table a direction is, given its
+// cosine from straight up and its cosine round from the sun.
+float2 sky_view_spot(AtmosphereConstants air, float radius, float cos_zenith, float cos_round) {
+    const float to_horizon = sqrt(max(radius * radius - air.ground_radius * air.ground_radius, 0.0));
+    const float below = acos(clamp(to_horizon / radius, -1.0, 1.0));
+    const float horizon = PI - below;
+    const float zenith = acos(clamp(cos_zenith, -1.0, 1.0));
+    float down;
+    if (zenith <= horizon) {
+        down = (1.0 - sqrt(max(1.0 - zenith / horizon, 0.0))) * 0.5;
+    } else {
+        down = sqrt(saturate((zenith - horizon) / max(below, 1e-6))) * 0.5 + 0.5;
+    }
+    return float2(sqrt(saturate(-cos_round * 0.5 + 0.5)), down);
+}
+

@@ -40,6 +40,11 @@ struct Atmosphere {
   float mie_scattering = 3.996e-3F;
   float mie_absorption = 0.444e-3F;
   float mie_height = 1.2F;
+  // How much the haze sends light onwards rather than back, from -1 (all
+  // back) through 0 (alike every way) to 1 (all onwards): the "asymmetry"
+  // of its phase function. Hillaire's 0.8 makes the bright glow round the
+  // sun.
+  float mie_asymmetry = 0.8F;
 
   // Ozone, which scatters nothing but absorbs orange and red light. It is what
   // keeps the sky blue overhead at sunset. Its density is a tent: none below
@@ -61,7 +66,7 @@ struct Atmosphere {
 // ground, the coefficients not below 0, and the heights and the ozone's half
 // width at least 0.01 km: 10 m. A layer thinner than that would take more
 // steps to add up than transmittance_to_top can afford. The ground's albedo
-// must be from 0 to 1.
+// must be from 0 to 1, and the haze's asymmetry between -1 and 1.
 void check(const Atmosphere &atmosphere);
 
 // How much light the air takes out of a ray per kilometre at a height above
