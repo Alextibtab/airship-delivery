@@ -48,6 +48,20 @@ glm::vec3 direction_towards(SkyAngles angles) {
   };
 }
 
+Sun sun_on_scene(const Sun &sun, glm::vec3 eye) {
+  if (!sun.air) {
+    return sun;
+  }
+  Sun lit = sun;
+  // The world's lengths are metres and the air's kilometres. The same height
+  // the sky is drawn from (gfx::Sky).
+  const float height = std::max(eye.y, 0.0F) / 1000.0F;
+  const glm::vec3 through = transmittance_to_top(*sun.air, height, glm::normalize(sun.towards).y);
+  const float amount = std::clamp(sun.style.air_on_sunlight, 0.0F, 1.0F);
+  lit.colour = sun.colour * glm::mix(glm::vec3{1.0F}, through, amount);
+  return lit;
+}
+
 SkyAngles sky_angles(glm::vec3 direction) {
   if (!one_unit_long(direction).has_value()) {
     throw Error{"A direction with no length has no angles."};

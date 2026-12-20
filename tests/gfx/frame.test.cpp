@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 import std;
 import glm;
@@ -231,4 +232,53 @@ TEST_CASE("The frame's values live in one small buffer", "[gfx][frame]") {
 
   CHECK(memory_usage(*device).allocations == before);
   CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("Without air the sun lights the scene as it is given", "[gfx][frame][sky]") {
+  const Sun sun{};
+  const Sun lit = sun_on_scene(sun, {0.0F, 100.0F, 0.0F});
+  CHECK(lit.colour == sun.colour);
+  CHECK(lit.towards == sun.towards);
+}
+
+TEST_CASE("With air the sun's light on the scene is what gets through it", "[gfx][frame][sky]") {
+  Sun sun{};
+  sun.air = Atmosphere{};
+  sun.colour = glm::vec3{1.0F};
+  // Straight overhead, seen from the ground: as worked out by hand for the
+  // atmosphere's tests (tests/gfx/atmosphere.test.cpp), 94.0% of red light
+  // and 76.2% of blue.
+  sun.towards = {0.0F, 1.0F, 0.0F};
+  const Sun overhead = sun_on_scene(sun, {0.0F, 0.0F, 0.0F});
+  CHECK_THAT(overhead.colour.r, Catch::Matchers::WithinAbs(0.940, 0.001));
+  CHECK_THAT(overhead.colour.b, Catch::Matchers::WithinAbs(0.762, 0.001));
+  // Its direction is not changed.
+  CHECK(overhead.towards == sun.towards);
+
+  // Low in the sky it is redder: far more of its blue is lost than of its
+  // red.
+  sun.towards = direction_towards({.bearing = 0.0F, .elevation = glm::radians(5.0F)});
+  const Sun low = sun_on_scene(sun, {0.0F, 0.0F, 0.0F});
+  CHECK(low.colour.r / low.colour.b > 2.0F * (overhead.colour.r / overhead.colour.b));
+  CHECK(low.colour.g < overhead.colour.g);
+
+  // Below the horizon none gets through.
+  sun.towards = direction_towards({.bearing = 0.0F, .elevation = glm::radians(-5.0F)});
+  CHECK(sun_on_scene(sun, {0.0F, 0.0F, 0.0F}).colour == glm::vec3{0.0F});
+}
+
+TEST_CASE("The style says how much the air colours the sunlight", "[gfx][frame][sky]") {
+  Sun sun{};
+  sun.air = Atmosphere{};
+  sun.colour = glm::vec3{1.0F};
+  sun.towards = {0.0F, 1.0F, 0.0F};
+  const glm::vec3 through = sun_on_scene(sun, {}).colour;
+  sun.style.air_on_sunlight = 0.0F;
+  CHECK(sun_on_scene(sun, {}).colour == glm::vec3{1.0F});
+  // Halfway: half the light the air takes out.
+  sun.style.air_on_sunlight = 0.5F;
+  const glm::vec3 half = sun_on_scene(sun, {}).colour;
+  for (int part = 0; part < 3; ++part) {
+    CHECK_THAT(half[part], Catch::Matchers::WithinAbs((1.0 + double{through[part]}) / 2.0, 1e-6));
+  }
 }

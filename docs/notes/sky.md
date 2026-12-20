@@ -108,5 +108,11 @@ Where a pixel looks at the sun, its disc is added: its light, after the air betw
 
 The pass and the tables are timed together as "Sky" in the debug panel: about 0.03 ms on an RTX 4090 at 2560 × 1440.
 
-Two things are not done yet, and show. The light on the scene does not come from this sky: its surroundings are still the grey stand-in, which is several times brighter than this sky would make them, so the `sky` scene sets them by hand to about what the sky gives and raises the exposure by three stops, as a camera's would be outdoors (piece 6 does it properly). And nothing in the scene fades into the haze with distance (piece 7, aerial perspective), so the `sky` scene's field of grass is as green at the horizon as at the camera's feet.
+## Sunlight through the air
+
+With air, `Sun::colour` is the sun's light above it, and what lights the scene is what gets through: `gfx::sun_on_scene` multiplies it by the transmittance from the camera's height towards the sun (`transmittance_to_top`, on the CPU, once a frame). Overhead from the ground that is 94% of red and 76% of blue; at 5° up it is far redder; once the sun is below the horizon none gets through, and the scene is lit by its surroundings alone. The shadow maps follow the same sun. The sky is still drawn with the sun as given, since its tables already account for the air.
+
+`SkyStyle::air_on_sunlight` is the first of the dials (see "Dials" below): 1 as the air has it, 0 the sun's light as given whatever its height, and anything between a mix. A style that wants a warm but never dark evening turns it down.
+
+Two things are not done yet, and show. The light on the scene comes from the sun as the air leaves it, but not from this sky: its surroundings are still the grey stand-in, which is several times brighter than this sky would make them, so the `sky` scene sets them by hand to about what the sky gives and raises the exposure by three stops, as a camera's would be outdoors (piece 6 does it properly). And nothing in the scene fades into the haze with distance (piece 7, aerial perspective), so the `sky` scene's field of grass is as green at the horizon as at the camera's feet.
 
