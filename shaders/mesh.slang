@@ -537,8 +537,12 @@ float3 point_lights_on(float3 world, float3 base, float metallic, float alpha, f
         const float size = frame.light_colours[index].w;
         const float window = saturate(1.0 - ratio * ratio);
         const float strength = window * window / max(distance_squared, size * size);
-        total += lit_by(base, metallic, alpha, normal, shiny, towards_eye, facing_eye,
-                        to_light * rsqrt(max(distance_squared, 1e-8)),
+        // The way to the light, one unit long, whatever the strength's
+        // floor; a surface right at the light's middle takes it as straight
+        // in front.
+        const float3 towards_light =
+            distance_squared > 1e-12 ? to_light * rsqrt(distance_squared) : normal;
+        total += lit_by(base, metallic, alpha, normal, shiny, towards_eye, facing_eye, towards_light,
                         frame.light_colours[index].rgb * strength);
     }
     return total;

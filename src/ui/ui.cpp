@@ -246,13 +246,22 @@ void sky_controls(gfx::Sun &sun) {
 // The scene's point lights (gfx::PointLight): for each, its colour, how far
 // it reaches and how big it is, and one dial for all of their brightness.
 void light_controls(std::vector<gfx::PointLight> &lights) {
-  // All at once: a brightness by which every light's colour is multiplied
-  // when the slider is let go of a step at a time. Shown as 1 always; a
-  // drag to 2 doubles them all.
-  float all = 1.0F;
-  if (number_slider("All brighter", all, 0.25F, 4.0F, "%.2f times") && all > 0.0F) {
+  // All at once: each click makes every light a quarter brighter, or takes
+  // that away. Buttons rather than a slider, because a slider held still
+  // reports its value every frame, and would multiply the lights every
+  // frame.
+  constexpr float step = 1.25F;
+  float times = 1.0F;
+  if (ImGui::Button("All brighter")) {
+    times = step;
+  }
+  ImGui::SameLine();
+  if (ImGui::Button("All dimmer")) {
+    times = 1.0F / step;
+  }
+  if (times != 1.0F) {
     for (gfx::PointLight &light : lights) {
-      light.colour *= all;
+      light.colour *= times;
     }
   }
   for (std::size_t index = 0; index < lights.size(); ++index) {

@@ -7,8 +7,8 @@ Beside the sun, a scene can have **point lights** (`gfx::PointLight`): lights at
 | Field | What it is |
 | --- | --- |
 | `place` | Where it is, in metres. |
-| `colour` | Its light on a white surface facing it squarely from a metre away. The same units as `Sun::colour`, so a light of colour 1 at a metre lights a surface as the sun of colour 1 does. |
-| `reach` | How far it shines, in metres: it has faded to nothing there, and beyond it is not added at all, which keeps distant lights from costing anything. |
+| `colour` | Its light on a white surface facing it squarely from a metre away. The same units as `Sun::colour`, so a light of colour 1 at a metre lights a surface as the sun of colour 1 does, when its reach is far beyond the metre (so that its window is all but 1) and its size is at most a metre. |
+| `reach` | How far it shines, in metres: it has faded to nothing there, and beyond it its light is not worked out, which keeps a distant light down to the cost of measuring how far away it is. |
 | `size` | How big the light is, in metres. Nearer than this its light is as at this distance. |
 
 ## How its light falls off
@@ -34,4 +34,4 @@ How bright its surface should be follows from its light. Seen from afar, a ball 
 
 ## Dials
 
-On the debug panel's "Lights" section: each light's colour, reach and size, and "All brighter", which scales every light at once.
+On the debug panel's "Lights" section: each light's colour, reach and size, and "All brighter" and "All dimmer", which make every light a quarter brighter or dimmer with each click.

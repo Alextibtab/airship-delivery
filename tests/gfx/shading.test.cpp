@@ -2124,5 +2124,8 @@ TEST_CASE("A point light lights a surface as the sun would from the same way",
   // Nearer than its size, it is as at its size: half a metre away for a
   // light half a metre across, however close.
   CHECK(close(lit(at(0.05F, 1000.0F, 0.5F)), lit(at(0.5F))));
+  // However close: a twentieth of a millimetre away, its direction is still
+  // a whole unit long, and it is as at its size.
+  CHECK(close(lit(at(0.00005F, 1000.0F, 0.1F)), lit(at(0.1F))));
   CHECK(device->validation_message_count() == 0);
 }
