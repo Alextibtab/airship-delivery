@@ -39,11 +39,12 @@ void change_layout(const vk::raii::CommandBuffer &commands, vk::Image image, vk:
 void fill(const vk::raii::CommandBuffer &commands, const ScreenPass &pass, const Image &table,
           std::span<const std::byte> constants) {
   // What the table held is not wanted: every pixel is drawn. It may have been
-  // read by a fragment shader since it was last filled, and that reading must
-  // be over before the drawing starts.
+  // read since it was last filled, by a fragment shader or by a copy (a test
+  // copies tables out), and that reading must be over before the drawing
+  // starts.
   change_layout(commands, table.handle(), vk::ImageLayout::eUndefined,
                 vk::ImageLayout::eColorAttachmentOptimal,
-                vk::PipelineStageFlagBits2::eFragmentShader, {},
+                vk::PipelineStageFlagBits2::eFragmentShader | vk::PipelineStageFlagBits2::eCopy, {},
                 vk::PipelineStageFlagBits2::eColorAttachmentOutput,
                 vk::AccessFlagBits2::eColorAttachmentWrite);
   const vk::RenderingAttachmentInfo attachment{

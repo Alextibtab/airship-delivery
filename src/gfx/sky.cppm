@@ -64,6 +64,10 @@ public:
   // tables held is dropped. No rendering may be going on. Each table is left
   // in the layout for being read by a fragment shader, which the commands
   // after these may do. Throws Error if the atmosphere fails `check`.
+  //
+  // The passes take a fixed number of steps along each ray, as Hillaire's
+  // method does, which suits air like the Earth's. Layers much thinner than
+  // a kilometre fall between the steps (docs/notes/sky.md).
   void draw(const vk::raii::CommandBuffer &commands, const Atmosphere &atmosphere) const;
 
   // The transmittance table. It can be read by a shader and copied out of.
