@@ -282,3 +282,16 @@ TEST_CASE("The style says how much the air colours the sunlight", "[gfx][frame][
     CHECK_THAT(half[part], Catch::Matchers::WithinAbs((1.0 + double{through[part]}) / 2.0, 1e-6));
   }
 }
+
+TEST_CASE("A very long direction to the sun lights the scene as a short one does",
+          "[gfx][frame][sky]") {
+  Sun sun{};
+  sun.air = Atmosphere{};
+  sun.towards = {0.0F, 1.0F, -1.0F};
+  const glm::vec3 short_one = sun_on_scene(sun, {}).colour;
+  // Squared in floats, this length would be infinite and its direction lost.
+  sun.towards = {0.0F, 1e30F, -1e30F};
+  CHECK(sun_on_scene(sun, {}).colour == short_one);
+  sun.towards = glm::vec3{0.0F};
+  CHECK_THROWS_WITH(sun_on_scene(sun, {}), Catch::Matchers::ContainsSubstring("no length"));
+}

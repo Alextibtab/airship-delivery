@@ -16,6 +16,8 @@ constexpr std::uint32_t surroundings_binding = 1;
 // `[[vk::binding(2, 0)]]` there: the sun's map, with its sampler.
 constexpr std::uint32_t shadow_binding = 2;
 
+} // namespace
+
 // The same direction, one unit long; or nothing, if it has no length to speak
 // of (all zeros) or is not made of real numbers.
 //
@@ -34,8 +36,6 @@ std::optional<glm::vec3> one_unit_long(glm::vec3 direction) {
   return glm::vec3{static_cast<float>(x / length), static_cast<float>(y / length),
                    static_cast<float>(z / length)};
 }
-
-} // namespace
 
 glm::vec3 direction_towards(SkyAngles angles) {
   // The elevation splits the unit length between "up" and "along the ground",
@@ -56,7 +56,11 @@ Sun sun_on_scene(const Sun &sun, glm::vec3 eye) {
   // The world's lengths are metres and the air's kilometres. The same height
   // the sky is drawn from (gfx::Sky).
   const float height = std::max(eye.y, 0.0F) / 1000.0F;
-  const glm::vec3 through = transmittance_to_top(*sun.air, height, glm::normalize(sun.towards).y);
+  const std::optional<glm::vec3> towards = one_unit_long(sun.towards);
+  if (!towards) {
+    throw Error{"The sun needs a direction: its `towards` has no length."};
+  }
+  const glm::vec3 through = transmittance_to_top(*sun.air, height, towards->y);
   const float amount = std::clamp(sun.style.air_on_sunlight, 0.0F, 1.0F);
   lit.colour = sun.colour * glm::mix(glm::vec3{1.0F}, through, amount);
   return lit;

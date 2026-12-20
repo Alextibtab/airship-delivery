@@ -68,6 +68,12 @@ struct SkyAngles {
 // given. Throws Error if the direction has no length.
 [[nodiscard]] SkyAngles sky_angles(glm::vec3 direction);
 
+// A direction made one unit long, or none if it has no length to make one
+// of (all zeros) or is not made of real numbers. The length is worked out
+// with doubles: squaring a very long or a very short float gives infinity or
+// zero, and a direction that is merely long or short would be lost.
+[[nodiscard]] std::optional<glm::vec3> one_unit_long(glm::vec3 direction);
+
 // The sun as it lights a scene seen from `eye` (in metres, its height being
 // y): with air, its light is what gets through the air from above it to
 // there (transmittance_to_top), by as much as the style's air_on_sunlight

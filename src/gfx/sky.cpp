@@ -201,7 +201,11 @@ void Sky::prepare(const vk::raii::CommandBuffer &commands, const Atmosphere &air
   // The world's lengths are metres, the air's kilometres. Below the ground
   // is taken as on it.
   const float height = std::max(eye.y, 0.0F) / 1000.0F;
-  m_tables.draw_view(commands, air, height, glm::normalize(towards_sun).y);
+  const std::optional<glm::vec3> towards = one_unit_long(towards_sun);
+  if (!towards) {
+    throw Error{"The sun needs a direction: its `towards` has no length."};
+  }
+  m_tables.draw_view(commands, air, height, towards->y);
 }
 
 void Sky::draw(const vk::raii::CommandBuffer &commands, const glm::mat4 &view_projection,
@@ -213,7 +217,8 @@ void Sky::draw(const vk::raii::CommandBuffer &commands, const glm::mat4 &view_pr
   const SkyConstants constants{
       .from_screen = glm::inverse(view_projection),
       .eye = {eye, air.ground_radius + (std::max(eye.y, 0.0F) / 1000.0F)},
-      .towards_sun = {glm::normalize(towards_sun), std::cos(sun_angular_radius)},
+      .towards_sun = {one_unit_long(towards_sun).value_or(glm::vec3{0.0F, 1.0F, 0.0F}),
+                      std::cos(sun_angular_radius)},
       .sun_light = {sun_light, 0.0F},
       .ground_radius = air.ground_radius,
       .top_radius = air.top_radius,
