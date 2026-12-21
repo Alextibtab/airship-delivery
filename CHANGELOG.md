@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.0.6](https://github.com/Alextibtab/airship-delivery/compare/v0.0.5...v0.0.6) (2026-12-21)
+
+
+### Features
+
+* **demo:** show Khronos' metal and roughness spheres beside their reference ([#246](https://github.com/Alextibtab/airship-delivery/issues/246)) ([705d91d](https://github.com/Alextibtab/airship-delivery/commit/705d91deb03545c3dc3ea84f50a357f0ba489a96))
+* **gfx:** a day and night cycle ([#270](https://github.com/Alextibtab/airship-delivery/issues/270)) ([b9848c0](https://github.com/Alextibtab/airship-delivery/commit/b9848c0986cd8bbe69d72eb82073e1a19f349e1a))
+* **gfx:** describe the atmosphere and work out its transmittance on the CPU ([#254](https://github.com/Alextibtab/airship-delivery/issues/254)) ([535db27](https://github.com/Alextibtab/airship-delivery/commit/535db27a338c4c0dee498da3da5cdc4c1a4bbeaf))
+* **gfx:** dials for how the sky and the sun look ([#262](https://github.com/Alextibtab/airship-delivery/issues/262)) ([44ebb56](https://github.com/Alextibtab/airship-delivery/commit/44ebb5661a260750486363c9c2f061bb8d332adb))
+* **gfx:** draw single-sided glTF materials from in front only ([#242](https://github.com/Alextibtab/airship-delivery/issues/242)) ([9c9ce72](https://github.com/Alextibtab/airship-delivery/commit/9c9ce72d68a7bf65adc2f8b98759631eec57f785))
+* **gfx:** draw the sky behind the scene ([#259](https://github.com/Alextibtab/airship-delivery/issues/259)) ([c16b620](https://github.com/Alextibtab/airship-delivery/commit/c16b62070c6fdc370880a66ff98601c6193ff3ab))
+* **gfx:** fill the atmosphere's multiple-scattering table ([#256](https://github.com/Alextibtab/airship-delivery/issues/256)) ([1160c92](https://github.com/Alextibtab/airship-delivery/commit/1160c920221bf21b54bf796b62089d26c66a4309))
+* **gfx:** fill the atmosphere's transmittance table on the GPU ([#255](https://github.com/Alextibtab/airship-delivery/issues/255)) ([5ab95b1](https://github.com/Alextibtab/airship-delivery/commit/5ab95b1fd3f456ef298256ef3741b6826d8ba8c7))
+* **gfx:** fill the sky-view table for the camera and the sun ([#258](https://github.com/Alextibtab/airship-delivery/issues/258)) ([d9fa14f](https://github.com/Alextibtab/airship-delivery/commit/d9fa14f597bdb95d4c709117a0cb196dd84ecd5f))
+* **gfx:** light the scene with the sunlight that gets through the air ([#260](https://github.com/Alextibtab/airship-delivery/issues/260)) ([2302ffd](https://github.com/Alextibtab/airship-delivery/commit/2302ffd8fb9e4cbf2dce20b52b35ef21993129e1))
+* **gfx:** night, with a moon and twinkling stars ([#268](https://github.com/Alextibtab/airship-delivery/issues/268)) ([ae2fe45](https://github.com/Alextibtab/airship-delivery/commit/ae2fe45b3817dfb30b9f56e1300ec0a7abd427f7))
+* **gfx:** point lights, and glowing orbs to show them ([#264](https://github.com/Alextibtab/airship-delivery/issues/264)) ([bc4aea1](https://github.com/Alextibtab/airship-delivery/commit/bc4aea1b8dd8a3c85624d7044bbecc54dee6d2f1))
+
 ## [0.0.5](https://github.com/Alextibtab/airship-delivery/compare/v0.0.4...v0.0.5) (2026-12-19)
 
 
