@@ -50,6 +50,16 @@ scene.emplace(*device, setup.content, renderer->surroundings());
 
 `demo::Resources` is every file the scenes use, read into memory once. A `Setup` points at the pixels in it and does not copy them, so the resources have to stay where they are until the `gfx::Scene` has been made.
 
+## Against a reference
+
+`metal-rough-spheres` shows Khronos' MetalRoughSpheres (`assets/khronos/`, kept with Git LFS, CC BY 4.0), a standard test of materials: metal at the top to not at the bottom, smooth on the left to rough on the right, each grey sphere with a yellow one behind it. Khronos publishes a picture of it, and the scene looks at it straight on to compare.
+
+![Khronos' reference picture beside this renderer's](../images/metal-rough-spheres.png)
+
+*Left, Khronos' reference (`screenshot/screenshot.png` in the sample's folder). Right, this renderer on a GeForce RTX 4090, cut to the spheres and reduced to the same height.*
+
+What matches: metal reflects its surroundings and takes its colour from the surface, not-metal shows its own colour under a white sheen; a highlight is a point on the smooth spheres and spreads into a dim glow across to the rough ones, in every row. What does not, and why: the reference is lit by a photograph of a forest, which its smooth metals mirror; this renderer's surroundings are a plain grey stand-in for a sky (`Sun::surroundings`), so its smooth metals mirror grey while the background is the clear colour, blue. A comparison like for like wants the same photograph as the surroundings, which belongs with the sky (M3).
+
 ## Scenes that are files
 
 A scene can be a `.glb` file instead of a function (`demo::file_scene`): its meshes are drawn as one model, from the first camera the file places and under its first directional light as the sun, with the neutral tone curve, since a file's sun may be brighter than a screen's white. Without a camera or a sun, it is seen as a model alone is. Of a file's camera the game takes where it is, the way it looks and its field of view from top to bottom; not its roll, since the game's camera turns and tilts but never leans, nor its shape, since the picture is the window's shape. So Blender can serve as the editor for a test scene. Its sun's strength, written by Blender in lux, is divided by 683 (`demo::lux_per_unit`), so a Blender sun of strength 1 is the game's 1.
