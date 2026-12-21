@@ -135,9 +135,10 @@ private:
 // quarter of a degree.
 inline constexpr float sun_angular_radius = 0.004651F;
 
-// What the pass that draws the sky is sent (shaders/sky.slang): push
-// constants, 128 bytes, the most every GPU takes.
-struct SkyConstants {
+// What the pass that draws the sky reads (shaders/sky.slang), from a uniform
+// buffer of the Sky's own, one for each frame in flight. Only groups of four
+// numbers and matrices, which a uniform buffer lays out as C++ does.
+struct SkyValues {
   // The inverse of the camera's view and projection.
   glm::mat4 from_screen{1.0F};
   // The camera in the world, in metres, and in w its distance from the
@@ -164,6 +165,9 @@ struct SkyOptions {
   std::span<const std::uint32_t> sky_code;
   // The pixel format of the picture the sky is drawn to.
   vk::Format target_format = vk::Format::eUndefined;
+  // How many frames may be in flight at once, each with values of its own
+  // (Sky::draw's `slot`).
+  std::size_t slots = 2;
 };
 
 // The sky drawn from an atmosphere: the tables, and the pass that draws it
@@ -196,18 +200,26 @@ public:
   // it. `view_projection` is the camera's; the sun's light is its light
   // above the air, and its style says how the disc and the sky look. Uses
   // what the last `prepare` made, which must have come first.
-  void draw(const vk::raii::CommandBuffer &commands, const glm::mat4 &view_projection,
-            glm::vec3 eye, const Sun &sun) const;
+  //
+  // `slot` is the frame in flight these commands are for, less than the
+  // options' `slots`: its values are written now, so the GPU must have
+  // finished the last commands recorded for the same slot, as it has when
+  // the renderer records a frame. Throws Error for a slot there is not.
+  void draw(const vk::raii::CommandBuffer &commands, std::size_t slot,
+            const glm::mat4 &view_projection, glm::vec3 eye, const Sun &sun);
 
   [[nodiscard]] const SkyTables &tables() const { return m_tables; }
 
 private:
   SkyTables m_tables;
   std::optional<Atmosphere> m_made_for;
+  // What the pass reads: the sky-view and transmittance tables (bindings 0
+  // and 1) and its values (binding 2), one set and one buffer for each slot.
   vk::raii::DescriptorSetLayout m_layout;
   ScreenPass m_pass;
-  // What the pass reads: the sky-view and transmittance tables.
-  ScreenSource m_source;
+  vk::raii::DescriptorPool m_pool{nullptr};
+  std::vector<Buffer> m_values;
+  std::vector<vk::raii::DescriptorSet> m_sets;
 };
 
 } // namespace airship::gfx
