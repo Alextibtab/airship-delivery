@@ -26,6 +26,7 @@ target_sources(
         screen.cppm
         shader.cppm
         shadow.cppm
+        sky.cppm
         sky_light.cppm
         sun_map.cppm
         swapchain.cppm
@@ -50,6 +51,7 @@ target_sources(
     screen.cpp
     shader.cpp
     shadow.cpp
+    sky.cpp
     sky_light.cpp
     sun_map.cpp
     swapchain.cpp

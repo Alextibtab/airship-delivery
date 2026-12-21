@@ -6,5 +6,12 @@ set(AIRSHIP_SHADER_DIRECTORY "${CMAKE_BINARY_DIR}/app/shaders" CACHE INTERNAL ""
 airship_compile_shaders(
   airship_shaders
   OUTPUT_DIRECTORY "${AIRSHIP_SHADER_DIRECTORY}"
-  SOURCES display.slang effects.slang history.slang mesh.slang moved.slang shadow.slang
+  SOURCES
+    display.slang
+    effects.slang
+    history.slang
+    mesh.slang
+    moved.slang
+    shadow.slang
+    transmittance.slang
 )
