@@ -17,7 +17,13 @@ TEST_CASE("The frame constants are laid out as the shader declares them", "[gfx]
   // A matrix, fifteen groups of four floats, a matrix for each of the sun's
   // maps, five groups more, and a last matrix.
   STATIC_CHECK(most_cascades == 4);
-  STATIC_CHECK(sizeof(FrameConstants) == (16 + 15 * 4 + 4 * 16 + 5 * 4 + 16) * sizeof(float));
+  // Then the point lights: their count, and two groups of four for each.
+  STATIC_CHECK(sizeof(FrameConstants) ==
+               (16 + 15 * 4 + 4 * 16 + 5 * 4 + 16 + 4 + most_point_lights * 8) * sizeof(float));
+  STATIC_CHECK(offsetof(FrameConstants, light_count) == 176 * sizeof(float));
+  STATIC_CHECK(offsetof(FrameConstants, light_places) == 180 * sizeof(float));
+  STATIC_CHECK(offsetof(FrameConstants, light_colours) ==
+               (180 + most_point_lights * 4) * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, view_before) == 160 * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, bump_strength) == 72 * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, world_to_map) == 76 * sizeof(float));
@@ -330,4 +336,23 @@ TEST_CASE("A lowest light of nothing leaves a set sun where it is", "[gfx][frame
   sun.style.air_on_sunlight = 0.0F;
   sun.towards = direction_towards({.bearing = 0.0F, .elevation = glm::radians(-30.0F)});
   CHECK(sun_on_scene(sun, {}).towards == sun.towards);
+}
+
+TEST_CASE("The frame carries up to the most point lights there can be", "[gfx][frame][lights]") {
+  std::vector<PointLight> lights(most_point_lights + 4);
+  for (std::size_t i = 0; i < lights.size(); ++i) {
+    lights[i].place = {static_cast<float>(i), 1.0F, 2.0F};
+  }
+  // A light with no reach or size and a colour below nothing is held to ones
+  // the shader can use.
+  lights[0].reach = 0.0F;
+  lights[0].size = 0.0F;
+  lights[0].colour = {-1.0F, 0.5F, 1.0F};
+  const FrameConstants constants = FrameConstants::from({.lights = lights}, Sun{});
+  CHECK(constants.light_count.x == static_cast<float>(most_point_lights));
+  CHECK(constants.light_places.back() == glm::vec4{most_point_lights - 1, 1.0F, 2.0F, 10.0F});
+  CHECK(constants.light_places[0].w > 0.0F);
+  CHECK(constants.light_colours[0] == glm::vec4{0.0F, 0.5F, 1.0F, constants.light_colours[0].w});
+  CHECK(constants.light_colours[0].w > 0.0F);
+  CHECK(FrameConstants::from({}, Sun{}).light_count.x == 0.0F);
 }

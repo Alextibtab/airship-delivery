@@ -99,6 +99,30 @@ struct SkyAngles {
 // above the air. Without air, the sun as given.
 [[nodiscard]] Sun sun_on_scene(const Sun &sun, glm::vec3 eye);
 
+// A light at a place in the scene, shining alike in every direction: a lamp,
+// a glowing orb (docs/notes/lights.md). Its light falls off with the square
+// of the distance, as real light does, and is brought smoothly to nothing at
+// its reach, so that lights far from a surface cost nothing there and do not
+// end in a hard edge. It casts no shadows.
+struct PointLight {
+  // Where it is, in metres.
+  glm::vec3 place{0.0F};
+  // Its light on a white surface facing it squarely from a metre away, in
+  // the same units as Sun::colour.
+  glm::vec3 colour{1.0F};
+  // The distance, in metres, at which it has faded to nothing. Past it the
+  // light is not added at all.
+  float reach = 10.0F;
+  // How big the light is, in metres: nearer than this, the light is as at
+  // this distance, rather than growing without end as the square law would
+  // have it. A small value makes a hard bright point; a larger, a softer
+  // lamp.
+  float size = 0.1F;
+};
+
+// The most point lights a frame can have. Beyond it, the rest are left out.
+inline constexpr std::size_t most_point_lights = 16;
+
 // Where a frame is seen from.
 // The most maps the sun's shadows may be divided among (Shadows::maps).
 inline constexpr std::uint32_t most_cascades = 4;
@@ -156,6 +180,9 @@ struct View {
   // green, blue and yellow from the nearest, mixed where one hands over to
   // the next (docs/notes/shadows.md, "Seeing the maps"). For the debug panel.
   bool colour_stretches = false;
+  // The lights at places in the scene, beside the sun. At most
+  // most_point_lights are drawn; the rest are left out.
+  std::span<const PointLight> lights{};
 };
 
 // The values that every draw in a frame shares. They are written once per
@@ -216,6 +243,11 @@ struct FrameConstants {
   // that move by themselves (shaders/moved.slang); nothing else reads it. `from`
   // makes it the view's own matrix, which says the camera has not moved.
   glm::mat4 view_before{1.0F};
+  // The point lights: how many there are in x, and each one's place and
+  // reach (xyz, w), and its colour and size (rgb, w).
+  glm::vec4 light_count{0.0F};
+  std::array<glm::vec4, most_point_lights> light_places{};
+  std::array<glm::vec4, most_point_lights> light_colours{};
 
   // The constants for a view and a sun, and for the light from the
   // surroundings as a SkyLight made from them gives it. The surroundings are

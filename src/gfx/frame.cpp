@@ -112,6 +112,16 @@ FrameConstants FrameConstants::from(const View &view, const Sun &sun, const SkyN
   for (std::size_t i = 0; i < matt_light.size(); ++i) {
     matt_light[i] = glm::vec4{sky.matt[i], 0.0F};
   }
+  const std::size_t lights = std::min(view.lights.size(), most_point_lights);
+  std::array<glm::vec4, most_point_lights> light_places{};
+  std::array<glm::vec4, most_point_lights> light_colours{};
+  for (std::size_t i = 0; i < lights; ++i) {
+    const PointLight &light = view.lights[i];
+    // Held to sizes and reaches the shader can divide by.
+    light_places.at(i) = glm::vec4{light.place, std::max(light.reach, 1e-3F)};
+    light_colours.at(i) =
+        glm::vec4{glm::max(light.colour, glm::vec3{0.0F}), std::max(light.size, 1e-3F)};
+  }
   return {
       .view_projection = view.view_projection,
       .towards_sun = glm::vec4{*towards, 0.0F},
@@ -123,6 +133,9 @@ FrameConstants FrameConstants::from(const View &view, const Sun &sun, const SkyN
           glm::vec4{static_cast<float>(std::max(sky.levels, 1U) - 1U), 0.0F, 0.0F, 0.0F},
       .bump_strength = glm::vec4{view.bump_strength, 0.0F, 0.0F, 0.0F},
       .view_before = view.view_projection,
+      .light_count = glm::vec4{static_cast<float>(lights), 0.0F, 0.0F, 0.0F},
+      .light_places = light_places,
+      .light_colours = light_colours,
   };
 }
 

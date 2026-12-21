@@ -727,6 +727,62 @@ Setup shadows(const Resources &resources) {
   return setup;
 }
 
+// A glowing orb: a ball of `radius` metres at `place`, giving off light of
+// `colour` (gfx::PointLight::colour, its light on a white surface a metre
+// away), with a point light at its middle that reaches `reach` metres. The
+// ball glows as brightly as a ball that size giving that light would, colour
+// over radius squared, times `glow`: 1 to match its light, more or less to
+// style it. Its part is added to `model` and its light to `lights`.
+void add_orb(gfx::ModelSource &model, std::vector<gfx::PointLight> &lights, glm::vec3 place,
+             glm::vec3 colour, float radius, float reach, float glow = 1.0F) {
+  gfx::ModelSource::Mesh &orb = model.meshes.emplace_back(ball(32, 16));
+  // Black, so that only its own light shows: no sun or sky lights it.
+  orb.colour = {0.0F, 0.0F, 0.0F, 1.0F};
+  // A ball of radius r seen from afar gives the light of a disc of that
+  // radius; its light on a white surface a metre away is its brightness
+  // times r squared (docs/notes/lights.md, "Orbs"). So to give `colour` it
+  // glows with colour / r^2.
+  orb.emissive = colour * glow / (radius * radius);
+  // The ball mesh is a metre across.
+  model.parts.push_back(
+      {.mesh = model.meshes.size() - 1,
+       .transform = glm::scale(glm::translate(glm::mat4{1.0F}, place), glm::vec3{2.0F * radius})});
+  lights.push_back({.place = place, .colour = colour, .reach = reach, .size = radius});
+}
+
+Setup sky(const Resources &resources);
+
+// Coloured orbs at dusk, each lighting what is near it (docs/notes/lights.md):
+// the shadows scene with the sun a little below the horizon, so that the
+// sky's light is low and the orbs' shows.
+Setup lights(const Resources &resources) {
+  Setup setup = sky(resources);
+  setup.sun.towards =
+      gfx::direction_towards({.bearing = glm::radians(290.0F), .elevation = glm::radians(-4.0F)});
+  // Dim and blue, as the surroundings are at dusk; set by hand until the sky
+  // lights the scene itself.
+  setup.sun.surroundings = gfx::Surroundings::even({0.004F, 0.006F, 0.012F});
+  setup.display.exposure_stops = 2.0F;
+  gfx::ModelSource orbs;
+  // Each orb glows at about a hundredth of what its light would make it: at
+  // full brightness a light source is far brighter than what it lights, and
+  // the tone curve takes it to white whatever its colour. Dimmed, it shows
+  // its colour. A style, not physics; `glow` 1 is the physical one.
+  constexpr float glow = 0.012F;
+  // Low over the ground among the things standing on it, each a different
+  // colour.
+  add_orb(orbs, setup.lights, {-3.6F, 0.6F, 2.2F}, {1.0F, 0.45F, 0.1F}, 0.15F, 8.0F, glow);
+  add_orb(orbs, setup.lights, {-1.2F, 1.4F, -1.0F}, {0.2F, 0.5F, 1.0F}, 0.15F, 8.0F, glow);
+  add_orb(orbs, setup.lights, {1.6F, 0.4F, 1.8F}, {0.3F, 1.0F, 0.35F}, 0.12F, 6.0F, glow);
+  add_orb(orbs, setup.lights, {2.4F, 1.9F, -2.0F}, {1.0F, 0.2F, 0.6F}, 0.18F, 9.0F, glow);
+  add_orb(orbs, setup.lights, {-0.2F, 0.3F, 4.2F}, {1.0F, 0.9F, 0.6F}, 0.1F, 5.0F, glow);
+  setup.content.items.push_back({.model = std::move(orbs)});
+  setup.camera_position = {-2.8F, 2.6F, 11.0F};
+  setup.camera_target = {-0.5F, 0.6F, 0.0F};
+  setup.camera_view = glm::radians(60.0F);
+  return setup;
+}
+
 // The sky drawn from the air (docs/notes/sky.md): the shadows scene, seen
 // from low down looking out to the horizon, so that most of the picture is
 // sky. The sun's height in the debug panel runs it from noon to sunset.
@@ -967,6 +1023,11 @@ constexpr std::array entries{
           .about = "The sky worked out from the air, behind the shadows scene. Lower the sun "
                    "for a sunset.",
           .build = sky},
+    Entry{.name = "lights",
+          .title = "Lights",
+          .about = "Coloured orbs at dusk, each lighting what is near it. Change them under "
+                   "Lights.",
+          .build = lights},
 };
 
 // The stage the game starts in. Not the latest: tools/render-smoke.sh checks

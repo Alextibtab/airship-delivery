@@ -53,6 +53,12 @@ struct FrameConstants {
     // frame drawn: the camera's matrix as it was then, without the part of a
     // pixel a frame is moved by for smooth edges. Read by moved.slang.
     float4x4 view_before;
+    // The point lights (gfx::PointLight): how many in x, and for each its
+    // place and reach, and its colour and size. As many slots as
+    // gfx::most_point_lights.
+    float4 light_count;
+    float4 light_places[16];
+    float4 light_colours[16];
 };
 [[vk::binding(0, 0)]] ConstantBuffer<FrameConstants> frame;
 // The picture of the surroundings, read by direction (a cube map). Its mip

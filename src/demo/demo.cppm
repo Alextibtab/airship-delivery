@@ -49,6 +49,9 @@ struct Setup {
   // The colour of the background.
   gfx::Colour sky;
   gfx::Sun sun;
+  // Lights at places in the scene, beside the sun (gfx::PointLight). The
+  // debug panel can change them.
+  std::vector<gfx::PointLight> lights;
   // How the picture is brought to the screen: the exposure, and the curve
   // that deals with light brighter than a screen's white.
   gfx::Display display;

@@ -175,6 +175,8 @@ struct With {
   const std::array<Pipeline, look_count> *pipelines = nullptr;
   // What the frame applies every material's bumps by (View::bump_strength).
   float bump_strength = 1.0F;
+  // Point lights beside the sun.
+  std::span<const PointLight> lights{};
   // For a frame with shadows: the sun's view the map was last drawn with
   // (Lit::cast), and how far from the eye shadows reach.
   const SunView *shadows = nullptr;
@@ -380,7 +382,8 @@ struct Lit {
     FrameConstants constants =
         FrameConstants::from({.view_projection = glm::inverse(surface.turned),
                               .eye = surface.eye,
-                              .bump_strength = with.bump_strength},
+                              .bump_strength = with.bump_strength,
+                              .lights = with.lights},
                              surface.sun, lit_by.numbers());
     if (!with.maps.empty()) {
       constants = shadowed(constants, with.ahead.value_or(surface.seen() - surface.eye), with.maps,
@@ -2076,5 +2079,53 @@ TEST_CASE("Each map's shadows have edges as soft as its own pixels say", "[gfx][
   }
   // Some of what was seen was the edge itself, where the pixels' size tells.
   CHECK(between >= 8);
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("A point light lights a surface as the sun would from the same way",
+          "[gfx][shading][lights]") {
+  const auto device = open_device({.validation = Validation::Required});
+  Lit drawing{*device};
+  // No sun and no surroundings: the point lights alone.
+  Surface dark{};
+  dark.sun.colour = glm::vec3{0.0F};
+  const glm::vec3 colour{2.0F, 1.5F, 1.0F};
+  // A light reaching far, so that its window is all but 1, and small.
+  const auto at = [&](float distance, float reach = 1000.0F, float size = 0.01F) {
+    return PointLight{.place = dark.seen() + (dark.faces() * distance),
+                      .colour = colour,
+                      .reach = reach,
+                      .size = size};
+  };
+  const auto lit = [&](const PointLight &light) {
+    return drawing.draw(dark, {.lights = std::span{&light, 1}});
+  };
+
+  // A metre away straight in front, its light is what the sun's would be
+  // from straight in front with the same colour: PointLight::colour is the
+  // light on a white surface facing it from a metre away, as Sun::colour is.
+  Surface sunlit = dark;
+  sunlit.sun.towards = dark.faces();
+  sunlit.sun.colour = colour;
+  const glm::vec3 one_metre = lit(at(1.0F));
+  CHECK(close(one_metre, expected(sunlit, SkySeen{drawing.sky})));
+
+  // Twice as far, a quarter of the light: the square law. Straight in front
+  // either way, so the surface's answer is the same and only the distance
+  // differs.
+  CHECK(close(lit(at(2.0F)), one_metre / 4.0F));
+
+  // Halfway to its reach, the window takes it to (1 - (1/2)^4)^2 = 0.8789 of
+  // that.
+  CHECK(close(lit(at(1.0F, 2.0F)), one_metre * 0.87890625F));
+  // Past its reach, nothing.
+  CHECK(lit(at(2.0F, 1.5F)) == glm::vec3{0.0F});
+
+  // Nearer than its size, it is as at its size: half a metre away for a
+  // light half a metre across, however close.
+  CHECK(close(lit(at(0.05F, 1000.0F, 0.5F)), lit(at(0.5F))));
+  // However close: a twentieth of a millimetre away, its direction is still
+  // a whole unit long, and it is as at its size.
+  CHECK(close(lit(at(0.00005F, 1000.0F, 0.1F)), lit(at(0.1F))));
   CHECK(device->validation_message_count() == 0);
 }

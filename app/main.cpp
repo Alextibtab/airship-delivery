@@ -243,6 +243,8 @@ int run(const Options &options) {
   gfx::Colour sky = setup.sky;
   // The scene says where the sun starts. The debug panel can move it.
   gfx::Sun sun = setup.sun;
+  // And its lights, which the panel can change too.
+  std::vector<gfx::PointLight> lights = setup.lights;
   // And how the picture is brought to the screen, which the panel can change
   // too.
   gfx::Display display = setup.display;
@@ -298,6 +300,7 @@ int run(const Options &options) {
     std::println("Scene: {}.", entries[shown].name);
     sky = setup.sky;
     sun = setup.sun;
+    lights = setup.lights;
     display = setup.display;
     if (options.smooth_edges) {
       display.smoothing = gfx::Smoothing{};
@@ -472,7 +475,7 @@ int run(const Options &options) {
               .sun_maps = renderer ? renderer->sun_map_pictures()
                                    : decltype(renderer->sun_map_pictures()){},
           },
-          camera.vertical_fov, sun, bump_strength, display, shadow_views, menu);
+          camera.vertical_fov, sun, lights, bump_strength, display, shadow_views, menu);
       overlay->end_frame();
       wanted = menu.current;
     }
@@ -545,7 +548,8 @@ int run(const Options &options) {
                    // does not give.
                    .shadows = has_area ? std::optional{gfx::Shadows{.nearest = camera.near_plane}}
                                        : std::nullopt,
-                   .colour_stretches = shadow_views.colour_stretches},
+                   .colour_stretches = shadow_views.colour_stretches,
+                   .lights = lights},
                   sun, display, *scene, drawer);
     } catch (const std::exception &error) {
       if (!thrown_on_purpose) {
