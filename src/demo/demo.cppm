@@ -21,6 +21,10 @@ struct Resources {
   // A test scene that is a file, with its own camera and sun
   // (assets/scenes/test-scene.glb).
   assets::Model test_scene;
+  // Khronos' standard test of metal and roughness: spheres from metal at the
+  // top to not at the bottom, and from smooth on the left to rough on the
+  // right (assets/khronos/MetalRoughSpheres.glb).
+  assets::Model metal_rough_spheres;
 };
 
 // Reads them from the folder the game's assets are in. Throws assets::Error if
