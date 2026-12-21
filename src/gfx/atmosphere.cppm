@@ -59,6 +59,9 @@ struct Atmosphere {
   // every colour, from 0 to 1 ("albedo"). Light from the ground lights the
   // air above it again. 0.3 is about the Earth's average.
   float ground_albedo = 0.3F;
+
+  // Two atmospheres are the same if every number is.
+  friend bool operator==(const Atmosphere &, const Atmosphere &) = default;
 };
 
 // Throws Error unless an atmosphere is one the working-out can use: every

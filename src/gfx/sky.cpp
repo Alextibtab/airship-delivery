@@ -12,6 +12,7 @@ namespace {
 // exactly as many bytes as this one has, so nothing may come between them.
 static_assert(sizeof(AtmosphereConstants) == 16 * sizeof(float));
 static_assert(sizeof(SkyViewConstants) == 18 * sizeof(float));
+static_assert(sizeof(SkyConstants) == 128);
 
 // Changes a table's layout (renderer.cpp explains layouts and barriers).
 void change_layout(const vk::raii::CommandBuffer &commands, vk::Image image, vk::ImageLayout from,
@@ -174,6 +175,50 @@ void SkyTables::draw_view(const vk::raii::CommandBuffer &commands, const Atmosph
   };
   fill(commands, m_sky_view_pass, m_sky_view, std::as_bytes(std::span{&constants, 1}),
        &m_both_sources);
+}
+
+Sky::Sky(const Device &device, const SkyOptions &options)
+    : m_tables{device,
+               {.transmittance_code = options.transmittance_code,
+                .multiple_scattering_code = options.multiple_scattering_code,
+                .sky_view_code = options.sky_view_code}},
+      m_layout{create_screen_source_layout(device, 2)},
+      m_pass{device,
+             {.code = options.sky_code,
+              .target_format = options.target_format,
+              .source_layout = *m_layout,
+              .constants_size = sizeof(SkyConstants)}},
+      m_source{device, *m_layout,
+               std::array{m_tables.sky_view().view(), m_tables.transmittance().view()},
+               m_tables.sampler()} {}
+
+void Sky::prepare(const vk::raii::CommandBuffer &commands, const Atmosphere &air, glm::vec3 eye,
+                  glm::vec3 towards_sun) {
+  if (!m_made_for || *m_made_for != air) {
+    m_tables.draw(commands, air);
+    m_made_for = air;
+  }
+  // The world's lengths are metres, the air's kilometres. Below the ground
+  // is taken as on it.
+  const float height = std::max(eye.y, 0.0F) / 1000.0F;
+  m_tables.draw_view(commands, air, height, glm::normalize(towards_sun).y);
+}
+
+void Sky::draw(const vk::raii::CommandBuffer &commands, const glm::mat4 &view_projection,
+               glm::vec3 eye, glm::vec3 towards_sun, glm::vec3 sun_light) const {
+  if (!m_made_for) {
+    throw Error{"The sky cannot be drawn before its tables have been prepared."};
+  }
+  const Atmosphere &air = *m_made_for;
+  const SkyConstants constants{
+      .from_screen = glm::inverse(view_projection),
+      .eye = {eye, air.ground_radius + (std::max(eye.y, 0.0F) / 1000.0F)},
+      .towards_sun = {glm::normalize(towards_sun), std::cos(sun_angular_radius)},
+      .sun_light = {sun_light, 0.0F},
+      .ground_radius = air.ground_radius,
+      .top_radius = air.top_radius,
+  };
+  m_pass.draw(commands, m_source, std::as_bytes(std::span{&constants, 1}));
 }
 
 } // namespace airship::gfx

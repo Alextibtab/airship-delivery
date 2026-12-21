@@ -102,5 +102,14 @@ float4 fragment_main(VertexOutput input) : SV_Target {
         light += left * (once + again) * over_step;
         left *= through;
     }
+    // A direction that ends on the ground sees it, lit by the sun through the
+    // air, and sending back its albedo over pi of that, as a matt surface: as
+    // the multiple-scattering pass has it. Without it, the planet's ground
+    // beyond the scene's would be black.
+    if (to_ground >= 0.0) {
+        const float3 ground = place + direction * out;
+        const float lit = saturate(dot(normalize(ground), sun));
+        light += left * sunlight_at(air, transmittance_table, ground, sun) * lit * air.ground_albedo / PI;
+    }
     return float4(light, 1.0);
 }

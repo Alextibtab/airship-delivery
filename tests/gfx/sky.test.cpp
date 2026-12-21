@@ -220,6 +220,111 @@ Atmosphere empty_air() {
   return air;
 }
 
+// A view and projection whose pixels look along `forward` from `eye`: the
+// middle exactly, and the rest spread a hundredth of a radian for each unit
+// of the screen's -1 to 1. The sky pass turns it back to directions, so it
+// need be nothing like a camera's, only something it can turn back.
+glm::mat4 looking(glm::vec3 eye, glm::vec3 forward) {
+  const glm::vec3 ahead = glm::normalize(forward);
+  const glm::vec3 side = glm::normalize(glm::cross(
+      ahead, std::abs(ahead.y) < 0.9F ? glm::vec3{0.0F, 1.0F, 0.0F} : glm::vec3{1.0F, 0.0F, 0.0F}));
+  const glm::vec3 other = glm::cross(side, ahead);
+  // From the screen, across and down and a depth of 1, to a place one
+  // metre ahead of the eye.
+  const glm::mat4 from_screen{glm::vec4{0.01F * side, 0.0F}, glm::vec4{0.01F * other, 0.0F},
+                              glm::vec4{ahead, 0.0F}, glm::vec4{eye, 1.0F}};
+  return glm::inverse(from_screen);
+}
+
+// Draws the sky to a small picture and copies it back.
+Table sky_drawn(const Device &device, const Atmosphere &air, glm::vec3 eye, glm::vec3 forward,
+                glm::vec3 towards_sun, glm::vec3 sun_light) {
+  const std::filesystem::path shaders{AIRSHIP_SHADER_DIRECTORY};
+  const std::vector<std::uint32_t> transmittance = load_spirv(shaders / "transmittance.spv");
+  const std::vector<std::uint32_t> multiple = load_spirv(shaders / "multiple-scattering.spv");
+  const std::vector<std::uint32_t> sky_view = load_spirv(shaders / "sky-view.spv");
+  const std::vector<std::uint32_t> sky_code = load_spirv(shaders / "sky.spv");
+  Sky sky{device,
+          {.transmittance_code = transmittance,
+           .multiple_scattering_code = multiple,
+           .sky_view_code = sky_view,
+           .sky_code = sky_code,
+           .target_format = sky_table_format}};
+  constexpr vk::Extent2D extent{.width = 16, .height = 16};
+  const Image target{
+      device,
+      {.extent = extent,
+       .format = sky_table_format,
+       .usage = vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eTransferSrc}};
+  const std::size_t count = std::size_t{extent.width} * extent.height;
+  const Buffer copy{device, count * 4 * sizeof(std::uint16_t),
+                    vk::BufferUsageFlagBits::eTransferDst};
+  const auto barrier = [&](const vk::raii::CommandBuffer &commands, vk::ImageLayout from,
+                           vk::ImageLayout to, vk::PipelineStageFlags2 stage_before,
+                           vk::AccessFlags2 access_before, vk::PipelineStageFlags2 stage_after,
+                           vk::AccessFlags2 access_after) {
+    const vk::ImageMemoryBarrier2 change{
+        .srcStageMask = stage_before,
+        .srcAccessMask = access_before,
+        .dstStageMask = stage_after,
+        .dstAccessMask = access_after,
+        .oldLayout = from,
+        .newLayout = to,
+        .srcQueueFamilyIndex = vk::QueueFamilyIgnored,
+        .dstQueueFamilyIndex = vk::QueueFamilyIgnored,
+        .image = target.handle(),
+        .subresourceRange = {.aspectMask = vk::ImageAspectFlagBits::eColor,
+                             .levelCount = 1,
+                             .layerCount = 1},
+    };
+    commands.pipelineBarrier2(
+        vk::DependencyInfo{.imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &change});
+  };
+  run_commands(device, [&](const vk::raii::CommandBuffer &commands) {
+    sky.prepare(commands, air, eye, towards_sun);
+    barrier(commands, vk::ImageLayout::eUndefined, vk::ImageLayout::eColorAttachmentOptimal,
+            vk::PipelineStageFlagBits2::eNone, {},
+            vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+            vk::AccessFlagBits2::eColorAttachmentWrite);
+    const vk::RenderingAttachmentInfo attachment{
+        .imageView = target.view(),
+        .imageLayout = vk::ImageLayout::eColorAttachmentOptimal,
+        .loadOp = vk::AttachmentLoadOp::eDontCare,
+        .storeOp = vk::AttachmentStoreOp::eStore,
+    };
+    commands.beginRendering(vk::RenderingInfo{
+        .renderArea = {.extent = extent},
+        .layerCount = 1,
+        .colorAttachmentCount = 1,
+        .pColorAttachments = &attachment,
+    });
+    commands.setViewport(
+        0, vk::Viewport{.width = 16.0F, .height = 16.0F, .minDepth = 0.0F, .maxDepth = 1.0F});
+    commands.setScissor(0, vk::Rect2D{.extent = extent});
+    sky.draw(commands, looking(eye, forward), eye, towards_sun, sun_light);
+    commands.endRendering();
+    barrier(commands, vk::ImageLayout::eColorAttachmentOptimal,
+            vk::ImageLayout::eTransferSrcOptimal,
+            vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+            vk::AccessFlagBits2::eColorAttachmentWrite, vk::PipelineStageFlagBits2::eCopy,
+            vk::AccessFlagBits2::eTransferRead);
+    commands.copyImageToBuffer(
+        target.handle(), vk::ImageLayout::eTransferSrcOptimal, copy.handle(),
+        vk::BufferImageCopy{
+            .imageSubresource = {.aspectMask = vk::ImageAspectFlagBits::eColor, .layerCount = 1},
+            .imageExtent = {.width = extent.width, .height = extent.height, .depth = 1},
+        });
+  });
+  std::vector<std::uint16_t> halves(count * 4);
+  std::memcpy(halves.data(), copy.bytes().data(), halves.size() * sizeof(std::uint16_t));
+  Table result{.extent = extent, .pixels = std::vector<glm::vec3>(count)};
+  for (std::size_t pixel = 0; pixel < count; ++pixel) {
+    result.pixels.at(pixel) = {from_half(halves.at(pixel * 4)), from_half(halves.at(pixel * 4 + 1)),
+                               from_half(halves.at(pixel * 4 + 2))};
+  }
+  return result;
+}
+
 } // namespace
 
 TEST_CASE("The atmosphere is sent to the shaders as it is", "[gfx][sky]") {
@@ -452,4 +557,47 @@ TEST_CASE("Haze that sends nearly all its light onwards still gives a finite sky
   CHECK(std::ranges::all_of(table.pixels, [](glm::vec3 pixel) {
     return std::isfinite(pixel.r) && std::isfinite(pixel.g) && std::isfinite(pixel.b);
   }));
+}
+
+TEST_CASE("The sky pass shows the sky-view table, times the sun's light", "[gfx][sky][gpu]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const Atmosphere earth{};
+  // 100 m up, the sun halfway up the sky to the north, looking straight up.
+  const glm::vec3 eye{0.0F, 100.0F, 0.0F};
+  const glm::vec3 sun = glm::normalize(glm::vec3{0.0F, 1.0F, -1.0F});
+  const glm::vec3 sun_light{2.0F, 1.0F, 0.5F};
+  const Table drawn = sky_drawn(*device, earth, eye, {0.0F, 1.0F, 0.0F}, sun, sun_light);
+  // Straight up is the sky-view table's top row, whatever the direction
+  // round from the sun.
+  const Table view =
+      table_drawn(*device, earth, Which::SkyView, {.height = 0.1F, .cos_sun = sun.y});
+  const glm::vec3 overhead = view.at(view.extent.width / 2, 0) * sun_light;
+  const glm::vec3 middle = drawn.at(8, 8);
+  for (int part = 0; part < 3; ++part) {
+    CHECK_THAT(middle[part], WithinAbs(static_cast<double>(overhead[part]),
+                                       0.02 * static_cast<double>(overhead[part])));
+  }
+}
+
+TEST_CASE("The sun's disc is its light spread over the sky it covers", "[gfx][sky][gpu]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const Atmosphere earth{};
+  const glm::vec3 eye{0.0F, 100.0F, 0.0F};
+  const glm::vec3 sun = glm::normalize(glm::vec3{0.0F, 1.0F, -1.0F});
+  const glm::vec3 sun_light{1.0F};
+  // Looking straight at the sun, which covers far more than the middle
+  // pixels: its radius is 0.0047 radians, and a pixel a hundredth of one.
+  const Table drawn = sky_drawn(*device, earth, eye, sun, sun, sun_light);
+  // Its light, after the air between it and the camera, spread over the
+  // patch of sky it covers: 2 pi (1 - cos radius) steradians. The sky
+  // behind it adds a few hundredths, nothing beside some ten thousand.
+  const double patch = 2.0 * std::numbers::pi * (1.0 - std::cos(double{sun_angular_radius}));
+  const glm::vec3 through = transmittance_to_top(earth, 0.1F, sun.y);
+  const glm::vec3 middle = drawn.at(8, 8);
+  for (int part = 0; part < 3; ++part) {
+    const double expected = static_cast<double>(through[part]) / patch;
+    CHECK_THAT(middle[part], WithinAbs(expected, 0.01 * expected));
+  }
+  // Away from the sun, the corners are only sky.
+  CHECK(drawn.at(0, 0).g < 1.0F);
 }

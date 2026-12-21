@@ -93,3 +93,20 @@ Its light is for a sun whose light is 1 above the air. The pass that draws the s
 
 The tests check one case with an exact answer. In thin air of even density, looking straight up with the sun straight overhead, light scattered at any point came down from the sun through the air above it and goes on down to the camera through the air below it, so it always crosses the whole air once; every step sees the same `e^(−t L)`, and the sky is `(s_R p_R(1) + s_M p_M(1)) L e^(−t L)`. The table is within 0.1% of it. And for the Earth's air: overhead at noon is blue (more blue than green than red), and towards the setting sun along the horizon the light has lost far more of its blue than the light from overhead.
 
+## Drawing the sky
+
+A scene has a sky when its sun has air (`Sun::air`). Then each frame, after the sun's maps (`gfx::Sky`, `shaders/sky.slang`):
+
+1. the transmittance and multiple-scattering tables are remade, if the air is not the air they were last made for: in practice once, when the scene is shown;
+2. the sky-view table is remade, for the camera's height and the sun;
+3. the sky is drawn over the whole of the scene's picture, in a round of rendering of its own with no depths;
+4. the scene is drawn over it. Its rendering keeps what is there instead of clearing it, and every pixel the scene does not cover is left as sky.
+
+The sky pass turns each pixel back into a direction, through the inverse of the camera's view and projection, and looks it up in the sky-view table; the world's `+y` is up, since a world this size does not show the ground's curve. The camera's height comes from its `y`, in metres, and the air's lengths are kilometres. What the table holds is for a sun of 1, so it is multiplied by the sun's light, `Sun::colour`, which with air is the sun's light above it.
+
+Where a pixel looks at the sun, its disc is added: its light, after the air between it and the camera (the transmittance table), spread over the patch of sky it covers, `2π (1 − cos r)` steradians for a radius `r` of 0.0047 radians. That makes the disc some 15 000 times as bright as the sunlight it gives, which is about right, and is why it is never a colour on screen but white: the tone curve brings it down to white whatever its colour. Its edge is blurred over a fifth of its radius so that it is not a ragged ring of pixels. A direction that ends on the planet's ground shows it, lit by the sun through the air.
+
+The pass and the tables are timed together as "Sky" in the debug panel: about 0.03 ms on an RTX 4090 at 2560 × 1440.
+
+Two things are not done yet, and show. The light on the scene does not come from this sky: its surroundings are still the grey stand-in, which is several times brighter than this sky would make them, so the `sky` scene sets them by hand to about what the sky gives and raises the exposure by three stops, as a camera's would be outdoors (piece 6 does it properly). And nothing in the scene fades into the haze with distance (piece 7, aerial perspective), so the `sky` scene's field of grass is as green at the horizon as at the camera's feet.
+

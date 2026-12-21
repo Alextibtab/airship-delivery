@@ -117,6 +117,13 @@ Renderer::Renderer(const Device &device, core::Extent size,
                 {.code = load_spirv(shader_directory / "shadow.spv"),
                  .frame_layout = *m_frame_layout,
                  .material_layout = *m_material_layout}},
+      m_atmosphere{
+          device,
+          {.transmittance_code = load_spirv(shader_directory / "transmittance.spv"),
+           .multiple_scattering_code = load_spirv(shader_directory / "multiple-scattering.spv"),
+           .sky_view_code = load_spirv(shader_directory / "sky-view.spv"),
+           .sky_code = load_spirv(shader_directory / "sky.spv"),
+           .target_format = scene_colour_format}},
       m_display_code{load_spirv(shader_directory / "display.spv")},
       m_history_code{load_spirv(shader_directory / "history.spv")},
       m_moved_code{load_spirv(shader_directory / "moved.spv")},
@@ -405,9 +412,11 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     const glm::mat4 back =
         m_view_before ? back_to(*m_view_before, view.view_projection) : glm::mat4{1.0F};
     try {
-      record(slot, window, *m_target, *m_to_window, clear, display, back, scene, maps_drawn,
-             overlay);
+      record(slot, window, *m_target, *m_to_window, clear, view, sun, display, back, scene,
+             maps_drawn, overlay);
     } catch (...) {
+      // The sky's tables may have been recorded and will not be drawn.
+      m_atmosphere.forget();
       give_back(slot);
       throw;
     }
@@ -513,9 +522,9 @@ void Renderer::let_everything_finish() {
 }
 
 void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window, SceneTarget &target,
-                      const ScreenPass &to_window, Colour clear, const Display &display,
-                      const glm::mat4 &back, const Scene &scene, std::size_t maps,
-                      const DrawOverlay &overlay) {
+                      const ScreenPass &to_window, Colour clear, const View &view, const Sun &sun,
+                      const Display &display, const glm::mat4 &back, const Scene &scene,
+                      std::size_t maps, const DrawOverlay &overlay) {
   const vk::raii::CommandBuffer &commands = slot.commands;
   commands.reset();
   commands.begin(
@@ -531,6 +540,10 @@ void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window, Sce
     m_sun_map.draw(commands, std::span{slot.from_the_sun}.first(maps), scene);
   }
   m_timer.end(commands, row, Pass::Shadows);
+  // Then the sky's tables, which set the viewport to their own sizes too.
+  if (sun.air) {
+    m_atmosphere.prepare(commands, *sun.air, view.eye, sun.towards);
+  }
 
   // The viewport maps the shader's -1 to 1 coordinates onto the image, and the
   // scissor cuts off anything outside it. Both are set here and not in the
@@ -575,12 +588,41 @@ void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window, Sce
                  .stage_after = depth_stages,
                  .aspect = vk::ImageAspectFlagBits::eDepth});
 
+  // With air, the sky is drawn first, over the whole picture, in a round of
+  // rendering of its own with no depths. The scene is then drawn over it,
+  // and its rendering keeps what is there instead of clearing it. The
+  // barrier between them makes the sky's writes visible to the scene's, which
+  // read the picture as they load it and blend nothing but write over it.
+  if (sun.air) {
+    const vk::RenderingAttachmentInfo sky_attachment{
+        .imageView = target.colour.view(),
+        .imageLayout = vk::ImageLayout::eColorAttachmentOptimal,
+        .loadOp = vk::AttachmentLoadOp::eDontCare,
+        .storeOp = vk::AttachmentStoreOp::eStore,
+    };
+    commands.beginRendering(vk::RenderingInfo{
+        .renderArea = {.extent = extent},
+        .layerCount = 1,
+        .colorAttachmentCount = 1,
+        .pColorAttachments = &sky_attachment,
+    });
+    m_atmosphere.draw(commands, view.view_projection, view.eye, sun.towards, sun.colour);
+    commands.endRendering();
+    change_layout(commands, target.colour.handle(),
+                  {.from = vk::ImageLayout::eColorAttachmentOptimal,
+                   .to = vk::ImageLayout::eColorAttachmentOptimal,
+                   .access_before = vk::AccessFlagBits2::eColorAttachmentWrite,
+                   .access_after = vk::AccessFlagBits2::eColorAttachmentRead |
+                                   vk::AccessFlagBits2::eColorAttachmentWrite});
+  }
+  m_timer.end(commands, row, Pass::Sky);
+
   // Clearing is not a command of its own: it is what happens to the image when
   // rendering to it begins (the "load operation").
   const vk::RenderingAttachmentInfo colour_attachment{
       .imageView = target.colour.view(),
       .imageLayout = vk::ImageLayout::eColorAttachmentOptimal,
-      .loadOp = vk::AttachmentLoadOp::eClear,
+      .loadOp = sun.air ? vk::AttachmentLoadOp::eLoad : vk::AttachmentLoadOp::eClear,
       .storeOp = vk::AttachmentStoreOp::eStore,
       .clearValue =
           vk::ClearValue{vk::ClearColorValue{clear.red, clear.green, clear.blue, clear.alpha}},

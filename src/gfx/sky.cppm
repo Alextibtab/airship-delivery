@@ -130,4 +130,80 @@ private:
   ScreenSource m_both_sources;
 };
 
+// The sun's radius as seen from the Earth, in radians: a little over a
+// quarter of a degree.
+inline constexpr float sun_angular_radius = 0.004651F;
+
+// What the pass that draws the sky is sent (shaders/sky.slang): push
+// constants, 128 bytes, the most every GPU takes.
+struct SkyConstants {
+  // The inverse of the camera's view and projection.
+  glm::mat4 from_screen{1.0F};
+  // The camera in the world, in metres, and in w its distance from the
+  // planet's centre in km.
+  glm::vec4 eye{0.0F};
+  // Towards the sun, a length of 1, and in w the cosine of its radius.
+  glm::vec4 towards_sun{0.0F};
+  // The sun's light above the air.
+  glm::vec4 sun_light{0.0F};
+  float ground_radius = 0.0F;
+  float top_radius = 0.0F;
+  glm::vec2 unused{0.0F};
+};
+
+// What a Sky is built from.
+struct SkyOptions {
+  // Compiled shaders/transmittance.slang, multiple-scattering.slang,
+  // sky-view.slang and sky.slang (see load_spirv).
+  std::span<const std::uint32_t> transmittance_code;
+  std::span<const std::uint32_t> multiple_scattering_code;
+  std::span<const std::uint32_t> sky_view_code;
+  std::span<const std::uint32_t> sky_code;
+  // The pixel format of the picture the sky is drawn to.
+  vk::Format target_format = vk::Format::eUndefined;
+};
+
+// The sky drawn from an atmosphere: the tables, and the pass that draws it
+// behind a scene (docs/notes/sky.md, "Drawing the sky").
+//
+// The device must outlive it, and the GPU must have finished any work that
+// uses it before it is destroyed.
+class Sky {
+public:
+  // Throws Error if the tables or the passes cannot be made.
+  Sky(const Device &device, const SkyOptions &options);
+
+  // Records what has to be done before the sky is drawn, outside any
+  // rendering: the transmittance and multiple-scattering tables, if `air` is
+  // not the air they were last made for, and the sky view for a camera at
+  // `eye` (in metres, its height being y) and a sun `towards_sun`. The
+  // passes set the viewport and the scissor to the tables' sizes. Throws
+  // Error if the air fails `check`.
+  //
+  // Which air the tables hold is settled here, when the passes are recorded.
+  // So the commands must be run; if a recording is thrown away instead, call
+  // `forget`.
+  void prepare(const vk::raii::CommandBuffer &commands, const Atmosphere &air, glm::vec3 eye,
+               glm::vec3 towards_sun);
+  // Makes the next `prepare` remake the tables whatever the air.
+  void forget() { m_made_for.reset(); }
+
+  // Draws the sky over the whole of the picture being rendered to, which
+  // must be of the target format, with the viewport and the scissor set to
+  // it. `view_projection` is the camera's; `sun_light` the sun's light above
+  // the air. Uses what the last `prepare` made, which must have come first.
+  void draw(const vk::raii::CommandBuffer &commands, const glm::mat4 &view_projection,
+            glm::vec3 eye, glm::vec3 towards_sun, glm::vec3 sun_light) const;
+
+  [[nodiscard]] const SkyTables &tables() const { return m_tables; }
+
+private:
+  SkyTables m_tables;
+  std::optional<Atmosphere> m_made_for;
+  vk::raii::DescriptorSetLayout m_layout;
+  ScreenPass m_pass;
+  // What the pass reads: the sky-view and transmittance tables.
+  ScreenSource m_source;
+};
+
 } // namespace airship::gfx
