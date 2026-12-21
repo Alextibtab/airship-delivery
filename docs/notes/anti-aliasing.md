@@ -143,6 +143,33 @@ So temporal anti-aliasing alone does not straighten a shadow's edge: the steps a
 
 *Part of a 3840 by 2160 frame on a GeForce RTX 4090, not enlarged: the far edge of the cube's shadow, the camera still. Above, smooth edges on as they were (the same as off: 4.04). Below, with the maps moved, the filter turning and the history held within 4 deviations (0.86).*
 
-Each frame's neighbourhood is 3 by 3 pixels, and close up the steps are about a hundred pixels apart: round any one pixel the frame looks flat, the check finds little spread, and each frame's own steps come through. Held within 4 deviations the frames are averaged and the steps go. So 4 is what `Smoothing::spread` starts at. Bevy holds to 1; the looser hold is safe here because things that move are followed, and with the camera and the cubes of the `depth` scene both moving no trail showed. The debug panel's "Kept within" slider goes to 8 to try more or less.
+Each frame's neighbourhood is 3 by 3 pixels, and close up the steps are about a hundred pixels apart: round any one pixel the frame looks flat, the check finds little spread, and each frame's own steps come through. Held within 4 deviations the frames are averaged and the steps go. So for a while `Smoothing::spread` started at 4, each of the sun's maps was moved a fraction of its pixel every frame, and the filter read eight places on a disc turned by noise.
 
-With smooth edges on, each of the sun's maps is moved by `jitter_offset`'s spot turned round, base 3 across and base 2 down so that it does not move in step with the picture, and the filter is `lit_share_turning` in `shaders/mesh.slang`: eight reads on a disc a pixel and a half across, turned by interleaved gradient noise. Off, both are as they were.
+**And then in motion, which is where it failed.** All of the above was measured with nothing moving. A shadow that moves, under a turning sun or under a thing that moves by itself, had a fuzzy outline that crawled along with it. The straight edge was an average of frames, and a moving shadow has no frames to average: its grain showed, and the loosely held history trailed behind it. Slowing the sun did not help, and nothing would have for the shadow of a moving airship.
+
+Measured on 2026-12-21, the same card and size, by photographing one instant twice ([scenes.md](scenes.md), "Judging what moves"): once as the last of 120 moving frames and once after the picture had settled. The number is how many pixels differ between the two by more than 8 in 255.
+
+| | The hovering ball's shadow, `shadows` | The whole frame, `day-and-night` |
+| --- | --- | --- |
+| Maps moved, noisy disc, history within 4 | 1,185 | 19,972 |
+| One fixed filter five pixels wide, maps not moved, history within 1 | 120 | 6,300 |
+
+Two pictures of a scene in which nothing moves differ in a few hundred pixels either way, along the outlines of things, so 120 is next to nothing.
+
+![The hovering ball's shadow while it moves, before and after](../images/moving-shadows-before-after.png)
+
+*Parts of 3840 by 2160 frames on a GeForce RTX 4090, not enlarged. Left, the frame while the ball moves; middle, the same instant settled; right, the difference between them, six times over. Above, as it was; below, as it is.*
+
+So shadows no longer lean on the frames before at all. The filter is `lit_share` in `shaders/mesh.slang`: nine reads that weigh the thirty-six map pixels round a place like a tent five pixels wide, the same in every frame. It is the filter made for *The Witness* and the one Bevy ships as its default; the noisy kind is Bevy's "temporal" option, and comes with the same warning. The maps keep still, and the history is held within 1 deviation again, as it is in Bevy.
+
+What it costs: close up, the edge is a little less straight than the average of moved maps was, though far straighter than the old plain filter, and it is softer.
+
+| The crate's shadow from a metre and a half, the camera still | Steps | Edge |
+| --- | --- | --- |
+| The old plain filter, three pixels wide | 1.26 | 13 pixels wide |
+| Maps moved, noisy disc, history within 4 | 0.45 | 14 |
+| The fixed filter five pixels wide | 0.69 | 18 |
+
+One more thing was tried and dropped: the fixed filter *with* the maps still moved. Its still edge was the straightest of all (0.37), but held within 1 deviation the edges of shadows that keep still shimmered with the maps' eight-frame round (three times as many pixels changing from frame to frame), and held within 4 moving shadows trailed again.
+
+What would straighten the close edge further without bringing either fault back is more pixels of map where the camera is: a larger first map or a tighter fit of it. That is not done.

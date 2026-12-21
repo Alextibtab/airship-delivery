@@ -1677,35 +1677,39 @@ SceneSource sheets(std::span<const Sheet> all) {
 }
 
 // How much of the sun reaches a place, worked out from what the map holds and
-// not as the shader does it. The shader makes four reads, each of which the
-// sampler blends from four pixels; here the sixteen pixels are taken one by
-// one. Along each side of the map, with the place `past` of the way from one
-// corner between pixels to the next, the four pixels round it count for
-// 1 - past, 2 - past, 1 + past and past: the place's share of a strip three
-// pixels wide, each pixel shared out with its neighbour by how near it is.
+// not as the shader does it. The shader makes nine reads, each of which the
+// sampler blends from four pixels; here the thirty-six pixels are taken one
+// by one. Along each side of the map, five pixels in a row count for 1, 3, 4,
+// 3 and 1: a tent. With the place `past` of the way from one corner between
+// pixels to the next, the tent is slid that far along and each of its five
+// shared between the pixel it started on and the next, which makes the six
+// pixels round the place count for 1 - past, 3 - 2 past, 4 - past, 3 + past,
+// 1 + 2 past and past. They come to 12 wherever the place is.
 float sun_reaching(std::span<const float> depths, const SunView &sun, glm::vec3 place,
                    glm::vec3 facing_way, glm::vec3 towards_sun) {
   const auto pixels = static_cast<float>(Lit::shadow_pixels);
   const glm::vec3 sunward = glm::normalize(towards_sun);
-  // The place is moved off its surface by one pixel's width for a surface
-  // edge-on to the sun, and not at all for one that faces it.
+  // The place is moved off its surface by two and a half pixels' width for a
+  // surface edge-on to the sun, and not at all for one that faces it.
   const float facing = std::clamp(glm::dot(facing_way, sunward), 0.0F, 1.0F);
-  const glm::vec3 lifted = place + facing_way * (std::sqrt(1.0F - facing * facing) * sun.pixel);
+  const glm::vec3 lifted =
+      place + facing_way * (2.5F * std::sqrt(1.0F - facing * facing) * sun.pixel);
   const glm::vec4 on_map = sun.world_to_map * glm::vec4{lifted, 1.0F};
   const float depth = std::clamp(on_map.z, 0.0F, 1.0F);
   const glm::vec2 at = (glm::vec2{on_map} * 0.5F + 0.5F) * pixels;
   const glm::vec2 corner = glm::floor(at + 0.5F);
   const glm::vec2 past = at + 0.5F - corner;
   const auto counts = [](float along) {
-    return std::array{1.0F - along, 2.0F - along, 1.0F + along, along};
+    return std::array{1.0F - along, 3.0F - 2.0F * along, 4.0F - along,
+                      3.0F + along, 1.0F + 2.0F * along, along};
   };
-  const std::array<float, 4> across = counts(past.x);
-  const std::array<float, 4> down = counts(past.y);
+  const std::array<float, 6> across = counts(past.x);
+  const std::array<float, 6> down = counts(past.y);
   float share = 0.0F;
-  for (int row = 0; row < 4; ++row) {
-    for (int column = 0; column < 4; ++column) {
-      const int x = static_cast<int>(corner.x) - 2 + column;
-      const int y = static_cast<int>(corner.y) - 2 + row;
+  for (int row = 0; row < 6; ++row) {
+    for (int column = 0; column < 6; ++column) {
+      const int x = static_cast<int>(corner.x) - 3 + column;
+      const int y = static_cast<int>(corner.y) - 3 + row;
       const bool on_the_map = x >= 0 && y >= 0 && std::cmp_less(x, Lit::shadow_pixels) &&
                               std::cmp_less(y, Lit::shadow_pixels);
       // Off the map there is nothing nearer the sun than anything.
@@ -1718,7 +1722,7 @@ float sun_reaching(std::span<const float> depths, const SunView &sun, glm::vec3 
       }
     }
   }
-  return share / 16.0F;
+  return share / 144.0F;
 }
 
 // The surface these tests look at, and the two answers a shadow lies
@@ -1801,7 +1805,7 @@ TEST_CASE("The edge of a shadow is as soft as the map's pixels say", "[gfx][shad
   for (const float angle : {0.0F, 0.5F, 1.1F}) {
     const glm::vec3 out = std::cos(angle) * shaded.beside + std::sin(angle) * shaded.above;
     const glm::vec3 along = -std::sin(angle) * shaded.beside + std::cos(angle) * shaded.above;
-    for (int step = -14; step <= 14; ++step) {
+    for (int step = -23; step <= 23; ++step) {
       const float clear = static_cast<float>(step) * 0.31F * sun.pixel;
       CAPTURE(angle, step);
       const Sheet cover{.middle = seen + shaded.sunward + (3.0F + clear) * out,
@@ -1817,14 +1821,14 @@ TEST_CASE("The edge of a shadow is as soft as the map's pixels say", "[gfx][shad
       most = std::max(most, share);
       between += share > 0.1F && share < 0.9F ? 1 : 0;
       // Well inside the shadow it is whole, and well clear of it there is
-      // none. "Well" is under four pixels: two for the pixels that are
-      // read, one for the place being moved off its surface before it is
-      // looked up, and most of one for where a slanting edge falls among
-      // the map's pixels.
-      if (step <= -12) {
+      // none. "Well" is under six and a half pixels: three for the pixels
+      // that are read, at most two and a half for the place being moved off
+      // its surface before it is looked up, and most of one for where a
+      // slanting edge falls among the map's pixels. 21 steps are 6.51.
+      if (step <= -21) {
         CHECK(share == 0.0F);
       }
-      if (step >= 12) {
+      if (step >= 21) {
         CHECK(share == 1.0F);
       }
     }
@@ -1904,10 +1908,13 @@ TEST_CASE("Shadows fade away with distance, stop at the map's edge, and can be l
   CHECK(sun_reaching(beside, elsewhere, seen, faces, shaded.sunward) == 1.0F);
   CHECK(close(lit.draw(shaded.surface, {.shadows = &elsewhere}), shaded.in_the_sun));
 
-  // And a thing close over a surface still shades it: a sheet five map
-  // pixels' width above this one, which is more than the place is moved
-  // before it is looked up.
-  const Sheet low{.middle = seen + 5.0F * sun.pixel * faces,
+  // And a thing close over a surface still shades it: a sheet ten map
+  // pixels' width above this one. That is more than the place is moved
+  // before it is looked up (two and a half), with room for what is read to
+  // each side of it: on a surface tilted from the sun, the pixels to one
+  // side hold a sheet that much further from the sun. At five pixels' width
+  // some of the sun gets past, which is the price of a wide, soft edge.
+  const Sheet low{.middle = seen + 10.0F * sun.pixel * faces,
                   .across = {3.0F, 0.0F, 0.0F},
                   .up = {0.0F, 3.0F, 0.0F}};
   const Scene close_over{*device, sheets({{shaded.itself, low}}), lit.model_surroundings()};

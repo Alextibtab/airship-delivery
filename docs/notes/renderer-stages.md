@@ -171,7 +171,7 @@ The sun is to the camera's left, a little behind it, and 38 degrees up, so shado
 **What to look for.**
 
 - Every shadow starts where its thing meets the ground, with no gap of light at the foot and none of the thing's own lit sides gone dark or speckled.
-- Edges are soft over about three pixels of the map, a hand's width here, and the same softness everywhere: nothing yet makes a shadow sharper near what casts it.
+- Edges are soft over about five pixels of the map, a hand's length here, and the same softness everywhere: nothing yet makes a shadow sharper near what casts it.
 - The pole's shadow and the table's legs' are thinner than that softness, so they are fainter than the rest. They should still be there.
 - The pole's shadow runs over the ground, under the table's edge, and its last half metre lies on the tabletop: a shadow falls on whatever is in its way, not only on the ground.
 - Light comes through the doorway and lies on the ground inside the wall's shadow.
