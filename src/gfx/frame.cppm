@@ -19,6 +19,17 @@ export namespace airship::gfx {
 // The light may be as bright as the scene calls for. What comes out brighter
 // than a screen's white is dealt with as the picture goes to the window
 // (gfx::Display): cut off at white unless a tone-mapping curve is chosen.
+// Dials for how the sky and the sun look and light the scene, beside what the
+// air works out for itself (docs/notes/sky.md, "Dials"). Each is neutral at
+// its default, which gives the physical result; turned, it trades some of
+// that for a look. They matter only for a sun with air.
+struct SkyStyle {
+  // How much the air colours and dims the sun's light on the scene: 1 as
+  // the air has it, reddened and dimmed as the sun sets and gone once it is
+  // down; 0 the sun's light as given, whatever its height; between, a mix.
+  float air_on_sunlight = 1.0F;
+};
+
 struct Sun {
   // Points from the scene towards the sun. Any length but zero.
   glm::vec3 towards{0.35F, 0.80F, 0.50F};
@@ -36,6 +47,7 @@ struct Sun {
   // is not yet coloured by the air, nor are the surroundings: those are
   // pieces to come.
   std::optional<Atmosphere> air{};
+  SkyStyle style{};
 };
 
 // A direction in the sky as two angles, in radians, which are easier to set by
@@ -55,6 +67,19 @@ struct SkyAngles {
 // up to a whole turn. Straight up and straight down have no bearing; 0 is
 // given. Throws Error if the direction has no length.
 [[nodiscard]] SkyAngles sky_angles(glm::vec3 direction);
+
+// A direction made one unit long, or none if it has no length to make one
+// of (all zeros) or is not made of real numbers. The length is worked out
+// with doubles: squaring a very long or a very short float gives infinity or
+// zero, and a direction that is merely long or short would be lost.
+[[nodiscard]] std::optional<glm::vec3> one_unit_long(glm::vec3 direction);
+
+// The sun as it lights a scene seen from `eye` (in metres, its height being
+// y): with air, its light is what gets through the air from above it to
+// there (transmittance_to_top), by as much as the style's air_on_sunlight
+// says. The sky is drawn with the sun as given, whose light is the sun's
+// above the air. Without air, the sun as given.
+[[nodiscard]] Sun sun_on_scene(const Sun &sun, glm::vec3 eye);
 
 // Where a frame is seen from.
 // The most maps the sun's shadows may be divided among (Shadows::maps).

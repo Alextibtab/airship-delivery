@@ -287,7 +287,10 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
       }
       slot.sky_shown = m_sky_number;
     }
-    FrameConstants constants = FrameConstants::from(view, sun, m_sky.numbers());
+    // The sun as it lights the scene: through the air, if it has some. The
+    // sky is drawn with the sun as given, above the air.
+    const Sun lit = sun_on_scene(sun, view.eye);
+    FrameConstants constants = FrameConstants::from(view, lit, m_sky.numbers());
     // Where the camera was, for the pass that draws how far each moving thing
     // moved: as the caller gave it, like `back` below. Before the first frame
     // it is where it is.
@@ -297,7 +300,7 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     // The scene's own values are told where the map is, to read it by.
     std::size_t maps_drawn = 0;
     if (view.shadows.has_value()) {
-      std::vector<Cascade> maps = cascades(view, *view.shadows, sun.towards, m_sun_map.pixels());
+      std::vector<Cascade> maps = cascades(view, *view.shadows, lit.towards, m_sun_map.pixels());
       // With smooth edges, each map is moved a fraction of its own pixel each
       // frame, as the picture is moved a fraction of its pixel. A shadow's
       // edge then steps across the map's pixels at a different place each
