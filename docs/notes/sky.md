@@ -116,3 +116,21 @@ With air, `Sun::colour` is the sun's light above it, and what lights the scene i
 
 Two things are not done yet, and show. The light on the scene comes from the sun as the air leaves it, but not from this sky: its surroundings are still the grey stand-in, which is several times brighter than this sky would make them, so the `sky` scene sets them by hand to about what the sky gives and raises the exposure by three stops, as a camera's would be outdoors (piece 6 does it properly). And nothing in the scene fades into the haze with distance (piece 7, aerial perspective), so the `sky` scene's field of grass is as green at the horizon as at the camera's feet.
 
+## Dials
+
+The sky is worked out from physics, but every part of it can be turned. There are two kinds of dial, and the debug panel's "Sky" section has both for any scene whose sun has air.
+
+**The air's own numbers** (`gfx::Atmosphere`) change what the physics works with, and everything follows from them, the light on the scene included. The molecules' scattering, by colour, sets the sky's colour: more red and less blue gives a paler, warmer sky, an alien one if pushed. The haze's amount and height make the air clearer or mistier, and its "glow" (the asymmetry) how tight the bright patch round the sun is. Ozone deepens the blue overhead at sunset. The ground's albedo is how much light the ground sends back up into the air. The tables are remade whenever they change, in well under a millisecond.
+
+**The style** (`gfx::SkyStyle`, on `Sun::style`) leaves the physics as it is and changes what is made of it. Each dial is neutral at its default:
+
+| Dial | Default | What it does |
+| --- | --- | --- |
+| `air_on_sunlight` | 1 | How much the air colours and dims the sun's light on the scene: 0 keeps it as given whatever the sun's height. |
+| `lowest_light` | 0 | The lowest the sun's light and shadows come from. The sky shows the sun where it is; the light stops sinking, so shadows stay a sensible length and the ground is not lit edge-on at sunset. The colour is still the setting sun's. |
+| `disc_size` | 1 | How big the sun's disc is, as a multiple of the real sun's. Bigger, it is as bright, not dimmer, and lights the scene no more. |
+| `disc_brightness` | 1 | How bright the disc is. |
+| `sky_brightness`, `sky_tint` | 1, white | The sky's own light, multiplied. Neither changes the light on the scene. |
+
+More dials can be added the same way: a field with a neutral default, read where its effect is made, and a slider. The stars and the moon (to come) are built like this from the start.
+

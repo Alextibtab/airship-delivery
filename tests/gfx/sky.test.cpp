@@ -238,7 +238,7 @@ glm::mat4 looking(glm::vec3 eye, glm::vec3 forward) {
 
 // Draws the sky to a small picture and copies it back.
 Table sky_drawn(const Device &device, const Atmosphere &air, glm::vec3 eye, glm::vec3 forward,
-                glm::vec3 towards_sun, glm::vec3 sun_light) {
+                const Sun &sun) {
   const std::filesystem::path shaders{AIRSHIP_SHADER_DIRECTORY};
   const std::vector<std::uint32_t> transmittance = load_spirv(shaders / "transmittance.spv");
   const std::vector<std::uint32_t> multiple = load_spirv(shaders / "multiple-scattering.spv");
@@ -281,7 +281,7 @@ Table sky_drawn(const Device &device, const Atmosphere &air, glm::vec3 eye, glm:
         vk::DependencyInfo{.imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &change});
   };
   run_commands(device, [&](const vk::raii::CommandBuffer &commands) {
-    sky.prepare(commands, air, eye, towards_sun);
+    sky.prepare(commands, air, eye, sun.towards);
     barrier(commands, vk::ImageLayout::eUndefined, vk::ImageLayout::eColorAttachmentOptimal,
             vk::PipelineStageFlagBits2::eNone, {},
             vk::PipelineStageFlagBits2::eColorAttachmentOutput,
@@ -301,7 +301,7 @@ Table sky_drawn(const Device &device, const Atmosphere &air, glm::vec3 eye, glm:
     commands.setViewport(
         0, vk::Viewport{.width = 16.0F, .height = 16.0F, .minDepth = 0.0F, .maxDepth = 1.0F});
     commands.setScissor(0, vk::Rect2D{.extent = extent});
-    sky.draw(commands, looking(eye, forward), eye, towards_sun, sun_light);
+    sky.draw(commands, looking(eye, forward), eye, sun);
     commands.endRendering();
     barrier(commands, vk::ImageLayout::eColorAttachmentOptimal,
             vk::ImageLayout::eTransferSrcOptimal,
@@ -566,7 +566,8 @@ TEST_CASE("The sky pass shows the sky-view table, times the sun's light", "[gfx]
   const glm::vec3 eye{0.0F, 100.0F, 0.0F};
   const glm::vec3 sun = glm::normalize(glm::vec3{0.0F, 1.0F, -1.0F});
   const glm::vec3 sun_light{2.0F, 1.0F, 0.5F};
-  const Table drawn = sky_drawn(*device, earth, eye, {0.0F, 1.0F, 0.0F}, sun, sun_light);
+  const Table drawn =
+      sky_drawn(*device, earth, eye, {0.0F, 1.0F, 0.0F}, {.towards = sun, .colour = sun_light});
   // Straight up is the sky-view table's top row, whatever the direction
   // round from the sun.
   const Table view =
@@ -587,7 +588,7 @@ TEST_CASE("The sun's disc is its light spread over the sky it covers", "[gfx][sk
   const glm::vec3 sun_light{1.0F};
   // Looking straight at the sun, which covers far more than the middle
   // pixels: its radius is 0.0047 radians, and a pixel a hundredth of one.
-  const Table drawn = sky_drawn(*device, earth, eye, sun, sun, sun_light);
+  const Table drawn = sky_drawn(*device, earth, eye, sun, {.towards = sun, .colour = sun_light});
   // Its light, after the air between it and the camera, spread over the
   // patch of sky it covers: 2 pi (1 - cos radius) steradians. The sky
   // behind it adds a few hundredths, nothing beside some ten thousand.
@@ -600,4 +601,53 @@ TEST_CASE("The sun's disc is its light spread over the sky it covers", "[gfx][sk
   }
   // Away from the sun, the corners are only sky.
   CHECK(drawn.at(0, 0).g < 1.0F);
+}
+
+TEST_CASE("The sky's tint and brightness change the sky and not the sun's disc",
+          "[gfx][sky][gpu]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const Atmosphere earth{};
+  const glm::vec3 eye{0.0F, 100.0F, 0.0F};
+  const glm::vec3 towards = glm::normalize(glm::vec3{0.0F, 1.0F, -1.0F});
+  const Sun plain{.towards = towards, .colour = glm::vec3{1.0F}};
+  Sun styled = plain;
+  styled.style.sky_brightness = 2.0F;
+  styled.style.sky_tint = {1.0F, 0.5F, 0.25F};
+  const glm::vec3 up{0.0F, 1.0F, 0.0F};
+  const glm::vec3 sky = sky_drawn(*device, earth, eye, up, plain).at(8, 8);
+  const glm::vec3 tinted = sky_drawn(*device, earth, eye, up, styled).at(8, 8);
+  // Twice as bright, times the tint.
+  const glm::vec3 expected = sky * glm::vec3{2.0F, 1.0F, 0.5F};
+  for (int part = 0; part < 3; ++part) {
+    CHECK_THAT(tinted[part], WithinAbs(double{expected[part]}, 0.01 * double{expected[part]}));
+  }
+  // The disc is as it was.
+  const glm::vec3 disc = sky_drawn(*device, earth, eye, towards, plain).at(8, 8);
+  const glm::vec3 styled_disc = sky_drawn(*device, earth, eye, towards, styled).at(8, 8);
+  // All three colours: the tint and brightness give red 2 and blue 0.5, so
+  // a disc wrongly styled with the sky would differ in both.
+  for (int part = 0; part < 3; ++part) {
+    CHECK_THAT(styled_disc[part], WithinAbs(double{disc[part]}, 0.01 * double{disc[part]}));
+  }
+}
+
+TEST_CASE("A bigger sun is as bright, only bigger", "[gfx][sky][gpu]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const Atmosphere earth{};
+  const glm::vec3 eye{0.0F, 100.0F, 0.0F};
+  const glm::vec3 towards = glm::normalize(glm::vec3{0.0F, 1.0F, -1.0F});
+  const Sun real{.towards = towards, .colour = glm::vec3{1.0F}};
+  Sun big = real;
+  big.style.disc_size = 4.0F;
+  // Looking a little to one side of the sun: 0.01 radians off, twice the
+  // real sun's radius and half the big one's. The corner pixel of the test
+  // picture is 0.0075 radians across and 0.0075 down from the middle,
+  // 0.0106 off, about the same.
+  const Table real_drawn = sky_drawn(*device, earth, eye, towards, real);
+  const Table big_drawn = sky_drawn(*device, earth, eye, towards, big);
+  CHECK(real_drawn.at(0, 0).g < 1.0F);
+  CHECK(big_drawn.at(0, 0).g > 1000.0F);
+  // In the middle both are the same brightness.
+  CHECK_THAT(big_drawn.at(8, 8).g,
+             WithinAbs(double{real_drawn.at(8, 8).g}, 0.01 * double{real_drawn.at(8, 8).g}));
 }

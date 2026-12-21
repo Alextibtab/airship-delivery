@@ -28,6 +28,23 @@ struct SkyStyle {
   // the air has it, reddened and dimmed as the sun sets and gone once it is
   // down; 0 the sun's light as given, whatever its height; between, a mix.
   float air_on_sunlight = 1.0F;
+  // The lowest the sun's light and shadows come from, in radians above the
+  // horizon. The sky still shows the sun where it is; only the light stops
+  // sinking, so that shadows do not run out to the horizon and the ground is
+  // not lit edge-on as the sun sets. Its colour is still the setting sun's.
+  // 0 leaves the light where the sun is.
+  float lowest_light = 0.0F;
+  // How big the sun's disc looks, as a multiple of the real sun's, which is
+  // a little over half a degree across. Bigger, it is as bright as before,
+  // only bigger: it does not light the scene any more. Held to at most 100
+  // times, a disc some 54 degrees across.
+  float disc_size = 1.0F;
+  // How bright the disc is, as a multiple of what the sun's light makes it.
+  float disc_brightness = 1.0F;
+  // The sky's own light, beside the sun's disc, multiplied: a brightness and
+  // a colour. Neither changes the light on the scene.
+  float sky_brightness = 1.0F;
+  glm::vec3 sky_tint{1.0F};
 };
 
 struct Sun {
@@ -77,7 +94,8 @@ struct SkyAngles {
 // The sun as it lights a scene seen from `eye` (in metres, its height being
 // y): with air, its light is what gets through the air from above it to
 // there (transmittance_to_top), by as much as the style's air_on_sunlight
-// says. The sky is drawn with the sun as given, whose light is the sun's
+// says, and it comes from no lower than the style's lowest_light, on the
+// same bearing. The sky is drawn with the sun as given, whose light is the sun's
 // above the air. Without air, the sun as given.
 [[nodiscard]] Sun sun_on_scene(const Sun &sun, glm::vec3 eye);
 

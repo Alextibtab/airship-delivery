@@ -18,13 +18,15 @@ struct SkyConstants {
     // The camera, in the world (metres), and in w its distance from the
     // planet's centre in km.
     float4 eye;
-    // Towards the sun, a length of 1, and in w the cosine of the sun's
-    // radius as seen from the ground: how big its disc is.
+    // Towards the sun, a length of 1, and in w the cosine of its disc's
+    // radius as drawn.
     float4 towards_sun;
-    // The sun's light above the air, in red, green and blue.
-    float4 sun_light;
-    float ground_radius;
-    float top_radius;
+    // What the sky-view table is multiplied by: the sun's light above the air
+    // with the style's brightness and tint. In w the ground's radius.
+    float4 sky_light;
+    // How bright the sun's disc is above the air, per steradian. In w the top
+    // of the air's radius.
+    float4 disc_light;
 };
 [[vk::push_constant]] SkyConstants sky;
 
@@ -51,8 +53,8 @@ float4 fragment_main(VertexOutput input) : SV_Target {
     // The functions shared with the tables want the air; the sky needs only
     // its two radii.
     AtmosphereConstants air = {};
-    air.ground_radius = sky.ground_radius;
-    air.top_radius = sky.top_radius;
+    air.ground_radius = sky.sky_light.w;
+    air.top_radius = sky.disc_light.w;
 
     // Which way this pixel looks: from the camera to the place on the near
     // plane (depth 1, as the renderer keeps depths) that the pixel shows.
@@ -71,11 +73,11 @@ float4 fragment_main(VertexOutput input) : SV_Target {
                                 ? dot(normalize(flat_view), normalize(flat_sun))
                                 : 1.0;
     const float2 spot = sky_view_spot(air, radius, cos_zenith, cos_round);
-    float3 light = sky_view_table.SampleLevel(texture_from_spot(spot, SKY_VIEW_SIZE), 0.0).rgb * sky.sun_light.rgb;
+    float3 light = sky_view_table.SampleLevel(texture_from_spot(spot, SKY_VIEW_SIZE), 0.0).rgb * sky.sky_light.rgb;
 
-    // The sun's disc: its light spread over the small patch of sky it
-    // covers, 2 pi (1 - cos radius) steradians, after the air between it and
-    // the camera, and none if the ground is in the way. Its edge is blurred
+    // The sun's disc: its light spread over the small patch of sky the real
+    // sun covers (worked out on the CPU, gfx::Sky::draw), after the air
+    // between it and the camera, and none if the ground is in the way. Its edge is blurred
     // over a fifth of its radius, so that it is not a ragged ring of pixels.
     const float cos_radius = sky.towards_sun.w;
     const float cos_to_sun = dot(direction, sun);
@@ -89,7 +91,7 @@ float4 fragment_main(VertexOutput input) : SV_Target {
                                                                   TRANSMITTANCE_SIZE),
                                                 0.0)
                                    .rgb;
-        light += in_disc * sky.sun_light.rgb * through / (2.0 * PI * (1.0 - cos_radius));
+        light += in_disc * sky.disc_light.rgb * through;
     }
     return float4(light, 1.0);
 }

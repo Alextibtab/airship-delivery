@@ -609,7 +609,7 @@ void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window, Sce
         .colorAttachmentCount = 1,
         .pColorAttachments = &sky_attachment,
     });
-    m_atmosphere.draw(commands, view.view_projection, view.eye, sun.towards, sun.colour);
+    m_atmosphere.draw(commands, view.view_projection, view.eye, sun);
     commands.endRendering();
     change_layout(commands, target.colour.handle(),
                   {.from = vk::ImageLayout::eColorAttachmentOptimal,

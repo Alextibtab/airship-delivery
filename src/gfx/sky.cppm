@@ -5,6 +5,7 @@ import glm;
 import vulkan;
 import :atmosphere;
 import :device;
+import :frame;
 import :memory;
 import :screen;
 
@@ -142,13 +143,15 @@ struct SkyConstants {
   // The camera in the world, in metres, and in w its distance from the
   // planet's centre in km.
   glm::vec4 eye{0.0F};
-  // Towards the sun, a length of 1, and in w the cosine of its radius.
+  // Towards the sun, a length of 1, and in w the cosine of its disc's radius
+  // as drawn.
   glm::vec4 towards_sun{0.0F};
-  // The sun's light above the air.
-  glm::vec4 sun_light{0.0F};
-  float ground_radius = 0.0F;
-  float top_radius = 0.0F;
-  glm::vec2 unused{0.0F};
+  // What the sky-view table is multiplied by: the sun's light above the air,
+  // times the style's sky brightness and tint. In w the ground's radius.
+  glm::vec4 sky_light{0.0F};
+  // How bright the sun's disc is, above the air (per steradian), times the
+  // style's disc brightness. In w the top of the air's radius.
+  glm::vec4 disc_light{0.0F};
 };
 
 // What a Sky is built from.
@@ -190,10 +193,11 @@ public:
 
   // Draws the sky over the whole of the picture being rendered to, which
   // must be of the target format, with the viewport and the scissor set to
-  // it. `view_projection` is the camera's; `sun_light` the sun's light above
-  // the air. Uses what the last `prepare` made, which must have come first.
+  // it. `view_projection` is the camera's; the sun's light is its light
+  // above the air, and its style says how the disc and the sky look. Uses
+  // what the last `prepare` made, which must have come first.
   void draw(const vk::raii::CommandBuffer &commands, const glm::mat4 &view_projection,
-            glm::vec3 eye, glm::vec3 towards_sun, glm::vec3 sun_light) const;
+            glm::vec3 eye, const Sun &sun) const;
 
   [[nodiscard]] const SkyTables &tables() const { return m_tables; }
 

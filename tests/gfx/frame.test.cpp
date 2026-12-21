@@ -303,3 +303,31 @@ TEST_CASE("Air that cannot be worked out is refused before the sunlight is", "[g
   sun.towards = {0.0F, 1.0F, 0.0F};
   CHECK_THROWS_WITH(sun_on_scene(sun, {}), Catch::Matchers::ContainsSubstring("ordinary number"));
 }
+
+TEST_CASE("The style keeps the light from sinking below a chosen height", "[gfx][frame][sky]") {
+  Sun sun{};
+  sun.air = Atmosphere{};
+  sun.towards =
+      direction_towards({.bearing = glm::radians(90.0F), .elevation = glm::radians(2.0F)});
+  sun.style.lowest_light = glm::radians(10.0F);
+  const Sun lit = sun_on_scene(sun, {});
+  // On the same bearing, raised to 10 degrees.
+  const SkyAngles angles = sky_angles(lit.towards);
+  CHECK_THAT(angles.bearing, Catch::Matchers::WithinAbs(glm::radians(90.0), 1e-5));
+  CHECK_THAT(angles.elevation, Catch::Matchers::WithinAbs(glm::radians(10.0), 1e-5));
+  // Its colour is still the setting sun's: what gets through at 2 degrees.
+  sun.style.lowest_light = 0.0F;
+  CHECK(lit.colour == sun_on_scene(sun, {}).colour);
+  // A sun already higher is left where it is.
+  sun.towards = direction_towards({.bearing = 0.0F, .elevation = glm::radians(30.0F)});
+  sun.style.lowest_light = glm::radians(10.0F);
+  CHECK(sun_on_scene(sun, {}).towards == sun.towards);
+}
+
+TEST_CASE("A lowest light of nothing leaves a set sun where it is", "[gfx][frame][sky]") {
+  Sun sun{};
+  sun.air = Atmosphere{};
+  sun.style.air_on_sunlight = 0.0F;
+  sun.towards = direction_towards({.bearing = 0.0F, .elevation = glm::radians(-30.0F)});
+  CHECK(sun_on_scene(sun, {}).towards == sun.towards);
+}

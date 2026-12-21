@@ -209,7 +209,7 @@ void Sky::prepare(const vk::raii::CommandBuffer &commands, const Atmosphere &air
 }
 
 void Sky::draw(const vk::raii::CommandBuffer &commands, const glm::mat4 &view_projection,
-               glm::vec3 eye, glm::vec3 towards_sun, glm::vec3 sun_light) const {
+               glm::vec3 eye, const Sun &sun) const {
   if (!m_made_for) {
     throw Error{"The sky cannot be drawn before its tables have been prepared."};
   }
@@ -217,11 +217,15 @@ void Sky::draw(const vk::raii::CommandBuffer &commands, const glm::mat4 &view_pr
   const SkyConstants constants{
       .from_screen = glm::inverse(view_projection),
       .eye = {eye, air.ground_radius + (std::max(eye.y, 0.0F) / 1000.0F)},
-      .towards_sun = {one_unit_long(towards_sun).value_or(glm::vec3{0.0F, 1.0F, 0.0F}),
-                      std::cos(sun_angular_radius)},
-      .sun_light = {sun_light, 0.0F},
-      .ground_radius = air.ground_radius,
-      .top_radius = air.top_radius,
+      .towards_sun = {one_unit_long(sun.towards).value_or(glm::vec3{0.0F, 1.0F, 0.0F}),
+                      std::cos(sun_angular_radius * std::clamp(sun.style.disc_size, 0.0F, 100.0F))},
+      .sky_light = {sun.colour * sun.style.sky_tint * sun.style.sky_brightness, air.ground_radius},
+      // The real sun's light spread over the patch of sky the real sun
+      // covers, 2 pi (1 - cos radius) steradians: drawn bigger, it is as
+      // bright, not dimmer.
+      .disc_light = {sun.colour * sun.style.disc_brightness /
+                         (2.0F * std::numbers::pi_v<float> * (1.0F - std::cos(sun_angular_radius))),
+                     air.top_radius},
   };
   m_pass.draw(commands, m_source, std::as_bytes(std::span{&constants, 1}));
 }
