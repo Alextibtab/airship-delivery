@@ -12,6 +12,7 @@ airship_compile_shaders(
     history.slang
     mesh.slang
     moved.slang
+    multiple-scattering.slang
     shadow.slang
     transmittance.slang
 )

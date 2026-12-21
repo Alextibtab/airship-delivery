@@ -49,13 +49,19 @@ struct Atmosphere {
   glm::vec3 ozone_absorption{0.650e-3F, 1.881e-3F, 0.085e-3F};
   float ozone_centre = 25.0F;
   float ozone_half_width = 15.0F;
+
+  // The share of the light reaching the ground that it sends back, alike for
+  // every colour, from 0 to 1 ("albedo"). Light from the ground lights the
+  // air above it again. 0.3 is about the Earth's average.
+  float ground_albedo = 0.3F;
 };
 
 // Throws Error unless an atmosphere is one the working-out can use: every
 // number an ordinary number, the radii more than 0 with the top above the
 // ground, the coefficients not below 0, and the heights and the ozone's half
 // width at least 0.01 km: 10 m. A layer thinner than that would take more
-// steps to add up than transmittance_to_top can afford.
+// steps to add up than transmittance_to_top can afford. The ground's albedo
+// must be from 0 to 1.
 void check(const Atmosphere &atmosphere);
 
 // How much light the air takes out of a ray per kilometre at a height above

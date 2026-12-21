@@ -42,12 +42,18 @@ struct Table {
   }
 };
 
-// Fills the tables for an atmosphere and copies the transmittance table back.
-Table transmittance_drawn(const Device &device, const Atmosphere &atmosphere) {
-  const std::vector<std::uint32_t> code =
-      load_spirv(std::filesystem::path{AIRSHIP_SHADER_DIRECTORY} / "transmittance.spv");
-  const SkyTables tables{device, {.transmittance_code = code}};
-  const Image &table = tables.transmittance();
+// Which of the tables a test reads back.
+enum class Which : std::uint8_t { Transmittance, MultipleScattering };
+
+// Fills the tables for an atmosphere and copies one of them back.
+Table table_drawn(const Device &device, const Atmosphere &atmosphere, Which which) {
+  const std::filesystem::path shaders{AIRSHIP_SHADER_DIRECTORY};
+  const std::vector<std::uint32_t> transmittance = load_spirv(shaders / "transmittance.spv");
+  const std::vector<std::uint32_t> multiple = load_spirv(shaders / "multiple-scattering.spv");
+  const SkyTables tables{
+      device, {.transmittance_code = transmittance, .multiple_scattering_code = multiple}};
+  const Image &table =
+      which == Which::Transmittance ? tables.transmittance() : tables.multiple_scattering();
   const vk::Extent2D extent = table.extent();
   const std::size_t count = std::size_t{extent.width} * extent.height;
   const Buffer copy{device, count * 4 * sizeof(std::uint16_t),
@@ -87,11 +93,117 @@ Table transmittance_drawn(const Device &device, const Atmosphere &atmosphere) {
   return result;
 }
 
+Table transmittance_drawn(const Device &device, const Atmosphere &atmosphere) {
+  return table_drawn(device, atmosphere, Which::Transmittance);
+}
+
 // The spot in the table a pixel stands for: the first and last pixels'
 // middles are 0 and 1 (transmittance_table_extent).
 glm::vec2 spot_of(std::uint32_t across, std::uint32_t down) {
   return {static_cast<float>(across) / static_cast<float>(transmittance_table_extent.width - 1),
           static_cast<float>(down) / static_cast<float>(transmittance_table_extent.height - 1)};
+}
+
+// How far along a ray it meets a sphere round the planet's centre, or -1 if
+// it does not ahead of it.
+double to_sphere(glm::dvec3 start, glm::dvec3 direction, double radius) {
+  const double b = glm::dot(start, direction);
+  const double c = glm::dot(start, start) - (radius * radius);
+  const double inside = (b * b) - c;
+  if (inside < 0.0) {
+    return -1.0;
+  }
+  const double root = std::sqrt(inside);
+  if (-b - root >= 0.0) {
+    return -b - root;
+  }
+  return -b + root >= 0.0 ? -b + root : -1.0;
+}
+
+// How far a ray from inside the air, or on its top, goes before it leaves:
+// the far place it meets the top's sphere.
+double to_top(glm::dvec3 start, glm::dvec3 direction, double top) {
+  const double b = glm::dot(start, direction);
+  const double c = glm::dot(start, start) - (top * top);
+  return -b + std::sqrt(std::max((b * b) - c, 0.0));
+}
+
+// Hillaire's sum for the multiple-scattering table, worked out on the CPU in
+// doubles for one height and one height of the sun, with the sun's light
+// through the air from transmittance_to_top rather than the table. The same
+// 64 directions and 20 steps as the shader, so that what is compared is the
+// working-out and not how finely it is sampled.
+glm::dvec3 multiple_scattering_on_cpu(const Atmosphere &air, double height, double cos_sun) {
+  constexpr double pi = std::numbers::pi;
+  const auto ground = static_cast<double>(air.ground_radius);
+  const glm::dvec3 place{0.0, 0.0, ground + std::max(height, 0.001)};
+  const glm::dvec3 sun{std::sqrt(std::max(1.0 - (cos_sun * cos_sun), 0.0)), 0.0, cos_sun};
+  const auto sunlight = [&](glm::dvec3 at) {
+    if (to_sphere(at, sun, ground - 0.001) >= 0.0) {
+      return glm::dvec3{0.0};
+    }
+    const double radius = glm::length(at);
+    return glm::dvec3{transmittance_to_top(air, static_cast<float>(radius - ground),
+                                           static_cast<float>(glm::dot(at / radius, sun)))};
+  };
+  glm::dvec3 second_order{0.0};
+  glm::dvec3 share{0.0};
+  for (int row = 0; row < 8; ++row) {
+    for (int column = 0; column < 8; ++column) {
+      const double around = 2.0 * pi * (column + 0.5) / 8.0;
+      const double cos_down = 1.0 - (2.0 * (row + 0.5) / 8.0);
+      const double sin_down = std::sqrt(1.0 - (cos_down * cos_down));
+      const glm::dvec3 direction{std::cos(around) * sin_down, std::sin(around) * sin_down,
+                                 cos_down};
+      const double to_ground = to_sphere(place, direction, ground);
+      const bool meets_ground = to_ground >= 0.0;
+      const double out =
+          meets_ground ? to_ground : to_top(place, direction, double{air.top_radius});
+      const double step = out / 20.0;
+      glm::dvec3 light{0.0};
+      glm::dvec3 sent_back{0.0};
+      glm::dvec3 left{1.0};
+      for (int index = 0; index < 20; ++index) {
+        const glm::dvec3 here = place + (direction * ((index + 0.5) * step));
+        const double above = glm::length(here) - ground;
+        const glm::dvec3 scattering =
+            (glm::dvec3{air.rayleigh_scattering} *
+             std::exp(-above / static_cast<double>(air.rayleigh_height))) +
+            (double{air.mie_scattering} * std::exp(-above / static_cast<double>(air.mie_height)));
+        const glm::dvec3 taken{extinction(air, static_cast<float>(above))};
+        const glm::dvec3 through = glm::exp(-taken * step);
+        glm::dvec3 over_step{step};
+        for (int part = 0; part < 3; ++part) {
+          if (taken[part] > 0.0) {
+            over_step[part] = (1.0 - through[part]) / taken[part];
+          }
+        }
+        light += left * scattering * (1.0 / (4.0 * pi)) * sunlight(here) * over_step;
+        sent_back += left * scattering * over_step;
+        left *= through;
+      }
+      if (meets_ground) {
+        const glm::dvec3 at = place + (direction * out);
+        const double lit = std::clamp(glm::dot(glm::normalize(at), sun), 0.0, 1.0);
+        light += left * sunlight(at) * lit * double{air.ground_albedo} / pi;
+      }
+      second_order += light;
+      share += sent_back;
+    }
+  }
+  second_order /= 64.0;
+  share /= 64.0;
+  return second_order / glm::max(1.0 - share, glm::dvec3{0.01});
+}
+
+// Air with nothing in it.
+Atmosphere empty_air() {
+  Atmosphere air{};
+  air.rayleigh_scattering = glm::vec3{0.0F};
+  air.mie_scattering = 0.0F;
+  air.mie_absorption = 0.0F;
+  air.ozone_absorption = glm::vec3{0.0F};
+  return air;
 }
 
 } // namespace
@@ -144,4 +256,107 @@ TEST_CASE("The tables refuse an atmosphere that cannot be worked out", "[gfx][sk
   Atmosphere upside_down{};
   upside_down.top_radius = 0.0F;
   CHECK_THROWS_WITH(transmittance_drawn(*device, upside_down), ContainsSubstring("top above"));
+}
+
+TEST_CASE("With no air and a white ground, the ground's light is all there is", "[gfx][sky][gpu]") {
+  const auto device = open_device({.validation = Validation::Required});
+  Atmosphere air = empty_air();
+  air.ground_albedo = 1.0F;
+  const Table table = table_drawn(*device, air, Which::MultipleScattering);
+  REQUIRE(table.extent == multiple_scattering_table_extent);
+  // On the ground with the sun straight overhead (the last column, the
+  // first row), half the directions round a place see the ground, lit
+  // fully, sending back 1 / pi of it in every direction. Arriving from that
+  // half of the sphere, 2 pi steradians, and scattered on alike into all
+  // 4 pi: 2 pi / pi / (4 pi) = 1 / (2 pi). With no air there is nothing to
+  // scatter it again, so that is all.
+  const double expected = 1.0 / (2.0 * std::numbers::pi);
+  const glm::vec3 overhead = table.at(table.extent.width - 1, 0);
+  for (int part = 0; part < 3; ++part) {
+    CHECK_THAT(overhead[part], WithinAbs(expected, 0.002));
+  }
+  // With the sun straight below the ground is dark.
+  CHECK(table.at(0, 0) == glm::vec3{0.0F});
+}
+
+TEST_CASE("Air that only absorbs scatters nothing", "[gfx][sky][gpu]") {
+  const auto device = open_device({.validation = Validation::Required});
+  Atmosphere air = empty_air();
+  air.ozone_absorption = Atmosphere{}.ozone_absorption;
+  air.mie_absorption = 1e-3F;
+  air.ground_albedo = 0.0F;
+  const Table table = table_drawn(*device, air, Which::MultipleScattering);
+  CHECK(
+      std::ranges::all_of(table.pixels, [](glm::vec3 pixel) { return pixel == glm::vec3{0.0F}; }));
+}
+
+TEST_CASE("The multiple-scattering table holds what the CPU works out", "[gfx][sky][gpu]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const Atmosphere earth{};
+  const Table table = table_drawn(*device, earth, Which::MultipleScattering);
+  const vk::Extent2D extent = multiple_scattering_table_extent;
+  const double top = double{earth.top_radius} - double{earth.ground_radius};
+  // The sun overhead, low and just under the horizon, at the ground, in the
+  // haze, high up and at the top.
+  const std::array pixels{
+      glm::uvec2{31, 0}, glm::uvec2{18, 0},  glm::uvec2{15, 0},
+      glm::uvec2{24, 2}, glm::uvec2{20, 16}, glm::uvec2{28, 31},
+  };
+  for (const glm::uvec2 pixel : pixels) {
+    const double cos_sun = (2.0 * pixel.x / (extent.width - 1)) - 1.0;
+    const double height = top * pixel.y / (extent.height - 1);
+    const glm::dvec3 expected = multiple_scattering_on_cpu(earth, height, cos_sun);
+    const glm::vec3 drawn = table.at(pixel.x, pixel.y);
+    CAPTURE(pixel.x, pixel.y, cos_sun, height);
+    for (int part = 0; part < 3; ++part) {
+      CAPTURE(part, expected[part]);
+      // The GPU reads the sun's light from the transmittance table, which is
+      // within 0.003 of the CPU's, in floats, and keeps the result in half
+      // floats. Measured on an RTX 4090 it is within 0.2% at each of these
+      // pixels; 1% leaves room for another GPU, with a floor of 1e-5 where
+      // there is next to nothing (the sun below the horizon).
+      CHECK_THAT(drawn[part], WithinAbs(expected[part], std::max(0.01 * expected[part], 1e-5)));
+    }
+  }
+}
+
+TEST_CASE("At the top of the air, light still comes up through it", "[gfx][sky][gpu]") {
+  const auto device = open_device({.validation = Validation::Required});
+  // The top row is a place on the top of the air, and the row below one
+  // 3 km lower: the light there differs little. A direction from the top
+  // that goes down through the air and out again has to be followed to
+  // where it leaves, and not stopped where it starts, which is also on the
+  // top's sphere. Stopped there, with the sun on the horizon (the middle
+  // column), the top row lost a sixth of its light (84% of the row below,
+  // measured on an RTX 4090); followed, it has 95%.
+  const Atmosphere earth{};
+  const Table table = table_drawn(*device, earth, Which::MultipleScattering);
+  const std::uint32_t top = table.extent.height - 1;
+  CHECK(table.at(16, top).b > 0.9F * table.at(16, top - 1).b);
+}
+
+TEST_CASE("Air far thicker than the Earth's gives a finite table", "[gfx][sky][gpu]") {
+  const auto device = open_device({.validation = Validation::Required});
+  // Air that scatters a kilometre's worth of light every kilometre, with no
+  // thinning: nearly all of it comes back, and 1 / (1 - f) would be endless.
+  Atmosphere thick = empty_air();
+  thick.rayleigh_scattering = glm::vec3{1.0F};
+  thick.rayleigh_height = 1e8F;
+  const Table table = table_drawn(*device, thick, Which::MultipleScattering);
+  CHECK(std::ranges::all_of(table.pixels, [](glm::vec3 pixel) {
+    return std::isfinite(pixel.r) && std::isfinite(pixel.g) && std::isfinite(pixel.b);
+  }));
+}
+
+TEST_CASE("A brighter ground lights the air above it more", "[gfx][sky][gpu]") {
+  const auto device = open_device({.validation = Validation::Required});
+  Atmosphere dark{};
+  dark.ground_albedo = 0.0F;
+  Atmosphere bright{};
+  bright.ground_albedo = 0.8F;
+  const Table darker = table_drawn(*device, dark, Which::MultipleScattering);
+  const Table brighter = table_drawn(*device, bright, Which::MultipleScattering);
+  // Near the ground with the sun high.
+  CHECK(brighter.at(28, 1).g > darker.at(28, 1).g);
+  CHECK(darker.at(28, 1).g > 0.0F);
 }

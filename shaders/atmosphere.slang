@@ -17,6 +17,8 @@ struct AtmosphereConstants {
     float mie_absorption;
     float ozone_centre;
     float ozone_half_width;
+    // The share of light the ground sends back, alike for every colour.
+    float ground_albedo;
 };
 
 // How much light the air takes out of a ray per kilometre, `height` km above
