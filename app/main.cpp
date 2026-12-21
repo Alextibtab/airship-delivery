@@ -44,6 +44,17 @@ struct Options {
   // the mouse. For checking how a moving view is drawn with nobody there to
   // move it. The same every run, whatever the frame rate.
   bool camera_drifts = false;
+  // Count time by frames and not by the clock: every frame is a sixtieth of
+  // a second after the one before, however long it took to draw. Then a run
+  // is the same every time, frame for frame, which is what comparing two
+  // runs' pictures needs (docs/notes/scenes.md, "Judging what moves").
+  bool steady_time = false;
+  // With steady time: after this many frames time stops, and frames go on
+  // being drawn of the scene as it then stands, so that the picture settles.
+  std::optional<std::uint64_t> still_after;
+  // With steady time: after this many frames nothing more is drawn, and the
+  // last picture stays in the window, to be photographed.
+  std::optional<std::uint64_t> hold_after;
 };
 
 // What the player is doing to steer the debug camera, gathered from events as
@@ -113,7 +124,7 @@ constexpr double frame_budget_milliseconds = 1000.0 / 60.0;
 constexpr std::string_view usage =
     "usage: airship-delivery [--headless] [--frames <count>] [--scene <name>]"
     " [--next-scene-every <frames>] [--resize-every <frames>] [--no-smooth-edges] [--camera-drifts]"
-    " [--fail-frame <frame>]"
+    " [--fail-frame <frame>] [--steady-time] [--still-after <frames>] [--hold-after <frames>]"
     " [--list-scenes]";
 
 // Returns the parsed options, or a message describing what was wrong.
@@ -130,10 +141,13 @@ std::expected<Options, std::string> parse_options(std::span<const char *const> a
       options.smooth_edges = false;
     } else if (argument == "--camera-drifts") {
       options.camera_drifts = true;
+    } else if (argument == "--steady-time") {
+      options.steady_time = true;
     } else if (argument == "--list-scenes") {
       options.list_scenes = true;
     } else if (argument == "--frames" || argument == "--next-scene-every" ||
-               argument == "--resize-every" || argument == "--fail-frame") {
+               argument == "--resize-every" || argument == "--fail-frame" ||
+               argument == "--still-after" || argument == "--hold-after") {
       if (++i == arguments.size()) {
         return std::unexpected(std::format("{} needs a count", argument));
       }
@@ -147,6 +161,14 @@ std::expected<Options, std::string> parse_options(std::span<const char *const> a
         options.max_frames = count;
       } else if (argument == "--fail-frame") {
         options.fail_frame = count;
+      } else if (argument == "--still-after") {
+        // Either of these two means steady time: stopping at a frame says
+        // nothing unless the frames before it are the same every run.
+        options.still_after = count;
+        options.steady_time = true;
+      } else if (argument == "--hold-after") {
+        options.hold_after = count;
+        options.steady_time = true;
       } else if (count == 0) {
         return std::unexpected(std::format("{} needs a count above zero", argument));
       } else if (argument == "--next-scene-every") {
@@ -231,9 +253,16 @@ int run(const Options &options) {
   // For a scene in which things move: when it was shown, and where each of
   // its items is now.
   auto scene_shown = std::chrono::steady_clock::now();
+  // With steady time (Options::steady_time): how many sixtieths of a second
+  // the scene has been shown for, one for each frame while time is moving.
+  std::uint64_t steady_ticks = 0;
+  // And how many the frame before this one was shown at.
+  std::uint64_t steady_ticks_before = 0;
   std::vector<glm::mat4> placements;
   const auto placements_as_built = [&] {
     scene_shown = std::chrono::steady_clock::now();
+    steady_ticks = 0;
+    steady_ticks_before = 0;
     placements.clear();
     for (const gfx::SceneSource::Item &item : setup.content.items) {
       placements.push_back(item.placement);
@@ -505,15 +534,31 @@ int run(const Options &options) {
     // Worked out here, after any change of scene, so that the time is that of
     // the scene about to be drawn; and from the clock afresh, since `now` was
     // read before a scene shown this frame began.
+    //
+    // With steady time it is counted in frames instead, a sixtieth of a
+    // second each: this frame shows the scene `steady_ticks` of them after it
+    // was first shown. Told to stand still after a number of frames, the last
+    // of those frames and every one after it show the same moment, which is
+    // also the moment a run told to hold after that many frames stops on.
+    constexpr float steady_step = 1.0F / 60.0F;
     const float scene_seconds =
-        std::chrono::duration<float>{std::chrono::steady_clock::now() - scene_shown}.count();
+        options.steady_time
+            ? static_cast<float>(steady_ticks) * steady_step
+            : std::chrono::duration<float>{std::chrono::steady_clock::now() - scene_shown}.count();
+    // How much later than the last frame this one is, for the time of day.
+    const float day_seconds =
+        options.steady_time ? static_cast<float>(steady_ticks - steady_ticks_before) * steady_step
+                            : std::chrono::duration<float>{frame_time}.count();
+    steady_ticks_before = steady_ticks;
+    if (options.steady_time && (!options.still_after || frames + 1 < *options.still_after)) {
+      ++steady_ticks;
+    }
     // A scene with a day and a night: the time of day moves on with the
     // frame's time, and places the sun and the moon, and the light from the
     // surroundings and the exposure follow the sun.
     if (cycle) {
       if (cycle->running) {
-        cycle->hours = gfx::hours_after(*cycle, cycle->hours,
-                                        std::chrono::duration<float>{frame_time}.count());
+        cycle->hours = gfx::hours_after(*cycle, cycle->hours, day_seconds);
       }
       sun.towards = gfx::sun_at(*cycle, cycle->hours);
       if (sun.moon) {
@@ -555,7 +600,10 @@ int run(const Options &options) {
     }
     bool drawn = false;
     try {
-      drawn = renderer && scene &&
+      // Held (Options::hold_after), nothing more is drawn: the last picture
+      // stays in the window.
+      const bool held = options.hold_after && frames >= *options.hold_after;
+      drawn = !held && renderer && scene &&
               renderer->draw_frame(
                   sky,
                   {.view_projection = view_projection,

@@ -48,5 +48,10 @@ if(BUILD_TESTING)
     NAME app_resizes_its_window
     COMMAND airship_app --headless --frames 20 --resize-every 4
   )
+  # Time counted by frames, stopped at one frame and the drawing at another.
+  add_test(
+    NAME app_counts_time_by_frames
+    COMMAND airship_app --headless --frames 20 --scene shadows --still-after 5 --hold-after 10
+  )
   set_tests_properties(app_rejects_unknown_scene PROPERTIES WILL_FAIL TRUE)
 endif()

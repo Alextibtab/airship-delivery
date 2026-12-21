@@ -91,6 +91,17 @@ Every scene starts with smooth edges switched on ([anti-aliasing.md](anti-aliasi
 
 `--fail-frame <n>` makes frame number n fail once, as if the debug panel had thrown while it was being drawn. The game reports it and goes on. It is for checking that the renderer draws on after a frame fails, and the smoke test's every-scene runs use it at frame 20.
 
+`--steady-time` counts time by frames and not by the clock: every frame is a sixtieth of a second after the one before, however long it took to draw. A run is then the same every time, frame for frame, on any machine. `--still-after <frames>` and `--hold-after <frames>` both switch it on, and are for the comparison below.
+
+## Judging what moves
+
+A still picture says nothing about a fault that only shows while something moves: a trail, a shimmer, an edge that crawls. Two pictures of the same instant do. With steady time, these two runs show the scene at exactly the same moment:
+
+- `--hold-after 120` draws 120 frames and then nothing more, so the window keeps the last one: what a player sees *while things move*.
+- `--still-after 120` stops time at that frame and goes on drawing, so the picture settles: what that moment *should* look like.
+
+Photograph each window and take one picture from the other. What is left is what movement did to the picture. The moving ball in the `shadows` scene and the turning sun in `day-and-night` are the two things to try it on. Smooth edges ([anti-aliasing.md](anti-aliasing.md)) mix each frame with the ones before, so a small difference along the outline of anything that moves is expected; a wide or noisy one is a fault.
+
 ## Pictures and checks
 
 `tools/screenshot.sh` runs the game where nothing is seen, on a software GPU, and saves what it drew:
