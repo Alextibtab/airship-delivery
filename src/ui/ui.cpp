@@ -303,7 +303,6 @@ void day_controls(gfx::DayCycle &cycle) {
   number_slider("Time", cycle.hours, 0.0F, 23.99F, "%.2f hours");
   ImGui::Checkbox("Running", &cycle.running);
   number_slider("Speed", cycle.hours_per_second, 0.0F, 4.0F, "%.2f hours a second");
-  text("Fast days smear the edges of shadows.");
   float latitude = glm::degrees(cycle.latitude);
   if (number_slider("Latitude", latitude, -89.0F, 89.0F, "%.0f degrees")) {
     cycle.latitude = glm::radians(latitude);

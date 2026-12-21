@@ -12,12 +12,9 @@ export namespace airship::gfx {
 struct DayCycle {
   // The time of day, in hours from midnight, from 0 up to 24.
   float hours = 10.0F;
-  // How fast it goes: hours of the scene's day for each second. 0.03 is a
-  // day in about thirteen minutes. Much faster and shadows' edges trail:
-  // smooth edges average the last ten frames or so, and a shadow that has
-  // moved in every one of them is smeared along its way
-  // (docs/notes/night.md, "Day and night").
-  float hours_per_second = 0.03F;
+  // How fast it goes: hours of the scene's day for each second. 0.2 is a
+  // day in two minutes.
+  float hours_per_second = 0.2F;
   // Whether it goes at all; stopped, the time is whatever `hours` is set to.
   bool running = true;
 

@@ -28,7 +28,7 @@ The stars at a cube's edge are missed by the pixels just across it, which look o
 
 ## Day and night
 
-`gfx::DayCycle` runs a day: the time of day moves on with the frame's time, at `hours_per_second` (a day in about thirteen minutes at the default 0.03), and each frame places the sun and the moon and sets the look. The `day-and-night` demo scene has one, and the debug panel's "Time of day" section all its dials; while a scene has a cycle, the sun's and the moon's own bearing and height sliders are overruled by it.
+`gfx::DayCycle` runs a day: the time of day moves on with the frame's time, at `hours_per_second` (a day every two minutes at the default 0.2), and each frame places the sun and the moon and sets the look. The `day-and-night` demo scene has one, and the debug panel's "Time of day" section all its dials; while a scene has a cycle, the sun's and the moon's own bearing and height sliders are overruled by it.
 
 **Where the sun is** follows the real sky's sums for a place on the planet: its `latitude`, and the `season`, given as the sun's height above the equator's plane (23° at midsummer, 0 at the equinoxes, −23° at midwinter). At an equinox it rises due east at six, is due south at noon at 90° less the latitude, and sets due west at six in the evening; in summer it rises earlier and climbs higher. The tests check those against the sums.
 
@@ -38,5 +38,5 @@ The stars at a cube's edge are missed by the pixels just across it, which look o
 
 The scene also keeps the light from sinking below 6° (`SkyStyle::lowest_light`), so that shadows at dawn and dusk stay a sensible length.
 
-**How fast a day can go.** Smooth edges show an average of the last ten frames or so (anti-aliasing.md), and the shadows' soft edges rely on it. A shadow that moves in every one of those frames is smeared along its way: a soft band that follows its edge. How wide it is goes with how fast the sun turns. Measured on an RTX 4090 at 2560 × 1440 and 60 frames a second, a day in two minutes trails about 20 pixels behind a shadow's tip, and a day in thirteen minutes about 3, which is no wider than the edge's own softness. So the default day is the slower one, and a faster one, for looking at the cycle, trails. Two cures are known for a game that wants to run time fast: moving the sun's light and shadows in small steps, with the shadows still between them, which is what several open-world games do; or keeping the shadows' own average apart from the picture's, so that it can follow them. Neither is built: which is worth it depends on how long the game's day is, and that is not decided.
+**Shadows that move.** With smooth edges on, a shadow that moves has a soft, fuzzy outline that follows it: under the turning sun here, and under anything that moves by itself. The shadows' soft edges are finished by averaging the last ten frames or so (shadows.md), and that average is of where the shadow was. It is not a matter of the day's speed: it shows on a slow day too. The cure is in how shadows are filtered, and is its own piece of work.
 
