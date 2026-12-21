@@ -907,6 +907,25 @@ Setup model_alone(const assets::Model &model, float middle) {
   return setup;
 }
 
+// Khronos' spheres, seen straight on as their reference picture shows them
+// (docs/notes/scenes.md, "Against a reference"). The grid is about 10 m
+// wide and 9 m high, round the origin, facing +Z.
+Setup metal_rough_spheres(const Resources &resources) {
+  Setup setup;
+  setup.content.items.push_back({.model = model_source(resources.metal_rough_spheres)});
+  setup.sky = clear_sky();
+  // From in front, above and to the left, so that every sphere shows its
+  // highlight, and none of them is in another's shadow.
+  setup.sun.towards =
+      gfx::direction_towards({.bearing = glm::radians(200.0F), .elevation = glm::radians(40.0F)});
+  setup.camera_position = {0.0F, 0.0F, 13.0F};
+  setup.camera_target = {0.0F, 0.0F, 0.0F};
+  setup.camera_view = glm::radians(45.0F);
+  // Metal reflects light brighter than a screen's white.
+  setup.display.tone_map = gfx::ToneMap::Neutral;
+  return setup;
+}
+
 Setup test_scene(const Resources &resources) {
   return file_scene(resources.test_scene);
 }
@@ -989,6 +1008,11 @@ constexpr std::array entries{
           .title = "Detailed airship",
           .about = "The detailed airship alone: many parts, twelve materials, no pictures.",
           .build = detailed_airship_alone},
+    Entry{.name = "metal-rough-spheres",
+          .title = "Metal and roughness spheres",
+          .about = "Khronos' standard test of materials: metal at the top to not at the bottom, "
+                   "smooth on the left to rough on the right.",
+          .build = metal_rough_spheres},
     Entry{.name = "scene-from-a-file",
           .title = "Scene from a file",
           .about = "A scene that is a .glb file made in Blender, seen from the camera it "
@@ -1019,6 +1043,7 @@ Resources load_resources(const std::filesystem::path &asset_directory) {
       .airship = assets::load_model(asset_directory / "models/airship.glb"),
       .detailed_airship = assets::load_model(asset_directory / "models/airship-mk2.glb"),
       .test_scene = assets::load_model(asset_directory / "scenes/test-scene.glb"),
+      .metal_rough_spheres = assets::load_model(asset_directory / "khronos/MetalRoughSpheres.glb"),
   };
 }
 
