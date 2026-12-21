@@ -739,3 +739,35 @@ TEST_CASE("The stars show at night, and twinkle only if asked to", "[gfx][sky][g
   CHECK_THAT(total(sky_drawn(*device, earth, eye, up, day, 0.0F, 0.5F)),
              WithinAbs(sky_by_day, 1e-4 * sky_by_day));
 }
+
+TEST_CASE("By moonlight the air's colours show only as much as asked", "[gfx][sky][gpu][night]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const Atmosphere earth{};
+  const glm::vec3 eye{0.0F, 100.0F, 0.0F};
+  // Deep night, a white moon two degrees up in the north, and the camera
+  // looking five degrees above it: at the glow round a setting moon, with
+  // its disc out of the picture.
+  Sun night{.towards = glm::normalize(glm::vec3{0.0F, -1.0F, 0.3F}), .colour = glm::vec3{1.0F}};
+  Moon moon{};
+  moon.towards = direction_towards({.bearing = 0.0F, .elevation = glm::radians(2.0F)});
+  moon.colour = glm::vec3{1.0F};
+  moon.air_colour = 1.0F;
+  night.moon = moon;
+  const glm::vec3 forward = direction_towards({.bearing = 0.0F, .elevation = glm::radians(7.0F)});
+  // As a camera has it: a second sunset, far more red than blue.
+  const glm::vec3 camera = sky_drawn(*device, earth, eye, forward, night).at(8, 8);
+  CHECK(camera.r > 1.5F * camera.b);
+  // As the eye has it: no colour of the air's, only the moon's own, which
+  // is white here, and as bright as the camera's looked.
+  night.moon->air_colour = 0.0F;
+  const glm::vec3 seen = sky_drawn(*device, earth, eye, forward, night).at(8, 8);
+  const double bright =
+      (0.2126 * double{camera.r}) + (0.7152 * double{camera.g}) + (0.0722 * double{camera.b});
+  for (int part = 0; part < 3; ++part) {
+    CHECK_THAT(seen[part], WithinAbs(bright, 0.02 * bright));
+  }
+  // Half the glow is half the light.
+  night.moon->sky_glow = 0.5F;
+  const glm::vec3 dimmer = sky_drawn(*device, earth, eye, forward, night).at(8, 8);
+  CHECK_THAT(dimmer.g, WithinAbs(double{seen.g} / 2.0, 0.02 * double{seen.g}));
+}

@@ -36,6 +36,9 @@ struct SkyValues {
     float4 moon_towards;
     float4 moon_sky;
     float4 moon_disc;
+    // In x, how much of the air's colouring shows in the moon's light in the
+    // sky (gfx::Moon::air_colour).
+    float4 moon_air;
     // The stars: brightness, cells to a side of each face, the chance a cell
     // has one, how much they twinkle; their tint and how fast they twinkle;
     // and the time in seconds in x.
@@ -44,6 +47,10 @@ struct SkyValues {
     float4 time;
 };
 [[vk::binding(2, 0)]] ConstantBuffer<SkyValues> sky;
+
+// How bright a colour looks: the share each of red, green and blue has in it
+// (Rec. 709's).
+static const float3 LUMA = float3(0.2126, 0.7152, 0.0722);
 
 // The sky-view table's size: gfx::sky_view_table_extent.
 static const float2 SKY_VIEW_SIZE = float2(192.0, 108.0);
@@ -236,8 +243,12 @@ float4 fragment_main(VertexOutput input) : SV_Target {
     float moon_covers = 0.0;
     if (sky.moon_sky.w > 0.5) {
         const float3 moon = sky.moon_towards.xyz;
-        light += moon_view_table.SampleLevel(seen_from(air, radius, direction, moon), 0.0).rgb *
-                 sky.moon_sky.rgb;
+        // By moonlight the eye sees next to no colour, so the air's colours
+        // (blue overhead, orange round a setting moon) are shown only as
+        // much as asked; the rest is how bright the air is, in the moon's own
+        // colour. All of them is what a camera's long exposure shows.
+        const float3 from_moon = moon_view_table.SampleLevel(seen_from(air, radius, direction, moon), 0.0).rgb;
+        light += lerp(float3(dot(from_moon, LUMA)), from_moon, sky.moon_air.x) * sky.moon_sky.rgb;
         moon_covers = in_disc(direction, moon, sky.moon_towards.w);
         if (moon_covers > 0.0) {
             light += moon_covers * sky.moon_disc.rgb * through_view *

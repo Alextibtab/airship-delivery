@@ -167,6 +167,9 @@ struct SkyValues {
   glm::vec4 moon_towards{0.0F, 1.0F, 0.0F, 1.0F};
   glm::vec4 moon_sky{0.0F};
   glm::vec4 moon_disc{0.0F};
+  // In x, how much of the air's colouring shows in the moon's light in the
+  // sky (Moon::air_colour).
+  glm::vec4 moon_air{1.0F, 0.0F, 0.0F, 0.0F};
   // The stars: how bright (with how much of them shows), how many cells to
   // a side of each face of the cube they are laid out on, the chance a cell
   // has one, and how much they twinkle; their tint, and in w how fast they

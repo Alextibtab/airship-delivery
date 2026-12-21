@@ -55,11 +55,22 @@ struct Moon {
   // Its light above the air, on a white surface facing it. The real full
   // moon gives about a 400 000th of the sun's light; a night that can be
   // seen by is far brighter, as films' nights are. This is about a
-  // fifteenth of the default sun's.
-  glm::vec3 colour{0.045F, 0.05F, 0.065F};
+  // sixtieth of the default sun's, and a little blue.
+  glm::vec3 colour{0.009F, 0.011F, 0.016F};
   // How much the air colours and dims its light on the scene, as
   // SkyStyle::air_on_sunlight does the sun's.
   float air_on_moonlight = 1.0F;
+  // How much of the air's colouring shows in the moon's light, in the sky
+  // and on the scene: 1 as a camera's long exposure has it, a second, dim
+  // sunset round a setting moon and blue overhead; 0 as the eye has it, which
+  // sees next to no colour by moonlight, so that the air only brightens and
+  // dims the moon's own colour. The moon's disc is bright enough to keep its
+  // colour either way, and reddens as it sets.
+  float air_colour = 0.15F;
+  // How bright the moon's light in the air is, beside its disc, as a
+  // multiple of what its light makes it. It does not change the light on the
+  // scene.
+  float sky_glow = 1.0F;
   // How big its disc looks, as a multiple of the real moon's, about half a
   // degree across. Bigger, it is as bright, only bigger. Held to at most 100
   // times, as the sun's is.

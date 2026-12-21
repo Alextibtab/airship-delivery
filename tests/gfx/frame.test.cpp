@@ -372,6 +372,8 @@ TEST_CASE("The moon lights the scene through the air as the sun does", "[gfx][fr
   Moon moon{};
   moon.towards = {0.0F, 1.0F, 0.0F};
   moon.colour = glm::vec3{1.0F};
+  // With all of the air's colouring, as a camera has it.
+  moon.air_colour = 1.0F;
   sun.moon = moon;
   // Overhead from the ground: the hand-worked 94.0% of red and 76.2% of
   // blue (tests/gfx/atmosphere.test.cpp).
@@ -379,6 +381,16 @@ TEST_CASE("The moon lights the scene through the air as the sun does", "[gfx][fr
   CHECK_THAT(overhead.colour.r, Catch::Matchers::WithinAbs(0.940, 0.001));
   CHECK_THAT(overhead.colour.b, Catch::Matchers::WithinAbs(0.762, 0.001));
   CHECK(overhead.towards == glm::vec3{0.0F, 1.0F, 0.0F});
+  // With none of the air's colouring, as the eye has it by moonlight, the
+  // air dims every colour alike: by how bright what gets through looks,
+  // 0.2126 red + 0.7152 green + 0.0722 blue of it.
+  sun.moon->air_colour = 0.0F;
+  const glm::vec3 grey = moon_on_scene(sun, {}).colour;
+  const float expected =
+      (0.2126F * overhead.colour.r) + (0.7152F * overhead.colour.g) + (0.0722F * overhead.colour.b);
+  for (int part = 0; part < 3; ++part) {
+    CHECK_THAT(grey[part], Catch::Matchers::WithinAbs(static_cast<double>(expected), 1e-5));
+  }
   sun.moon->air_on_moonlight = 0.0F;
   CHECK(moon_on_scene(sun, {}).colour == glm::vec3{1.0F});
 }

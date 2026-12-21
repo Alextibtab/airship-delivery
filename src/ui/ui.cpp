@@ -263,11 +263,14 @@ void moon_controls(gfx::Moon &moon) {
   sky_direction(moon.towards);
   light_colour("Moonlight", moon.colour);
   number_slider("Air on moonlight", moon.air_on_moonlight, 0.0F, 1.0F, "%.2f");
+  number_slider("Air's colour", moon.air_colour, 0.0F, 1.0F, "%.2f");
+  number_slider("Sky glow", moon.sky_glow, 0.0F, 8.0F, "%.2f times");
   number_slider("Moon's size", moon.disc_size, 0.25F, 20.0F, "%.2f times");
   number_slider("Moon's brightness", moon.disc_brightness, 0.0F, 20.0F, "%.2f times");
   light_colour("Moon's tint", moon.disc_tint);
   number_slider("Phase shown", moon.phase, 0.0F, 1.0F, "%.2f");
   text("Moonlight: above the air, on a white surface facing it.");
+  text("Air's colour: 0 as the eye sees a moonlit sky, 1 as a camera.");
   ImGui::PopID();
 }
 
@@ -300,6 +303,7 @@ void day_controls(gfx::DayCycle &cycle) {
   number_slider("Time", cycle.hours, 0.0F, 23.99F, "%.2f hours");
   ImGui::Checkbox("Running", &cycle.running);
   number_slider("Speed", cycle.hours_per_second, 0.0F, 4.0F, "%.2f hours a second");
+  text("Fast days smear the edges of shadows.");
   float latitude = glm::degrees(cycle.latitude);
   if (number_slider("Latitude", latitude, -89.0F, 89.0F, "%.0f degrees")) {
     cycle.latitude = glm::radians(latitude);

@@ -790,6 +790,12 @@ Setup lights(const Resources &resources) {
 // and stars.
 Setup night(const Resources &resources) {
   Setup setup = lights(resources);
+  // The orbs were set for dusk. Under the night's exposure, which is some six
+  // times the dusk's, they are turned down to a third, or their pools of
+  // light would be white.
+  for (gfx::PointLight &light : setup.lights) {
+    light.colour *= 0.3F;
+  }
   setup.sun.towards =
       gfx::direction_towards({.bearing = glm::radians(320.0F), .elevation = glm::radians(-25.0F)});
   gfx::Moon moon;
@@ -806,7 +812,7 @@ Setup night(const Resources &resources) {
   // The light from the surroundings at night, by hand until the sky lights
   // the scene: a little of the moonlit sky's blue.
   setup.sun.surroundings = gfx::Surroundings::even({0.0012F, 0.0016F, 0.0028F});
-  setup.display.exposure_stops = 3.5F;
+  setup.display.exposure_stops = 4.5F;
   // Looking north, up towards the moon, over the orbs.
   setup.camera_position = {-1.0F, 2.2F, 10.0F};
   setup.camera_target = {1.5F, 2.4F, 0.0F};
@@ -815,8 +821,8 @@ Setup night(const Resources &resources) {
 }
 
 // A day and a night (docs/notes/night.md, "Day and night"): the orbs' scene
-// with the sun and the moon moving by the time of day, a day every two
-// minutes, the stars coming out at night, and the light from the
+// with the sun and the moon moving by the time of day, a day every thirteen
+// minutes or so, the stars coming out at night, and the light from the
 // surroundings and the exposure following the sun.
 Setup day_and_night(const Resources &resources) {
   Setup setup = night(resources);
@@ -1061,7 +1067,7 @@ constexpr std::array entries{
           .build = night},
     Entry{.name = "day-and-night",
           .title = "Day and night",
-          .about = "A day every two minutes: the sun and the moon cross the sky, the stars come "
+          .about = "A day and a night: the sun and the moon cross the sky, the stars come "
                    "out, and the orbs show at night. Change it under Time of day.",
           .build = day_and_night},
 };
