@@ -111,6 +111,7 @@ void check(const Atmosphere &atmosphere) {
       atmosphere.ozone_centre,
       atmosphere.ozone_half_width,
       atmosphere.ground_albedo,
+      atmosphere.mie_asymmetry,
   };
   if (!std::ranges::all_of(numbers, [](float number) { return std::isfinite(number); })) {
     throw Error{"Every number describing an atmosphere must be an ordinary number."};
@@ -128,6 +129,10 @@ void check(const Atmosphere &atmosphere) {
   };
   if (!std::ranges::all_of(coefficients, [](float coefficient) { return coefficient >= 0.0F; })) {
     throw Error{"How much an atmosphere scatters and absorbs cannot be below 0."};
+  }
+  if (!(atmosphere.mie_asymmetry > -1.0F) || !(atmosphere.mie_asymmetry < 1.0F)) {
+    throw Error{std::format("The haze's asymmetry must be between -1 and 1; it was {}.",
+                            atmosphere.mie_asymmetry)};
   }
   if (!(atmosphere.ground_albedo >= 0.0F) || !(atmosphere.ground_albedo <= 1.0F)) {
     throw Error{std::format("The ground's albedo must be from 0 to 1; it was {}.",

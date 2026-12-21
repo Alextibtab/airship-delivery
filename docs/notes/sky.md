@@ -78,3 +78,18 @@ The table holds `second order / (1 − f)` (with `1 − f` held to at least 0.01
 
 The tests check it against the same sum worked out on the CPU in doubles (within 0.2% on an RTX 4090), and against a case with an exact answer: with no air and a white ground, on the ground with the sun overhead, half the directions see the ground fully lit, and the light arriving is `2π × (1/π) / 4π = 1/(2π)`. Air that only absorbs gives nothing.
 
+## The sky from where the camera is
+
+The third table, the **sky view** (`shaders/sky-view.slang`, 192 × 108), is the light reaching the camera from every direction round it. Unlike the other two it depends on the camera's height and on the sun, so it is remade every frame; it is small because the sky changes slowly from one direction to the next, and the pass that draws the sky reads it once per pixel instead of marching through the air itself.
+
+For each direction it marches out to the ground or to the top of the air in 30 steps, and at each step adds two lights, each times the step's share of what gets through to the camera:
+
+- sunlight scattered once, towards the camera: the sun's light at that place (the transmittance table, and none if the ground is in the way), times each layer's scattering, times its **phase function**, the share sent at the angle between the sun and the view. Molecules send light forwards and backwards alike, `3/(16π) (1 + cos²θ)`; haze sends most of it onwards, by its asymmetry `g` (`Atmosphere::mie_asymmetry`, 0.8), in Cornette and Shanks' form, which makes the bright glow round the sun;
+- light scattered more than once: the multiple-scattering table at that height and sun, times the scattering there.
+
+The table is laid out as Hillaire's (section 5.3): across is the direction round from the sun, down the angle from straight up. Both are squared, which gives more of the table to the directions near the sun and near the horizon, where the sky changes fastest. The horizon is the middle row; for a camera above the ground it is a little below level, where a ray just grazes the ground.
+
+Its light is for a sun whose light is 1 above the air. The pass that draws the sky multiplies it by the sun's.
+
+The tests check one case with an exact answer. In thin air of even density, looking straight up with the sun straight overhead, light scattered at any point came down from the sun through the air above it and goes on down to the camera through the air below it, so it always crosses the whole air once; every step sees the same `e^(−t L)`, and the sky is `(s_R p_R(1) + s_M p_M(1)) L e^(−t L)`. The table is within 0.1% of it. And for the Earth's air: overhead at noon is blue (more blue than green than red), and towards the setting sun along the horizon the light has lost far more of its blue than the light from overhead.
+

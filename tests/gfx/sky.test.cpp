@@ -43,23 +43,37 @@ struct Table {
 };
 
 // Which of the tables a test reads back.
-enum class Which : std::uint8_t { Transmittance, MultipleScattering };
+enum class Which : std::uint8_t { Transmittance, MultipleScattering, SkyView };
+
+// Where the sky view is seen from: km above the ground, and the cosine of
+// the sun from straight up.
+struct Seen {
+  float height = 0.0F;
+  float cos_sun = 1.0F;
+};
 
 // Fills the tables for an atmosphere and copies one of them back.
-Table table_drawn(const Device &device, const Atmosphere &atmosphere, Which which) {
+Table table_drawn(const Device &device, const Atmosphere &atmosphere, Which which, Seen seen = {}) {
   const std::filesystem::path shaders{AIRSHIP_SHADER_DIRECTORY};
   const std::vector<std::uint32_t> transmittance = load_spirv(shaders / "transmittance.spv");
   const std::vector<std::uint32_t> multiple = load_spirv(shaders / "multiple-scattering.spv");
-  const SkyTables tables{
-      device, {.transmittance_code = transmittance, .multiple_scattering_code = multiple}};
-  const Image &table =
-      which == Which::Transmittance ? tables.transmittance() : tables.multiple_scattering();
+  const std::vector<std::uint32_t> sky_view = load_spirv(shaders / "sky-view.spv");
+  const SkyTables tables{device,
+                         {.transmittance_code = transmittance,
+                          .multiple_scattering_code = multiple,
+                          .sky_view_code = sky_view}};
+  const Image &table = which == Which::Transmittance        ? tables.transmittance()
+                       : which == Which::MultipleScattering ? tables.multiple_scattering()
+                                                            : tables.sky_view();
   const vk::Extent2D extent = table.extent();
   const std::size_t count = std::size_t{extent.width} * extent.height;
   const Buffer copy{device, count * 4 * sizeof(std::uint16_t),
                     vk::BufferUsageFlagBits::eTransferDst};
   run_commands(device, [&](const vk::raii::CommandBuffer &commands) {
     tables.draw(commands, atmosphere);
+    if (which == Which::SkyView) {
+      tables.draw_view(commands, atmosphere, seen.height, seen.cos_sun);
+    }
     const vk::ImageMemoryBarrier2 barrier{
         .srcStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
         .srcAccessMask = vk::AccessFlagBits2::eColorAttachmentWrite,
@@ -359,4 +373,83 @@ TEST_CASE("A brighter ground lights the air above it more", "[gfx][sky][gpu]") {
   // Near the ground with the sun high.
   CHECK(brighter.at(28, 1).g > darker.at(28, 1).g);
   CHECK(darker.at(28, 1).g > 0.0F);
+}
+
+TEST_CASE("In thin, even air the sky overhead is the light scattered once along the way",
+          "[gfx][sky][gpu]") {
+  const auto device = open_device({.validation = Validation::Required});
+  // Air of the same density everywhere, so thin that light scattered more
+  // than once is a thousandth of that scattered once.
+  Atmosphere thin = empty_air();
+  thin.rayleigh_scattering = glm::vec3{1e-5F};
+  thin.rayleigh_height = 1e9F;
+  thin.mie_scattering = 1e-5F;
+  thin.mie_height = 1e9F;
+  thin.ground_albedo = 0.0F;
+  const float height = 0.001F;
+  const Table table =
+      table_drawn(*device, thin, Which::SkyView, {.height = height, .cos_sun = 1.0F});
+  REQUIRE(table.extent == sky_view_table_extent);
+
+  // Looking straight up (the top row) with the sun straight overhead: the
+  // light scattered at x along the ray came from the sun through the air
+  // above x, L - x of it, and goes on to the camera through x of it. Both
+  // together are always the whole length L, so every step sees e^(-t L) of
+  // it, where t is the extinction, and the light is the scattering at an
+  // angle of 0 over the whole length:
+  //
+  //   (s_R p_R(1) + s_M p_M(1)) L e^(-t L)
+  //
+  // with p_R(1) = 3 / (16 pi) * 2, and Cornette and Shanks' p_M(1) =
+  // 3 / (8 pi) (1 - g^2) / (2 + g^2) * 2 / (1 - g)^3.
+  const double pi = std::numbers::pi;
+  const auto g = static_cast<double>(thin.mie_asymmetry);
+  const double rayleigh = 3.0 / (16.0 * pi) * 2.0;
+  const double mie =
+      3.0 / (8.0 * pi) * (1.0 - (g * g)) / (2.0 + (g * g)) * 2.0 / std::pow(1.0 - g, 3.0);
+  const double length = double{thin.top_radius} - double{thin.ground_radius} - double{height};
+  const double extinction_per_km = 2e-5;
+  const double expected =
+      ((1e-5 * rayleigh) + (1e-5 * mie)) * length * std::exp(-extinction_per_km * length);
+  // The top row, in the middle: round from the sun means nothing straight up.
+  // Measured on an RTX 4090 it is within 0.1%; the rest of the 1% is room
+  // for the light scattered more than once, and for another GPU.
+  const glm::vec3 overhead = table.at(table.extent.width / 2, 0);
+  for (int part = 0; part < 3; ++part) {
+    CHECK_THAT(overhead[part], WithinAbs(expected, 0.01 * expected));
+  }
+}
+
+TEST_CASE("The sky is blue overhead at noon, and redder towards the setting sun",
+          "[gfx][sky][gpu]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const Atmosphere earth{};
+  const Table noon = table_drawn(*device, earth, Which::SkyView, {.height = 0.1F, .cos_sun = 1.0F});
+  const glm::vec3 up = noon.at(noon.extent.width / 2, 0);
+  CHECK(up.b > up.g);
+  CHECK(up.g > up.r);
+
+  // The sun on the horizon: towards it, along the horizon (the first
+  // column, the middle row), the light has come through far more air than
+  // the light from straight up, and lost far more of its blue.
+  const Table sunset =
+      table_drawn(*device, earth, Which::SkyView, {.height = 0.1F, .cos_sun = 0.0F});
+  const glm::vec3 towards_sun = sunset.at(0, sunset.extent.height / 2);
+  const glm::vec3 overhead = sunset.at(sunset.extent.width / 2, 0);
+  CHECK(towards_sun.r / towards_sun.b > 2.0F * (overhead.r / overhead.b));
+}
+
+TEST_CASE("Haze that sends nearly all its light onwards still gives a finite sky",
+          "[gfx][sky][gpu]") {
+  const auto device = open_device({.validation = Validation::Required});
+  // Looking straight at an overhead sun through haze of asymmetry 0.9999:
+  // the phase function's 1 + g^2 - 2g rounds to nothing in floats if it is
+  // worked out that way.
+  Atmosphere forward{};
+  forward.mie_asymmetry = 0.9999F;
+  const Table table =
+      table_drawn(*device, forward, Which::SkyView, {.height = 0.1F, .cos_sun = 1.0F});
+  CHECK(std::ranges::all_of(table.pixels, [](glm::vec3 pixel) {
+    return std::isfinite(pixel.r) && std::isfinite(pixel.g) && std::isfinite(pixel.b);
+  }));
 }

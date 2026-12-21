@@ -8,9 +8,10 @@ namespace airship::gfx {
 
 namespace {
 
-// The shader's struct is 15 numbers of four bytes, and the pass is built for
+// The shader's struct is 16 numbers of four bytes, and the pass is built for
 // exactly as many bytes as this one has, so nothing may come between them.
-static_assert(sizeof(AtmosphereConstants) == 15 * sizeof(float));
+static_assert(sizeof(AtmosphereConstants) == 16 * sizeof(float));
+static_assert(sizeof(SkyViewConstants) == 18 * sizeof(float));
 
 // Changes a table's layout (renderer.cpp explains layouts and barriers).
 void change_layout(const vk::raii::CommandBuffer &commands, vk::Image image, vk::ImageLayout from,
@@ -122,6 +123,7 @@ AtmosphereConstants atmosphere_constants(const Atmosphere &atmosphere) {
       .ozone_centre = atmosphere.ozone_centre,
       .ozone_half_width = atmosphere.ozone_half_width,
       .ground_albedo = atmosphere.ground_albedo,
+      .mie_asymmetry = atmosphere.mie_asymmetry,
   };
 }
 
@@ -140,7 +142,17 @@ SkyTables::SkyTables(const Device &device, const SkyTablesOptions &options)
                                   .source_layout = *m_one_table,
                                   .constants_size = sizeof(AtmosphereConstants)}},
       m_multiple_scattering{table_image(device, multiple_scattering_table_extent)},
-      m_transmittance_source{device, *m_one_table, m_transmittance.view(), *m_sampler} {}
+      m_transmittance_source{device, *m_one_table, m_transmittance.view(), *m_sampler},
+      m_two_tables{create_screen_source_layout(device, 2)},
+      m_sky_view_pass{device,
+                      {.code = options.sky_view_code,
+                       .target_format = sky_table_format,
+                       .source_layout = *m_two_tables,
+                       .constants_size = sizeof(SkyViewConstants)}},
+      m_sky_view{table_image(device, sky_view_table_extent)},
+      m_both_sources{device, *m_two_tables,
+                     std::array{m_transmittance.view(), m_multiple_scattering.view()}, *m_sampler} {
+}
 
 void SkyTables::draw(const vk::raii::CommandBuffer &commands, const Atmosphere &atmosphere) const {
   check(atmosphere);
@@ -150,6 +162,18 @@ void SkyTables::draw(const vk::raii::CommandBuffer &commands, const Atmosphere &
   // leaves it ready for that.
   fill(commands, m_transmittance_pass, m_transmittance, bytes);
   fill(commands, m_multiple_scattering_pass, m_multiple_scattering, bytes, &m_transmittance_source);
+}
+
+void SkyTables::draw_view(const vk::raii::CommandBuffer &commands, const Atmosphere &atmosphere,
+                          float height, float cos_sun) const {
+  check(atmosphere);
+  const SkyViewConstants constants{
+      .air = atmosphere_constants(atmosphere),
+      .radius = atmosphere.ground_radius + height,
+      .cos_sun = std::clamp(cos_sun, -1.0F, 1.0F),
+  };
+  fill(commands, m_sky_view_pass, m_sky_view, std::as_bytes(std::span{&constants, 1}),
+       &m_both_sources);
 }
 
 } // namespace airship::gfx

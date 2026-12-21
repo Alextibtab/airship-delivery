@@ -14,5 +14,6 @@ airship_compile_shaders(
     moved.slang
     multiple-scattering.slang
     shadow.slang
+    sky-view.slang
     transmittance.slang
 )
