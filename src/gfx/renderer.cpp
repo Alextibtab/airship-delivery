@@ -290,8 +290,24 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     }
     // The sun as it lights the scene: through the air, if it has some. The
     // sky is drawn with the sun as given, above the air.
-    const Sun lit = sun_on_scene(sun, view.eye);
+    Sun lit = sun_on_scene(sun, view.eye);
+    // The moon, if there is one, is a second light. Only one light has
+    // shadows, and it is the brighter of the two on the scene: the sun by
+    // day, the moon by night. The other is added without.
+    const Moonlight moon = moon_on_scene(sun, view.eye);
+    Moonlight second = moon;
+    const auto brightness = [](glm::vec3 colour) {
+      return glm::dot(colour, glm::vec3{0.2126F, 0.7152F, 0.0722F});
+    };
+    if (brightness(moon.colour) > brightness(lit.colour)) {
+      second = {.towards = one_unit_long(lit.towards).value_or(glm::vec3{0.0F, 1.0F, 0.0F}),
+                .colour = lit.colour};
+      lit.towards = moon.towards;
+      lit.colour = moon.colour;
+    }
     FrameConstants constants = FrameConstants::from(view, lit, m_sky.numbers());
+    constants.towards_second = glm::vec4{second.towards, 0.0F};
+    constants.second_colour = glm::vec4{second.colour, 0.0F};
     // Where the camera was, for the pass that draws how far each moving thing
     // moved: as the caller gave it, like `back` below. Before the first frame
     // it is where it is.
@@ -546,7 +562,8 @@ void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window, Sce
   m_timer.end(commands, row, Pass::Shadows);
   // Then the sky's tables, which set the viewport to their own sizes too.
   if (sun.air) {
-    m_atmosphere.prepare(commands, *sun.air, view.eye, sun.towards);
+    m_atmosphere.prepare(commands, *sun.air, view.eye, sun.towards,
+                         sun.moon ? std::optional{sun.moon->towards} : std::nullopt);
   }
 
   // The viewport maps the shader's -1 to 1 coordinates onto the image, and the
@@ -610,7 +627,7 @@ void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window, Sce
         .colorAttachmentCount = 1,
         .pColorAttachments = &sky_attachment,
     });
-    m_atmosphere.draw(commands, row, view.view_projection, view.eye, sun);
+    m_atmosphere.draw(commands, row, view.view_projection, view.eye, sun, view.time);
     commands.endRendering();
     change_layout(commands, target.colour.handle(),
                   {.from = vk::ImageLayout::eColorAttachmentOptimal,

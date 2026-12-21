@@ -224,21 +224,21 @@ Atmosphere empty_air() {
 // middle exactly, and the rest spread a hundredth of a radian for each unit
 // of the screen's -1 to 1. The sky pass turns it back to directions, so it
 // need be nothing like a camera's, only something it can turn back.
-glm::mat4 looking(glm::vec3 eye, glm::vec3 forward) {
+glm::mat4 looking(glm::vec3 eye, glm::vec3 forward, float spread = 0.01F) {
   const glm::vec3 ahead = glm::normalize(forward);
   const glm::vec3 side = glm::normalize(glm::cross(
       ahead, std::abs(ahead.y) < 0.9F ? glm::vec3{0.0F, 1.0F, 0.0F} : glm::vec3{1.0F, 0.0F, 0.0F}));
   const glm::vec3 other = glm::cross(side, ahead);
   // From the screen, across and down and a depth of 1, to a place one
   // metre ahead of the eye.
-  const glm::mat4 from_screen{glm::vec4{0.01F * side, 0.0F}, glm::vec4{0.01F * other, 0.0F},
+  const glm::mat4 from_screen{glm::vec4{spread * side, 0.0F}, glm::vec4{spread * other, 0.0F},
                               glm::vec4{ahead, 0.0F}, glm::vec4{eye, 1.0F}};
   return glm::inverse(from_screen);
 }
 
 // Draws the sky to a small picture and copies it back.
 Table sky_drawn(const Device &device, const Atmosphere &air, glm::vec3 eye, glm::vec3 forward,
-                const Sun &sun) {
+                const Sun &sun, float time = 0.0F, float spread = 0.01F) {
   const std::filesystem::path shaders{AIRSHIP_SHADER_DIRECTORY};
   const std::vector<std::uint32_t> transmittance = load_spirv(shaders / "transmittance.spv");
   const std::vector<std::uint32_t> multiple = load_spirv(shaders / "multiple-scattering.spv");
@@ -281,7 +281,8 @@ Table sky_drawn(const Device &device, const Atmosphere &air, glm::vec3 eye, glm:
         vk::DependencyInfo{.imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &change});
   };
   run_commands(device, [&](const vk::raii::CommandBuffer &commands) {
-    sky.prepare(commands, air, eye, sun.towards);
+    sky.prepare(commands, air, eye, sun.towards,
+                sun.moon ? std::optional{sun.moon->towards} : std::nullopt);
     barrier(commands, vk::ImageLayout::eUndefined, vk::ImageLayout::eColorAttachmentOptimal,
             vk::PipelineStageFlagBits2::eNone, {},
             vk::PipelineStageFlagBits2::eColorAttachmentOutput,
@@ -301,7 +302,7 @@ Table sky_drawn(const Device &device, const Atmosphere &air, glm::vec3 eye, glm:
     commands.setViewport(
         0, vk::Viewport{.width = 16.0F, .height = 16.0F, .minDepth = 0.0F, .maxDepth = 1.0F});
     commands.setScissor(0, vk::Rect2D{.extent = extent});
-    sky.draw(commands, 0, looking(eye, forward), eye, sun);
+    sky.draw(commands, 0, looking(eye, forward, spread), eye, sun, time);
     commands.endRendering();
     barrier(commands, vk::ImageLayout::eColorAttachmentOptimal,
             vk::ImageLayout::eTransferSrcOptimal,
@@ -675,4 +676,81 @@ TEST_CASE("The sky has values for each frame in flight, and no more", "[gfx][sky
   SkyOptions none = options;
   none.slots = 0;
   CHECK_THROWS_WITH((Sky{*device, none}), ContainsSubstring("at least one"));
+}
+
+TEST_CASE("A full moon's disc is its light spread over the sky it covers",
+          "[gfx][sky][gpu][night]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const Atmosphere earth{};
+  const glm::vec3 eye{0.0F, 100.0F, 0.0F};
+  // The sun well below the horizon, opposite the moon: a full moon.
+  const glm::vec3 moon_towards = glm::normalize(glm::vec3{0.0F, 1.0F, -1.0F});
+  Sun sun{.towards = glm::normalize(glm::vec3{0.0F, -1.0F, 1.0F}), .colour = glm::vec3{1.0F}};
+  Moon moon{};
+  moon.towards = moon_towards;
+  moon.colour = glm::vec3{0.05F};
+  sun.moon = moon;
+  const Table full = sky_drawn(*device, earth, eye, moon_towards, sun);
+  // As the sun's disc: its light over the real moon's patch of sky, after
+  // the air. The moon's own sky behind it adds next to nothing.
+  const double patch = 2.0 * std::numbers::pi * (1.0 - std::cos(double{moon_angular_radius}));
+  const glm::vec3 through = transmittance_to_top(earth, 0.1F, moon_towards.y);
+  for (int part = 0; part < 3; ++part) {
+    const double expected = 0.05 * static_cast<double>(through[part]) / patch;
+    CHECK_THAT(full.at(8, 8)[part], WithinAbs(expected, 0.02 * expected));
+  }
+  // With the sun straight behind it, a new moon: only the faint light on
+  // its dark side, a hundredth. The sun is given no light, or its own disc,
+  // in the same place, would be all there is to see.
+  sun.towards = moon_towards;
+  sun.colour = glm::vec3{0.0F};
+  const Table new_moon = sky_drawn(*device, earth, eye, moon_towards, sun);
+  CHECK(new_moon.at(8, 8).g < 0.02F * full.at(8, 8).g);
+  // And with its phase not shown it is full again, whatever the sun.
+  sun.moon->phase = 0.0F;
+  const Table always_full = sky_drawn(*device, earth, eye, moon_towards, sun);
+  CHECK_THAT(always_full.at(8, 8).g,
+             WithinAbs(double{full.at(8, 8).g}, 0.02 * double{full.at(8, 8).g}));
+}
+
+TEST_CASE("The stars show at night, and twinkle only if asked to", "[gfx][sky][gpu][night]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const Atmosphere earth{};
+  const glm::vec3 eye{0.0F, 100.0F, 0.0F};
+  const glm::vec3 up{0.0F, 1.0F, 0.0F};
+  // Night: the sun far below the horizon. A wide picture, half a radian
+  // each way, with stars as many as there can be, so that it holds many.
+  Sun night{.towards = glm::normalize(glm::vec3{0.0F, -1.0F, 0.3F}), .colour = glm::vec3{1.0F}};
+  const auto total = [](const Table &table) {
+    double sum = 0.0;
+    for (const glm::vec3 pixel : table.pixels) {
+      sum += static_cast<double>(pixel.g);
+    }
+    return sum;
+  };
+  const double dark = total(sky_drawn(*device, earth, eye, up, night, 0.0F, 0.5F));
+  Stars steady{};
+  steady.density = 8.0F;
+  steady.twinkle = 0.0F;
+  night.stars = steady;
+  const double with_stars = total(sky_drawn(*device, earth, eye, up, night, 0.0F, 0.5F));
+  CHECK(with_stars > dark + 1e-3);
+  // Steady stars are the same a moment later.
+  const double later = total(sky_drawn(*device, earth, eye, up, night, 0.37F, 0.5F));
+  CHECK_THAT(later, WithinAbs(with_stars, 1e-4 * with_stars));
+  // Twinkling ones are not.
+  night.stars->twinkle = 1.0F;
+  const double twinkled = total(sky_drawn(*device, earth, eye, up, night, 0.0F, 0.5F));
+  const double moment = total(sky_drawn(*device, earth, eye, up, night, 0.37F, 0.5F));
+  CHECK(std::abs(twinkled - moment) > 1e-3 * with_stars);
+  // With no brightness, none.
+  night.stars->brightness = 0.0F;
+  CHECK_THAT(total(sky_drawn(*device, earth, eye, up, night, 0.0F, 0.5F)),
+             WithinAbs(dark, 1e-6 + 1e-4 * dark));
+  // By day, none: they have faded out (Stars::gone_above).
+  Sun day{.towards = glm::normalize(glm::vec3{0.0F, 1.0F, 0.3F}), .colour = glm::vec3{1.0F}};
+  const double sky_by_day = total(sky_drawn(*device, earth, eye, up, day, 0.0F, 0.5F));
+  day.stars = steady;
+  CHECK_THAT(total(sky_drawn(*device, earth, eye, up, day, 0.0F, 0.5F)),
+             WithinAbs(sky_by_day, 1e-4 * sky_by_day));
 }

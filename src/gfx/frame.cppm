@@ -47,6 +47,55 @@ struct SkyStyle {
   glm::vec3 sky_tint{1.0F};
 };
 
+// The moon: a second light in the sky, and a disc lit by the sun
+// (docs/notes/night.md). It needs air, as the sky does.
+struct Moon {
+  // Points from the scene towards the moon. Any length but zero.
+  glm::vec3 towards{-0.3F, 0.6F, -0.7F};
+  // Its light above the air, on a white surface facing it. The real full
+  // moon gives about a 400 000th of the sun's light; a night that can be
+  // seen by is far brighter, as films' nights are. This is about a
+  // fifteenth of the default sun's.
+  glm::vec3 colour{0.045F, 0.05F, 0.065F};
+  // How much the air colours and dims its light on the scene, as
+  // SkyStyle::air_on_sunlight does the sun's.
+  float air_on_moonlight = 1.0F;
+  // How big its disc looks, as a multiple of the real moon's, about half a
+  // degree across. Bigger, it is as bright, only bigger. Held to at most 100
+  // times, as the sun's is.
+  float disc_size = 1.0F;
+  // How bright its disc is, as a multiple of what its light makes it, and
+  // its colour.
+  float disc_brightness = 1.0F;
+  glm::vec3 disc_tint{1.0F};
+  // How much the disc shows its phase: 1 lit only where the sun lights it,
+  // a crescent or a half as the sun and the moon stand; 0 always full.
+  float phase = 1.0F;
+};
+
+// The stars, drawn in the sky behind everything (docs/notes/night.md). They
+// need air, as the sky does.
+struct Stars {
+  // How bright they are. 1 makes the brightest about as bright as the sky
+  // round the full moon.
+  float brightness = 1.0F;
+  // How many there are, as a multiple of about two thousand over the whole
+  // sky; at most about eight times as many.
+  float density = 1.0F;
+  // How much they twinkle, from 0 (steady) to 1 (each fading to nothing and
+  // back), and about how many times a second.
+  float twinkle = 0.4F;
+  float twinkle_speed = 1.5F;
+  // A colour they are all multiplied by. Each also has a colour of its own,
+  // from orange to bluish white.
+  glm::vec3 tint{1.0F};
+  // They fade in as the sun sets: none while it is higher than `gone_above`
+  // radians, all once it is lower than `full_below`. Real stars are always
+  // there, hidden by the sky's light; this is a dial for how soon they show.
+  float gone_above = -0.035F;
+  float full_below = -0.2F;
+};
+
 struct Sun {
   // Points from the scene towards the sun. Any length but zero.
   glm::vec3 towards{0.35F, 0.80F, 0.50F};
@@ -65,6 +114,9 @@ struct Sun {
   // pieces to come.
   std::optional<Atmosphere> air{};
   SkyStyle style{};
+  // The moon and the stars, for a sun with air.
+  std::optional<Moon> moon{};
+  std::optional<Stars> stars{};
 };
 
 // A direction in the sky as two angles, in radians, which are easier to set by
@@ -98,6 +150,19 @@ struct SkyAngles {
 // same bearing. The sky is drawn with the sun as given, whose light is the sun's
 // above the air. Without air, the sun as given.
 [[nodiscard]] Sun sun_on_scene(const Sun &sun, glm::vec3 eye);
+
+// The moon's light on a scene seen from `eye`, through the air as the sun's
+// is (by Moon::air_on_moonlight), and which way it comes from. None without
+// air or a moon.
+struct Moonlight {
+  glm::vec3 towards{0.0F, 1.0F, 0.0F};
+  glm::vec3 colour{0.0F};
+};
+[[nodiscard]] Moonlight moon_on_scene(const Sun &sun, glm::vec3 eye);
+
+// How much of the stars shows for a sun at `elevation` radians: 0 above
+// Stars::gone_above, 1 below Stars::full_below, and smoothly between.
+[[nodiscard]] float stars_shown(const Stars &stars, float elevation);
 
 // A light at a place in the scene, shining alike in every direction: a lamp,
 // a glowing orb (docs/notes/lights.md). Its light falls off with the square
@@ -246,6 +311,11 @@ struct FrameConstants {
   // The point lights: how many there are in x, and each one's place and
   // reach (xyz, w), and its colour and size (rgb, w).
   glm::vec4 light_count{0.0F};
+  // A second light from far away, unshadowed: the moon, or the sun while the
+  // moon is the brighter and has the shadows (Renderer). Which way it comes
+  // from, and its light.
+  glm::vec4 towards_second{0.0F, 1.0F, 0.0F, 0.0F};
+  glm::vec4 second_colour{0.0F};
   std::array<glm::vec4, most_point_lights> light_places{};
   std::array<glm::vec4, most_point_lights> light_colours{};
 

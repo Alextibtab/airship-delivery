@@ -243,6 +243,54 @@ void sky_controls(gfx::Sun &sun) {
   }
 }
 
+// Where a light in the sky is, as a bearing and a height, from -30 degrees
+// to 89. Written to only when moved, as sun_controls does.
+void sky_direction(glm::vec3 &towards) {
+  const gfx::SkyAngles angles = gfx::sky_angles(towards);
+  float bearing = glm::degrees(angles.bearing);
+  float height = glm::degrees(angles.elevation);
+  bool moved = number_slider("Bearing", bearing, 0.0F, 360.0F, "%.0f degrees");
+  moved |= number_slider("Height", height, -30.0F, 89.0F, "%.0f degrees");
+  if (moved) {
+    towards = gfx::direction_towards(
+        {.bearing = glm::radians(bearing), .elevation = glm::radians(height)});
+  }
+}
+
+// The moon's dials (gfx::Moon, docs/notes/night.md).
+void moon_controls(gfx::Moon &moon) {
+  ImGui::PushID("moon");
+  sky_direction(moon.towards);
+  light_colour("Moonlight", moon.colour);
+  number_slider("Air on moonlight", moon.air_on_moonlight, 0.0F, 1.0F, "%.2f");
+  number_slider("Moon's size", moon.disc_size, 0.25F, 20.0F, "%.2f times");
+  number_slider("Moon's brightness", moon.disc_brightness, 0.0F, 20.0F, "%.2f times");
+  light_colour("Moon's tint", moon.disc_tint);
+  number_slider("Phase shown", moon.phase, 0.0F, 1.0F, "%.2f");
+  text("Moonlight: above the air, on a white surface facing it.");
+  ImGui::PopID();
+}
+
+// The stars' dials (gfx::Stars, docs/notes/night.md).
+void star_controls(gfx::Stars &stars) {
+  ImGui::PushID("stars");
+  number_slider("Brightness", stars.brightness, 0.0F, 20.0F, "%.2f times");
+  number_slider("How many", stars.density, 0.0F, 8.0F, "%.2f times");
+  number_slider("Twinkle", stars.twinkle, 0.0F, 1.0F, "%.2f");
+  number_slider("Twinkle speed", stars.twinkle_speed, 0.0F, 10.0F, "%.2f a second");
+  light_colour("Tint", stars.tint);
+  float gone = glm::degrees(stars.gone_above);
+  float full = glm::degrees(stars.full_below);
+  if (number_slider("Gone above", gone, -30.0F, 10.0F, "%.0f degrees")) {
+    stars.gone_above = glm::radians(gone);
+  }
+  if (number_slider("All below", full, -40.0F, 10.0F, "%.0f degrees")) {
+    stars.full_below = glm::radians(full);
+  }
+  text("They fade in between the two heights of the sun.");
+  ImGui::PopID();
+}
+
 // The scene's point lights (gfx::PointLight): for each, its colour, how far
 // it reaches and how big it is, and one dial for all of their brightness.
 void light_controls(std::vector<gfx::PointLight> &lights) {
@@ -597,6 +645,12 @@ void Overlay::debug_panel(const DebugStats &stats, float &vertical_fov, gfx::Sun
     }
     if (ImGui::CollapsingHeader("Sky", sun.air ? ImGuiTreeNodeFlags_DefaultOpen : 0)) {
       sky_controls(sun);
+    }
+    if (sun.moon && ImGui::CollapsingHeader("Moon", ImGuiTreeNodeFlags_DefaultOpen)) {
+      moon_controls(*sun.moon);
+    }
+    if (sun.stars && ImGui::CollapsingHeader("Stars", ImGuiTreeNodeFlags_DefaultOpen)) {
+      star_controls(*sun.stars);
     }
     if (!lights.empty() && ImGui::CollapsingHeader("Lights", ImGuiTreeNodeFlags_DefaultOpen)) {
       light_controls(lights);

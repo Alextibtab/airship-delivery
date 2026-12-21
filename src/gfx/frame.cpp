@@ -71,6 +71,31 @@ Sun sun_on_scene(const Sun &sun, glm::vec3 eye) {
   return lit;
 }
 
+Moonlight moon_on_scene(const Sun &sun, glm::vec3 eye) {
+  if (!sun.air || !sun.moon) {
+    return {};
+  }
+  const Moon &moon = *sun.moon;
+  const std::optional<glm::vec3> unit = one_unit_long(moon.towards);
+  if (!unit) {
+    throw Error{"The moon needs a direction: its `towards` has no length."};
+  }
+  const glm::vec3 towards = *unit;
+  const float height = std::max(eye.y, 0.0F) / 1000.0F;
+  const glm::vec3 through = transmittance_to_top(*sun.air, height, towards.y);
+  const float amount = std::clamp(moon.air_on_moonlight, 0.0F, 1.0F);
+  return {.towards = towards, .colour = moon.colour * glm::mix(glm::vec3{1.0F}, through, amount)};
+}
+
+float stars_shown(const Stars &stars, float elevation) {
+  if (!(stars.gone_above > stars.full_below)) {
+    return elevation < stars.gone_above ? 1.0F : 0.0F;
+  }
+  const float t = std::clamp((stars.gone_above - elevation) / (stars.gone_above - stars.full_below),
+                             0.0F, 1.0F);
+  return t * t * (3.0F - (2.0F * t));
+}
+
 SkyAngles sky_angles(glm::vec3 direction) {
   if (!one_unit_long(direction).has_value()) {
     throw Error{"A direction with no length has no angles."};
