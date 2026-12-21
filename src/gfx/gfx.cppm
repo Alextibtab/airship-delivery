@@ -4,6 +4,7 @@ export module airship.gfx;
 
 export import :atmosphere;
 export import :commands;
+export import :day;
 export import :device;
 export import :environment;
 export import :frame;

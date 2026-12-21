@@ -263,11 +263,14 @@ void moon_controls(gfx::Moon &moon) {
   sky_direction(moon.towards);
   light_colour("Moonlight", moon.colour);
   number_slider("Air on moonlight", moon.air_on_moonlight, 0.0F, 1.0F, "%.2f");
+  number_slider("Air's colour", moon.air_colour, 0.0F, 1.0F, "%.2f");
+  number_slider("Sky glow", moon.sky_glow, 0.0F, 8.0F, "%.2f times");
   number_slider("Moon's size", moon.disc_size, 0.25F, 20.0F, "%.2f times");
   number_slider("Moon's brightness", moon.disc_brightness, 0.0F, 20.0F, "%.2f times");
   light_colour("Moon's tint", moon.disc_tint);
   number_slider("Phase shown", moon.phase, 0.0F, 1.0F, "%.2f");
   text("Moonlight: above the air, on a white surface facing it.");
+  text("Air's colour: 0 as the eye sees a moonlit sky, 1 as a camera.");
   ImGui::PopID();
 }
 
@@ -288,6 +291,35 @@ void star_controls(gfx::Stars &stars) {
     stars.full_below = glm::radians(full);
   }
   text("They fade in between the two heights of the sun.");
+  ImGui::PopID();
+}
+
+// The day and night's dials (gfx::DayCycle, docs/notes/night.md): the time and
+// how fast it goes, where on the planet and when in the year, the moon's age,
+// and the look by time of day. While it has a cycle the scene's sun and moon
+// are placed by it, and their own bearing and height sliders are overruled.
+void day_controls(gfx::DayCycle &cycle) {
+  ImGui::PushID("day");
+  number_slider("Time", cycle.hours, 0.0F, 23.99F, "%.2f hours");
+  ImGui::Checkbox("Running", &cycle.running);
+  number_slider("Speed", cycle.hours_per_second, 0.0F, 4.0F, "%.2f hours a second");
+  float latitude = glm::degrees(cycle.latitude);
+  if (number_slider("Latitude", latitude, -89.0F, 89.0F, "%.0f degrees")) {
+    cycle.latitude = glm::radians(latitude);
+  }
+  float season = glm::degrees(cycle.season);
+  if (number_slider("Season", season, -23.44F, 23.44F, "%.1f degrees")) {
+    cycle.season = glm::radians(season);
+  }
+  text("Season: the sun over the equator; +23 midsummer, -23 midwinter.");
+  number_slider("Moon's age", cycle.moon_age, 0.0F, gfx::lunar_month, "%.1f days");
+  text("0 new, 7 half, 15 full, 22 half.");
+  light_colour("Surroundings by day", cycle.day_surroundings);
+  light_colour("At twilight", cycle.twilight_surroundings);
+  light_colour("At night", cycle.night_surroundings);
+  number_slider("Exposure by day", cycle.day_exposure, -4.0F, 12.0F, "%.1f stops");
+  number_slider("At twilight", cycle.twilight_exposure, -4.0F, 12.0F, "%.1f stops");
+  number_slider("At night", cycle.night_exposure, -4.0F, 12.0F, "%.1f stops");
   ImGui::PopID();
 }
 
@@ -593,8 +625,9 @@ void Overlay::begin_frame() {
 }
 
 void Overlay::debug_panel(const DebugStats &stats, float &vertical_fov, gfx::Sun &sun,
-                          std::vector<gfx::PointLight> &lights, float &bump_strength,
-                          gfx::Display &display, ShadowViews &shadows, SceneMenu &scenes) {
+                          std::vector<gfx::PointLight> &lights, std::optional<gfx::DayCycle> &cycle,
+                          float &bump_strength, gfx::Display &display, ShadowViews &shadows,
+                          SceneMenu &scenes) {
   ImGui::SetNextWindowPos(ImVec2{12.0F, 12.0F}, ImGuiCond_FirstUseEver);
   if (ImGui::Begin("Debug", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
     const double frames_per_second =
@@ -639,6 +672,9 @@ void Overlay::debug_panel(const DebugStats &stats, float &vertical_fov, gfx::Sun
     // A heading that folds away what is under it, open to begin with.
     if (ImGui::CollapsingHeader("Camera", ImGuiTreeNodeFlags_DefaultOpen)) {
       camera_controls(vertical_fov);
+    }
+    if (cycle && ImGui::CollapsingHeader("Time of day", ImGuiTreeNodeFlags_DefaultOpen)) {
+      day_controls(*cycle);
     }
     if (ImGui::CollapsingHeader("Sun", ImGuiTreeNodeFlags_DefaultOpen)) {
       sun_controls(sun);

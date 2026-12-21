@@ -71,6 +71,10 @@ Sun sun_on_scene(const Sun &sun, glm::vec3 eye) {
   return lit;
 }
 
+// How bright a colour looks: the share each of red, green and blue has in it
+// (Rec. 709's). The same numbers as LUMA in shaders/sky.slang.
+constexpr glm::vec3 how_bright{0.2126F, 0.7152F, 0.0722F};
+
 Moonlight moon_on_scene(const Sun &sun, glm::vec3 eye) {
   if (!sun.air || !sun.moon) {
     return {};
@@ -83,8 +87,12 @@ Moonlight moon_on_scene(const Sun &sun, glm::vec3 eye) {
   const glm::vec3 towards = *unit;
   const float height = std::max(eye.y, 0.0F) / 1000.0F;
   const glm::vec3 through = transmittance_to_top(*sun.air, height, towards.y);
+  // How much the air dims it, colour by colour, or all colours alike by how
+  // bright what gets through looks (Moon::air_colour).
+  const glm::vec3 seen = glm::mix(glm::vec3{glm::dot(through, how_bright)}, through,
+                                  std::clamp(moon.air_colour, 0.0F, 1.0F));
   const float amount = std::clamp(moon.air_on_moonlight, 0.0F, 1.0F);
-  return {.towards = towards, .colour = moon.colour * glm::mix(glm::vec3{1.0F}, through, amount)};
+  return {.towards = towards, .colour = moon.colour * glm::mix(glm::vec3{1.0F}, seen, amount)};
 }
 
 float stars_shown(const Stars &stars, float elevation) {
@@ -161,6 +169,7 @@ FrameConstants FrameConstants::from(const View &view, const Sun &sun, const SkyN
       .light_count = glm::vec4{static_cast<float>(lights), 0.0F, 0.0F, 0.0F},
       .light_places = light_places,
       .light_colours = light_colours,
+      .surroundings_tint = glm::vec4{glm::max(sun.surroundings_tint, glm::vec3{0.0F}), 0.0F},
   };
 }
 

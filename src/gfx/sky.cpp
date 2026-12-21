@@ -355,7 +355,10 @@ void Sky::draw(const vk::raii::CommandBuffer &commands, std::size_t slot,
     values.moon_towards = {
         one_unit_long(moon.towards).value_or(glm::vec3{0.0F, -1.0F, 0.0F}),
         std::cos(moon_angular_radius * std::clamp(moon.disc_size, 0.0F, 100.0F))};
-    values.moon_sky = {moon.colour * sun.style.sky_tint * sun.style.sky_brightness, 1.0F};
+    values.moon_sky = {moon.colour * sun.style.sky_tint * sun.style.sky_brightness *
+                           std::max(moon.sky_glow, 0.0F),
+                       1.0F};
+    values.moon_air = {std::clamp(moon.air_colour, 0.0F, 1.0F), 0.0F, 0.0F, 0.0F};
     // As the sun's: the real moon's light over the real moon's patch of sky.
     values.moon_disc = {moon.colour * moon.disc_tint * moon.disc_brightness /
                             patch(moon_angular_radius),
