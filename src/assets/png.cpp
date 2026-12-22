@@ -17,6 +17,17 @@ import airship.core;
 
 namespace airship::assets {
 
+namespace {
+
+// stb_image_write hands back memory from malloc, which is ours to free.
+struct Free {
+  void operator()(unsigned char *memory) const {
+    std::free(memory); // NOLINT(cppcoreguidelines-no-malloc): as above.
+  }
+};
+
+} // namespace
+
 std::vector<std::byte> encode_png(core::Extent size, std::span<const std::uint8_t> rgba) {
   if (size.width <= 0 || size.height <= 0 || size.width > max_image_dimension ||
       size.height > max_image_dimension) {
@@ -32,19 +43,14 @@ std::vector<std::byte> encode_png(core::Extent size, std::span<const std::uint8_
   int length = 0;
   // The numbers after the pixels: how many bytes a row has, the picture's
   // size, and how many bytes a pixel has.
-  unsigned char *const file =
-      stbi_write_png_to_mem(rgba.data(), size.width * 4, size.width, size.height, 4, &length);
+  const std::unique_ptr<unsigned char, Free> file{
+      stbi_write_png_to_mem(rgba.data(), size.width * 4, size.width, size.height, 4, &length)};
   if (file == nullptr || length <= 0) {
-    std::free(file); // NOLINT(cppcoreguidelines-no-malloc): stb_image_write's memory is malloc's.
     throw Error{"The picture could not be written as a PNG: out of memory."};
   }
-  // stb_image_write hands back memory from malloc, which is ours to free. The
-  // bytes are copied out first, and into a vector made before the copy can
-  // fail, so the block is freed whatever happens.
   std::vector<std::byte> bytes(static_cast<std::size_t>(length));
-  std::ranges::transform(std::span{file, bytes.size()}, bytes.begin(),
+  std::ranges::transform(std::span{file.get(), bytes.size()}, bytes.begin(),
                          [](unsigned char byte) { return std::byte{byte}; });
-  std::free(file); // NOLINT(cppcoreguidelines-no-malloc): as above.
   return bytes;
 }
 
