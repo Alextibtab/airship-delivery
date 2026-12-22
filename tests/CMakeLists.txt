@@ -18,7 +18,7 @@ endfunction()
 
 airship_add_test(
   core_tests
-  SOURCES core/language_mode.test.cpp core/recent.test.cpp core/time.test.cpp
+  SOURCES core/language_mode.test.cpp core/recent.test.cpp core/time.test.cpp core/values.test.cpp
   LIBRARIES airship::core
 )
 airship_add_test(
