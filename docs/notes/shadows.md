@@ -82,6 +82,21 @@ One map is either sharp or far reaching, never both. The cure is several maps of
 
 Left, one map out to 30 m. Middle, four maps out to 150 m. Right, the same scene traced in Blender's Cycles. With four maps the edges by the camera are as sharp as the traced ones, and the far posts have their shadows.
 
+## Edges finer than a pixel
+
+A map keeps one depth for each of its pixels, so it knows a caster's outline only to the nearest pixel. Close up that is coarse: a pixel of the nearest map is 0.9 cm of ground, which from a metre or two away can be ten screen pixels, and under a low sun it is drawn out along the ground to twenty or more. A soft edge made when the map is read (above) blurs the steps and does not move them. And they do not stay still: the map's grid is laid across the sun's view, so as the sun turns the grid turns, and every step along every shadow's edge creeps.
+
+Nothing done when the map is read can put back what the map never kept. What was tried, on the day-and-night scene with the sun low and turning fast: a larger blur shows the same steps, softer; maps of 4096 pixels a side nearly cure it and maps of 8192 do, at four and sixteen times the memory and drawing. What cures it is knowing *where inside a pixel* the outline is.
+
+- **Several depths a pixel** ("multisampling", `ImageOptions::samples`). A GPU can keep several values for each pixel of an image, each taken at a place of its own inside the pixel. A triangle that covers part of a pixel fills only the places it covers. It is the oldest way of smoothing the edges of what a camera sees; here it is the sun's view that is drawn with it. With four depths a pixel the places are spread so that no two share a row or a column of the pixel, so an outline that runs nearly along the map's grid, which is the kind whose steps are long and show most, is known to a quarter of a pixel. Vulkan promises four on every GPU; `depth_samples` says whether there are more.
+- **Such an image cannot be blended or compared by a sampler.** A shader reads one value of one pixel at a time, and reading every depth of every map pixel near a place, for every pixel on screen, is far more reading than a plain map takes.
+- **So each map is gathered into a split map** (`shaders/sun-split.slang`, `SunMap::splits`). Most pixels see one surface. A pixel on an outline sees two: the caster at some of its places, and what is behind it at the rest. Its depths are parted half way between the nearest and the furthest, and three numbers are kept: the average depth of the nearer part, the average depth of the further part, and the share of the pixel the nearer part covers. A pixel that sees three surfaces is kept as two; one steeply tilted surface is parted into its nearer and further halves, which changes nothing, since both are that surface.
+- **A full-screen pass does the gathering**, once for each map, straight after the map's shapes are drawn: the image with several depths a pixel is one map's worth, drawn over by the next map, and only the split maps are kept.
+- **Why two depths and not an average.** The well-known way of making depths blendable is to keep averages of the depth and of its square ("variance shadow maps", and their relatives), and it was tried first. Those maps cannot tell two casters at different heights from one caster with a soft edge, and light leaks along one shadow's outline wherever it crosses another's. The leak is worst when the two casters are far apart in height, which an airship over a town always is. Two depths and a share are compared exactly when they are read, and cannot leak. Keeping them this way is this project's own arrangement of those two known pieces, not a method taken from an engine.
+- **What it costs.** The scene's shapes are drawn a second time for every map (until the plain maps go), into an image of 64 megabytes at four depths a pixel. The split maps are four 32-bit numbers a pixel, of which three are used: 256 megabytes for four maps of 2048, four times the plain maps. Both depths need all 32 bits, as the plain maps' do; a leaner arrangement is for when memory is counted.
+
+Nothing reads the split maps yet. The plain maps are still drawn beside them and still light the scene.
+
 ## What is built so far
 
 - The ball round what the camera sees and the sun's view of it, with tests.
@@ -89,6 +104,7 @@ Left, one map out to 30 m. Middle, four maps out to 150 m. Right, the same scene
 - The renderer draws the map every frame for a view that asks for shadows, and hands it to the shaders with the frame's values.
 - Surfaces lit by the sun read the map, with soft edges. Stage 12 of [renderer-stages.md](renderer-stages.md) is the scene to judge them on.
 - A view's shadows are divided among up to four maps, kept as one stack, and each place is lit by the sharpest map that covers it: by default four maps out to 150 m.
+- Every map is also drawn with several depths a pixel and gathered into a split map, which says how much of each pixel a caster covers. Tested by drawing one and reading it back; not yet read when surfaces are lit.
 
 Still to come: controls in the debug panel for how many maps, where the first ends and how far they reach.
 

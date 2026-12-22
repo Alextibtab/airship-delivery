@@ -94,9 +94,10 @@ Pipeline::Pipeline(const Device &device, const PipelineOptions &options)
         .depthBiasSlopeFactor = -options.slope_bias,
         .lineWidth = 1.0F,
     };
-    // One sample per pixel, which is to say no multisample anti-aliasing.
+    // One value per pixel unless more were asked for (PipelineOptions::samples).
+    // The bit for a count is the count itself.
     const vk::PipelineMultisampleStateCreateInfo multisample{
-        .rasterizationSamples = vk::SampleCountFlagBits::e1,
+        .rasterizationSamples = static_cast<vk::SampleCountFlagBits>(options.samples),
     };
     // The depth test: keep a pixel only if it is nearer than whatever has been
     // drawn there already, and record its depth for the pixels that follow.

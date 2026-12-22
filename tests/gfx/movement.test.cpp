@@ -102,10 +102,12 @@ struct Stage {
   explicit Stage(const Device &on)
       : device{&on}, shared{on}, frame_layout{create_frame_layout(on)},
         shadow_code{load_spirv(shaders / "shadow.spv")},
+        split_code{load_spirv(shaders / "sun-split.spv")},
         // Frame values always point at a sky and at the sun's maps; neither
         // is read here.
         sun{on,
             {.code = shadow_code,
+             .split_code = split_code,
              .pixels = least_map_pixels,
              .maps = 1,
              .frame_layout = *frame_layout,
@@ -265,6 +267,7 @@ struct Stage {
   Shared shared;
   vk::raii::DescriptorSetLayout frame_layout;
   std::vector<std::uint32_t> shadow_code;
+  std::vector<std::uint32_t> split_code;
   SunMap sun;
   SkyLight sky;
   FrameUniforms uniforms;

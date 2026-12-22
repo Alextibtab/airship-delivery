@@ -52,6 +52,9 @@ struct PipelineOptions {
   // a surface seen face on, more the more it is tilted. A shadow map is
   // drawn with it (docs/notes/shadows.md, "Reading the map").
   float slope_bias = 0.0F;
+  // How many values a pixel the images drawn to hold (ImageOptions::samples).
+  // A pipeline can only draw to images of the count it was built for.
+  std::uint32_t samples = 1;
   // A pipeline that draws how far things moved by themselves
   // (shaders/moved.slang), after the scene and over its
   // depths. Three things are different about it. Its draws are sent

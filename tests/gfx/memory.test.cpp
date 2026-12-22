@@ -227,6 +227,33 @@ TEST_CASE("An image with no area is an error", "[gfx][memory]") {
   CHECK(memory_usage(*device).allocations == 0);
 }
 
+TEST_CASE("An image can hold several values a pixel", "[gfx][memory]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const auto depths_of = [&](std::uint32_t samples, std::uint32_t mip_levels = 1) {
+    return Image{*device,
+                 {.extent = {.width = 32, .height = 32},
+                  .format = vk::Format::eD32Sfloat,
+                  .usage = vk::ImageUsageFlagBits::eDepthStencilAttachment |
+                           vk::ImageUsageFlagBits::eSampled,
+                  .aspect = vk::ImageAspectFlagBits::eDepth,
+                  .mip_levels = mip_levels,
+                  .samples = samples}};
+  };
+  {
+    // Four is a count every GPU offers for depths.
+    const Image image = depths_of(4);
+    CHECK(image.handle());
+    CHECK(image.view());
+    CHECK(memory_usage(*device).allocations == 1);
+  }
+  // Not a count at all, and not with smaller copies.
+  CHECK_THROWS_WITH(depths_of(0), ContainsSubstring("values a pixel"));
+  CHECK_THROWS_WITH(depths_of(3), ContainsSubstring("values a pixel"));
+  CHECK_THROWS_WITH(depths_of(4, 2), ContainsSubstring("smaller copies"));
+  CHECK(memory_usage(*device).allocations == 0);
+  CHECK(device->validation_message_count() == 0);
+}
+
 TEST_CASE("Moving an image moves its memory and its view with it", "[gfx][memory]") {
   const auto device = open_device({.validation = Validation::Required});
   const ImageOptions options{.extent = {.width = 16, .height = 16},

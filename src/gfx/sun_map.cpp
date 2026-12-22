@@ -22,25 +22,38 @@ std::uint32_t at_least_one(std::uint32_t maps) {
   return maps;
 }
 
+// The format of the split maps: four 32-bit numbers a pixel, of which three
+// are used. The two depths need all 32 bits, as the plain maps' depths do,
+// and no format with three such numbers is one every GPU can draw to.
+constexpr vk::Format split_format = vk::Format::eR32G32B32A32Sfloat;
+
+std::uint32_t offered(const Device &device, std::uint32_t samples) {
+  if (samples < 2 || depth_samples(device, samples) != samples) {
+    throw Error{
+        std::format("The sun's maps cannot be drawn with {} depths a pixel on this GPU.", samples)};
+  }
+  return samples;
+}
+
 // A view of each picture in a stack on its own. `seen_as` says which part of
 // a pixel each of red, green, blue and alpha reads: as it is, by default.
 std::vector<vk::raii::ImageView> each_layer(const Device &device, const Image &stack,
+                                            vk::ImageAspectFlags aspect,
                                             const vk::ComponentMapping &seen_as = {}) {
   try {
     std::vector<vk::raii::ImageView> views;
     views.reserve(stack.layers());
     for (std::uint32_t layer = 0; layer < stack.layers(); ++layer) {
-      views.emplace_back(device.handle(),
-                         vk::ImageViewCreateInfo{
-                             .image = stack.handle(),
-                             .viewType = vk::ImageViewType::e2D,
-                             .format = stack.format(),
-                             .components = seen_as,
-                             .subresourceRange = {.aspectMask = vk::ImageAspectFlagBits::eDepth,
-                                                  .levelCount = 1,
-                                                  .baseArrayLayer = layer,
-                                                  .layerCount = 1},
-                         });
+      views.emplace_back(device.handle(), vk::ImageViewCreateInfo{
+                                              .image = stack.handle(),
+                                              .viewType = vk::ImageViewType::e2D,
+                                              .format = stack.format(),
+                                              .components = seen_as,
+                                              .subresourceRange = {.aspectMask = aspect,
+                                                                   .levelCount = 1,
+                                                                   .baseArrayLayer = layer,
+                                                                   .layerCount = 1},
+                                          });
     }
     return views;
   } catch (...) {
@@ -80,6 +93,22 @@ vk::raii::Sampler comparing_sampler(const Device &device) {
 
 } // namespace
 
+std::uint32_t depth_samples(const Device &device, std::uint32_t wanted) {
+  const vk::PhysicalDeviceLimits limits = device.physical_device().getProperties().limits;
+  // Drawing to a depth image with a count and reading one in a shader are
+  // offered separately. Each is a set of bits, and the bit for a count is
+  // the count itself.
+  const auto both = static_cast<std::uint32_t>(limits.framebufferDepthSampleCounts &
+                                               limits.sampledImageDepthSampleCounts);
+  std::uint32_t most = 1;
+  for (std::uint32_t count = 2; count <= wanted; count *= 2) {
+    if ((both & count) != 0) {
+      most = count;
+    }
+  }
+  return most;
+}
+
 SunMap::SunMap(const Device &device, const SunMapOptions &options)
     : m_pipeline{device,
                  {.code = options.code,
@@ -98,7 +127,40 @@ SunMap::SunMap(const Device &device, const SunMapOptions &options)
                          vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eTransferSrc,
                 .aspect = vk::ImageAspectFlagBits::eDepth,
                 .stack = at_least_one(options.maps)}},
-      m_each{each_layer(device, m_depths)}, m_sampler{comparing_sampler(device)} {
+      m_each{each_layer(device, m_depths, vk::ImageAspectFlagBits::eDepth)},
+      m_sampler{comparing_sampler(device)}, m_samples{offered(device, options.samples)},
+      // The same shader and the same push away from the sun as the plain
+      // maps' pipeline, drawing several depths a pixel.
+      m_fine_pipeline{device,
+                      {.code = options.code,
+                       .reads = Corners::PlacesOnly,
+                       .depth_only = true,
+                       .slope_bias = 2.0F,
+                       .samples = m_samples,
+                       .frame_layout = options.frame_layout,
+                       .material_layout = options.material_layout}},
+      m_fine{device,
+             {.extent = m_depths.extent(),
+              .format = depth_format,
+              .usage = vk::ImageUsageFlagBits::eDepthStencilAttachment |
+                       vk::ImageUsageFlagBits::eSampled,
+              .aspect = vk::ImageAspectFlagBits::eDepth,
+              .samples = m_samples}},
+      m_splits{device,
+               {.extent = m_depths.extent(),
+                .format = split_format,
+                .usage = vk::ImageUsageFlagBits::eColorAttachment |
+                         vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eTransferSrc,
+                .stack = options.maps}},
+      m_split_each{each_layer(device, m_splits, vk::ImageAspectFlagBits::eColor)},
+      m_plain_sampler{create_screen_sampler(device)},
+      m_gather_layout{create_screen_source_layout(device)},
+      m_gather_source{device, *m_gather_layout, m_fine.view(), *m_plain_sampler},
+      m_gather{device,
+               {.code = options.split_code,
+                .target_format = split_format,
+                .source_layout = *m_gather_layout,
+                .constants_size = sizeof(std::int32_t)}} {
   // The pictures for showing are for the debug panel alone, and nothing else
   // waits on them: where they cannot be had, there are none, and the maps
   // work as ever. They are shown through a sampler that blends neighbouring
@@ -112,7 +174,7 @@ SunMap::SunMap(const Device &device, const SunMapOptions &options)
       // picture: white nearest the sun, black furthest. Alpha is left as it
       // is: setting it to 1 by name on a depth view is something a GPU need
       // not support.
-      m_shown = each_layer(device, m_depths,
+      m_shown = each_layer(device, m_depths, vk::ImageAspectFlagBits::eDepth,
                            {.r = vk::ComponentSwizzle::eR,
                             .g = vk::ComponentSwizzle::eR,
                             .b = vk::ComponentSwizzle::eR,
@@ -133,6 +195,7 @@ SunMap::SunMap(const Device &device, const SunMapOptions &options)
   // with the maps in their place and no pass run for them.
   run_commands(device, [&](const vk::raii::CommandBuffer &commands) {
     record(commands, maps(), [](std::uint32_t) {});
+    record_splits(commands, maps(), [](std::uint32_t) {});
   });
 }
 
@@ -150,6 +213,11 @@ void SunMap::draw(const vk::raii::CommandBuffer &commands, std::span<const Frame
     m_pipeline.bind(commands);
     values[map].bind(commands, m_pipeline.layout());
     scene.draw_shapes(commands, m_pipeline);
+  });
+  record_splits(commands, static_cast<std::uint32_t>(values.size()), [&](std::uint32_t map) {
+    m_fine_pipeline.bind(commands);
+    values[map].bind(commands, m_fine_pipeline.layout());
+    scene.draw_shapes(commands, m_fine_pipeline);
   });
 }
 
@@ -215,6 +283,105 @@ void SunMap::record(const vk::raii::CommandBuffer &commands, std::uint32_t count
           .dstAccessMask = vk::AccessFlagBits2::eShaderSampledRead,
           .oldLayout = vk::ImageLayout::eDepthAttachmentOptimal,
           .newLayout = vk::ImageLayout::eShaderReadOnlyOptimal});
+}
+
+void SunMap::record_splits(const vk::raii::CommandBuffer &commands, std::uint32_t count,
+                           const std::function<void(std::uint32_t)> &shapes) const {
+  const auto depth_tests = vk::PipelineStageFlagBits2::eEarlyFragmentTests |
+                           vk::PipelineStageFlagBits2::eLateFragmentTests;
+  const auto change = [&](vk::Image image, const vk::ImageSubresourceRange &part,
+                          const vk::ImageMemoryBarrier2 &ends) {
+    vk::ImageMemoryBarrier2 barrier = ends;
+    barrier.srcQueueFamilyIndex = vk::QueueFamilyIgnored;
+    barrier.dstQueueFamilyIndex = vk::QueueFamilyIgnored;
+    barrier.image = image;
+    barrier.subresourceRange = part;
+    commands.pipelineBarrier2(
+        vk::DependencyInfo{.imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &barrier});
+  };
+  const vk::ImageSubresourceRange fine{
+      .aspectMask = vk::ImageAspectFlagBits::eDepth, .levelCount = 1, .layerCount = 1};
+  const vk::Extent2D extent = m_splits.extent();
+  const vk::Viewport viewport{
+      .width = static_cast<float>(extent.width),
+      .height = static_cast<float>(extent.height),
+      .minDepth = 0.0F,
+      .maxDepth = 1.0F,
+  };
+  const auto samples = static_cast<std::int32_t>(m_samples);
+  for (std::uint32_t map = 0; map < count; ++map) {
+    // The depths, several a pixel. What the map before left in the image is
+    // thrown away ("undefined"); it was last read by the gathering below.
+    change(m_fine.handle(), fine,
+           {.srcStageMask = vk::PipelineStageFlagBits2::eFragmentShader,
+            .srcAccessMask = vk::AccessFlagBits2::eShaderSampledRead,
+            .dstStageMask = depth_tests,
+            .dstAccessMask = vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
+            .oldLayout = vk::ImageLayout::eUndefined,
+            .newLayout = vk::ImageLayout::eDepthAttachmentOptimal});
+    const vk::RenderingAttachmentInfo depth_attachment{
+        .imageView = m_fine.view(),
+        .imageLayout = vk::ImageLayout::eDepthAttachmentOptimal,
+        .loadOp = vk::AttachmentLoadOp::eClear,
+        .storeOp = vk::AttachmentStoreOp::eStore,
+        .clearValue = vk::ClearValue{vk::ClearDepthStencilValue{.depth = 0.0F}},
+    };
+    commands.beginRendering(vk::RenderingInfo{
+        .renderArea = {.extent = extent},
+        .layerCount = 1,
+        .pDepthAttachment = &depth_attachment,
+    });
+    commands.setViewport(0, viewport);
+    commands.setScissor(0, vk::Rect2D{.extent = extent});
+    shapes(map);
+    commands.endRendering();
+    change(m_fine.handle(), fine,
+           {.srcStageMask = depth_tests,
+            .srcAccessMask = vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
+            .dstStageMask = vk::PipelineStageFlagBits2::eFragmentShader,
+            .dstAccessMask = vk::AccessFlagBits2::eShaderSampledRead,
+            .oldLayout = vk::ImageLayout::eDepthAttachmentOptimal,
+            .newLayout = vk::ImageLayout::eShaderReadOnlyOptimal});
+
+    // Gathered into this map's layer of the splits: a full-screen pass, in
+    // which each pixel reads the depths of the same pixel. Only this layer
+    // changes layout; the maps not drawn stay as a shader reads them.
+    const vk::ImageSubresourceRange layer{.aspectMask = vk::ImageAspectFlagBits::eColor,
+                                          .levelCount = 1,
+                                          .baseArrayLayer = map,
+                                          .layerCount = 1};
+    change(m_splits.handle(), layer,
+           {.srcStageMask = vk::PipelineStageFlagBits2::eFragmentShader,
+            .srcAccessMask = vk::AccessFlagBits2::eShaderSampledRead,
+            .dstStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+            .dstAccessMask = vk::AccessFlagBits2::eColorAttachmentWrite,
+            .oldLayout = vk::ImageLayout::eUndefined,
+            .newLayout = vk::ImageLayout::eColorAttachmentOptimal});
+    const vk::RenderingAttachmentInfo split_attachment{
+        .imageView = *m_split_each[map],
+        .imageLayout = vk::ImageLayout::eColorAttachmentOptimal,
+        // Every pixel is written, so there is nothing to clear.
+        .loadOp = vk::AttachmentLoadOp::eDontCare,
+        .storeOp = vk::AttachmentStoreOp::eStore,
+    };
+    commands.beginRendering(vk::RenderingInfo{
+        .renderArea = {.extent = extent},
+        .layerCount = 1,
+        .colorAttachmentCount = 1,
+        .pColorAttachments = &split_attachment,
+    });
+    commands.setViewport(0, viewport);
+    commands.setScissor(0, vk::Rect2D{.extent = extent});
+    m_gather.draw(commands, m_gather_source, std::as_bytes(std::span{&samples, 1}));
+    commands.endRendering();
+    change(m_splits.handle(), layer,
+           {.srcStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+            .srcAccessMask = vk::AccessFlagBits2::eColorAttachmentWrite,
+            .dstStageMask = vk::PipelineStageFlagBits2::eFragmentShader,
+            .dstAccessMask = vk::AccessFlagBits2::eShaderSampledRead,
+            .oldLayout = vk::ImageLayout::eColorAttachmentOptimal,
+            .newLayout = vk::ImageLayout::eShaderReadOnlyOptimal});
+  }
 }
 
 } // namespace airship::gfx

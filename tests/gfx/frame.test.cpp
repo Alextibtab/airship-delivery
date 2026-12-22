@@ -225,6 +225,7 @@ TEST_CASE("The frame's values live in one small buffer", "[gfx][frame]") {
   const SunMap shadows{
       *device,
       {.code = load_spirv(std::filesystem::path{AIRSHIP_SHADER_DIRECTORY} / "shadow.spv"),
+       .split_code = load_spirv(std::filesystem::path{AIRSHIP_SHADER_DIRECTORY} / "sun-split.spv"),
        .pixels = 16,
        .frame_layout = *layout,
        .material_layout = *material_layout}};

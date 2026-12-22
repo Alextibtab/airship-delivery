@@ -8,18 +8,32 @@ import :frame;
 import :memory;
 import :pipeline;
 import :scene;
+import :screen;
 
 export namespace airship::gfx {
+
+// The most depths a pixel, up to `wanted`, that this GPU can both draw a
+// depth image with and hand to a shader to read (ImageOptions::samples).
+// Vulkan promises 4 everywhere, so with `wanted` at 4 or more this is at
+// least 4. 1 if `wanted` is under 2.
+[[nodiscard]] std::uint32_t depth_samples(const Device &device, std::uint32_t wanted);
 
 struct SunMapOptions {
   // shaders/shadow.slang, compiled.
   std::span<const std::uint32_t> code;
+  // shaders/sun-split.slang, compiled.
+  std::span<const std::uint32_t> split_code;
   // How many pixels the map has along each side. More gives sharper shadows
   // and costs more to draw and to keep: a map of 2048 is 16 megabytes.
   std::uint32_t pixels = 2048;
   // How many maps there are, each of that size: one for each of the stretches
   // a view's shadows may be divided among (Shadows::maps). At least 1.
   std::uint32_t maps = most_cascades;
+  // How many depths the sun's view takes inside each pixel of a map before
+  // they are gathered into the split maps (SunMap::splits): the more, the
+  // finer a shadow's outline is known, and the more there is to draw. One of
+  // the counts depth_samples gives, and at least 2.
+  std::uint32_t samples = 4;
   // What the pipeline is built against, as for any that draws meshes.
   vk::DescriptorSetLayout frame_layout;
   vk::DescriptorSetLayout material_layout;
@@ -35,7 +49,8 @@ struct SunMapOptions {
 // uses it before it is destroyed.
 class SunMap {
 public:
-  // Throws Error if `pixels` is under least_map_pixels or there are no maps.
+  // Throws Error if `pixels` is under least_map_pixels, there are no maps, or
+  // the GPU does not offer `samples` depths a pixel.
   SunMap(const Device &device, const SunMapOptions &options);
 
   // Records the passes that draw `scene`'s shapes into the maps: one pass
@@ -44,6 +59,8 @@ public:
   // that map (SunView::world_to_map), made with the frame layout this was.
   // What the maps not drawn hold afterwards is not to be relied on, unless
   // there are no `values` at all, when nothing is done.
+  //
+  // The split maps are drawn as well, from the same shapes.
   //
   // Called outside any other pass. The maps are left ready to be read by a
   // shader. The viewport and scissor are left as a map's, so a pass recorded
@@ -61,6 +78,17 @@ public:
   // Every map holds that everywhere until the first `draw`, so maps that
   // were never drawn say nothing is in shadow.
   [[nodiscard]] const Image &depths() const { return m_depths; }
+  // The same maps, split: each pixel holds not one depth but what the sun
+  // saw at several places inside it, gathered into three numbers
+  // (shaders/sun-split.slang). Red is the depth of the nearer surface in the
+  // pixel and green of the further one, both as `depths` has them and both
+  // the same where the pixel sees one surface; blue is the share of the
+  // pixel the nearer one covers, from above 0 to 1. So a pixel a caster's
+  // outline crosses says how much of it the caster covers, which one depth
+  // cannot. docs/notes/shadows.md ("Edges finer than a pixel") has the
+  // reasoning. A map never drawn holds 0, 0 and 1: nothing in shadow.
+  [[nodiscard]] const Image &splits() const { return m_splits; }
+  [[nodiscard]] std::uint32_t samples() const { return m_samples; }
   // The maps as a shader that lights surfaces reads them: a stack, read by a
   // place and which map. The sampler does the comparison: handed a place on
   // a map and a depth, it answers how much of what it read there is no
@@ -95,6 +123,23 @@ private:
   std::vector<vk::raii::ImageView> m_shown;
   std::vector<vk::ImageView> m_shown_handles;
   vk::raii::Sampler m_sampler;
+
+  // The same passes again for the split maps: each map is drawn with several
+  // depths a pixel into `m_fine`, which is gathered into its layer of
+  // `m_splits` before the next map is drawn over it.
+  void record_splits(const vk::raii::CommandBuffer &commands, std::uint32_t count,
+                     const std::function<void(std::uint32_t)> &shapes) const;
+
+  std::uint32_t m_samples;
+  Pipeline m_fine_pipeline;
+  // One map's worth: only the splits are kept.
+  Image m_fine;
+  Image m_splits;
+  std::vector<vk::raii::ImageView> m_split_each;
+  vk::raii::Sampler m_plain_sampler;
+  vk::raii::DescriptorSetLayout m_gather_layout;
+  ScreenSource m_gather_source;
+  ScreenPass m_gather;
 };
 
 } // namespace airship::gfx

@@ -115,6 +115,7 @@ Renderer::Renderer(const Device &device, core::Extent size,
       // The compiled shader is only needed while the pipeline is built.
       m_sun_map{device,
                 {.code = load_spirv(shader_directory / "shadow.spv"),
+                 .split_code = load_spirv(shader_directory / "sun-split.spv"),
                  .frame_layout = *m_frame_layout,
                  .material_layout = *m_material_layout}},
       m_atmosphere{

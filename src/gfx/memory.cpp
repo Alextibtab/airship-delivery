@@ -181,6 +181,13 @@ Image::Image(const Device &device, const ImageOptions &options)
   if (options.cube && options.stack != 0) {
     throw Error{"An image is a cube or a stack of pictures, not both."};
   }
+  if (!std::has_single_bit(options.samples) || options.samples > 64) {
+    throw Error{std::format("An image holds 1, 2, 4 and so on up to 64 values a pixel, not {}.",
+                            options.samples)};
+  }
+  if (options.samples > 1 && options.mip_levels != 1) {
+    throw Error{"An image with several values a pixel has no smaller copies of itself."};
+  }
   // A cube map is, to Vulkan, a stack of six ordinary pictures ("array
   // layers") with a flag that allows them to be looked at as a cube.
   const std::uint32_t layers = m_layers;
@@ -194,7 +201,8 @@ Image::Image(const Device &device, const ImageOptions &options)
       .extent = {.width = options.extent.width, .height = options.extent.height, .depth = 1},
       .mipLevels = options.mip_levels,
       .arrayLayers = layers,
-      .samples = vk::SampleCountFlagBits::e1,
+      // The bit for a count is the count itself.
+      .samples = static_cast<vk::SampleCountFlagBits>(options.samples),
       // Lets the driver arrange the pixels however is fastest for the GPU.
       .tiling = vk::ImageTiling::eOptimal,
       .usage = options.usage,

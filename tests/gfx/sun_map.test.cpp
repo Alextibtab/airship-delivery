@@ -83,6 +83,7 @@ std::vector<float> depths_from(const Device &device, std::span<const Scene *cons
   const SunMap map{
       device,
       {.code = load_spirv(std::filesystem::path{AIRSHIP_SHADER_DIRECTORY} / "shadow.spv"),
+       .split_code = load_spirv(std::filesystem::path{AIRSHIP_SHADER_DIRECTORY} / "sun-split.spv"),
        .pixels = pixels,
        .frame_layout = *frame_layout,
        .material_layout = *material_layout}};
@@ -131,6 +132,72 @@ std::vector<float> depths_from(const Device &device, std::span<const Scene *cons
   std::vector<float> depths(count);
   std::memcpy(depths.data(), copy.bytes().data(), count * sizeof(float));
   return depths;
+}
+
+// The same for the split maps (SunMap::splits): one map for each of `suns`,
+// all drawn from `scene`, or left as they were made if there is none. Each
+// pixel is its red, green, blue and alpha.
+std::vector<std::vector<glm::vec4>> splits_from(const Device &device, const Scene *scene,
+                                                std::span<const SunView> suns, std::uint32_t pixels,
+                                                std::uint32_t samples = 4) {
+  const std::filesystem::path shaders{AIRSHIP_SHADER_DIRECTORY};
+  const vk::raii::DescriptorSetLayout frame_layout = create_frame_layout(device);
+  const vk::raii::DescriptorSetLayout material_layout = create_material_layout(device);
+  const auto many = static_cast<std::uint32_t>(suns.size());
+  const SunMap map{device,
+                   {.code = load_spirv(shaders / "shadow.spv"),
+                    .split_code = load_spirv(shaders / "sun-split.spv"),
+                    .pixels = pixels,
+                    .maps = many,
+                    .samples = samples,
+                    .frame_layout = *frame_layout,
+                    .material_layout = *material_layout}};
+  const SkyLight sky{device, Surroundings{}};
+  std::vector<FrameUniforms> values;
+  for (const SunView &sun : suns) {
+    FrameConstants constants;
+    constants.view_projection = sun.world_to_map;
+    values.emplace_back(device, *frame_layout, sky, map.source()).write(constants);
+  }
+
+  const std::size_t count = static_cast<std::size_t>(pixels) * pixels;
+  const Buffer copy{device, many * count * sizeof(glm::vec4),
+                    vk::BufferUsageFlagBits::eTransferDst};
+  run_commands(device, [&](const vk::raii::CommandBuffer &commands) {
+    if (scene != nullptr) {
+      map.draw(commands, values, *scene);
+    }
+    const vk::ImageMemoryBarrier2 barrier{
+        .srcStageMask = vk::PipelineStageFlagBits2::eFragmentShader,
+        .srcAccessMask = vk::AccessFlagBits2::eShaderSampledRead,
+        .dstStageMask = vk::PipelineStageFlagBits2::eCopy,
+        .dstAccessMask = vk::AccessFlagBits2::eTransferRead,
+        .oldLayout = vk::ImageLayout::eShaderReadOnlyOptimal,
+        .newLayout = vk::ImageLayout::eTransferSrcOptimal,
+        .srcQueueFamilyIndex = vk::QueueFamilyIgnored,
+        .dstQueueFamilyIndex = vk::QueueFamilyIgnored,
+        .image = map.splits().handle(),
+        .subresourceRange = {.aspectMask = vk::ImageAspectFlagBits::eColor,
+                             .levelCount = 1,
+                             .layerCount = many},
+    };
+    commands.pipelineBarrier2(
+        vk::DependencyInfo{.imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &barrier});
+    commands.copyImageToBuffer(
+        map.splits().handle(), vk::ImageLayout::eTransferSrcOptimal, copy.handle(),
+        vk::BufferImageCopy{
+            .imageSubresource = {.aspectMask = vk::ImageAspectFlagBits::eColor, .layerCount = many},
+            .imageExtent = {.width = pixels, .height = pixels, .depth = 1},
+        });
+  });
+
+  std::vector<std::vector<glm::vec4>> splits;
+  for (std::size_t each = 0; each < suns.size(); ++each) {
+    std::vector<glm::vec4> &one = splits.emplace_back(count);
+    std::memcpy(one.data(), copy.bytes().subspan(each * count * sizeof(glm::vec4)).data(),
+                count * sizeof(glm::vec4));
+  }
+  return splits;
 }
 
 } // namespace
@@ -310,6 +377,7 @@ TEST_CASE("Each of the sun's maps holds what was drawn into it", "[gfx][shadow]"
   const SunMap maps{
       *device,
       {.code = load_spirv(std::filesystem::path{AIRSHIP_SHADER_DIRECTORY} / "shadow.spv"),
+       .split_code = load_spirv(std::filesystem::path{AIRSHIP_SHADER_DIRECTORY} / "sun-split.spv"),
        .pixels = pixels,
        .maps = 3,
        .frame_layout = *frame_layout,
@@ -398,14 +466,166 @@ TEST_CASE("Each of the sun's maps holds what was drawn into it", "[gfx][shadow]"
   CHECK(device->validation_message_count() == 0);
 }
 
+TEST_CASE("A split map says how much of each pixel the nearer surface covers", "[gfx][shadow]") {
+  const auto device = open_device({.validation = Validation::Required});
+  // Where inside a pixel a GPU takes its four depths is laid down by Vulkan
+  // for the GPUs that say they keep to it, which is what lets the test say
+  // what each pixel should hold.
+  if (device->physical_device().getProperties().limits.standardSampleLocations == vk::False) {
+    SKIP("This GPU takes a pixel's depths at places of its own.");
+  }
+  constexpr std::array<glm::vec2, 4> places{
+      {{0.375F, 0.125F}, {0.875F, 0.375F}, {0.125F, 0.625F}, {0.625F, 0.875F}}};
+  const Shared shared{*device};
+
+  // A floor, a table over part of it, and a shelf over part of the table and
+  // part of the bare floor: their edges cross pixels at all sorts of places.
+  const std::array<Slab, 3> slabs{{
+      {.height = -1.0F, .least = {-3.0F, -3.0F}, .most = {3.0F, 3.0F}},
+      {.height = 0.5F, .least = {-2.0F, -1.5F}, .most = {0.5F, 1.0F}},
+      {.height = 2.0F, .least = {-0.5F, -0.25F}, .most = {2.0F, 2.5F}},
+  }};
+  const Scene scene{*device, scene_of(slabs), shared.surroundings()};
+
+  // The sun straight overhead: level slabs are square to it, so every depth
+  // of a slab is the same and none is pushed away (slope_bias).
+  const std::uint32_t pixels = 48;
+  const SunView sun =
+      sun_view({.centre = {0.2, 0.3, -0.1}, .radius = 5.0}, {0.0F, 1.0F, 0.0F}, pixels, 3.0F);
+  const std::vector<glm::vec4> splits =
+      splits_from(*device, &scene, std::span{&sun, 1}, pixels).front();
+
+  const glm::mat4 map_to_world = glm::inverse(sun.world_to_map);
+  int whole = 0;
+  std::set<float> shares;
+  for (std::uint32_t row = 0; row < pixels; ++row) {
+    for (std::uint32_t column = 0; column < pixels; ++column) {
+      // The depth at each of the pixel's four places, as in the test of the
+      // plain maps: where the sun's ray through the place meets each slab.
+      std::array<float, 4> depths{};
+      bool on_an_edge = false;
+      for (std::size_t each = 0; each < places.size(); ++each) {
+        const glm::vec2 on_map =
+            (glm::vec2{column, row} + places[each]) / static_cast<float>(pixels) * 2.0F - 1.0F;
+        const glm::vec3 from{map_to_world * glm::vec4{on_map, 0.0F, 1.0F}};
+        const glm::vec3 to{map_to_world * glm::vec4{on_map, 1.0F, 1.0F}};
+        for (const Slab &slab : slabs) {
+          const float along = (slab.height - from.y) / (to.y - from.y);
+          const glm::vec3 met = glm::mix(from, to, along);
+          const float inside = std::min({met.x - slab.least.x, slab.most.x - met.x,
+                                         met.z - slab.least.y, slab.most.y - met.z});
+          // A place all but on an edge is the GPU's to call.
+          if (std::abs(inside) < 0.02F * sun.pixel) {
+            on_an_edge = true;
+          } else if (inside > 0.0F) {
+            depths[each] = std::max(depths[each], along);
+          }
+        }
+      }
+      if (on_an_edge) {
+        continue;
+      }
+      // Parted half way between the nearest and the furthest, as
+      // shaders/sun-split.slang does it.
+      const auto [furthest, nearest] = std::ranges::minmax(depths);
+      const float middle = 0.5F * (nearest + furthest);
+      float near_sum = 0.0F;
+      float far_sum = 0.0F;
+      int nearer = 0;
+      for (const float depth : depths) {
+        (depth >= middle ? near_sum : far_sum) += depth;
+        nearer += depth >= middle ? 1 : 0;
+      }
+      const float near_depth = near_sum / static_cast<float>(nearer);
+      const float far_depth = nearer == 4 ? near_depth : far_sum / static_cast<float>(4 - nearer);
+      const float share = static_cast<float>(nearer) / 4.0F;
+
+      const glm::vec4 drawn = splits.at(static_cast<std::size_t>(row) * pixels + column);
+      CAPTURE(row, column, near_depth, far_depth, share, drawn.r, drawn.g, drawn.b);
+      CHECK(std::abs(drawn.r - near_depth) < 1e-5F);
+      CHECK(std::abs(drawn.g - far_depth) < 1e-5F);
+      CHECK(drawn.b == share);
+      if (nearer == 4) {
+        ++whole;
+      } else {
+        shares.insert(share);
+      }
+    }
+  }
+  // Most pixels see one surface. And the edges were looked at: pixels a
+  // quarter, a half and three quarters covered were all met.
+  CHECK(whole > 1500);
+  CHECK(shares == std::set{0.25F, 0.5F, 0.75F});
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("Split maps never drawn hold nothing, and each holds its own drawing", "[gfx][shadow]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const Shared shared{*device};
+  const std::array<Slab, 2> slabs{{
+      {.height = -1.0F, .least = {-3.0F, -3.0F}, .most = {3.0F, 3.0F}},
+      {.height = 0.5F, .least = {-2.0F, -1.5F}, .most = {0.5F, 1.0F}},
+  }};
+  const Scene scene{*device, scene_of(slabs), shared.surroundings()};
+  const std::uint32_t pixels = 32;
+  const glm::vec3 towards_sun{0.35F, 0.80F, 0.50F};
+  const std::array<SunView, 2> suns{
+      sun_view({.centre = {0.0, 0.0, 0.0}, .radius = 2.0}, towards_sun, pixels, 3.0F),
+      sun_view({.centre = {0.5, 0.0, -0.5}, .radius = 5.0}, towards_sun, pixels, 3.0F)};
+
+  // Never drawn: one surface at depth 0, which nothing in the world is
+  // behind, over the whole of every pixel.
+  for (const std::vector<glm::vec4> &map : splits_from(*device, nullptr, suns, pixels)) {
+    CHECK(std::ranges::count(map, glm::vec4{0.0F, 0.0F, 1.0F, 1.0F}) ==
+          static_cast<std::ptrdiff_t>(map.size()));
+  }
+
+  // Drawn together, each holds what it holds drawn alone.
+  const std::vector<std::vector<glm::vec4>> together = splits_from(*device, &scene, suns, pixels);
+  REQUIRE(together.size() == 2);
+  for (std::size_t each = 0; each < suns.size(); ++each) {
+    CAPTURE(each);
+    const std::vector<glm::vec4> alone =
+        splits_from(*device, &scene, std::span{suns}.subspan(each, 1), pixels).front();
+    CHECK(together.at(each) == alone);
+    // The nearer depth is never the further of the two, and some pixels of
+    // this tilted view are parted.
+    CHECK(std::ranges::all_of(alone, [](glm::vec4 pixel) { return pixel.r >= pixel.g; }));
+    CHECK(std::ranges::any_of(alone, [](glm::vec4 pixel) { return pixel.b < 1.0F; }));
+  }
+  CHECK(together.at(0) != together.at(1));
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("The sun's maps are drawn with a count of depths the GPU offers", "[gfx][shadow]") {
+  const auto device = open_device({.validation = Validation::Required});
+  // Four is promised everywhere, and asking for more never gives fewer.
+  CHECK(depth_samples(*device, 0) == 1);
+  CHECK(depth_samples(*device, 1) == 1);
+  CHECK(depth_samples(*device, 4) == 4);
+  CHECK(depth_samples(*device, 7) == 4);
+  CHECK(depth_samples(*device, 8) >= 4);
+  const SunView sun = sun_view({.radius = 5.0}, {0.35F, 0.80F, 0.50F}, 16, 3.0F);
+  CHECK(splits_from(*device, nullptr, std::span{&sun, 1}, 16, 4).size() == 1);
+  for (const std::uint32_t refused : {0U, 1U, 3U, 128U}) {
+    CAPTURE(refused);
+    CHECK_THROWS_WITH(splits_from(*device, nullptr, std::span{&sun, 1}, 16, refused),
+                      ContainsSubstring("depths a pixel"));
+  }
+  CHECK(device->validation_message_count() == 0);
+}
+
 TEST_CASE("A sun's map of too few pixels is refused", "[gfx][shadow]") {
   const auto device = open_device({.validation = Validation::Required});
   const vk::raii::DescriptorSetLayout frame_layout = create_frame_layout(*device);
   const vk::raii::DescriptorSetLayout material_layout = create_material_layout(*device);
   const auto code = load_spirv(std::filesystem::path{AIRSHIP_SHADER_DIRECTORY} / "shadow.spv");
+  const auto split_code =
+      load_spirv(std::filesystem::path{AIRSHIP_SHADER_DIRECTORY} / "sun-split.spv");
   const auto map_of = [&](std::uint32_t pixels) {
     return SunMap{*device,
                   {.code = code,
+                   .split_code = split_code,
                    .pixels = pixels,
                    .frame_layout = *frame_layout,
                    .material_layout = *material_layout}};
@@ -417,6 +637,7 @@ TEST_CASE("A sun's map of too few pixels is refused", "[gfx][shadow]") {
   CHECK(map_of(least_map_pixels).maps() == most_cascades);
   CHECK_THROWS_WITH((SunMap{*device,
                             {.code = code,
+                             .split_code = split_code,
                              .maps = 0,
                              .frame_layout = *frame_layout,
                              .material_layout = *material_layout}}),

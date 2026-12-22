@@ -239,6 +239,8 @@ struct Lit {
         sky{gpu, surroundings},
         shadows{gpu,
                 {.code = load_spirv(std::filesystem::path{AIRSHIP_SHADER_DIRECTORY} / "shadow.spv"),
+                 .split_code =
+                     load_spirv(std::filesystem::path{AIRSHIP_SHADER_DIRECTORY} / "sun-split.spv"),
                  .pixels = shadow_pixels,
                  .frame_layout = *frame_layout,
                  .material_layout = *material_layout}},

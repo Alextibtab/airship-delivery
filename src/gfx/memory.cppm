@@ -96,6 +96,14 @@ struct ImageOptions {
   // whole stack, and is a stack to a shader even when it holds one picture,
   // which a plain picture is not. 0 is one plain picture. Not with `cube`.
   std::uint32_t stack = 0;
+  // How many values each pixel holds ("multisampling"): 1, or a count the GPU
+  // offers for the format (depth_samples has what it offers for depths).
+  // With more than one, a triangle that covers part of a pixel fills only
+  // the values it covers, each of which is at a place of its own inside the
+  // pixel, so the pixel knows roughly where the triangle's edge crossed it.
+  // Such an image cannot be shown or blended as it is: a shader reads its
+  // values one at a time. A power of two, and only with one mip level.
+  std::uint32_t samples = 1;
 };
 
 // A 2D picture on the GPU, or the six of a cube map, with its memory, and a "view" of it, which is
