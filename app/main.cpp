@@ -347,8 +347,12 @@ int run(const Options &options) {
   demo::Recording recording;
   bool recording_on = false;
   float recorded_seconds = 0.0F;
-  // For --save-frames: how many have been written.
-  std::uint64_t frames_saved = 0;
+  // For --save-frames: how many have been handed over to be written, which
+  // numbers their files, and how many are in their files. The second is
+  // counted by the threads that write them, so it is atomic; and it is made
+  // before their futures, further down, so that it outlives the threads.
+  std::uint64_t frames_kept = 0;
+  std::atomic<std::uint64_t> frames_written = 0;
   if (options.save_frames) {
     std::filesystem::create_directories(*options.save_frames);
   }
@@ -356,8 +360,15 @@ int run(const Options &options) {
   // part of a second, far longer than a frame, so it is not done here in the
   // loop: each picture is handed to a thread of its own (std::async starts
   // one and gives back a "future", which is how its end is waited for).
+  // `written`, if there is one, is counted up once the picture is in its file.
   std::deque<std::future<void>> pictures_being_written;
-  const auto write_picture = [&](std::filesystem::path file, gfx::Pixels picture) {
+  const auto write_picture = [&](std::filesystem::path file, gfx::Pixels picture,
+                                 std::atomic<std::uint64_t> *written) {
+    // Said and passed over: a picture that could not be written is no reason
+    // to end the game, and nothing waits to be told.
+    const auto say_failed = [](const std::exception &error) {
+      std::println(std::cerr, "A picture could not be saved: {}", error.what());
+    };
     // No more than a few at once: each holds a whole frame in memory. When
     // that many are under way, the oldest is waited for, which is also what
     // paces --save-frames.
@@ -366,16 +377,23 @@ int run(const Options &options) {
       pictures_being_written.front().get();
       pictures_being_written.pop_front();
     }
-    pictures_being_written.push_back(
-        std::async(std::launch::async, [file = std::move(file), picture = std::move(picture)] {
-          try {
-            assets::save_png(file, picture.size, picture.rgba);
-          } catch (const std::exception &error) {
-            // Said and passed over: a picture that could not be written is
-            // no reason to end the game, and nothing waits to be told.
-            std::println(std::cerr, "A picture could not be saved: {}", error.what());
-          }
-        }));
+    try {
+      pictures_being_written.push_back(
+          std::async(std::launch::async,
+                     [file = std::move(file), picture = std::move(picture), written, say_failed] {
+                       try {
+                         assets::save_png(file, picture.size, picture.rgba);
+                         if (written != nullptr) {
+                           ++*written;
+                         }
+                       } catch (const std::exception &error) {
+                         say_failed(error);
+                       }
+                     }));
+    } catch (const std::exception &error) {
+      // The system would not start another thread, say.
+      say_failed(error);
+    }
   };
 
   // The scene also says where it is first seen from.
@@ -506,11 +524,16 @@ int run(const Options &options) {
     note_form.outcome = file ? file->filename().string() : file.error();
     note_form.saved_path = file ? file->string() : std::string{};
     if (file && picture != nullptr) {
-      write_picture(std::filesystem::path{*file}.replace_extension(".png"), *picture);
-      // And shown on the page, from where the renderer kept it.
-      note_form.picture = renderer->captured_picture();
+      write_picture(std::filesystem::path{*file}.replace_extension(".png"), *picture, nullptr);
+      // And shown on the page, from the GPU: the renderer sets its copy aside,
+      // so that it stays this note's picture whatever is kept later.
+      note_form.picture = renderer->set_capture_aside();
       note_form.picture_shape =
           static_cast<float>(picture->size.width) / static_cast<float>(picture->size.height);
+      ++note_form.picture_number;
+    } else if (file) {
+      // A note with no picture is not shown with the last one's.
+      note_form.picture.reset();
     }
     if (file) {
       // The words are in the file now. The boxes are emptied for the next.
@@ -740,7 +763,10 @@ int run(const Options &options) {
           note_form);
       overlay->end_frame();
       wanted = menu.current;
-      note_wanted = note_wanted || std::exchange(note_form.save_pressed, false);
+      // Taken whether or not a note is waiting already: a press left standing
+      // would save a second, empty note once the first is saved.
+      const bool save_pressed = std::exchange(note_form.save_pressed, false);
+      note_wanted = note_wanted || save_pressed;
       if (std::exchange(note_form.record_pressed, false)) {
         recording.clear();
         recorded_seconds = 0.0F;
@@ -876,18 +902,10 @@ int run(const Options &options) {
         save_note(device->info().name, picture ? &*picture : nullptr);
       }
       if (picture && options.save_frames) {
-        write_picture(*options.save_frames / std::format("frame-{:05}.png", frames_saved),
-                      std::move(*picture));
-        ++frames_saved;
+        write_picture(*options.save_frames / std::format("frame-{:05}.png", frames_kept),
+                      std::move(*picture), &frames_written);
+        ++frames_kept;
       }
-    }
-    // The page shows the renderer's own copy of the picture, and that copy is
-    // in another image once a frame has been kept at another size. So the
-    // page is told again after every frame, not only when a note is saved.
-    // (The copy is always the frame kept last: with --save-frames, which
-    // keeps every frame, the page shows the latest and not the note's.)
-    if (drawn && note_form.picture) {
-      note_form.picture = renderer->captured_picture();
     }
     if (drawn && !playing.empty()) {
       // One frame of the recording for each frame drawn, however long either
@@ -915,7 +933,7 @@ int run(const Options &options) {
   say_drawn();
   std::println("Ran {} frames and {} simulation steps.", frames, steps);
   if (options.save_frames) {
-    std::println("Wrote {} frames to {}.", frames_saved, options.save_frames->string());
+    std::println("Wrote {} frames to {}.", frames_written.load(), options.save_frames->string());
   }
 
   // Shut the debug UI, the scene and the renderer down before counting, so

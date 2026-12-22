@@ -1209,18 +1209,17 @@ void Overlay::note_picture(const NoteForm &form) {
   if (!form.picture) {
     return;
   }
-  // ImGui's handle for a picture is made for one view of one image. The
-  // renderer keeps each frame in the same image until one is kept at another
-  // size, so the handle is made again only then.
-  if (*form.picture != m_note_view) {
+  // ImGui's handle for a picture is made for one view of one image, and each
+  // note's picture is in an image of its own, so the handle is made again for
+  // each picture.
+  if (!m_note_texture || form.picture_number != m_note_picture) {
     if (m_note_texture) {
       // A frame still being drawn may use the handle, and one in use may not
-      // be given back. This happens once for a change of the window's size,
-      // so the simple cure will do: wait for the GPU to finish.
+      // be given back. This happens once for each note saved, so the simple
+      // cure will do: wait for the GPU to finish.
       m_device->handle().waitIdle();
       ImGui_ImplVulkan_RemoveTexture(static_cast<VkDescriptorSet>(m_note_texture));
       m_note_texture = nullptr;
-      m_note_view = nullptr;
     }
     // As for the sun's maps: a handle that could not be made is tried again
     // next frame, and the failure ImGui reported is put aside.
@@ -1231,7 +1230,7 @@ void Overlay::note_picture(const NoteForm &form) {
       m_backend_failure = failed_before;
       return;
     }
-    m_note_view = *form.picture;
+    m_note_picture = form.picture_number;
   }
   ImGui::Spacing();
   const float width = ImGui::GetContentRegionAvail().x;
