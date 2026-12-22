@@ -142,12 +142,18 @@ Pixels Capture::pixels() const {
   Pixels pixels{
       .size = {.width = static_cast<int>(extent.width), .height = static_cast<int>(extent.height)},
       .rgba = {}};
+  // Copied out in one piece first, and put in order after. The buffer's
+  // memory is the kind that is quick to write and very slow to read a byte
+  // at a time (Buffer::bytes says so); one copy of the whole of it is the
+  // quick way through.
   pixels.rgba.resize(bytes.size());
+  std::memcpy(pixels.rgba.data(), bytes.data(), bytes.size());
   const bool swap = blue_first(m_image.format());
-  for (std::size_t i = 0; i + 3 < bytes.size(); i += 4) {
-    pixels.rgba[i] = std::to_integer<std::uint8_t>(bytes[swap ? i + 2 : i]);
-    pixels.rgba[i + 1] = std::to_integer<std::uint8_t>(bytes[i + 1]);
-    pixels.rgba[i + 2] = std::to_integer<std::uint8_t>(bytes[swap ? i : i + 2]);
+  for (std::size_t i = 0; i + 3 < pixels.rgba.size(); i += 4) {
+    if (swap) {
+      std::swap(pixels.rgba[i], pixels.rgba[i + 2]);
+    }
+    // A picture of a frame is never see-through, whatever was drawn.
     pixels.rgba[i + 3] = 255;
   }
   return pixels;
