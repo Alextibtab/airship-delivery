@@ -1,0 +1,1 @@
+These pages are written in [`docs/wiki`](https://github.com/Alextibtab/airship-delivery/tree/main/docs/wiki) in the repository and copied here when a change to them is merged. An edit made here is overwritten the next time: change them with a pull request.
