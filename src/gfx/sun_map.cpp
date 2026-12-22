@@ -13,8 +13,11 @@ std::uint32_t checked(const Device &device, std::uint32_t pixels) {
                             least_map_pixels, pixels)};
   }
   // Asked of the GPU here, so that a size from the command line is turned
-  // down in words and not by the driver.
-  const std::uint32_t most = device.physical_device().getProperties().limits.maxImageDimension2D;
+  // down in words and not by the driver. Two limits: an image's size, and
+  // the size of what can be drawn to, which a map also is.
+  const vk::PhysicalDeviceLimits limits = device.physical_device().getProperties().limits;
+  const std::uint32_t most = std::min(
+      {limits.maxImageDimension2D, limits.maxFramebufferWidth, limits.maxFramebufferHeight});
   if (pixels > most) {
     throw Error{
         std::format("A shadow map can have at most {} pixels a side on this GPU; it was given {}.",

@@ -35,8 +35,8 @@ struct SunMapOptions {
 // uses it before it is destroyed.
 class SunMap {
 public:
-  // Throws Error if `pixels` is under least_map_pixels or over what the
-  // GPU's images may have along a side, or there are no maps.
+  // Throws Error if `pixels` is under least_map_pixels or over what the GPU
+  // can draw to along a side, or there are no maps.
   SunMap(const Device &device, const SunMapOptions &options);
 
   // Records the passes that draw `scene`'s shapes into the maps: one pass
