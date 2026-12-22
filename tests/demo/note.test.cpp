@@ -214,9 +214,13 @@ TEST_CASE("A note is saved as a file that reads back, and never over another", "
   REQUIRE(first.has_value());
   CHECK(first->parent_path() == folder);
   CHECK(first->filename() == "2026-12-22-090000-the-shadow-under-the-gondola.note");
-  std::ifstream file{*first, std::ios::binary};
-  const std::string text{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
-  CHECK(text == demo::to_text(note, remarks));
+  {
+    // In a block of its own, so that the file is closed again before the
+    // folder is removed below: Windows will not remove a file that is open.
+    std::ifstream file{*first, std::ios::binary};
+    const std::string text{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
+    CHECK(text == demo::to_text(note, remarks));
+  }
 
   // The same title in the same second: a file of its own each time.
   const auto second = demo::save(note, remarks, folder, saved);

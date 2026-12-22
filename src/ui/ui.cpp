@@ -1055,6 +1055,11 @@ void note_page(const Look &look, NoteForm &form) {
     ImGui::Spacing();
     readout(form.failed ? "Not saved" : "Saved as", form.outcome,
             form.failed ? look.caution : look.normal);
+    // The file's whole path, put where Ctrl+V finds it: for pasting to
+    // whoever is to open the note.
+    if (!form.failed && action("Copy path")) {
+      ImGui::SetClipboardText(form.outcome.c_str());
+    }
   }
 }
 
