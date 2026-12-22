@@ -315,6 +315,8 @@ int run(const Options &options) {
   float bump_strength = 1.0F;
   // How the sun's maps are to be looked at, from the panel.
   ui::ShadowViews shadow_views;
+  // The panel's form for a note of what is on screen.
+  ui::NoteForm note_form;
 
   // The scene also says where it is first seen from.
   scene::Camera camera;
@@ -388,6 +390,42 @@ int run(const Options &options) {
       std::println("  {}", problem);
     }
   }
+
+  // Saves a note of what is on screen, with the words typed into the panel's
+  // form, and tells the form how it went. A note that cannot be saved is
+  // said so on the page and the game goes on.
+  const auto save_note = [&](std::string_view gpu) {
+    demo::Note note = noted();
+    note.title = note_form.title.data();
+    note.description = note_form.description.data();
+    const auto saved = std::chrono::system_clock::now();
+    const glm::vec3 facing = camera.forward();
+    // For whoever reads the file: none of these is a setting.
+    const std::vector<std::string> remarks{
+        "A note of a view (docs/notes/view-notes.md). Start the game from it with --note.",
+        std::format("Saved {:%Y-%m-%d %H:%M:%S} UTC.",
+                    std::chrono::floor<std::chrono::seconds>(saved)),
+        std::format("Window: {} by {} pixels.", window_size.width, window_size.height),
+        std::format("GPU: {}.", gpu),
+        std::format("The camera faces {:.3f} {:.3f} {:.3f}.", facing.x, facing.y, facing.z),
+    };
+    std::expected<std::filesystem::path, std::string> file = std::unexpected(std::string{});
+    try {
+      file = demo::save(note, remarks, platform::user_directory() / "notes", saved);
+    } catch (const platform::Error &error) {
+      file = std::unexpected(std::string{error.what()});
+    }
+    note_form.failed = !file.has_value();
+    note_form.outcome = file ? file->string() : file.error();
+    if (file) {
+      // The words are in the file now. The boxes are emptied for the next.
+      note_form.title = {};
+      note_form.description = {};
+      std::println("Saved a note: {}", file->string());
+    } else {
+      std::println(std::cerr, "A note could not be saved: {}", file.error());
+    }
+  };
 
   // Replaces the scene being shown with another from the list. Nothing waits
   // for the GPU: the old scene's models are retired, to be destroyed once the
@@ -586,9 +624,13 @@ int run(const Options &options) {
               .sun_maps = renderer ? renderer->sun_map_pictures()
                                    : decltype(renderer->sun_map_pictures()){},
           },
-          camera.vertical_fov, sun, lights, cycle, bump_strength, display, shadow_views, menu);
+          camera.vertical_fov, sun, lights, cycle, bump_strength, display, shadow_views, menu,
+          note_form);
       overlay->end_frame();
       wanted = menu.current;
+      if (std::exchange(note_form.save_pressed, false)) {
+        save_note(device->info().name);
+      }
     }
     if (options.next_scene_every && frames > 0 && frames % *options.next_scene_every == 0) {
       wanted = (shown + 1) % entries.size();

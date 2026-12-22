@@ -651,6 +651,7 @@ enum class Page : std::uint8_t {
   Lights,
   Surfaces,
   Shadows,
+  Note,
 };
 
 struct PageEntry {
@@ -658,7 +659,8 @@ struct PageEntry {
   const char *title;
   // Whether a little room is left above it in the list: pages that belong
   // together are kept together. How fast the game runs; how the picture is
-  // taken; the sky; what is in the scene; and looking inside the renderer.
+  // taken; the sky; what is in the scene; looking inside the renderer; and
+  // keeping what is on screen for later.
   bool starts_group;
 };
 
@@ -674,6 +676,7 @@ constexpr std::array page_list{
     PageEntry{.page = Page::Lights, .title = "Lights", .starts_group = true},
     PageEntry{.page = Page::Surfaces, .title = "Surfaces", .starts_group = false},
     PageEntry{.page = Page::Shadows, .title = "Shadow maps", .starts_group = true},
+    PageEntry{.page = Page::Note, .title = "Note", .starts_group = true},
 };
 
 // One page's name in the list of pages. It returns true on the frame it is
@@ -1032,6 +1035,29 @@ void surfaces_page(const Look &look, float &bump_strength) {
   note(look, "0 is flat, 1 as each material was made.");
 }
 
+// The form for a note of a view (docs/notes/view-notes.md): a few words on
+// what looks wrong, kept with everything needed to see it again.
+void note_page(const Look &look, NoteForm &form) {
+  note(look, "Keeps this view for later: the scene, where the camera is and every setting on "
+             "these pages, with your words on what looks wrong.");
+  row("Title");
+  ImGui::InputText("##title", form.title.data(), form.title.size());
+  row("Description");
+  // A width of nought is "as wide as the row has set"; the height is in
+  // lines. Long lines are wrapped at the box's edge and not at a new line
+  // of the text's own.
+  ImGui::InputTextMultiline("##description", form.description.data(), form.description.size(),
+                            ImVec2{0.0F, 9.0F * em()}, ImGuiInputTextFlags_WordWrap);
+  if (action("Save note")) {
+    form.save_pressed = true;
+  }
+  if (!form.outcome.empty()) {
+    ImGui::Spacing();
+    readout(form.failed ? "Not saved" : "Saved as", form.outcome,
+            form.failed ? look.caution : look.normal);
+  }
+}
+
 // Ways of looking at the sun's maps (docs/notes/shadows.md).
 void shadows_page(const Look &look, ShadowViews &shadows) {
   tick("Colour by map", shadows.colour_stretches);
@@ -1203,7 +1229,7 @@ void Overlay::begin_frame() {
 void Overlay::debug_panel(const DebugStats &stats, float &vertical_fov, gfx::Sun &sun,
                           std::vector<gfx::PointLight> &lights, std::optional<gfx::DayCycle> &cycle,
                           float &bump_strength, gfx::Display &display, ShadowViews &shadows,
-                          SceneMenu &scenes) {
+                          SceneMenu &scenes, NoteForm &note_form) {
   const Look &look = *m_look;
   const float line = em();
   // The panel opens at a size that shows a whole page of most kinds, and can
@@ -1329,6 +1355,9 @@ void Overlay::debug_panel(const DebugStats &stats, float &vertical_fov, gfx::Sun
         break;
       case Page::Shadows:
         shadows_page(look, shadows);
+        break;
+      case Page::Note:
+        note_page(look, note_form);
         break;
       }
     }

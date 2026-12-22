@@ -204,21 +204,41 @@ void Window::Deleter::operator()(SDL_Window *window) const noexcept {
   SDL_DestroyWindow(window);
 }
 
+namespace {
+
+// A path from the UTF-8 that SDL gives on every system. A path built from
+// plain chars is read in the system's own encoding, which on Windows is an
+// older one, so a folder with, say, Chinese characters in its name would come
+// out wrong and the game would not find its files. char8_t is the type that
+// says "this is UTF-8", and a path built from it is converted correctly
+// everywhere.
+std::filesystem::path path_from_utf8(std::string_view bytes) {
+  std::u8string utf8(bytes.size(), u8'\0');
+  std::ranges::transform(bytes, utf8.begin(), [](char byte) { return static_cast<char8_t>(byte); });
+  return std::filesystem::path{utf8};
+}
+
+} // namespace
+
 std::filesystem::path executable_directory() {
   // SDL owns the string and keeps it for the life of the program.
   const char *path = SDL_GetBasePath();
   if (path == nullptr) {
     fail("Could not find the folder the game is in");
   }
-  // SDL gives the path as UTF-8 on every system. A path built from plain chars
-  // is read in the system's own encoding, which on Windows is an older one, so a
-  // folder with, say, Chinese characters in its name would come out wrong and
-  // the game would not find its files. char8_t is the type that says "this is
-  // UTF-8", and a path built from it is converted correctly everywhere.
-  const std::string_view bytes{path};
-  std::u8string utf8(bytes.size(), u8'\0');
-  std::ranges::transform(bytes, utf8.begin(), [](char byte) { return static_cast<char8_t>(byte); });
-  return std::filesystem::path{utf8};
+  return path_from_utf8(path);
+}
+
+std::filesystem::path user_directory() {
+  // SDL makes the folder, and hands back a string that is ours to free. The
+  // first name is for a company's folder around the game's; there is none.
+  char *const path = SDL_GetPrefPath("", "airship-delivery");
+  if (path == nullptr) {
+    fail("Could not find a folder for the user's files");
+  }
+  std::filesystem::path folder = path_from_utf8(path);
+  SDL_free(path);
+  return folder;
 }
 
 } // namespace airship::platform
