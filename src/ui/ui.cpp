@@ -771,7 +771,12 @@ void frame_page(const Look &look, const DebugStats &stats) {
   readout("Memory reserved",
           std::format("{:.0f} MB", static_cast<double>(stats.gpu_memory.bytes_reserved) / megabyte),
           look.normal);
-  readout("Validation messages", std::format("{}", stats.validation_messages),
+  // "Validation messages" is wider than the names' column and its count would
+  // be drawn over its end, so the value says what is counted.
+  readout("Validation",
+          stats.validation_messages == 0   ? std::string{"no messages"}
+          : stats.validation_messages == 1 ? std::string{"1 message"}
+                                           : std::format("{} messages", stats.validation_messages),
           stats.validation_messages == 0 ? look.normal : look.caution);
 }
 
@@ -1262,11 +1267,15 @@ void Overlay::debug_panel(const DebugStats &stats, float &vertical_fov, gfx::Sun
     // The page that is open, beside the list, in a child of its own so that
     // a long page scrolls and the header and the list stay where they are.
     ImGui::SameLine(0.0F, ImGui::GetStyle().WindowPadding.x);
+    const Page page = page_list.at(std::min(m_page, page_list.size() - 1)).page;
+    // The page's number goes into what ImGui tells things apart by, before the
+    // child is begun and not inside it, for two reasons. "Bearing" on the
+    // sun's page is not "Bearing" on the moon's. And a child remembers how far
+    // it has been scrolled, so each page needs a child of its own: with one
+    // shared, a page opened after a long one had been scrolled would open part
+    // of the way down.
+    ImGui::PushID(static_cast<int>(page));
     if (ImGui::BeginChild("page")) {
-      const Page page = page_list.at(std::min(m_page, page_list.size() - 1)).page;
-      // The page's number goes into what ImGui tells its controls apart by:
-      // "Bearing" on the sun's page is not "Bearing" on the moon's.
-      ImGui::PushID(static_cast<int>(page));
       switch (page) {
       case Page::Frame:
         frame_page(look, stats);
@@ -1322,9 +1331,9 @@ void Overlay::debug_panel(const DebugStats &stats, float &vertical_fov, gfx::Sun
         shadows_page(look, shadows);
         break;
       }
-      ImGui::PopID();
     }
     ImGui::EndChild();
+    ImGui::PopID();
   }
   // End is called whether or not Begin returned true; that is ImGui's rule.
   ImGui::End();
