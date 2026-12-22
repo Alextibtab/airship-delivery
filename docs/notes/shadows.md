@@ -96,9 +96,9 @@ One limit is known already. Places in the world are floats, and a float has abou
 
 ## Seeing the maps
 
-The debug panel's "Shadow maps" section has ways of looking at how the shadows are made.
+The debug panel's "Shadow maps" page has ways of looking at how the shadows are made.
 
-**Colour each map's stretch** tints everything lit by which map it was read from: red for the nearest, then green, blue and yellow (`gfx::View::colour_stretches`, and `stretch_colours` in `shaders/mesh.slang`). Where one map hands over to the next the colours mix, as the maps do. It shows where each map's stretch begins and ends, how much of the view each covers, and where a shadow's edge gets softer because it is read from a further map.
+**Colour by map** tints everything lit by which map it was read from: red for the nearest, then green, blue and yellow (`gfx::View::colour_stretches`, and `stretch_colours` in `shaders/mesh.slang`). Where one map hands over to the next the colours mix, as the maps do. It shows where each map's stretch begins and ends, how much of the view each covers, and where a shadow's edge gets softer because it is read from a further map.
 
 ![The shadows scene with each map's stretch coloured](../images/shadow-stretches.png)
 

@@ -118,7 +118,7 @@ Two things are not done yet, and show. The light on the scene comes from the sun
 
 ## Dials
 
-The sky is worked out from physics, but every part of it can be turned. There are two kinds of dial, and the debug panel's "Sky" section has both for any scene whose sun has air.
+The sky is worked out from physics, but every part of it can be turned. There are two kinds of dial, and the debug panel's "Sky" page has both for any scene whose sun has air.
 
 **The air's own numbers** (`gfx::Atmosphere`) change what the physics works with, and everything follows from them, the light on the scene included. The molecules' scattering, by colour, sets the sky's colour: more red and less blue gives a paler, warmer sky, an alien one if pushed. The haze's amount and height make the air clearer or mistier, and its "glow" (the asymmetry) how tight the bright patch round the sun is. Ozone deepens the blue overhead at sunset. The ground's albedo is how much light the ground sends back up into the air. The tables are remade whenever they change, in well under a millisecond.
 

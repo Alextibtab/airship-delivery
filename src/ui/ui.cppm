@@ -142,6 +142,8 @@ private:
   vk::Result m_backend_failure = vk::Result::eSuccess;
   // ImGui's handle for each map's picture, made the first time they are shown.
   std::vector<vk::DescriptorSet> m_map_textures;
+  // Which page of the debug panel is open, counted down its list of pages.
+  std::size_t m_page{};
 };
 
 } // namespace airship::ui
