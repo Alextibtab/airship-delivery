@@ -44,6 +44,10 @@ struct Options {
   // the mouse. For checking how a moving view is drawn with nobody there to
   // move it. The same every run, whatever the frame rate.
   bool camera_drifts = false;
+  // How many pixels each of the sun's maps has along a side
+  // (gfx::RendererOptions). For runs on a GPU done in software, where
+  // drawing the maps at their usual size is most of a frame.
+  std::uint32_t sun_map_pixels = gfx::RendererOptions{}.sun_map_pixels;
 };
 
 // What the player is doing to steer the debug camera, gathered from events as
@@ -113,7 +117,7 @@ constexpr double frame_budget_milliseconds = 1000.0 / 60.0;
 constexpr std::string_view usage =
     "usage: airship-delivery [--headless] [--frames <count>] [--scene <name>]"
     " [--next-scene-every <frames>] [--resize-every <frames>] [--no-smooth-edges] [--camera-drifts]"
-    " [--fail-frame <frame>]"
+    " [--fail-frame <frame>] [--sun-map-pixels <pixels>]"
     " [--list-scenes]";
 
 // Returns the parsed options, or a message describing what was wrong.
@@ -153,6 +157,20 @@ std::expected<Options, std::string> parse_options(std::span<const char *const> a
         options.next_scene_every = count;
       } else {
         options.resize_every = count;
+      }
+    } else if (argument == "--sun-map-pixels") {
+      if (++i == arguments.size()) {
+        return std::unexpected("--sun-map-pixels needs a count of pixels");
+      }
+      const std::string_view text = arguments[i];
+      const auto [end, error] =
+          std::from_chars(text.data(), text.data() + text.size(), options.sun_map_pixels);
+      if (error != std::errc{} || end != text.data() + text.size()) {
+        return std::unexpected(std::format("'{}' is not a count of pixels", text));
+      }
+      if (options.sun_map_pixels < gfx::least_map_pixels) {
+        return std::unexpected(std::format("--sun-map-pixels needs at least {}, not {}",
+                                           gfx::least_map_pixels, options.sun_map_pixels));
       }
     } else if (argument == "--scene") {
       if (++i == arguments.size()) {
@@ -205,7 +223,8 @@ int run(const Options &options) {
             .instance_extensions = window.vulkan_instance_extensions(),
             .create = [&window](void *instance) { return window.create_vulkan_surface(instance); },
         }});
-    renderer.emplace(*device, window.size_in_pixels(), home / "shaders");
+    renderer.emplace(*device, window.size_in_pixels(), home / "shaders",
+                     gfx::RendererOptions{.sun_map_pixels = options.sun_map_pixels});
     // Making the scene copies its pixels to the GPU.
     scene.emplace(*device, setup.content, renderer->surroundings());
     overlay.emplace(context, window, *device);
