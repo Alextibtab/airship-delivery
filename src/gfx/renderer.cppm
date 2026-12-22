@@ -138,7 +138,7 @@ struct RendererOptions {
   // shadows. What draws them costs by the map's pixels and not the
   // window's, which on a GPU done in software is most of a frame: the smoke
   // test that goes round every scene asks for small ones (--sun-map-pixels).
-  std::uint32_t sun_map_pixels = 2048;
+  std::uint32_t sun_map_pixels = SunMapOptions{}.pixels;
 };
 
 // Draws frames to the window: the scene it is handed, on a plain background,
@@ -153,7 +153,7 @@ public:
   // The device must have been created with a surface, and must outlive this.
   // The compiled shaders are read from shader_directory. Throws Error if the
   // sun's maps are asked for with fewer pixels than least_map_pixels, or
-  // more than the GPU's images may have along a side.
+  // more than the GPU can draw to along a side.
   Renderer(const Device &device, core::Extent size, const std::filesystem::path &shader_directory,
            const RendererOptions &options = {});
   // Waits for the GPU to finish before the Vulkan objects are destroyed.

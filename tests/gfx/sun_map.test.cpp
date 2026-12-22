@@ -643,7 +643,7 @@ TEST_CASE("The sun's maps are drawn with a count of depths the GPU offers", "[gf
   CHECK(device->validation_message_count() == 0);
 }
 
-TEST_CASE("A sun's map of too few pixels is refused", "[gfx][shadow]") {
+TEST_CASE("A sun's map of too few pixels or too many is refused", "[gfx][shadow]") {
   const auto device = open_device({.validation = Validation::Required});
   const vk::raii::DescriptorSetLayout frame_layout = create_frame_layout(*device);
   const vk::raii::DescriptorSetLayout material_layout = create_material_layout(*device);
@@ -661,8 +661,11 @@ TEST_CASE("A sun's map of too few pixels is refused", "[gfx][shadow]") {
   CHECK_THROWS_WITH(map_of(0), ContainsSubstring("pixels"));
   CHECK_THROWS_WITH(map_of(least_map_pixels - 1), ContainsSubstring("pixels"));
   CHECK(map_of(least_map_pixels).pixels() == least_map_pixels);
-  // And no more than the GPU's images may have along a side.
-  const std::uint32_t most = device->physical_device().getProperties().limits.maxImageDimension2D;
+  // And no more than the GPU can draw to along a side: the smallest of the
+  // most an image may have and the most that can be drawn to each way.
+  const vk::PhysicalDeviceLimits limits = device->physical_device().getProperties().limits;
+  const std::uint32_t most = std::min(
+      {limits.maxImageDimension2D, limits.maxFramebufferWidth, limits.maxFramebufferHeight});
   if (most < std::numeric_limits<std::uint32_t>::max()) {
     CHECK_THROWS_WITH(map_of(most + 1), ContainsSubstring("at most"));
   }
