@@ -85,6 +85,24 @@ struct NoteForm {
   // The view must be good for as long as it is here.
   std::optional<vk::ImageView> picture;
   float picture_shape = 1.0F;
+
+  // A recording: every frame from "Record" to "Stop", saved with the note in
+  // place of the one frame. The page sets what was pressed, and whoever
+  // reads one puts it back to false.
+  bool record_pressed = false;
+  bool stop_pressed = false;
+  bool discard_pressed = false;
+  // And is told how it stands: whether one is being made, how many frames
+  // are held (none: there is no recording), over how many seconds, and
+  // whether it stopped by itself because it was full.
+  bool recording = false;
+  std::size_t recorded_frames = 0;
+  float recorded_seconds = 0.0F;
+  bool recording_full = false;
+  // A recording being played (--note): which of its frames this is, counted
+  // from one, and how many it has. Nought frames: none is being played.
+  std::size_t playing_frame = 0;
+  std::size_t playing_frames = 0;
 };
 
 // The scenes the debug panel offers, and the one being shown.
