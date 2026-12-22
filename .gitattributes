@@ -16,3 +16,4 @@ assets/khronos/** filter=lfs diff=lfs merge=lfs -text
 *.ogg binary
 *.wav binary
 *.ttf binary
+*.pdf binary
