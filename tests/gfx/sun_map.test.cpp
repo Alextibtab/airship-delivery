@@ -468,14 +468,28 @@ TEST_CASE("Each of the sun's maps holds what was drawn into it", "[gfx][shadow]"
 
 TEST_CASE("A split map says how much of each pixel the nearer surface covers", "[gfx][shadow]") {
   const auto device = open_device({.validation = Validation::Required});
-  // Where inside a pixel a GPU takes its four depths is laid down by Vulkan
-  // for the GPUs that say they keep to it, which is what lets the test say
-  // what each pixel should hold.
+  // Where inside a pixel a GPU takes its depths is laid down by Vulkan for
+  // the GPUs that say they keep to it, which is what lets the test say what
+  // each pixel should hold. For two depths a pixel, for four and for eight:
+  constexpr std::array<glm::vec2, 14> standard_places{{
+      {0.75F, 0.75F},
+      {0.25F, 0.25F},
+      {0.375F, 0.125F},
+      {0.875F, 0.375F},
+      {0.125F, 0.625F},
+      {0.625F, 0.875F},
+      {0.5625F, 0.3125F},
+      {0.4375F, 0.6875F},
+      {0.8125F, 0.5625F},
+      {0.3125F, 0.1875F},
+      {0.1875F, 0.8125F},
+      {0.0625F, 0.4375F},
+      {0.6875F, 0.9375F},
+      {0.9375F, 0.0625F},
+  }};
   if (device->physical_device().getProperties().limits.standardSampleLocations == vk::False) {
     SKIP("This GPU takes a pixel's depths at places of its own.");
   }
-  constexpr std::array<glm::vec2, 4> places{
-      {{0.375F, 0.125F}, {0.875F, 0.375F}, {0.125F, 0.625F}, {0.625F, 0.875F}}};
   const Shared shared{*device};
 
   // A floor, a table over part of it, and a shelf over part of the table and
@@ -492,70 +506,84 @@ TEST_CASE("A split map says how much of each pixel the nearer surface covers", "
   const std::uint32_t pixels = 48;
   const SunView sun =
       sun_view({.centre = {0.2, 0.3, -0.1}, .radius = 5.0}, {0.0F, 1.0F, 0.0F}, pixels, 3.0F);
-  const std::vector<glm::vec4> splits =
-      splits_from(*device, &scene, std::span{&sun, 1}, pixels).front();
-
   const glm::mat4 map_to_world = glm::inverse(sun.world_to_map);
-  int whole = 0;
-  std::set<float> shares;
-  for (std::uint32_t row = 0; row < pixels; ++row) {
-    for (std::uint32_t column = 0; column < pixels; ++column) {
-      // The depth at each of the pixel's four places, as in the test of the
-      // plain maps: where the sun's ray through the place meets each slab.
-      std::array<float, 4> depths{};
-      bool on_an_edge = false;
-      for (std::size_t each = 0; each < places.size(); ++each) {
-        const glm::vec2 on_map =
-            (glm::vec2{column, row} + places[each]) / static_cast<float>(pixels) * 2.0F - 1.0F;
-        const glm::vec3 from{map_to_world * glm::vec4{on_map, 0.0F, 1.0F}};
-        const glm::vec3 to{map_to_world * glm::vec4{on_map, 1.0F, 1.0F}};
-        for (const Slab &slab : slabs) {
-          const float along = (slab.height - from.y) / (to.y - from.y);
-          const glm::vec3 met = glm::mix(from, to, along);
-          const float inside = std::min({met.x - slab.least.x, slab.most.x - met.x,
-                                         met.z - slab.least.y, slab.most.y - met.z});
-          // A place all but on an edge is the GPU's to call.
-          if (std::abs(inside) < 0.02F * sun.pixel) {
-            on_an_edge = true;
-          } else if (inside > 0.0F) {
-            depths[each] = std::max(depths[each], along);
+  // Every count the GPU offers. The pass that gathers the depths is built
+  // with the count (shaders/sun-split.slang), so each is a pass of its own.
+  for (const std::uint32_t samples : {2U, 4U, 8U}) {
+    if (depth_samples(*device, samples) != samples) {
+      continue;
+    }
+    CAPTURE(samples);
+    // The standard places for a count follow those for the counts below it.
+    const std::span places = std::span{standard_places}.subspan(samples - 2, samples);
+    const std::vector<glm::vec4> splits =
+        splits_from(*device, &scene, std::span{&sun, 1}, pixels, samples).front();
+    int whole = 0;
+    std::set<float> shares;
+    for (std::uint32_t row = 0; row < pixels; ++row) {
+      for (std::uint32_t column = 0; column < pixels; ++column) {
+        // The depth at each of the pixel's places, as in the test of the
+        // plain maps: where the sun's ray through the place meets each slab.
+        std::vector<float> depths(places.size(), 0.0F);
+        bool on_an_edge = false;
+        for (std::size_t each = 0; each < places.size(); ++each) {
+          const glm::vec2 on_map =
+              (glm::vec2{column, row} + places[each]) / static_cast<float>(pixels) * 2.0F - 1.0F;
+          const glm::vec3 from{map_to_world * glm::vec4{on_map, 0.0F, 1.0F}};
+          const glm::vec3 to{map_to_world * glm::vec4{on_map, 1.0F, 1.0F}};
+          for (const Slab &slab : slabs) {
+            const float along = (slab.height - from.y) / (to.y - from.y);
+            const glm::vec3 met = glm::mix(from, to, along);
+            const float inside = std::min({met.x - slab.least.x, slab.most.x - met.x,
+                                           met.z - slab.least.y, slab.most.y - met.z});
+            // A place all but on an edge is the GPU's to call.
+            if (std::abs(inside) < 0.02F * sun.pixel) {
+              on_an_edge = true;
+            } else if (inside > 0.0F) {
+              depths[each] = std::max(depths[each], along);
+            }
           }
         }
-      }
-      if (on_an_edge) {
-        continue;
-      }
-      // Parted half way between the nearest and the furthest, as
-      // shaders/sun-split.slang does it.
-      const auto [furthest, nearest] = std::ranges::minmax(depths);
-      const float middle = 0.5F * (nearest + furthest);
-      float near_sum = 0.0F;
-      float far_sum = 0.0F;
-      int nearer = 0;
-      for (const float depth : depths) {
-        (depth >= middle ? near_sum : far_sum) += depth;
-        nearer += depth >= middle ? 1 : 0;
-      }
-      const float near_depth = near_sum / static_cast<float>(nearer);
-      const float far_depth = nearer == 4 ? near_depth : far_sum / static_cast<float>(4 - nearer);
-      const float share = static_cast<float>(nearer) / 4.0F;
+        if (on_an_edge) {
+          continue;
+        }
+        // Parted half way between the nearest and the furthest, as
+        // shaders/sun-split.slang does it.
+        const auto [furthest, nearest] = std::ranges::minmax(depths);
+        const float middle = 0.5F * (nearest + furthest);
+        float near_sum = 0.0F;
+        float far_sum = 0.0F;
+        int nearer = 0;
+        for (const float depth : depths) {
+          (depth >= middle ? near_sum : far_sum) += depth;
+          nearer += depth >= middle ? 1 : 0;
+        }
+        const float near_depth = near_sum / static_cast<float>(nearer);
+        const int count = static_cast<int>(samples);
+        const float far_depth =
+            nearer == count ? near_depth : far_sum / static_cast<float>(count - nearer);
+        const float share = static_cast<float>(nearer) / static_cast<float>(count);
 
-      const glm::vec4 drawn = splits.at(static_cast<std::size_t>(row) * pixels + column);
-      CAPTURE(row, column, near_depth, far_depth, share, drawn.r, drawn.g, drawn.b);
-      CHECK(std::abs(drawn.r - near_depth) < 1e-5F);
-      CHECK(std::abs(drawn.g - far_depth) < 1e-5F);
-      CHECK(drawn.b == share);
-      if (nearer == 4) {
-        ++whole;
-      } else {
-        shares.insert(share);
+        const glm::vec4 drawn = splits.at(static_cast<std::size_t>(row) * pixels + column);
+        CAPTURE(row, column, near_depth, far_depth, share, drawn.r, drawn.g, drawn.b);
+        CHECK(std::abs(drawn.r - near_depth) < 1e-5F);
+        CHECK(std::abs(drawn.g - far_depth) < 1e-5F);
+        CHECK(drawn.b == share);
+        if (nearer == count) {
+          ++whole;
+        } else {
+          shares.insert(share);
+        }
       }
     }
+    // Most pixels see one surface. And the edges were looked at: pixels
+    // part covered were met, by three different shares or more where there
+    // are that many (with four depths a pixel, a quarter, a half and three
+    // quarters: all there are). Each share was checked above to be the one
+    // its pixel should hold.
+    CHECK(whole > 1500);
+    CHECK(shares.size() >= std::min(samples - 1, 3U));
   }
-  // Most pixels see one surface. And the edges were looked at: pixels a
-  // quarter, a half and three quarters covered were all met.
-  CHECK(whole > 1500);
-  CHECK(shares == std::set{0.25F, 0.5F, 0.75F});
   CHECK(device->validation_message_count() == 0);
 }
 

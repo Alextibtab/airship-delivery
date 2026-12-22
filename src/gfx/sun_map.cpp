@@ -35,6 +35,20 @@ std::uint32_t at_least_one(std::uint32_t maps) {
 // and no format with three such numbers is one every GPU can draw to.
 constexpr vk::Format split_format = vk::Format::eR32G32B32A32Sfloat;
 
+// The pass that gathers a map drawn with `samples` depths a pixel into its
+// split map. The count is built into the pass's shader, not sent with each
+// draw (ScreenPassOptions::built_in_numbers): it never changes, and the
+// shader's loops over a pixel's depths are quicker for being a known length.
+ScreenPass gathering_pass(const Device &device, std::span<const std::uint32_t> code,
+                          vk::DescriptorSetLayout source_layout, std::uint32_t samples) {
+  const auto count = static_cast<std::int32_t>(samples);
+  return ScreenPass{device,
+                    {.code = code,
+                     .target_format = split_format,
+                     .source_layout = source_layout,
+                     .built_in_numbers = std::span{&count, 1}}};
+}
+
 std::uint32_t offered(const Device &device, std::uint32_t samples) {
   if (samples < 2 || depth_samples(device, samples) != samples) {
     throw Error{
@@ -164,11 +178,7 @@ SunMap::SunMap(const Device &device, const SunMapOptions &options)
       m_plain_sampler{create_screen_sampler(device)},
       m_gather_layout{create_screen_source_layout(device)},
       m_gather_source{device, *m_gather_layout, m_fine.view(), *m_plain_sampler},
-      m_gather{device,
-               {.code = options.split_code,
-                .target_format = split_format,
-                .source_layout = *m_gather_layout,
-                .constants_size = sizeof(std::int32_t)}} {
+      m_gather{gathering_pass(device, options.split_code, *m_gather_layout, m_samples)} {
   // The pictures for showing are for the debug panel alone, and nothing else
   // waits on them: where they cannot be had, there are none, and the maps
   // work as ever. They are shown through a sampler that blends neighbouring
@@ -316,7 +326,6 @@ void SunMap::record_splits(const vk::raii::CommandBuffer &commands, std::uint32_
       .minDepth = 0.0F,
       .maxDepth = 1.0F,
   };
-  const auto samples = static_cast<std::int32_t>(m_samples);
   for (std::uint32_t map = 0; map < count; ++map) {
     // The depths, several a pixel. What the map before left in the image is
     // thrown away ("undefined"); it was last read by the gathering below.
@@ -380,7 +389,7 @@ void SunMap::record_splits(const vk::raii::CommandBuffer &commands, std::uint32_
     });
     commands.setViewport(0, viewport);
     commands.setScissor(0, vk::Rect2D{.extent = extent});
-    m_gather.draw(commands, m_gather_source, std::as_bytes(std::span{&samples, 1}));
+    m_gather.draw(commands, m_gather_source);
     commands.endRendering();
     change(m_splits.handle(), layer,
            {.srcStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,

@@ -129,6 +129,21 @@ ScreenPass::ScreenPass(const Device &device, const ScreenPassOptions &options)
                     .pPushConstantRanges = &constants,
                 }};
 
+    // The numbers the fragment shader is built with: where each is among
+    // the bytes handed over, and which of the shader's constants it is for.
+    std::vector<vk::SpecializationMapEntry> numbers;
+    numbers.reserve(options.built_in_numbers.size());
+    for (std::uint32_t each = 0; each < options.built_in_numbers.size(); ++each) {
+      numbers.push_back({.constantID = each,
+                         .offset = each * static_cast<std::uint32_t>(sizeof(std::int32_t)),
+                         .size = sizeof(std::int32_t)});
+    }
+    const vk::SpecializationInfo built_in{
+        .mapEntryCount = static_cast<std::uint32_t>(numbers.size()),
+        .pMapEntries = numbers.data(),
+        .dataSize = options.built_in_numbers.size_bytes(),
+        .pData = options.built_in_numbers.data(),
+    };
     const std::array stages{
         vk::PipelineShaderStageCreateInfo{
             .stage = vk::ShaderStageFlagBits::eVertex,
@@ -139,6 +154,7 @@ ScreenPass::ScreenPass(const Device &device, const ScreenPassOptions &options)
             .stage = vk::ShaderStageFlagBits::eFragment,
             .module = *shader,
             .pName = options.fragment_entry,
+            .pSpecializationInfo = numbers.empty() ? nullptr : &built_in,
         },
     };
     // Empty: the vertex shader is given nothing but each corner's number.

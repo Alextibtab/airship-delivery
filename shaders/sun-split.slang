@@ -10,11 +10,13 @@
 // used.
 [[vk::binding(0, 0)]] Sampler2DMS<float> fine;
 
-struct Settings {
-    // How many depths a pixel the map has.
-    int samples;
-};
-[[vk::push_constant]] Settings settings;
+// How many depths a pixel the map has. Not a value read as the shader runs:
+// the pass is built with it (gfx::ScreenPassOptions::built_in_numbers), and
+// the 4 here is only what it is if the pass gives none. The GPU's compiler
+// then knows how many times the loops below go round and lays them out flat,
+// which on a GPU done in software halves what this pass costs.
+[vk::constant_id(0)]
+const int samples = 4;
 
 // One triangle that covers the picture, made from the corners' numbers
 // (shaders/display.slang explains how).
@@ -43,7 +45,7 @@ float4 fragment_main(float4 position : SV_Position) : SV_Target {
     const int2 at = int2(position.xy);
     float nearest = 0.0;
     float furthest = 1.0;
-    for (int each = 0; each < settings.samples; each++) {
+    for (int each = 0; each < samples; each++) {
         const float depth = fine.Load(at, each).r;
         nearest = max(nearest, depth);
         furthest = min(furthest, depth);
@@ -52,19 +54,19 @@ float4 fragment_main(float4 position : SV_Position) : SV_Target {
     float near_sum = 0.0;
     float near_count = 0.0;
     float far_sum = 0.0;
-    for (int each = 0; each < settings.samples; each++) {
+    for (int each = 0; each < samples; each++) {
         const float depth = fine.Load(at, each).r;
-        // The nearest depth is never below the middle, so the nearer part
-        // has at least one depth in it, and all of them where they are equal.
-        if (depth >= middle) {
-            near_sum += depth;
-            near_count += 1.0;
-        } else {
-            far_sum += depth;
-        }
+        // 1 for a depth in the nearer part and 0 for one in the further,
+        // with no branch. The nearest depth is never below the middle, so
+        // the nearer part has at least one depth in it, and all of them
+        // where they are equal.
+        const float is_near = step(middle, depth);
+        near_sum += is_near * depth;
+        near_count += is_near;
+        far_sum += (1.0 - is_near) * depth;
     }
-    const float far_count = float(settings.samples) - near_count;
+    const float far_count = float(samples) - near_count;
     const float near_depth = near_sum / near_count;
     const float far_depth = far_count > 0.0 ? far_sum / far_count : near_depth;
-    return float4(near_depth, far_depth, near_count / float(settings.samples), 1.0);
+    return float4(near_depth, far_depth, near_count / float(samples), 1.0);
 }

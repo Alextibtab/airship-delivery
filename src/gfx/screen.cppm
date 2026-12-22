@@ -62,6 +62,15 @@ struct ScreenPassOptions {
   // push constants (the struct it marks `[[vk::push_constant]]`). None for a
   // shader that has no settings.
   std::uint32_t constants_size = 0;
+  // Whole numbers the fragment shader is built with, once, when the pass is
+  // made (Vulkan's "specialization constants"): the first goes to the
+  // constant the shader marks `[vk::constant_id(0)]`, the second to 1 and so
+  // on. A push constant is a value the shader reads as it runs. One of these
+  // is written into the shader before the GPU's own compiler sees it, as if
+  // it had been typed there, so a loop that runs that many times can be laid
+  // out flat. The price is that changing one means building another pass.
+  // A constant given no number here keeps the one the shader's source has.
+  std::span<const std::int32_t> built_in_numbers = {};
 };
 
 // The pipeline of a full-screen pass. It has no vertex buffer, no depth test
