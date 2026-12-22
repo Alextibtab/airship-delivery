@@ -60,6 +60,15 @@ float exposure_at(const DayCycle &cycle, float elevation) {
                    cycle.day_exposure, day);
 }
 
+DayLook day_look(const DayCycle &cycle) {
+  const glm::vec3 towards_sun = sun_at(cycle, cycle.hours);
+  const float elevation = sky_angles(towards_sun).elevation;
+  return {.towards_sun = towards_sun,
+          .towards_moon = moon_at(cycle, cycle.hours),
+          .surroundings = surroundings_at(cycle, elevation),
+          .exposure_stops = exposure_at(cycle, elevation)};
+}
+
 float hours_after(const DayCycle &cycle, float hours, float seconds) {
   const float moved = hours + (seconds * cycle.hours_per_second);
   const float kept = std::fmod(moved, 24.0F);

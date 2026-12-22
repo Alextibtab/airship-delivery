@@ -8,6 +8,7 @@ import std;
 import glm;
 import airship.assets;
 import airship.gfx;
+export import :note;
 export import :surfaces;
 
 export namespace airship::demo {

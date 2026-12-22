@@ -1,0 +1,68 @@
+# Notes of a view
+
+When something on screen looks wrong, the picture alone is not enough to fix it: the same thing has to be seen again, from the same place, with the same settings. A note of a view (`demo::Note`, `src/demo/note.cppm`) is everything needed for that, in a text file.
+
+## What a note holds
+
+- A title and a description: what looked wrong, in the words of whoever saw it.
+- The scene's name.
+- The camera: where it is, which way it faces, and how wide it sees.
+- How long the scene had been shown, which places whatever moves in it.
+- Every setting the debug panel can change: the time of day, the sun, the sky and its air, the moon, the stars, each light, the exposure and tone-mapping curve, smooth edges, the strength of bumps, and the colouring of shadow maps.
+
+A file looks like this, with a line for every setting:
+
+```
+title = The shadow under the gondola
+description = Steps along its edge.\nWorse as the sun gets low.
+scene = day-and-night
+camera.position = 14 9 16
+camera.orientation = 0.9238795 -0.1 0.3826834 0
+camera.vertical_fov = 0.6
+time.seconds = 40
+cycle.hours = 18.6
+...
+```
+
+The names are the names of the fields in the code, so a line can be found by searching for it. That also means the units are the code's: angles in radians, colours linear, the camera's direction as a quaternion (w, x, y, z). The debug panel shows some of these in friendlier units.
+
+## Starting from a note
+
+```sh
+airship-delivery --note <file> [--still]
+```
+
+`--note` starts the game in the note's scene, with the camera and every setting as the note has them. A setting the file does not name stays as the scene has it, so a note can be a few lines written by hand. What could not be applied is printed:
+
+- A value that makes no sense, or that the renderer would refuse: a field of view of 0, a sun in no direction, a clock at `nan`. The setting stays as the scene has it. The limits stand beside the settings in `each_setting`; the panel's sliders stay within them.
+- A name this version of the game has no setting for: a dial that was renamed since, or a moon in a scene that has none.
+- A setting the time of day decides. In a scene with a day and a night, `sun.towards`, `moon.towards`, `sun.surroundings_tint` and `display.exposure_stops` follow `cycle.hours` every frame, so a note that says something else of them is not listened to. A note the game wrote agrees with its own time of day, and nothing is printed.
+
+`--note` and `--scene` do not go together, since a note names its own scene.
+
+`--still` makes time stand still: the scene's clock stays where the note has it, and the time of day does not move on. Without it a scene with a day and a night has moved on by the time a picture is taken a few seconds after starting. With it, two pictures taken seconds apart are the same but for the debug panel's own numbers. The camera can still be moved.
+
+## One list, read both ways
+
+A note has about ninety settings. Writing one function to save them and another to load them would mean two lists that have to agree, and a setting added to one and forgotten in the other would be lost without anyone noticing.
+
+So there is one list, `each_setting` in `src/demo/note.cpp`. It is a function template that takes an `io` and calls it once for each setting, with the setting's name and the setting itself:
+
+```cpp
+io("camera.position", note.camera_position);
+io("cycle.hours", note.cycle->hours);
+```
+
+`io` is one of two small types. A `Writer` puts each setting into the file's values. A `Reader` fills each setting from them, if they name it. Each has one `operator()` for every kind of setting (a number, a yes or no, three numbers, a piece of text), and the compiler picks the right one from the setting's type.
+
+## A setting that is forgotten
+
+The list is still written by hand, so a dial added to, say, `gfx::Moon` would be missing from every note until someone added it to the list. C++26's static reflection could write the list from the type, but the compilers this project builds with do not all have it yet.
+
+Until then there is a tripwire at the top of `note.cpp`. Each of those types is nothing but floats, so its size counts its settings:
+
+```cpp
+static_assert(floats_in<gfx::Moon> == 15);
+```
+
+Adding a setting changes the size and stops the build at that line, where a comment says what to do: add it to `each_setting`, then correct the count. The sun and the display hold more than floats, so they are checked another way: each must be exactly as big as the members the list names, added up.

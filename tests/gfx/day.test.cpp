@@ -36,6 +36,16 @@ TEST_CASE("At an equinox the sun rises in the east, is south at noon and sets in
   CHECK_THAT(sky_angles(sun_at(cycle, 0.0F)).elevation, WithinAbs(glm::radians(-40.0), 1e-5));
 }
 
+TEST_CASE("The look of a time of day is each part of it at the cycle's hours", "[gfx][day]") {
+  const DayCycle cycle{.hours = 18.7F, .moon_age = 4.0F};
+  const DayLook look = day_look(cycle);
+  const float elevation = sky_angles(sun_at(cycle, 18.7F)).elevation;
+  CHECK(look.towards_sun == sun_at(cycle, 18.7F));
+  CHECK(look.towards_moon == moon_at(cycle, 18.7F));
+  CHECK(look.surroundings == surroundings_at(cycle, elevation));
+  CHECK(look.exposure_stops == exposure_at(cycle, elevation));
+}
+
 TEST_CASE("At midsummer the sun is higher at noon by the season's angle", "[gfx][day]") {
   DayCycle cycle{};
   cycle.latitude = latitude;
