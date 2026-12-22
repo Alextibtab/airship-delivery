@@ -417,29 +417,32 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     }
 
     // A frame that is to be kept as a picture is kept in a capture of the
-    // window's size and format: the one on show if it fits, or else one made
-    // beside it, which takes its place further down, once this frame has
-    // been drawn into it.
+    // window's size and format: the last one used if it fits, or else one
+    // made beside it, which takes its place further down, once this frame
+    // has been drawn into it.
     if (m_capture_wanted && !can_capture(m_swapchain.format())) {
       m_capture_wanted = false;
     }
-    const auto fits = [&](const std::optional<Capture> &capture) {
-      return capture && capture->extent() == extent && capture->format() == m_swapchain.format();
+    const auto if_fits = [&](std::optional<Capture> &capture) -> Capture * {
+      return capture && capture->extent() == extent && capture->format() == m_swapchain.format()
+                 ? &*capture
+                 : nullptr;
     };
     Capture *kept_in = nullptr;
-    if (m_capture_wanted && fits(m_capture)) {
-      kept_in = &*m_capture;
-    } else if (m_capture_wanted) {
-      if (!fits(m_capture_next)) {
+    if (m_capture_wanted) {
+      kept_in = if_fits(m_capture);
+      if (kept_in == nullptr) {
+        kept_in = if_fits(m_capture_next);
+      }
+      if (kept_in == nullptr) {
         // One made for a size the window has since left, in a frame that
         // then could not be drawn. Retired and not destroyed here, in case
         // that frame got as far as the GPU.
         if (m_capture_next) {
           m_device->retired().retire(std::move(*m_capture_next));
         }
-        m_capture_next.emplace(*m_device, extent, m_swapchain.format());
+        kept_in = &m_capture_next.emplace(*m_device, extent, m_swapchain.format());
       }
-      kept_in = &*m_capture_next;
     }
 
     const auto index = m_swapchain.acquire(*slot.image_available);
@@ -511,14 +514,6 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     // And where everything in the scene is now is where it was, for the next
     // frame that draws it.
     scene.frame_drawn();
-    // A capture that was replaced in an earlier frame may have been on show
-    // in this frame's overlay, and is on show in no later one
-    // (captured_picture). Retired now that this frame is handed over, it is
-    // kept until this frame has finished.
-    if (m_capture_before) {
-      m_device->retired().retire(std::move(*m_capture_before));
-      m_capture_before.reset();
-    }
     if (kept_in != nullptr) {
       // The picture is read from memory the GPU is still writing until this
       // frame is done, so, for this frame only, wait for it. The fence is the
@@ -527,9 +522,13 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
           device.waitForFences(*slot.done, vk::True, std::numeric_limits<std::uint64_t>::max()));
       m_captured = kept_in->pixels();
       m_capture_wanted = false;
-      if (m_capture_next) {
-        // The frame was kept in a new capture, which is now the one on show.
-        m_capture_before = std::exchange(m_capture, std::nullopt);
+      if (m_capture_next && kept_in == &*m_capture_next) {
+        // The frame was kept in a new capture, which the next can use too.
+        // (Asked, since one can be left over from a frame that could not be
+        // drawn, with nothing in it, while this frame was kept in the old.)
+        // The old one is not on show (that would be m_capture_shown), and
+        // every frame that drew to it has finished: the wait above was for
+        // the latest of them all. So it can be destroyed here.
         m_capture = std::exchange(m_capture_next, std::nullopt);
       }
     }
@@ -545,6 +544,20 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     start_afresh();
     rethrow_as_gfx_error("drawing a frame");
   }
+}
+
+std::optional<vk::ImageView> Renderer::set_capture_aside() {
+  if (!m_capture) {
+    return std::nullopt;
+  }
+  if (m_capture_shown) {
+    // The frame drawn last may have it in its overlay and still be in flight,
+    // so it is retired: destroyed once that frame has finished.
+    m_device->retired().retire(std::move(*m_capture_shown));
+  }
+  const Capture &shown = m_capture_shown.emplace(std::move(*m_capture));
+  m_capture.reset();
+  return shown.view();
 }
 
 void Renderer::give_back(const FrameSlot &slot) noexcept {

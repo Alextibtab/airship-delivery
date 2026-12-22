@@ -80,11 +80,15 @@ struct NoteForm {
   // The whole path of that file, for "Copy path". Empty if there is none.
   std::string saved_path;
   // The picture saved with the last note, for the page to show: the frame as
-  // the renderer kept it on the GPU (gfx::Renderer::captured_picture), and
-  // its width over its height. None until a note has been saved with one.
+  // the renderer set it aside on the GPU (gfx::Renderer::set_capture_aside),
+  // and its width over its height. None if the last note has no picture.
   // The view must be good for as long as it is here.
   std::optional<vk::ImageView> picture;
   float picture_shape = 1.0F;
+  // Which picture it is: the caller adds one for each new picture. The view
+  // cannot say, because Vulkan may give a new view the same handle as one
+  // that has been destroyed.
+  std::uint64_t picture_number = 0;
 };
 
 // The scenes the debug panel offers, and the one being shown.
@@ -170,9 +174,10 @@ private:
   vk::Result m_backend_failure = vk::Result::eSuccess;
   // ImGui's handle for each map's picture, made the first time they are shown.
   std::vector<vk::DescriptorSet> m_map_textures;
-  // The same for the picture on the Note page, and the view it was made for.
+  // The same for the picture on the Note page, and which picture it was made
+  // for (NoteForm::picture_number).
   vk::DescriptorSet m_note_texture;
-  vk::ImageView m_note_view;
+  std::uint64_t m_note_picture = 0;
   // Which page of the debug panel is open, counted down its list of pages.
   std::size_t m_page{};
 };

@@ -217,15 +217,14 @@ public:
     return std::exchange(m_captured, std::nullopt);
   }
   // The same picture on the GPU, for a shader to read: for showing it in the
-  // debug panel. Nothing before the first frame is kept. It is the same view,
-  // showing the latest picture, until a frame has been kept at another size
-  // or format; a frame that was asked for and could not be drawn changes
-  // nothing. Ask again after every frame drawn: the view before a change
-  // stays good for the drawing of one frame more, so that an overlay still
-  // showing it can be told of the new one, and is destroyed after that.
-  [[nodiscard]] std::optional<vk::ImageView> captured_picture() const {
-    return m_capture ? std::optional{m_capture->view()} : std::nullopt;
-  }
+  // debug panel. The image it is in is set aside, so frames kept later go to
+  // another and this one does not change. Nothing if no frame has been kept
+  // since the last call, and then what was set aside before stays.
+  //
+  // One picture is set aside at a time. The view handed out before is good
+  // for the frames already drawn and for no later one, so an overlay must be
+  // given the new view before the next frame.
+  [[nodiscard]] std::optional<vk::ImageView> set_capture_aside();
 
   // What a Scene needs from the renderer that will draw it: how its materials
   // are laid out, how its textures are read, and the material of anything with
@@ -387,16 +386,14 @@ private:
   // that the class has no gaps in it.)
   bool m_capture_wanted = false;
   std::optional<ScreenPass> m_to_window;
-  // What the last frame kept is in, which is what captured_picture shows.
+  // What the last frame kept is in, and the next will be if it fits.
   std::optional<Capture> m_capture;
-  // When the window is no longer the size or format of that one, the next
-  // frame is kept in this, made to fit, and it takes m_capture's place only
-  // once a frame has been drawn into it: the picture on show stays until
-  // there is another to show.
+  // When the window is no longer the size or format of that one, or there is
+  // none, the next frame is kept in this, made to fit, and it takes
+  // m_capture's place once a frame has been drawn into it.
   std::optional<Capture> m_capture_next;
-  // The one m_capture took the place of, for the one frame more that an
-  // overlay may be showing it.
-  std::optional<Capture> m_capture_before;
+  // The one that was set aside to be shown (set_capture_aside).
+  std::optional<Capture> m_capture_shown;
   // The last picture kept, until it is taken.
   std::optional<Pixels> m_captured;
 };
