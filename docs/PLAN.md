@@ -239,7 +239,9 @@ Until the secret is set the workflow passes with a note saying so, and reviews n
 **What Claude's review does and does not do.**
 
 - It reads `CLAUDE.md`, so the conventions are written once for both reviewers.
-- It reviews a pull request once. A push after its comments is not reviewed again: for a second look I run the same review here before pushing (`/code-review`), or ask CodeRabbit.
+- What it looks for is written in the workflow, as its instructions: bugs the change adds, rules in `CLAUDE.md` it breaks, a description that does not match the diff, and unsafe workflow changes. It leaves out style and whatever CI already checks.
+- It always leaves one comment headed "Claude review", findings or none, so that a pull request with no such comment is one that was not reviewed. Findings are also comments on their lines.
+- It reviews each time a pull request becomes ready, not on every push. For a second look after a fix I make the pull request a draft and mark it ready again.
 - It reviews only pull requests from branches of this repository. One from a fork is skipped: GitHub gives a fork's run no secrets, and the text of a stranger's pull request should not be handed to a reviewer that holds a token.
 - It can read the code and write comments on the pull request, and nothing else: the job's token cannot push or merge.
 - Its comments appear under the name `github-actions`.
