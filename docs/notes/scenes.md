@@ -101,6 +101,8 @@ Every scene starts with smooth edges switched on ([anti-aliasing.md](anti-aliasi
 
 `--fail-frame <n>` makes frame number n fail once, as if the debug panel had thrown while it was being drawn. The game reports it and goes on. It is for checking that the renderer draws on after a frame fails, and the smoke test's every-scene runs use it at frame 20.
 
+`--sun-map-pixels <pixels>` sets how many pixels each of the sun's maps has along a side, in place of the 2048 the game uses ([shadows.md](shadows.md)). Drawing the maps costs by their pixels, whatever the window's size, and on a GPU done in software that is slow. The smoke test's every-scene runs ask for 256, because they draw over a thousand frames and are there to see every scene put on the GPU and taken off, not to look at shadows. The run that checks the starting scene's picture uses the game's size.
+
 ## Pictures and checks
 
 `tools/screenshot.sh` runs the game where nothing is seen, on a software GPU, and saves what it drew:

@@ -100,7 +100,7 @@ DisplayConstants DisplayConstants::from(const Display &display) {
 }
 
 Renderer::Renderer(const Device &device, core::Extent size,
-                   const std::filesystem::path &shader_directory)
+                   const std::filesystem::path &shader_directory, const RendererOptions &options)
     : m_device{&device}, m_swapchain{device, size}, m_size{size},
       m_frame_layout{create_frame_layout(device)}, m_sky{device, Surroundings{}},
       m_sampler{create_sampler(device)}, m_material_layout{create_material_layout(device)},
@@ -115,6 +115,7 @@ Renderer::Renderer(const Device &device, core::Extent size,
       // The compiled shader is only needed while the pipeline is built.
       m_sun_map{device,
                 {.code = load_spirv(shader_directory / "shadow.spv"),
+                 .pixels = options.sun_map_pixels,
                  .frame_layout = *m_frame_layout,
                  .material_layout = *m_material_layout}},
       m_atmosphere{

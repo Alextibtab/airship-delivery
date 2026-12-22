@@ -413,6 +413,11 @@ TEST_CASE("A sun's map of too few pixels is refused", "[gfx][shadow]") {
   CHECK_THROWS_WITH(map_of(0), ContainsSubstring("pixels"));
   CHECK_THROWS_WITH(map_of(least_map_pixels - 1), ContainsSubstring("pixels"));
   CHECK(map_of(least_map_pixels).pixels() == least_map_pixels);
+  // And no more than the GPU's images may have along a side.
+  const std::uint32_t most = device->physical_device().getProperties().limits.maxImageDimension2D;
+  if (most < std::numeric_limits<std::uint32_t>::max()) {
+    CHECK_THROWS_WITH(map_of(most + 1), ContainsSubstring("at most"));
+  }
   // As many maps as a view's shadows may be divided among, unless told.
   CHECK(map_of(least_map_pixels).maps() == most_cascades);
   CHECK_THROWS_WITH((SunMap{*device,

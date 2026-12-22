@@ -60,8 +60,11 @@ if [[ "${3:-}" == "--every-scene" ]]; then
   # scenes are replaced just as the window's images are. And frame 20 made to
   # fail once: the renderer must put back what the frame took and draw on
   # (the game reports it and goes on). If it did not, the next frame in that
-  # slot would wait for ever, and the run would time out.
-  game_options=(--next-scene-every 30 --resize-every 45 --fail-frame 20)
+  # slot would wait for ever, and the run would time out. And the sun's maps
+  # small: what draws them costs by their pixels, and on the software GPU, at
+  # the size the game uses, that is most of each of this run's many frames.
+  # The run without --every-scene draws them at the game's size.
+  game_options=(--next-scene-every 30 --resize-every 45 --fail-frame 20 --sun-map-pixels 256)
   starting_scene=false
   every_scene=true
 elif [[ -n "${3:-}" ]]; then

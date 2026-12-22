@@ -7,10 +7,18 @@ namespace airship::gfx {
 
 namespace {
 
-std::uint32_t checked(std::uint32_t pixels) {
+std::uint32_t checked(const Device &device, std::uint32_t pixels) {
   if (pixels < least_map_pixels) {
     throw Error{std::format("A shadow map needs at least {} pixels a side; it was given {}.",
                             least_map_pixels, pixels)};
+  }
+  // Asked of the GPU here, so that a size from the command line is turned
+  // down in words and not by the driver.
+  const std::uint32_t most = device.physical_device().getProperties().limits.maxImageDimension2D;
+  if (pixels > most) {
+    throw Error{
+        std::format("A shadow map can have at most {} pixels a side on this GPU; it was given {}.",
+                    most, pixels)};
   }
   return pixels;
 }
@@ -89,7 +97,7 @@ SunMap::SunMap(const Device &device, const SunMapOptions &options)
                   .frame_layout = options.frame_layout,
                   .material_layout = options.material_layout}},
       m_depths{device,
-               {.extent = {.width = checked(options.pixels), .height = options.pixels},
+               {.extent = {.width = checked(device, options.pixels), .height = options.pixels},
                 .format = depth_format,
                 // Drawn to here, and read by the shader that lights surfaces.
                 // It can be copied out as well, which is how the tests see
