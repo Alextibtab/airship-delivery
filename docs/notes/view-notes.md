@@ -55,9 +55,9 @@ What the GPU draws stays on the GPU; to have it as numbers it has to be fetched:
 
 The image stays on the GPU afterwards, in a layout a shader can read, so the same picture can be shown in the debug panel without being sent back up.
 
-Saving a note keeps the frame it is of and writes it beside the note as a PNG with the same name (`assets::save_png`), so `…-moonset.note` has a `…-moonset.png`. The picture has no debug panel in it. Where the window's format is one that cannot be kept (ten bits a colour, or HDR), the note is saved without one.
+Saving a note keeps the frame it is of and writes it beside the note as a PNG with the same name (`assets::save_png`, on a thread of its own, so the game does not stop while the picture is packed), so `…-moonset.note` has a `…-moonset.png`. The picture has no debug panel in it. Where the window's format is one that cannot be kept (ten bits a colour, or HDR), the note is saved without one.
 
-`--save-frames <folder>` writes every frame drawn as `frame-00000.png`, `frame-00001.png` and so on. It is for looking at a run of frames one by one: with `--note <file> --still --frames 8`, say, it gives eight frames of the noted moment as the renderer drew them, which is how the shimmer of smooth edges or a shadow's edge crawling can be measured. Every frame then waits for the GPU and for its file to be written, so the game runs slowly while it is on: more than half a second a frame at 1920 by 1080 in a debug build, most of it spent packing the PNG.
+`--save-frames <folder>` writes every frame drawn as `frame-00000.png`, `frame-00001.png` and so on. It is for looking at a run of frames one by one: with `--note <file> --still --frames 8`, say, it gives eight frames of the noted moment as the renderer drew them, which is how the shimmer of smooth edges or a shadow's edge crawling can be measured. Every frame then waits for the GPU, and its picture is packed as a PNG on another thread, a few at a time, so the game runs slower while it is on: about 40 ms more a frame at 1920 by 1080 in a debug build.
 
 ## A view in motion
 
@@ -101,7 +101,7 @@ What is not in it: the pictures (only the one saved beside it, of the frame it w
 
 `--still` with a recording holds its first frame, which is that frame's note. With `--save-frames` the frames come out as pictures, one a file, which is how a crawl is measured: `--note <file> --save-frames <folder> --frames 120` writes the first 120.
 
-How close is the playing to what was recorded? Everything is in the same place in every frame. What differs is the outline of things, by a pixel's width: smooth edges shift the picture by a part of a pixel each frame in a repeating pattern, and a playing does not start at the same point in that pattern as the recording did. Measured on 60 frames of a moving afternoon at 1920 by 1080: a frame played differs from the frame first drawn by 0.1 to 0.25 parts in 255 on average, where one frame differs from the next by 3.5 to 10.
+How close is the playing to what was recorded? Everything is in the same place in every frame. What differs is the outline of things, by a pixel's width: smooth edges shift the picture by a part of a pixel each frame in a repeating pattern, and a playing does not start at the same point in that pattern as the recording did. Measured on 60 frames of a moving afternoon at 1920 by 1080: a frame played differs from the frame first drawn by 0.1 to 0.25 parts in 255 on average, where one frame differs from the next by 3.5 to 10. One playing and another of the same file are the same pictures exactly: all 60 frames matched byte for byte.
 
 ## Starting from a note
 

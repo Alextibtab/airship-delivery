@@ -352,6 +352,31 @@ int run(const Options &options) {
   if (options.save_frames) {
     std::filesystem::create_directories(*options.save_frames);
   }
+  // Pictures on their way into files. Packing a frame as a PNG takes a good
+  // part of a second, far longer than a frame, so it is not done here in the
+  // loop: each picture is handed to a thread of its own (std::async starts
+  // one and gives back a "future", which is how its end is waited for).
+  std::deque<std::future<void>> pictures_being_written;
+  const auto write_picture = [&](std::filesystem::path file, gfx::Pixels picture) {
+    // No more than a few at once: each holds a whole frame in memory. When
+    // that many are under way, the oldest is waited for, which is also what
+    // paces --save-frames.
+    constexpr std::size_t most_at_once = 8;
+    while (pictures_being_written.size() >= most_at_once) {
+      pictures_being_written.front().get();
+      pictures_being_written.pop_front();
+    }
+    pictures_being_written.push_back(
+        std::async(std::launch::async, [file = std::move(file), picture = std::move(picture)] {
+          try {
+            assets::save_png(file, picture.size, picture.rgba);
+          } catch (const std::exception &error) {
+            // Said and passed over: a picture that could not be written is
+            // no reason to end the game, and nothing waits to be told.
+            std::println(std::cerr, "A picture could not be saved: {}", error.what());
+          }
+        }));
+  };
 
   // The scene also says where it is first seen from.
   scene::Camera camera;
@@ -481,13 +506,7 @@ int run(const Options &options) {
     note_form.outcome = file ? file->filename().string() : file.error();
     note_form.saved_path = file ? file->string() : std::string{};
     if (file && picture != nullptr) {
-      try {
-        assets::save_png(std::filesystem::path{*file}.replace_extension(".png"), picture->size,
-                         picture->rgba);
-      } catch (const assets::Error &error) {
-        // The note is saved all the same; say what is missing beside it.
-        std::println(std::cerr, "A note's picture could not be saved: {}", error.what());
-      }
+      write_picture(std::filesystem::path{*file}.replace_extension(".png"), *picture);
       // And shown on the page, from where the renderer kept it.
       note_form.picture = renderer->captured_picture();
       note_form.picture_shape =
@@ -851,14 +870,14 @@ int run(const Options &options) {
     if (drawn && (note_wanted || options.save_frames)) {
       // Nothing comes back where the window's format is one that cannot be
       // kept; a note is then saved without a picture.
-      const std::optional<gfx::Pixels> picture = renderer->take_capture();
-      if (picture && options.save_frames) {
-        assets::save_png(*options.save_frames / std::format("frame-{:05}.png", frames_saved),
-                         picture->size, picture->rgba);
-        ++frames_saved;
-      }
+      std::optional<gfx::Pixels> picture = renderer->take_capture();
       if (std::exchange(note_wanted, false)) {
         save_note(device->info().name, picture ? &*picture : nullptr);
+      }
+      if (picture && options.save_frames) {
+        write_picture(*options.save_frames / std::format("frame-{:05}.png", frames_saved),
+                      std::move(*picture));
+        ++frames_saved;
       }
     }
     // The page shows the renderer's own copy of the picture, and that copy is
@@ -887,6 +906,11 @@ int run(const Options &options) {
   // of events as the request to quit.
   stop_looking();
 
+  // Every picture is in its file before anything says so.
+  for (std::future<void> &written : pictures_being_written) {
+    written.get();
+  }
+  pictures_being_written.clear();
   say_drawn();
   std::println("Ran {} frames and {} simulation steps.", frames, steps);
   if (options.save_frames) {
