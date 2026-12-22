@@ -725,7 +725,9 @@ void frame_page(const Look &look, const DebugStats &stats) {
       ImGui::TextUnformatted(name.c_str());
       ImGui::SameLine(name_column * em());
       const ImVec2 corner = ImGui::GetCursorScreenPos();
-      const ImVec2 size{ImGui::GetContentRegionAvail().x - number, ImGui::GetFontSize()};
+      // At least a pixel wide, however narrow the panel has been dragged.
+      const ImVec2 size{std::max(1.0F, ImGui::GetContentRegionAvail().x - number),
+                        ImGui::GetFontSize()};
       ImGui::Dummy(size);
       const float middle = corner.y + (0.5F * size.y);
       const float thick = 0.2F * em();
@@ -1194,7 +1196,7 @@ void Overlay::debug_panel(const DebugStats &stats, float &vertical_fov, gfx::Sun
   // be dragged to another by its corner, within the window. It no longer
   // grows and shrinks to fit what is in it: a page longer than the panel
   // scrolls inside it.
-  const ImVec2 least{24.0F * line, 16.0F * line};
+  const ImVec2 least{27.0F * line, 16.0F * line};
   const ImVec2 window = ImGui::GetMainViewport()->Size;
   ImGui::SetNextWindowPos(ImVec2{12.0F, 12.0F}, ImGuiCond_FirstUseEver);
   ImGui::SetNextWindowSize(ImVec2{panel_width * line, panel_height * line}, ImGuiCond_FirstUseEver);
