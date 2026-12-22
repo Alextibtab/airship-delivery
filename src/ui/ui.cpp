@@ -13,22 +13,187 @@ import airship.platform;
 
 namespace airship::ui {
 
+// A Theme as ImGui takes it. ImGui's own settings (ImGuiStyle) hold what its
+// ready-made controls are drawn with; this holds the theme's colours by name
+// as well, for what the panel draws itself and for text in a colour that
+// means something.
+struct Look {
+  ImVec4 panel;
+  ImVec4 well;
+  ImVec4 raised;
+  ImVec4 rule;
+  ImVec4 legend;
+  ImVec4 faint;
+  ImVec4 settable;
+  ImVec4 normal;
+  ImVec4 caution;
+  ImVec4 warning;
+  // The heavier typeface. The ordinary one is ImGui's default font, and needs
+  // no name.
+  ImFont *heading = nullptr;
+  float note_size{};
+  float figure_size{};
+};
+
 namespace {
 
 // ImGui's colours are sRGB values, but it writes them to the window unconverted,
 // and the window's image expects linear ones (see docs/notes/vulkan.md, Colour).
-// Converting the theme once makes panels look as designed. Blending of
+// Converting each colour once makes panels look as designed. Blending of
 // see-through parts is still slightly off, which is fine for a debug UI.
 float srgb_to_linear(float encoded) {
   return encoded <= 0.04045F ? encoded / 12.92F : std::pow((encoded + 0.055F) / 1.055F, 2.4F);
 }
 
-void convert_theme_to_linear() {
-  for (ImVec4 &colour : ImGui::GetStyle().Colors) {
-    colour.x = srgb_to_linear(colour.x);
-    colour.y = srgb_to_linear(colour.y);
-    colour.z = srgb_to_linear(colour.z);
+// A theme's colour as ImGui is to be given it, covering what is under it by
+// `cover`: 1 hides it, 0 leaves it showing.
+ImVec4 paint(Colour colour, float cover = 1.0F) {
+  return {srgb_to_linear(colour.red), srgb_to_linear(colour.green), srgb_to_linear(colour.blue),
+          cover};
+}
+
+// The colour `share` of the way from one to another.
+ImVec4 between(const ImVec4 &from, const ImVec4 &to, float share) {
+  return {std::lerp(from.x, to.x, share), std::lerp(from.y, to.y, share),
+          std::lerp(from.z, to.z, share), std::lerp(from.w, to.w, share)};
+}
+
+// The same colour, covering what is under it by `cover`.
+ImVec4 thinned(ImVec4 colour, float cover) {
+  colour.w = cover;
+  return colour;
+}
+
+// Reads a typeface for ImGui from a file under the assets folder. ImGui keeps
+// a typeface as outlines and draws its letters at whatever size is asked for
+// when they are first needed, so no size is given here.
+ImFont *load_face(const std::filesystem::path &assets, std::string_view name) {
+  const std::filesystem::path file = assets / name;
+  // Looked for first, because ImGui answers a missing file with an assertion,
+  // which in a debug build ends the game without saying which file.
+  if (!std::filesystem::is_regular_file(file)) {
+    throw Error{std::format("The debug UI's typeface is missing: {}", file.string())};
   }
+  // ImGui wants the path as UTF-8, whatever the system's own encoding is.
+  const std::u8string encoded = file.u8string();
+  const std::string utf8{encoded.begin(), encoded.end()};
+  ImFont *face = ImGui::GetIO().Fonts->AddFontFromFileTTF(utf8.c_str());
+  if (face == nullptr) {
+    throw Error{std::format("The debug UI's typeface could not be read: {}", file.string())};
+  }
+  return face;
+}
+
+// Turns a theme into ImGui's settings and a Look. ImGui's settings are one
+// table of colours, a slot for each part of each ready-made control, and a
+// list of sizes; a theme has far fewer colours than the table has slots, so
+// most slots are one of the theme's colours or something between two.
+Look apply(const Theme &theme, const std::filesystem::path &assets) {
+  // The first typeface loaded is the one ImGui uses unless told otherwise.
+  load_face(assets, theme.text_face);
+  Look look{
+      .panel = paint(theme.panel),
+      .well = paint(theme.well),
+      .raised = paint(theme.raised),
+      .rule = paint(theme.rule),
+      .legend = paint(theme.legend),
+      .faint = paint(theme.faint),
+      .settable = paint(theme.settable),
+      .normal = paint(theme.normal),
+      .caution = paint(theme.caution),
+      .warning = paint(theme.warning),
+      .heading = load_face(assets, theme.heading_face),
+      .note_size = theme.note_size,
+      .figure_size = theme.figure_size,
+  };
+
+  // ImGui's dark theme first, converted like ours, for the slots not set
+  // below: parts of ImGui the panels do not use yet.
+  ImGui::StyleColorsDark();
+  ImGuiStyle &style = ImGui::GetStyle();
+  const std::span<ImVec4> slots{style.Colors};
+  for (ImVec4 &colour : slots) {
+    colour = {srgb_to_linear(colour.x), srgb_to_linear(colour.y), srgb_to_linear(colour.z),
+              colour.w};
+  }
+  const ImVec4 nothing{0.0F, 0.0F, 0.0F, 0.0F};
+  const ImVec4 lifted = between(look.raised, look.legend, 0.12F);
+  const ImVec4 pressed = between(look.raised, look.legend, 0.24F);
+  slots[ImGuiCol_Text] = look.legend;
+  slots[ImGuiCol_TextDisabled] = look.faint;
+  slots[ImGuiCol_WindowBg] = look.panel;
+  slots[ImGuiCol_ChildBg] = nothing;
+  slots[ImGuiCol_PopupBg] = look.raised;
+  slots[ImGuiCol_Border] = look.rule;
+  slots[ImGuiCol_BorderShadow] = nothing;
+  slots[ImGuiCol_FrameBg] = look.well;
+  slots[ImGuiCol_FrameBgHovered] = between(look.well, look.raised, 0.6F);
+  slots[ImGuiCol_FrameBgActive] = look.raised;
+  slots[ImGuiCol_TitleBg] = look.well;
+  slots[ImGuiCol_TitleBgActive] = look.well;
+  slots[ImGuiCol_TitleBgCollapsed] = look.well;
+  slots[ImGuiCol_MenuBarBg] = look.well;
+  slots[ImGuiCol_ScrollbarBg] = nothing;
+  slots[ImGuiCol_ScrollbarGrab] = look.rule;
+  slots[ImGuiCol_ScrollbarGrabHovered] = between(look.rule, look.legend, 0.25F);
+  slots[ImGuiCol_ScrollbarGrabActive] = between(look.rule, look.legend, 0.45F);
+  slots[ImGuiCol_CheckMark] = look.settable;
+  slots[ImGuiCol_SliderGrab] = look.settable;
+  slots[ImGuiCol_SliderGrabActive] = between(look.settable, look.legend, 0.5F);
+  slots[ImGuiCol_Button] = look.raised;
+  slots[ImGuiCol_ButtonHovered] = lifted;
+  slots[ImGuiCol_ButtonActive] = pressed;
+  slots[ImGuiCol_Header] = look.raised;
+  slots[ImGuiCol_HeaderHovered] = lifted;
+  slots[ImGuiCol_HeaderActive] = pressed;
+  slots[ImGuiCol_Separator] = look.rule;
+  slots[ImGuiCol_SeparatorHovered] = thinned(look.settable, 0.6F);
+  slots[ImGuiCol_SeparatorActive] = look.settable;
+  slots[ImGuiCol_ResizeGrip] = look.rule;
+  slots[ImGuiCol_ResizeGripHovered] = thinned(look.settable, 0.6F);
+  slots[ImGuiCol_ResizeGripActive] = look.settable;
+  slots[ImGuiCol_InputTextCursor] = look.legend;
+  slots[ImGuiCol_Tab] = look.well;
+  slots[ImGuiCol_TabHovered] = lifted;
+  slots[ImGuiCol_TabSelected] = look.raised;
+  slots[ImGuiCol_TabSelectedOverline] = look.settable;
+  slots[ImGuiCol_TabDimmed] = look.well;
+  slots[ImGuiCol_TabDimmedSelected] = look.raised;
+  slots[ImGuiCol_PlotLines] = look.normal;
+  slots[ImGuiCol_PlotLinesHovered] = look.legend;
+  slots[ImGuiCol_PlotHistogram] = look.normal;
+  slots[ImGuiCol_PlotHistogramHovered] = look.legend;
+  slots[ImGuiCol_TextSelectedBg] = thinned(look.settable, 0.35F);
+  slots[ImGuiCol_NavCursor] = look.settable;
+  slots[ImGuiCol_DragDropTarget] = look.caution;
+
+  style.WindowPadding = {theme.padding, theme.padding};
+  style.FramePadding = {theme.spacing + 1.0F, theme.spacing - 2.0F};
+  style.ItemSpacing = {theme.spacing + 1.0F, theme.spacing};
+  style.ItemInnerSpacing = {theme.spacing - 1.0F, theme.spacing - 3.0F};
+  style.WindowRounding = theme.window_rounding;
+  style.ChildRounding = theme.rounding;
+  style.PopupRounding = theme.rounding;
+  style.FrameRounding = theme.rounding;
+  style.ScrollbarRounding = theme.rounding;
+  style.TabRounding = theme.rounding;
+  // The part of a slider that is dragged: a narrow bar, like the pointer of
+  // a tape gauge.
+  style.GrabRounding = 1.0F;
+  style.GrabMinSize = 5.0F;
+  style.ScrollbarSize = 11.0F;
+  style.WindowBorderSize = 1.0F;
+  style.PopupBorderSize = 1.0F;
+  style.ChildBorderSize = 0.0F;
+  style.FrameBorderSize = 0.0F;
+  // A window's title at the left, a heading's line running on from its words.
+  style.WindowTitleAlign = {0.0F, 0.5F};
+  style.SeparatorTextAlign = {0.0F, 0.5F};
+  style.SeparatorTextBorderSize = 1.0F;
+  style.SeparatorTextPadding = {0.0F, theme.spacing};
+  // The size text is drawn at unless a part of a panel asks for another.
+  style.FontSizeBase = theme.text_size;
+  return look;
 }
 
 // ImGui's Vulkan code calls this with the result of every Vulkan call it makes.
@@ -54,7 +219,8 @@ void text(std::string_view line) {
 // A graph of the last few seconds of frame times, with the budget drawn
 // across it. Its top is twice the budget, or more if a frame took longer, so
 // the budget line is half way up until something goes over.
-void time_graph(const char *label, std::span<const float> milliseconds, double budget) {
+void time_graph(const Look &look, const char *label, std::span<const float> milliseconds,
+                double budget) {
   const float largest = milliseconds.empty() ? 0.0F : std::ranges::max(milliseconds);
   // Past twice the budget, a tenth more than the largest, so that it is not
   // drawn against the very top.
@@ -78,7 +244,7 @@ void time_graph(const char *label, std::span<const float> milliseconds, double b
     const ImVec2 inner_max{corner.x + size.x - padding.x, corner.y + size.y - padding.y};
     const float y = inner_max.y - ((inner_max.y - inner_min.y) * static_cast<float>(budget) / top);
     ImGui::GetWindowDrawList()->AddLine(ImVec2{inner_min.x, y}, ImVec2{inner_max.x, y},
-                                        IM_COL32(230, 120, 60, 200));
+                                        ImGui::ColorConvertFloat4ToU32(look.caution));
   }
 }
 
@@ -481,7 +647,7 @@ constexpr std::uint32_t buffer_sets =
 } // namespace
 
 Overlay::Overlay(platform::Context &context, const platform::Window &window,
-                 const gfx::Device &device)
+                 const gfx::Device &device, const std::filesystem::path &assets, const Theme &theme)
     : m_context{&context}, m_device{&device} {
   IMGUI_CHECKVERSION();
   ImGui::CreateContext();
@@ -496,8 +662,12 @@ Overlay::Overlay(platform::Context &context, const platform::Window &window,
   io.IniFilename = nullptr;
   // Where report_vulkan_result records a failure.
   io.UserData = &m_backend_failure;
-  ImGui::StyleColorsDark();
-  convert_theme_to_linear();
+  try {
+    m_look = std::make_unique<Look>(apply(theme, assets));
+  } catch (...) {
+    ImGui::DestroyContext();
+    throw;
+  }
 
   // ImGui comes in two halves here: one reads input from SDL, the other draws
   // with Vulkan. The SDL half is given the window and, below, every SDL event.
@@ -641,8 +811,8 @@ void Overlay::debug_panel(const DebugStats &stats, float &vertical_fov, gfx::Sun
       text("No times from the GPU yet.");
     }
     // The last few seconds, with the budget as a line across.
-    time_graph("CPU", stats.cpu_history, stats.budget_milliseconds);
-    time_graph("GPU", stats.gpu_history, stats.budget_milliseconds);
+    time_graph(*m_look, "CPU", stats.cpu_history, stats.budget_milliseconds);
+    time_graph(*m_look, "GPU", stats.gpu_history, stats.budget_milliseconds);
     text(std::format("The line is the budget: {:.1f} ms.", stats.budget_milliseconds));
     // Each pass's share of the GPU's time, which can be folded away.
     if (stats.gpu_times && ImGui::TreeNodeEx("GPU passes", ImGuiTreeNodeFlags_DefaultOpen)) {

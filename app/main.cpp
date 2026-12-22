@@ -208,7 +208,7 @@ int run(const Options &options) {
     renderer.emplace(*device, window.size_in_pixels(), home / "shaders");
     // Making the scene copies its pixels to the GPU.
     scene.emplace(*device, setup.content, renderer->surroundings());
-    overlay.emplace(context, window, *device);
+    overlay.emplace(context, window, *device, home / "assets");
     const gfx::DeviceInfo &gpu = device->info();
     std::println("GPU: {} (Vulkan {}), validation layers {}, present fences {}.", gpu.name,
                  gpu.api_version, gpu.validation_enabled ? "on" : "off",

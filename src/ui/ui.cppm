@@ -8,6 +8,16 @@ import vulkan;
 import airship.gfx;
 import airship.platform;
 
+export import :theme;
+
+namespace airship::ui {
+
+// A Theme turned into what Dear ImGui takes, with the typefaces loaded. It is
+// defined in ui.cpp, since only that file may name ImGui's types.
+struct Look;
+
+} // namespace airship::ui
+
 export namespace airship::ui {
 
 // Thrown when the overlay cannot be set up.
@@ -72,9 +82,12 @@ struct SceneMenu {
 // on top of the scene.
 class Overlay {
 public:
-  // All three must outlive the overlay. The device must have been created for
-  // the window.
-  Overlay(platform::Context &context, const platform::Window &window, const gfx::Device &device);
+  // The first three must outlive the overlay. The device must have been
+  // created for the window. `assets` is the game's assets folder, where the
+  // theme's typefaces are looked for. Throws Error if a typeface is missing
+  // or cannot be read, or the overlay cannot be set up.
+  Overlay(platform::Context &context, const platform::Window &window, const gfx::Device &device,
+          const std::filesystem::path &assets, const Theme &theme = {});
   ~Overlay();
 
   Overlay(const Overlay &) = delete;
@@ -120,6 +133,9 @@ private:
 
   platform::Context *m_context;
   const gfx::Device *m_device;
+  // What the panels are drawn with. Behind a pointer because its type holds
+  // ImGui's, which this file does not know.
+  std::unique_ptr<Look> m_look;
   // The format ImGui's pipeline was last built for. Undefined means not built yet.
   vk::Format m_pipeline_format = vk::Format::eUndefined;
   // The most recent error from a Vulkan call made inside ImGui, or eSuccess.

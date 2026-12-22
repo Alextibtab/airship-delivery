@@ -7,6 +7,9 @@ airship_copy_assets(
   OUTPUT_DIRECTORY "${AIRSHIP_ASSET_DIRECTORY}"
   FILES
     CREDITS.md
+    fonts/B612-Bold.ttf
+    fonts/B612-Regular.ttf
+    fonts/OFL.txt
     khronos/MetalRoughSpheres.glb
     models/airship.glb
     models/airship-mk2.glb
