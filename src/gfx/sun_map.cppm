@@ -90,13 +90,10 @@ public:
   // reasoning. A map never drawn holds 0, 0 and 1: nothing in shadow.
   [[nodiscard]] const Image &splits() const { return m_splits; }
   [[nodiscard]] std::uint32_t samples() const { return m_samples; }
-  // The maps as a shader that lights surfaces reads them: a stack, read by a
-  // place and which map. The sampler does the comparison: handed a place on
-  // a map and a depth, it answers how much of what it read there is no
-  // nearer the sun than that, from 0 to 1. Off the edge of a map it reads 0,
-  // the furthest there is, so nothing there is in shadow.
+  // The maps as a shader that lights surfaces reads them: the split maps as
+  // one stack, read by a pixel and which map.
   [[nodiscard]] ShadowSource source() const {
-    return {.depths = m_depths.view(), .sampler = *m_sampler};
+    return {.splits = m_splits.view(), .sampler = *m_plain_sampler};
   }
   [[nodiscard]] std::uint32_t pixels() const { return m_depths.extent().width; }
   [[nodiscard]] std::uint32_t maps() const { return m_depths.layers(); }
@@ -123,7 +120,6 @@ private:
   // The same, read as grey (pictures), and their plain handles.
   std::vector<vk::raii::ImageView> m_shown;
   std::vector<vk::ImageView> m_shown_handles;
-  vk::raii::Sampler m_sampler;
 
   // The same passes again for the split maps: each map is drawn with several
   // depths a pixel into `m_fine`, which is gathered into its layer of

@@ -305,88 +305,72 @@ float reflection_kept(float3 shiny, float3 smooth, float3 towards_eye, float rou
 // sun than `depth`: 1 if all of it, 0 if none. `on_map` runs from 0 to 1
 // across the map.
 //
-// One read of the map compares the four pixels round a place and blends the
-// four answers (the map's sampler does that), which softens an edge over one
-// pixel. This makes four such reads, placed and weighted so that together
-// they are the sixteen pixels round the place, weighted to fall away from
-// the middle like a small tent: an edge three pixels soft for the price of
-// four reads. The placing is Ignacio Castano's ("Shadow Mapping Summary", 2013),
-// which Filament ships as its default and Bevy in the next size up.
-float lit_share_still(float2 on_map, float depth, float map) {
-    const float pixels = frame.shadow.y;
-    // The place in pixels, and the corner between four pixels nearest to it.
-    const float2 place = on_map * pixels;
-    const float2 corner = floor(place + 0.5);
-    // How far past that corner the place is, from 0 to 1 each way.
-    const float2 past = place + 0.5 - corner;
-    // Two reads each way. Each covers two pixels, and where between the two
-    // it is made sets how the sampler shares its weight between them.
-    const float2 weight_low = 3.0 - 2.0 * past;
-    const float2 weight_high = 1.0 + 2.0 * past;
-    const float2 low = (2.0 - past) / weight_low - 1.0;
-    const float2 high = past / weight_high + 1.0;
-    const float2 from = (corner - 0.5) / pixels;
-    float share = 0.0;
-    share += weight_low.x * weight_low.y *
-             sun_map.SampleCmpLevelZero(float3(from + float2(low.x, low.y) / pixels, map), depth);
-    share += weight_high.x * weight_low.y *
-             sun_map.SampleCmpLevelZero(float3(from + float2(high.x, low.y) / pixels, map), depth);
-    share += weight_low.x * weight_high.y *
-             sun_map.SampleCmpLevelZero(float3(from + float2(low.x, high.y) / pixels, map), depth);
-    share += weight_high.x * weight_high.y *
-             sun_map.SampleCmpLevelZero(float3(from + float2(high.x, high.y) / pixels, map), depth);
-    return share / 16.0;
-}
-
-// The same, read a different way at every pixel and in every frame, for when
-// frames are mixed into the ones before them (smooth edges). A map's pixels
-// are squares, and a shadow's edge read from them steps from one to the next.
-// The filter above blurs the steps but always in the same places, so they
-// survive any number of frames averaged. This reads eight places on a disc
-// round the place instead, and turns the disc by a different angle at each
-// pixel and in each frame: what one frame gets wrong the next gets wrong
-// somewhere else, and the average of the frames is the edge without its
-// steps. On one frame alone it is grainy, which is why it is only used when
-// frames are mixed.
+// The maps are split maps (shaders/sun-split.slang): a pixel holds the depth
+// of the nearer surface in it, the depth of the further one, and the share of
+// the pixel the nearer one covers. So one pixel can answer exactly, and with
+// more than yes or no: all of the sun passes it at a depth no further than
+// its nearer surface, none at a depth behind its further one, and between
+// the two what the nearer surface leaves uncovered. A pixel that a caster's
+// outline crosses says how far across it the outline is, which is what keeps
+// a shadow's edge from stepping from one map pixel to the next.
 //
-// The places are a "Vogel disc": each a golden angle round from the last and
-// further out by the root of its number, which spreads any count of them
-// evenly over a disc. The angle comes from "interleaved gradient noise"
-// (Jorge Jimenez, "Next Generation Post Processing in Call of Duty: Advanced
-// Warfare", 2014): a number from 0 to 1 that changes from pixel to pixel in
-// a pattern with no clumps, moved along by a fixed step each frame. Bevy's
-// "temporal" shadow filter is these two together.
-static const float disc_radius = 1.5;
-static const uint disc_reads = 8;
-float lit_share_turning(float2 on_map, float depth, float map, float2 screen) {
-    const float pixels = frame.shadow.y;
-    const float2 at = screen + 5.588238 * frame.time.y;
-    const float noise = frac(52.9829189 * frac(dot(at, float2(0.06711056, 0.00583715))));
-    const float turn = noise * 6.2831853;
-    const float golden_angle = 2.3999632;
-    float share = 0.0;
-    for (uint each = 0; each < disc_reads; each++) {
-        const float out_by = disc_radius * sqrt((float(each) + 0.5) / float(disc_reads));
-        const float angle = turn + golden_angle * float(each);
-        const float2 off = out_by * float2(cos(angle), sin(angle)) / pixels;
-        share += sun_map.SampleCmpLevelZero(float3(on_map + off, map), depth);
-    }
-    return share / float(disc_reads);
+// The answers of the thirty-six pixels round the place are then blended,
+// each weighted by a bell curve of how far its middle is from the place.
+// The blend is the same in every frame and takes nothing from the frames
+// before, so a shadow that moves has the edge a still one has. (Until this,
+// the edge was read at eight places turned differently in every pixel and
+// every frame, and left to the mixing of frames to smooth: clean when still,
+// fuzzy when moving. docs/notes/shadows.md, "Edges finer than a pixel".)
+//
+// The bell is 0.9 map pixels wide (its deviation) and is lowered so that it
+// reaches exactly nothing three pixels out, where the reads stop: a pixel
+// then counts for nothing as it comes into reach or leaves it, and the
+// answer has no jumps as the place moves across the map.
+static const float bell_width = 0.9;
+static const int bell_reach = 3;
+float bell(float away) {
+    const float falls = -0.5 / (bell_width * bell_width);
+    return max(exp(falls * away * away) - exp(falls * float(bell_reach * bell_reach)), 0.0);
 }
 
-// Which of the two. The choice is the same for every pixel of a frame.
-float lit_share(float2 on_map, float depth, float map, float2 screen) {
-    if (frame.time.z > 0.5) {
-        return lit_share_turning(on_map, depth, map, screen);
+float lit_share(float2 on_map, float depth, float map) {
+    const int pixels = int(frame.shadow.y);
+    // The place in pixels, measured from the middle of the map's first
+    // pixel; the last pixel whose middle is at or before it, each way; and
+    // how far past that middle the place is, from 0 to 1.
+    const float2 place = on_map * frame.shadow.y - 0.5;
+    const float2 first = floor(place);
+    const float2 past = place - first;
+    // Six pixels each way: the two before `first`, it, and the three after.
+    float2 weights[2 * bell_reach];
+    for (int each = 0; each < 2 * bell_reach; each++) {
+        const float2 away = float(each + 1 - bell_reach) - past;
+        weights[each] = float2(bell(away.x), bell(away.y));
     }
-    return lit_share_still(on_map, depth, map);
+    float lit = 0.0;
+    float total = 0.0;
+    for (int down = 0; down < 2 * bell_reach; down++) {
+        for (int across = 0; across < 2 * bell_reach; across++) {
+            const float weight = weights[across].x * weights[down].y;
+            const int2 at = int2(first) + int2(across, down) + (1 - bell_reach);
+            // Off the edge of the map nothing is in shadow.
+            float passes = 1.0;
+            if (all(at >= 0) && all(at < pixels)) {
+                // One pixel of one map, by number: nothing is blended for us.
+                const float3 split = sun_splits.Load(int4(at, int(map), 0)).rgb;
+                passes = depth >= split.r ? 1.0 : depth >= split.g ? 1.0 - split.b : 0.0;
+            }
+            lit += weight * passes;
+            total += weight;
+        }
+    }
+    return lit / total;
 }
 
 // How much of the sun's light one of the frame's maps says reaches a place in
 // the world: 1 in the open, 0 in shadow, and between the two at a shadow's
-// edge. `faces` is the way the surface there faces, one unit long. `screen`
-// is the pixel being drawn, for the filter that changes from pixel to pixel.
-float sun_reaching_by(uint map, float3 place, float3 faces, float2 screen) {
+// edge. `faces` is the way the surface there faces, one unit long.
+float sun_reaching_by(uint map, float3 place, float3 faces) {
     const float pixel = frame.map_pixel[map];
     const float3 towards_sun = frame.towards_sun.xyz;
     // The map holds one depth for each of its pixels, and a pixel covers a
@@ -410,7 +394,7 @@ float sun_reaching_by(uint map, float3 place, float3 faces, float2 screen) {
     // Depth beyond either end of the map's reach is held to the end: beyond
     // the far end nothing is in shadow, and beyond the near end only what
     // the map has anything nearer than.
-    return lit_share(on_map.xy * 0.5 + 0.5, saturate(on_map.z), float(map), screen);
+    return lit_share(on_map.xy * 0.5 + 0.5, saturate(on_map.z), float(map));
 }
 
 // A colour for each of the sun's maps, for seeing which stretch of the view
@@ -426,7 +410,7 @@ static const float3 stretch_colours[4] = {
 // picture of bumps tilts it. `stretch` is set to the colour of the map the
 // place was read from (stretch_colours), mixed as the maps are where one
 // hands over to the next, or white in a frame without shadows.
-float sun_reaching(float3 place, float3 faces, float2 screen, out float3 stretch) {
+float sun_reaching(float3 place, float3 faces, out float3 stretch) {
     stretch = float3(1.0, 1.0, 1.0);
     // A frame without shadows. The same for every pixel of the frame, so no
     // pixel's neighbours disagree about whether the maps are read.
@@ -451,7 +435,7 @@ float sun_reaching(float3 place, float3 faces, float2 screen, out float3 stretch
             break;
         }
     }
-    float share = sun_reaching_by(map, place, faces, screen);
+    float share = sun_reaching_by(map, place, faces);
     stretch = stretch_colours[map];
     // Each map but the first starts a little before the one before it ends.
     // (map_from is that start, or where this map took over if that is later,
@@ -459,14 +443,14 @@ float sun_reaching(float3 place, float3 faces, float2 screen, out float3 stretch
     // going from all of the nearer at the overlap's start to all of the
     // further at its end. A shadow's edge is softer in the further map, and
     // without this a line would show across the ground where one map hands
-    // over to the next. These reads are compared ones with no level of
+    // over to the next. These reads are of single pixels with no level of
     // detail to work out, so they may be made by some pixels and not others.
     if (map + 1 < count) {
         const float overlap_from = frame.map_from[map + 1];
         const float overlap_to = frame.map_to[map];
         if (away > overlap_from && overlap_to > overlap_from) {
             const float along = saturate((away - overlap_from) / (overlap_to - overlap_from));
-            share = lerp(share, sun_reaching_by(map + 1, place, faces, screen), along);
+            share = lerp(share, sun_reaching_by(map + 1, place, faces), along);
             stretch = lerp(stretch, stretch_colours[map + 1], along);
         }
     }
@@ -682,7 +666,7 @@ float4 fragment_main(VertexOutput input, bool is_front : SV_IsFrontFace) : SV_Ta
         kept = reflection_kept(shiny, lies, towards_eye, roughness);
     }
     float3 stretch;
-    const float sunlit = sun_reaching(input.world, facing * flat_normal, input.position.xy, stretch);
+    const float sunlit = sun_reaching(input.world, facing * flat_normal, stretch);
     float3 lit =
         light_from(input.world, surface.rgb, metallic, roughness, normal, shiny, towards_eye, kept, sunlit);
     // Coloured by which of the sun's maps the place was read from, when the

@@ -19,11 +19,9 @@ struct FrameConstants {
     // Where the camera is, in the world.
     float4 eye;
     // In x, the seconds since what is being shown began, for shaders that
-    // move. In y, how many frames have been drawn, and in z, 1 if frames are
-    // mixed into the ones before them and 0 if not: for the shadow filter
-    // that changes from frame to frame. In w, 1 if what is lit is to be
-    // coloured by which of the sun's maps it was read from, for the debug
-    // panel (gfx::View::colour_stretches).
+    // move. In w, 1 if what is lit is to be coloured by which of the sun's
+    // maps it was read from, for the debug panel
+    // (gfx::View::colour_stretches). The two between are not used.
     float4 time;
     // The light from the surroundings on a matt surface: nine colours
     // (spherical harmonics), each with one number of padding.
@@ -71,10 +69,11 @@ struct FrameConstants {
 // The picture of the surroundings, read by direction (a cube map). Its mip
 // levels are copies blurred for rougher and rougher surfaces.
 [[vk::binding(1, 0)]] SamplerCube surroundings;
-// What the sun sees (docs/notes/shadows.md): for each pixel, how far from the
-// sun the nearest thing is, from 1 nearest it down to 0. Its sampler
-// compares: handed a place on the map and a depth, it answers how much of
-// what it read round there is no nearer the sun than that, from 0 to 1.
-// There may be several, each covering more ground than the last with the
-// same pixels: they are one stack of pictures, read by a place and a number.
-[[vk::binding(2, 0)]] Sampler2DArrayShadow sun_map;
+// What the sun sees (docs/notes/shadows.md), as split maps: for each pixel,
+// in red how far from the sun the nearer surface in it is and in green the
+// further one, from 1 nearest the sun down to 0, and in blue the share of the
+// pixel the nearer one covers (shaders/sun-split.slang). A pixel is read by
+// its number, one at a time (`Load`); the sampler is not used. There may be
+// several maps, each covering more ground than the last with the same
+// pixels: they are one stack of pictures, read by a pixel and a number.
+[[vk::binding(2, 0)]] Sampler2DArray sun_splits;

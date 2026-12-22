@@ -117,6 +117,10 @@ Renderer::Renderer(const Device &device, core::Extent size,
                 {.code = load_spirv(shader_directory / "shadow.spv"),
                  .split_code = load_spirv(shader_directory / "sun-split.spv"),
                  .pixels = options.sun_map_pixels,
+                 // Eight depths a pixel where the GPU has them, and the four
+                 // every GPU has where not (docs/notes/shadows.md, "Edges
+                 // finer than a pixel").
+                 .samples = depth_samples(device, 8),
                  .frame_layout = *m_frame_layout,
                  .material_layout = *m_material_layout}},
       m_atmosphere{
@@ -319,29 +323,8 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     // The scene's own values are told where the map is, to read it by.
     std::size_t maps_drawn = 0;
     if (view.shadows.has_value()) {
-      std::vector<Cascade> maps = cascades(view, *view.shadows, lit.towards, m_sun_map.pixels());
-      // With smooth edges, each map is moved a fraction of its own pixel each
-      // frame, as the picture is moved a fraction of its pixel. A shadow's
-      // edge then steps across the map's pixels at a different place each
-      // frame, and the frames' average is the edge between the steps
-      // (docs/notes/anti-aliasing.md, "What it will and will not do for
-      // shadows"). The fractions are the picture's turned round, base 3
-      // across and base 2 down, so that the two do not move in step. The map
-      // is drawn and read with the same moved matrix, so nothing is put out
-      // of place: only which part of the world each of its pixels holds.
-      if (display.smoothing.has_value()) {
-        // The disc the shadow filter reads round each place turns with the
-        // frame (shaders/mesh.slang, lit_share_turning). The count goes
-        // round every 64, which the filter's noise cannot tell from
-        // counting on, and keeps the float exact.
-        constants.time.y = static_cast<float>(m_frames_drawn % 64);
-        constants.time.z = 1.0F;
-        const glm::vec2 spot = jitter_offset(m_frames_drawn, display.smoothing->cycle);
-        for (Cascade &cascade : maps) {
-          cascade.sun.world_to_map = jittered(cascade.sun.world_to_map, {spot.y, spot.x},
-                                              {m_sun_map.pixels(), m_sun_map.pixels()});
-        }
-      }
+      const std::vector<Cascade> maps =
+          cascades(view, *view.shadows, lit.towards, m_sun_map.pixels());
       constants = shadowed(constants, sight_line(view), maps, m_sun_map.pixels());
       for (std::size_t map = 0; map < maps.size(); ++map) {
         FrameConstants for_the_map = constants;

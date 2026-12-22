@@ -83,36 +83,6 @@ std::vector<vk::raii::ImageView> each_layer(const Device &device, const Image &s
   }
 }
 
-// The rules the sun's map is read by.
-vk::raii::Sampler comparing_sampler(const Device &device) {
-  try {
-    return vk::raii::Sampler{device.handle(),
-                             vk::SamplerCreateInfo{
-                                 // "Linear" on a sampler that compares does not blend the depths
-                                 // it reads. It compares each of the four nearest with the depth
-                                 // it was handed and blends the four answers, which is the start
-                                 // of a soft edge for nothing. (Vulkan allows a GPU to give the
-                                 // nearest pixel's answer alone. Desktop GPUs blend.)
-                                 .magFilter = vk::Filter::eLinear,
-                                 .minFilter = vk::Filter::eLinear,
-                                 .mipmapMode = vk::SamplerMipmapMode::eNearest,
-                                 // Off the edge of the map it reads the border, which is depth
-                                 // 0: the furthest from the sun, so in no shadow.
-                                 .addressModeU = vk::SamplerAddressMode::eClampToBorder,
-                                 .addressModeV = vk::SamplerAddressMode::eClampToBorder,
-                                 .addressModeW = vk::SamplerAddressMode::eClampToBorder,
-                                 // "Is the depth I hand you at least what you read?" With depth
-                                 // running from 1 nearest the sun, that is "is this place no
-                                 // further from the sun than what the sun sees there?": lit.
-                                 .compareEnable = vk::True,
-                                 .compareOp = vk::CompareOp::eGreaterOrEqual,
-                                 .borderColor = vk::BorderColor::eFloatTransparentBlack,
-                             }};
-  } catch (...) {
-    rethrow_as_gfx_error("creating the sampler for the sun's map");
-  }
-}
-
 } // namespace
 
 std::uint32_t depth_samples(const Device &device, std::uint32_t wanted) {
@@ -150,7 +120,7 @@ SunMap::SunMap(const Device &device, const SunMapOptions &options)
                 .aspect = vk::ImageAspectFlagBits::eDepth,
                 .stack = at_least_one(options.maps)}},
       m_each{each_layer(device, m_depths, vk::ImageAspectFlagBits::eDepth)},
-      m_sampler{comparing_sampler(device)}, m_samples{offered(device, options.samples)},
+      m_samples{offered(device, options.samples)},
       // The same shader and the same push away from the sun as the plain
       // maps' pipeline, drawing several depths a pixel.
       m_fine_pipeline{device,

@@ -286,10 +286,9 @@ struct FrameConstants {
   glm::vec4 sun_colour{1.0F};
   // Where the camera is, in the world: three numbers and one of padding.
   glm::vec4 eye{0.0F};
-  // The view's time in the first number. The renderer fills in the next two:
-  // how many frames it has drawn, and 1 if smooth edges are on (the shadow
-  // filter changes from frame to frame then). In the last, 1 if the view
-  // asks for its stretches to be coloured (View::colour_stretches).
+  // The view's time in the first number. In the last, 1 if the view asks
+  // for its stretches to be coloured (View::colour_stretches). The two
+  // between are not used.
   glm::vec4 time{0.0F};
   // The light from the surroundings on a matt surface: nine colours, each
   // three numbers and one of padding (SkyNumbers::matt).
@@ -352,10 +351,11 @@ struct FrameConstants {
 // surroundings and of what the sun sees. A pipeline is built against this
 // description.
 
-// The sun's map as a shader reads it (SunMap::source): the image of depths,
-// and a sampler that compares a depth with what it reads there.
+// The sun's maps as a shader reads them (SunMap::source): the split maps, and
+// a sampler to go with them. The shader reads them a pixel at a time by
+// number, which uses no sampler, but a picture is handed over with one.
 struct ShadowSource {
-  vk::ImageView depths;
+  vk::ImageView splits;
   vk::Sampler sampler;
 };
 

@@ -38,5 +38,5 @@ The stars at a cube's edge are missed by the pixels just across it, which look o
 
 The scene also keeps the light from sinking below 6° (`SkyStyle::lowest_light`), so that shadows at dawn and dusk stay a sensible length.
 
-**Shadows that move.** With smooth edges on, a shadow that moves has a soft, fuzzy outline that follows it: under the turning sun here, and under anything that moves by itself. The shadows' soft edges are finished by averaging the last ten frames or so (shadows.md), and that average is of where the shadow was. It is not a matter of the day's speed: it shows on a slow day too. The cure is in how shadows are filtered, and is its own piece of work.
+**Shadows that move.** A shadow that moved used to have a soft, fuzzy outline that followed it: under the turning sun here, and under anything that moves by itself. The shadows' soft edges were finished by averaging the last ten frames or so, and that average was of where the shadow had been. They are now made whole in each frame by itself ([shadows.md](shadows.md), "Edges finer than a pixel"), which this scene with its day run fast is the test of.
 

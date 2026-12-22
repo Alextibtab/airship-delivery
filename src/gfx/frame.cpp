@@ -258,7 +258,7 @@ FrameUniforms::FrameUniforms(const Device &device, vk::DescriptorSetLayout layou
     // too is done once.
     const vk::DescriptorImageInfo map{
         .sampler = shadows.sampler,
-        .imageView = shadows.depths,
+        .imageView = shadows.splits,
         .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal,
     };
     handle.updateDescriptorSets(
