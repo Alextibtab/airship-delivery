@@ -4,6 +4,7 @@ import std;
 import glm;
 import vulkan;
 import airship.core;
+import :capture;
 import :device;
 import :environment;
 import :frame;
@@ -202,6 +203,28 @@ public:
   bool draw_frame(Colour clear, const View &view, const Sun &sun, const Display &display,
                   Scene &scene, const DrawOverlay &overlay = {});
 
+  // Keeps the next frame that is drawn as a picture as well (Capture): what
+  // goes to the window, without the overlay. Drawing that frame then waits
+  // for the GPU to finish it, which an ordinary frame does not, so this is
+  // for a picture now and then and for writing out a run of frames, not for
+  // every frame of a game being played. Does nothing if the window's format
+  // is one that cannot be kept (can_capture).
+  void capture_next_frame() { m_capture_wanted = true; }
+  // The picture of the last frame that was kept, handed over once: nothing
+  // until a frame asked for has been drawn, and nothing again after.
+  [[nodiscard]] std::optional<Pixels> take_capture() {
+    return std::exchange(m_captured, std::nullopt);
+  }
+  // The same picture on the GPU, for a shader to read, and its size: for
+  // showing it in the debug panel. Nothing before the first frame is kept.
+  // It stays the same view, showing the latest picture, until a frame is
+  // kept at another size. The view before then lasts through the frame that
+  // replaced it and one more, so an overlay that was showing it has a frame
+  // in which to be told of the new one, and is destroyed after that.
+  [[nodiscard]] std::optional<vk::ImageView> captured_picture() const {
+    return m_capture && m_capture_drawn ? std::optional{m_capture->view()} : std::nullopt;
+  }
+
   // What a Scene needs from the renderer that will draw it: how its materials
   // are laid out, how its textures are read, and the material of anything with
   // no picture on it. They belong to this renderer, so a scene made with them
@@ -280,10 +303,12 @@ private:
   //
   // `back` takes a place in this frame to where it was in the last one, for
   // the history pass (HistoryConstants).
+  //
+  // `capture`, if there is one, is what the frame is kept in as well.
   void record(const FrameSlot &slot, const Swapchain::Image &window, SceneTarget &target,
               const ScreenPass &to_window, Colour clear, const View &view, const Sun &sun,
               const Display &display, const glm::mat4 &back, const Scene &scene, std::size_t maps,
-              const DrawOverlay &overlay);
+              const DrawOverlay &overlay, Capture *capture);
 
   const Device *m_device;
   Swapchain m_swapchain;
@@ -355,7 +380,19 @@ private:
   // For each slot, whether the frame handed over in it has times not yet
   // taken into m_gpu_times.
   std::array<bool, frames_in_flight> m_times_to_take{};
+  // For keeping a frame as a picture: whether the next is to be kept, and
+  // whether any has been. (Here, beside the other small members, and not
+  // with the rest further down, so that the class has no gaps in it.)
+  bool m_capture_wanted = false;
+  bool m_capture_drawn = false;
   std::optional<ScreenPass> m_to_window;
+  // What a frame is kept in: made the first time one is asked for, and again
+  // when the window's size or format has changed.
+  std::optional<Capture> m_capture;
+  // The one before, for the one frame more that it may be on show.
+  std::optional<Capture> m_capture_before;
+  // The last picture kept, until it is taken.
+  std::optional<Pixels> m_captured;
 };
 
 } // namespace airship::gfx

@@ -416,6 +416,23 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
       m_target->smoothed.emplace(std::move(movement), std::move(history), std::move(shown));
     }
 
+    // A frame that is to be kept as a picture needs somewhere to keep it, of
+    // the window's size and format. The one before is not retired at once
+    // like the scene's target: this frame's overlay may be showing it, and
+    // what is retired now is only kept until the frames already handed over
+    // have finished. It is put aside for this frame and retired in the next.
+    if (m_capture_before) {
+      m_device->retired().retire(std::move(*m_capture_before));
+      m_capture_before.reset();
+    }
+    const bool keeping = m_capture_wanted && can_capture(m_swapchain.format());
+    if (keeping && (!m_capture || m_capture->extent() != extent ||
+                    m_capture->format() != m_swapchain.format())) {
+      m_capture_before = std::exchange(m_capture, std::nullopt);
+      m_capture_drawn = false;
+      m_capture.emplace(*m_device, extent, m_swapchain.format());
+    }
+
     const auto index = m_swapchain.acquire(*slot.image_available);
     if (!index) {
       m_rebuild = index.error() == AcquireFailure::OutOfDate;
@@ -433,7 +450,7 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
         m_view_before ? back_to(*m_view_before, view.view_projection) : glm::mat4{1.0F};
     try {
       record(slot, window, *m_target, *m_to_window, clear, view, sun, display, back, scene,
-             maps_drawn, overlay);
+             maps_drawn, overlay, keeping ? &*m_capture : nullptr);
     } catch (...) {
       // The sky's tables may have been recorded and will not be drawn.
       m_atmosphere.forget();
@@ -485,6 +502,16 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     // And where everything in the scene is now is where it was, for the next
     // frame that draws it.
     scene.frame_drawn();
+    if (keeping) {
+      // The picture is read from memory the GPU is still writing until this
+      // frame is done, so, for this frame only, wait for it. The fence is the
+      // one the next frame to use the slot would wait for anyway.
+      static_cast<void>(
+          device.waitForFences(*slot.done, vk::True, std::numeric_limits<std::uint64_t>::max()));
+      m_captured = m_capture->pixels();
+      m_capture_drawn = true;
+      m_capture_wanted = false;
+    }
 
     if (!m_swapchain.present(*index)) {
       m_rebuild = true;
@@ -544,7 +571,7 @@ void Renderer::let_everything_finish() {
 void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window, SceneTarget &target,
                       const ScreenPass &to_window, Colour clear, const View &view, const Sun &sun,
                       const Display &display, const glm::mat4 &back, const Scene &scene,
-                      std::size_t maps, const DrawOverlay &overlay) {
+                      std::size_t maps, const DrawOverlay &overlay, Capture *capture) {
   const vk::raii::CommandBuffer &commands = slot.commands;
   commands.reset();
   commands.begin(
@@ -751,6 +778,16 @@ void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window, Sce
   }
   commands.endRendering();
   m_timer.end(commands, row, Pass::Window);
+
+  // A frame that is kept is brought to the window's colours a second time,
+  // into the capture's image, with no overlay over it. After the last pass
+  // that is timed, so that keeping a frame does not show up as one of them
+  // taking longer.
+  if (capture != nullptr) {
+    capture->record(commands, {0.0F, 0.0F, 0.0F, 1.0F}, [&] {
+      to_window.draw(commands, *shown, std::as_bytes(std::span{&constants, 1}));
+    });
+  }
 
   change_layout(commands, window.image,
                 {.from = vk::ImageLayout::eColorAttachmentOptimal,

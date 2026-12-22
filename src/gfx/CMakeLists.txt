@@ -7,6 +7,7 @@ target_sources(
     FILE_SET CXX_MODULES
       FILES
         atmosphere.cppm
+        capture.cppm
         commands.cppm
         day.cppm
         device.cppm
@@ -35,6 +36,7 @@ target_sources(
         timing.cppm
   PRIVATE
     atmosphere.cpp
+    capture.cpp
     commands.cpp
     day.cpp
     device.cpp

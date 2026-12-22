@@ -42,6 +42,19 @@ Typing in the boxes does not fly the camera or quit the game: while a box has th
 
 The panel only collects the words (`ui::NoteForm`). `app/main.cpp` owns the scene, the camera and the settings, so it fills in the note and saves it (`save_note`).
 
+## A picture of the frame
+
+A note says where the camera was, not what was on screen. For that the renderer can keep the frame it is drawing as a picture (`gfx::Capture`, `src/gfx/capture.cppm`), when asked with `Renderer::capture_next_frame`.
+
+What the GPU draws stays on the GPU; to have it as numbers it has to be fetched:
+
+1. The last pass, the one that brings the scene to the window's colours, is drawn a second time, into an image of the capture's own. Not read from the window's image: that has the debug panel drawn over it, and a window's images need not allow being copied from.
+2. That image is copied into a buffer the CPU can read (`copyImageToBuffer`). An image's memory is on the graphics card; a buffer of this kind is in memory both sides can reach.
+3. The copy is one of the frame's commands, and commands only run some time after they are handed over. So for this one frame the renderer waits for the GPU to say the frame is done (its "fence") before reading the buffer. An ordinary frame never waits like that, which is why a picture is asked for one frame at a time.
+4. A window's images usually keep blue first in each pixel and a file keeps red first, so the bytes are put in a file's order on the way out (`Capture::pixels`).
+
+The image stays on the GPU afterwards, in a layout a shader can read, so the same picture can be shown in the debug panel without being sent back up.
+
 ## Starting from a note
 
 ```sh
