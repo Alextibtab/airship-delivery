@@ -170,10 +170,11 @@ expected_panel="38,38,38"
 # that each is also built a second time after having been taken off the GPU.
 # The time is per scene, so that adding a scene does not eat into the others':
 # the sanitizer build with smooth edges on CI's software GPU needs about
-# four seconds a scene, and a stuck game still fails long before the step's
-# five minutes.
+# six seconds a scene (it was four until every shape was drawn into the sun's
+# maps a second time, with several depths a pixel), and a stuck game still
+# fails before the step's five minutes: with twenty scenes, after four.
 every_scene_rounds=2
-every_scene_seconds_each=8
+every_scene_seconds_each=12
 time_limit_seconds=30
 quit_limit_seconds=15
 
