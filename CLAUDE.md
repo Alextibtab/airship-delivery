@@ -8,7 +8,7 @@ A 3D airship cargo-delivery game in C++26 and Vulkan. The full plan, including m
 - Branch names: `feat/…`, `fix/…`, `chore/…`, `docs/…`.
 - One idea per PR, aiming for under about 400 changed lines. Split larger work into several PRs.
 - PR titles follow Conventional Commits, for example `feat(sim): add wind field`. The title becomes the squash commit and feeds the changelog.
-- Open PRs as drafts, wait for CI to pass, then mark them ready. Claude reviews every PR when it is marked ready (`.github/workflows/claude-review.yml`). CodeRabbit reviews one PR an hour and only when asked with an `@coderabbitai review` comment, so ask it for the PRs `docs/PLAN.md` ("Reviews") lists, and whenever the owner asks.
+- Open PRs as drafts, wait for CI to pass, then mark them ready. Claude reviews a PR each time it is marked ready (`.github/workflows/claude-review.yml`), except dependabot's, the release PR and PRs from forks. CodeRabbit reviews one PR an hour and only when asked with an `@coderabbitai review` comment, so ask it for the PRs `docs/PLAN.md` ("Reviews") lists, and whenever the owner asks.
 - Each PR closes a GitHub issue (`Closes #N` in the description), and issues belong to the milestones in `docs/PLAN.md`.
 - Repository settings are changed by editing `tools/github-settings.sh` or a file under `.github/rulesets/` in a PR and running the script, not by hand.
 - Every PR description says what changed, why, how it was tested, and has a "what to look at" note naming the two or three places where the real decisions are. Visual changes include a screenshot.

@@ -61,6 +61,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.token.outputs.present == 'true'
         with:
+          # The pull request's own last commit. Left to itself, checkout takes
+          # what the pull request would be once merged into main, and the
+          # reviewer would read the diff of one thing and the files of another.
+          ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 1
           persist-credentials: false
 
@@ -80,8 +84,12 @@ jobs:
       #
       # --allowedTools is everything the reviewer may do beyond reading the
       # files: write a comment on a line, read the pull request and its issue,
-      # and write the one summary. The model is named, because without a name
-      # the action uses whatever was the default when its version was made.
+      # and write the one summary. --permission-mode dontAsk is what makes that
+      # list a limit: anything not on it is refused. Without it the action runs
+      # in its "auto" mode, where a second model decides call by call what else
+      # to let through, and the last line of the instructions would be a
+      # request and not a rule. The model is named, because without a name the
+      # action uses whatever was the default when its version was made.
       #
       # display_report puts the reviewer's own account of what it did on the
       # run's summary page. The action warns that this shows text Claude
@@ -100,6 +108,7 @@ jobs:
           display_report: "true"
           claude_args: >-
             --model claude-opus-5-5
+            --permission-mode dontAsk
             --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(gh issue view:*)"
           prompt: |
             You are reviewing pull request #${{ github.event.pull_request.number }} of ${{ github.repository }} for the

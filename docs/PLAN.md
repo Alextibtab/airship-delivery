@@ -215,7 +215,7 @@ Two reviewers read a pull request before you do.
 
 | | Claude | CodeRabbit |
 |---|---|---|
-| Reviews | Every pull request, when it is marked ready | The ones listed below, when asked |
+| Reviews | Every pull request of ours, when it is marked ready | The ones listed below, when asked |
 | How soon | A few minutes | One review an hour for the whole repository, a second look after a fix included |
 | Costs | Nothing beyond your Claude subscription, whose usage it draws on | Nothing: the free plan for public repositories |
 | Runs as | `.github/workflows/claude-review.yml` | CodeRabbit's GitHub app, settings in `.coderabbit.yaml` |
@@ -242,8 +242,8 @@ Until the secret is set the workflow passes with a note saying so, and reviews n
 - What it looks for is written in the workflow, as its instructions: bugs the change adds, rules in `CLAUDE.md` it breaks, a description that does not match the diff, and unsafe workflow changes. It leaves out style and whatever CI already checks.
 - It always leaves one comment headed "Claude review", findings or none, so that a pull request with no such comment is one that was not reviewed. Findings are also comments on their lines.
 - It reviews each time a pull request becomes ready, not on every push. For a second look after a fix I make the pull request a draft and mark it ready again.
-- It reviews only pull requests from branches of this repository. One from a fork is skipped: GitHub gives a fork's run no secrets, and the text of a stranger's pull request should not be handed to a reviewer that holds a token.
-- It can read the code and write comments on the pull request, and nothing else: the job's token cannot push or merge.
+- It reviews only pull requests from branches of this repository. One from a fork is skipped: GitHub gives a fork's run no secrets, and the text of a stranger's pull request should not be handed to a reviewer that holds a token. Dependabot's pull requests are skipped for the first of those reasons, and the release pull request because release-please writes it and nothing in it is ours to change, as for CodeRabbit. A draft is not reviewed until it is marked ready.
+- It can read the code and write comments on the pull request, and nothing else: the job's token cannot push or merge, and the reviewer is refused any tool that is not on the workflow's short list.
 - Its comments appear under the name `github-actions`.
 
 **The review loop for each PR.**
