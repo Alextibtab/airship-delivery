@@ -56,6 +56,16 @@ inline constexpr float lunar_month = 29.53F;
 // twilight's at 4 under, the day's from 10 above, and smoothly between.
 [[nodiscard]] glm::vec3 surroundings_at(const DayCycle &cycle, float elevation);
 [[nodiscard]] float exposure_at(const DayCycle &cycle, float elevation);
+// Everything the time of day decides, together.
+struct DayLook {
+  glm::vec3 towards_sun{};
+  glm::vec3 towards_moon{};
+  // Sun::surroundings_tint and Display::exposure_stops.
+  glm::vec3 surroundings{};
+  float exposure_stops{};
+};
+// It at the cycle's own `hours`.
+[[nodiscard]] DayLook day_look(const DayCycle &cycle);
 // `hours` moved on by `seconds` at the cycle's speed, kept from 0 up to 24.
 [[nodiscard]] float hours_after(const DayCycle &cycle, float hours, float seconds);
 
