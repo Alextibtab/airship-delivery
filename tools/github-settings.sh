@@ -11,6 +11,7 @@ repo="${1:-$(gh repo view --json nameWithOwner --jq .nameWithOwner)}"
 echo "Applying settings to $repo"
 
 echo "- merging: squash only, PR title and description as the commit, delete merged branches"
+echo "- the wiki on (its pages are docs/wiki, copied there by wiki.yml), projects off"
 gh api --silent -X PATCH "repos/$repo" \
   -F allow_squash_merge=true \
   -F allow_merge_commit=false \
@@ -20,7 +21,7 @@ gh api --silent -X PATCH "repos/$repo" \
   -F delete_branch_on_merge=true \
   -F allow_update_branch=true \
   -F allow_auto_merge=true \
-  -F has_wiki=false \
+  -F has_wiki=true \
   -F has_projects=false
 
 echo "- security: Dependabot alerts and fixes, private vulnerability reporting, secret scanning"

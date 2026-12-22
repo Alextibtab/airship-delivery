@@ -10,6 +10,7 @@ A 3D airship cargo-delivery game in C++26 and Vulkan. The full plan, including m
 - PR titles follow Conventional Commits, for example `feat(sim): add wind field`. The title becomes the squash commit and feeds the changelog.
 - Open PRs as drafts, wait for CI to pass, then mark them ready. Claude reviews a PR each time it is marked ready (`.github/workflows/claude-review.yml`), except dependabot's, the release PR and PRs from forks. CodeRabbit reviews one PR an hour and only when asked with an `@coderabbitai review` comment, so ask it for the PRs `docs/PLAN.md` ("Reviews") lists, and whenever the owner asks.
 - Each PR closes a GitHub issue (`Closes #N` in the description), and issues belong to the milestones in `docs/PLAN.md`.
+- The wiki's pages are the files under `docs/wiki`. Change them there, in a pull request; never in the wiki, which is overwritten from them. They say how things are for a newcomer and link to `docs/notes` for the detail; keep them short, and do not write the draft game in `docs/PLAN.md` up as decided.
 - Repository settings are changed by editing `tools/github-settings.sh` or a file under `.github/rulesets/` in a PR and running the script, not by hand.
 - Every PR description says what changed, why, how it was tested, and has a "what to look at" note naming the two or three places where the real decisions are. Visual changes include a screenshot.
 - Answer or fix every review comment, Claude's and CodeRabbit's alike, and say which ones were declined and why.
