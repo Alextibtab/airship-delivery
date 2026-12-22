@@ -101,7 +101,7 @@ Every scene starts with smooth edges switched on ([anti-aliasing.md](anti-aliasi
 
 `--fail-frame <n>` makes frame number n fail once, as if the debug panel had thrown while it was being drawn. The game reports it and goes on. It is for checking that the renderer draws on after a frame fails, and the smoke test's every-scene runs use it at frame 20.
 
-`--note <file>` starts the game as a note of a view says: its scene, with the camera and every setting as they were when the note was saved. `--still` makes time stand still, so that a picture can be taken of the moment that was noted. Both are described in [view-notes.md](view-notes.md).
+`--note <file>` starts the game as a note of a view says: its scene, with the camera and every setting as they were when the note was saved. `--still` makes time stand still, so that a picture can be taken of the moment that was noted. `--save-frames <folder>` writes every frame drawn into a folder as a PNG. All three are described in [view-notes.md](view-notes.md).
 
 ## Pictures and checks
 

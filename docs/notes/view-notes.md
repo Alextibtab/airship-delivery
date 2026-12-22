@@ -30,11 +30,11 @@ The names are the names of the fields in the code, so a line can be found by sea
 
 The debug panel's last page, "Note", has a box for a title, a box for a description, and a button.
 
-![The Note page of the debug panel, filled in](../images/debug-panel-note.png)
+![The Note page of the debug panel, after a note has been saved](../images/debug-panel-note.png)
 
 *The page at its real size, 1920 by 1080, on a GeForce RTX 4090.*
 
-"Save note" writes the note to the folder the game keeps for its user: `~/.local/share/airship-delivery/notes` on Linux, and `AppData\Roaming\airship-delivery\notes` on Windows. It is the same folder whichever copy of the game is run and wherever from (`platform::user_directory`), so a note saved from one checkout is found from another. The page then says which file it wrote, or why it could not, and "Copy path" puts the file's path on the clipboard.
+"Save note" writes the note to the folder the game keeps for its user: `~/.local/share/airship-delivery/notes` on Linux, and `AppData\Roaming\airship-delivery\notes` on Windows. It is the same folder whichever copy of the game is run and wherever from (`platform::user_directory`), so a note saved from one checkout is found from another. The page then says which file it wrote, or why it could not; "Copy path" puts the file's whole path on the clipboard; and the picture saved with the note is shown underneath, so that what was caught can be seen. The picture on the page is the renderer's own copy on the GPU (`Renderer::captured_picture`), handed to ImGui as a texture, not the file read back.
 
 The file is named for when it was saved, in UTC, and its title: `2026-12-22-141503-the-shadow-under-the-gondola.note`. A file is never written over. It starts with a few lines of comment that are not settings: when it was saved, the window's size in pixels, the GPU, and the direction the camera faces as three plain numbers.
 
@@ -54,6 +54,10 @@ What the GPU draws stays on the GPU; to have it as numbers it has to be fetched:
 4. A window's images usually keep blue first in each pixel and a file keeps red first, so the bytes are put in a file's order on the way out (`Capture::pixels`).
 
 The image stays on the GPU afterwards, in a layout a shader can read, so the same picture can be shown in the debug panel without being sent back up.
+
+Saving a note keeps the frame it is of and writes it beside the note as a PNG with the same name (`assets::save_png`), so `…-moonset.note` has a `…-moonset.png`. The picture has no debug panel in it. Where the window's format is one that cannot be kept (ten bits a colour, or HDR), the note is saved without one.
+
+`--save-frames <folder>` writes every frame drawn as `frame-00000.png`, `frame-00001.png` and so on. It is for looking at a run of frames one by one: with `--note <file> --still --frames 8`, say, it gives eight frames of the noted moment as the renderer drew them, which is how the shimmer of smooth edges or a shadow's edge crawling can be measured. Every frame then waits for the GPU and for its file to be written, so the game runs slowly while it is on.
 
 ## Starting from a note
 
