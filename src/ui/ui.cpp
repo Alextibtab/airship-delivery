@@ -69,15 +69,20 @@ ImVec4 thinned(ImVec4 colour, float cover) {
 // when they are first needed, so no size is given here.
 ImFont *load_face(const std::filesystem::path &assets, std::string_view name) {
   const std::filesystem::path file = assets / name;
-  // Looked for first, because ImGui answers a missing file with an assertion,
-  // which in a debug build ends the game without saying which file.
+  // Looked for first, so that a file that is not there is told from one that
+  // cannot be read.
   if (!std::filesystem::is_regular_file(file)) {
     throw Error{std::format("The debug UI's typeface is missing: {}", file.string())};
   }
   // ImGui wants the path as UTF-8, whatever the system's own encoding is.
   const std::u8string encoded = file.u8string();
   const std::string utf8{encoded.begin(), encoded.end()};
-  ImFont *face = ImGui::GetIO().Fonts->AddFontFromFileTTF(utf8.c_str());
+  // Left to itself ImGui answers a file it cannot read with an assertion,
+  // which in a debug build ends the game without saying which file. With
+  // this flag it hands back nothing instead, and the game says which.
+  ImFontConfig settings;
+  settings.Flags = ImFontFlags_NoLoadError;
+  ImFont *face = ImGui::GetIO().Fonts->AddFontFromFileTTF(utf8.c_str(), 0.0F, &settings);
   if (face == nullptr) {
     throw Error{std::format("The debug UI's typeface could not be read: {}", file.string())};
   }
@@ -167,10 +172,14 @@ Look apply(const Theme &theme, const std::filesystem::path &assets) {
   slots[ImGuiCol_NavCursor] = look.settable;
   slots[ImGuiCol_DragDropTarget] = look.caution;
 
+  // The spaces inside a control are a little less than the theme's space
+  // between controls, and never less than none: a theme with no spacing
+  // would otherwise ask ImGui for boxes shorter than their words.
+  const auto less = [&theme](float by) { return std::max(0.0F, theme.spacing - by); };
   style.WindowPadding = {theme.padding, theme.padding};
-  style.FramePadding = {theme.spacing + 1.0F, theme.spacing - 2.0F};
+  style.FramePadding = {theme.spacing + 1.0F, less(2.0F)};
   style.ItemSpacing = {theme.spacing + 1.0F, theme.spacing};
-  style.ItemInnerSpacing = {theme.spacing - 1.0F, theme.spacing - 3.0F};
+  style.ItemInnerSpacing = {less(1.0F), less(3.0F)};
   style.WindowRounding = theme.window_rounding;
   style.ChildRounding = theme.rounding;
   style.PopupRounding = theme.rounding;
