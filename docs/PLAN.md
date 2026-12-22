@@ -165,6 +165,7 @@ Facts in this section were checked against the tools' own documentation on 2026-
 Applied by `tools/github-settings.sh`, with the rulesets in `.github/rulesets/`, so the settings are reviewed like code and can be reapplied:
 
 - Squash merge only, PR title becomes the commit message, branches deleted on merge.
+- The wiki is on, since 2026-12-22, for a short way in for a newcomer. Its pages are the files under `docs/wiki` and are changed there, by pull request; `wiki.yml` copies them to the wiki, and anything written in the wiki by hand is overwritten the next time. GitHub's setting "Restrict editing to collaborators only" stays ticked; it has no place in the settings script, because GitHub offers no way to set it but the browser.
 - A ruleset on release tags (`v*`): once made they cannot be moved or deleted.
 - A second ruleset on release tags: only a repository administrator can make one, which lets the release token through and no workflow's own token.
 - A ruleset on `main`: changes only through PRs, required status checks must pass, linear history, no force pushes or deletion. Zero required approvals, since you are the only human; you still do the merging.
@@ -178,6 +179,7 @@ Applied by `tools/github-settings.sh`, with the rulesets in `.github/rulesets/`,
 | `preview.yml` | Push to `main` | Runs CI on the new commit and publishes its Linux and Windows packages as a pre-release of their own, `preview-<number>`, keeping the newest five. This is also the CI run for `main`. |
 | `test-build.yml` | Manual, any branch | Publishes a `test-<name>-<number>` pre-release from a feature branch, for trying something out or sending a build to a friend. |
 | `release.yml` | Push to `main` | release-please keeps a "release PR" open with the version bump and changelog generated from the Conventional Commit titles. Merging that PR tags `vX.Y.Z`, builds both platforms and attaches them to a GitHub Release. How to use all three is in `docs/RELEASING.md`. Later it also pushes to itch.io with `butler`. |
+| `wiki.yml` | A PR or a push to `main` that touches `docs/wiki`, and by hand | On a PR, `tools/publish-wiki.sh --check` sees that every link between the pages names a page that exists. On `main` it then copies the pages to the wiki, which is a git repository beside this one, pushing with the job's own token. Not a required check: it runs only when the pages change. |
 
 **Jobs in `ci.yml`.**
 
