@@ -709,6 +709,9 @@ int run(const Options &options) {
     if (!playing.empty()) {
       take_up(playing[playing_at]);
     }
+    // And which frame that is, for the Note page to say.
+    note_form.playing_frame = playing.empty() ? 0 : playing_at + 1;
+    note_form.playing_frames = playing.size();
 
     // The device is asked for as well as the overlay, though one is never made
     // without the other: the panel reads from the device.
@@ -807,13 +810,11 @@ int run(const Options &options) {
       recorded_seconds += std::chrono::duration<float>{frame_time}.count();
       recording_on = !recording.full();
     }
-    // What the Note page says about recordings from the next frame on.
+    // What the Note page says about recording from the next frame on.
     note_form.recording = recording_on;
     note_form.recorded_frames = recording.frames();
     note_form.recorded_seconds = recorded_seconds;
     note_form.recording_full = recording.full();
-    note_form.playing_frame = playing.empty() ? 0 : playing_at + 1;
-    note_form.playing_frames = playing.size();
 
     // Drawing waits for the display's refresh, which paces the loop. When nothing
     // is drawn, wait roughly one frame instead to avoid spinning a processor core.
