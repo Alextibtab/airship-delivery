@@ -412,6 +412,37 @@ TEST_CASE("A recording read back is every frame that was recorded", "[demo][note
   CHECK(held(read.frames[2].display.smoothing).cycle == 8);
 }
 
+TEST_CASE("A recording of a day going by has nothing amiss in any frame",
+          "[demo][note][recording]") {
+  // Each frame as the game leaves it: the time of day has moved on, and what
+  // it decides has followed. Read back, none of that is told of as a setting
+  // the time of day decides otherwise.
+  std::vector<demo::Note> frames(4, full_note());
+  for (std::size_t i = 0; i < frames.size(); ++i) {
+    demo::Note &frame = frames[i];
+    gfx::DayCycle cycle = held(frame.cycle);
+    cycle.hours += 0.25F * static_cast<float>(i);
+    const gfx::DayLook look = gfx::day_look(cycle);
+    frame.cycle = cycle;
+    frame.sun.towards = look.towards_sun;
+    gfx::Moon moon = held(frame.sun.moon);
+    moon.towards = look.towards_moon;
+    frame.sun.moon = moon;
+    frame.sun.surroundings_tint = look.surroundings;
+    frame.display.exposure_stops = look.exposure_stops;
+  }
+  const std::string text = recording_of(frames).to_text("Dusk", {});
+  CHECK(demo::read_frames(text, same_scene_as_started()).problems.empty());
+
+  // A later frame's numbers have the same limits as a note's.
+  const demo::Frames read =
+      demo::read_frames(text + "--- frame 5\ncamera.vertical_fov = 0\n", same_scene_as_started());
+  REQUIRE(read.frames.size() == 5);
+  REQUIRE(read.problems.size() == 1);
+  CHECK(read.problems[0].starts_with("frame 5: 'camera.vertical_fov' cannot be 0"));
+  CHECK(read.frames[4].camera_vertical_fov == full_note().camera_vertical_fov);
+}
+
 TEST_CASE("What reads a note reads a recording's first frame", "[demo][note][recording]") {
   std::vector<demo::Note> frames = three_frames();
   // The scene is named in the later frames too, to see that only the first
