@@ -110,7 +110,12 @@ float rayleigh_phase(float cos_angle) {
 // Shanks' form of Henyey and Greenstein's, as Hillaire uses.
 float mie_phase(float cos_angle, float g) {
     const float k = 3.0 / (8.0 * PI) * (1.0 - g * g) / (2.0 + g * g);
-    return k * (1.0 + cos_angle * cos_angle) / pow(1.0 + g * g - 2.0 * g * cos_angle, 1.5);
+    // 1 + g^2 - 2 g cos, written as (1 - g)^2 + 2 g (1 - cos), which is the
+    // same but cannot round to nothing: for g near 1 looking straight at
+    // the sun, the first form takes away two numbers that are nearly equal.
+    const float one_less = 1.0 - g;
+    const float spread = one_less * one_less + 2.0 * g * (1.0 - cos_angle);
+    return k * (1.0 + cos_angle * cos_angle) / pow(spread, 1.5);
 }
 
 // How far along a ray from `start` in `direction` it meets a sphere round the

@@ -818,6 +818,23 @@ TEST_CASE("A model's meshes are drawn from behind only if their materials say so
   }
 }
 
+TEST_CASE("The spheres scene looks straight at Khronos' spheres", "[demo]") {
+  const demo::Resources files = resources();
+  const demo::Entry *const entry = demo::find_scene("metal-rough-spheres");
+  REQUIRE(entry != nullptr);
+  const demo::Setup setup = entry->build(files);
+  REQUIRE(setup.content.items.size() == 1);
+  // The model as it is, not moved.
+  CHECK(setup.content.items[0].placement == glm::mat4{1.0F});
+  CHECK(setup.content.items[0].model.meshes.size() == files.metal_rough_spheres.meshes.size());
+  // From in front (+Z), level with the middle of the grid, looking along -Z.
+  CHECK(setup.camera_position.z > 10.0F);
+  CHECK(glm::normalize(setup.camera_target - setup.camera_position) ==
+        glm::vec3{0.0F, 0.0F, -1.0F});
+  // The sun is in front of the spheres, so their lit sides are the ones seen.
+  CHECK(setup.sun.towards.z > 0.0F);
+}
+
 TEST_CASE("The detailed airship scene is made of many more parts", "[demo]") {
   const demo::Resources files = resources();
   const auto parts = [&](std::string_view name) {
