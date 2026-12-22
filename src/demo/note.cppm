@@ -72,10 +72,11 @@ save(const Note &note, std::span<const std::string> remarks, const std::filesyst
 
 // Reads a note's text over `note`, which should hold the settings its scene
 // starts with: a setting the text does not name stays as it was. Returns what
-// could not be applied, each as a sentence: values that made no sense, and
-// names this version of the game has no setting for (a dial that was since
-// renamed, or a moon in a scene that has none). None means the note was
-// applied whole.
+// could not be applied, each as a sentence: values that made no sense or that
+// the renderer would refuse, names this version of the game has no setting for
+// (a dial that was since renamed, or a moon in a scene that has none), and
+// settings the scene's time of day decides otherwise. None means the note was
+// applied whole. Whatever the text says, what `note` then holds can be drawn.
 [[nodiscard]] std::vector<std::string> read_over(std::string_view text, Note &note);
 
 } // namespace airship::demo
