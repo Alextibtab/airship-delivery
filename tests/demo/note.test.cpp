@@ -20,12 +20,10 @@ demo::Note full_note() {
   note.camera_orientation = glm::normalize(glm::quat{0.9F, 0.1F, -0.4F, 0.05F});
   note.camera_vertical_fov = 0.7F;
   note.seconds = 12.34F;
-  note.sun.towards = glm::normalize(glm::vec3{0.3F, 0.2F, -0.9F});
   note.sun.colour = {0.1F, 0.2F, 0.3F};
   note.sun.surroundings = {.overhead = {0.4F, 0.5F, 0.6F},
                            .horizon = {0.7F, 0.8F, 0.9F},
                            .below = {0.01F, 0.02F, 0.03F}};
-  note.sun.surroundings_tint = {0.9F, 0.8F, 0.7F};
   note.sun.style.sky_tint = {1.1F, 1.2F, 1.3F};
   note.sun.style.disc_size = 2.5F;
   note.sun.air = gfx::Atmosphere{.mie_asymmetry = 0.76F};
@@ -34,11 +32,17 @@ demo::Note full_note() {
   note.lights = {gfx::PointLight{.place = {1.0F, 2.0F, 3.0F}, .reach = 14.0F},
                  gfx::PointLight{.colour = {4.0F, 5.0F, 6.0F}, .size = 0.3F}};
   note.cycle = gfx::DayCycle{.hours = 19.4F, .running = false, .moon_age = 3.0F};
-  note.display = {.exposure_stops = -1.5F,
-                  .tone_map = gfx::ToneMap::Neutral,
+  note.display = {.tone_map = gfx::ToneMap::Neutral,
                   .smoothing = gfx::Smoothing{.cycle = 16, .fresh_share = 0.07F, .spread = 1.25F}};
   note.bump_strength = 0.6F;
   note.colour_stretches = true;
+  // As the game does every frame, and so as every note it writes has them:
+  // what the time of day decides is what this time of day decides.
+  const gfx::DayLook look = gfx::day_look(*note.cycle);
+  note.sun.towards = look.towards_sun;
+  note.sun.moon->towards = look.towards_moon;
+  note.sun.surroundings_tint = look.surroundings;
+  note.display.exposure_stops = look.exposure_stops;
   return note;
 }
 
@@ -141,12 +145,6 @@ TEST_CASE("A note switches smooth edges on and off", "[demo][note]") {
   CHECK_FALSE(note.display.smoothing);
   // Written without them, a note has no lines for their settings.
   CHECK_FALSE(demo::to_text(note).contains("smoothing."));
-
-  // A cycle the renderer would refuse is brought within what it takes.
-  CHECK(demo::read_over("display.smooth_edges = yes\nsmoothing.cycle = 0\n", note).empty());
-  CHECK(held(note.display.smoothing).cycle == 1);
-  CHECK(demo::read_over("smoothing.cycle = 5000\n", note).empty());
-  CHECK(held(note.display.smoothing).cycle == gfx::longest_jitter_cycle);
 }
 
 TEST_CASE("What a note cannot apply is said, and the rest is applied", "[demo][note]") {
@@ -172,6 +170,104 @@ TEST_CASE("What a note cannot apply is said, and the rest is applied", "[demo][n
   CHECK(has(problems, "there is no setting called 'moon.phase' here"));
   CHECK(has(problems, "there is no setting called 'light.1.reach' here"));
   CHECK(has(problems, "there is no setting called 'sun.color' here"));
+}
+
+TEST_CASE("A number the game could not draw with is refused and said", "[demo][note]") {
+  // Each on its own, over a scene that has everything. The setting stays as
+  // it was, so the whole note does.
+  const std::string before = demo::to_text(same_scene_as_started());
+  for (const std::string_view line : {
+           "time.seconds = 1e20",
+           "time.seconds = nan",
+           "time.seconds = -1",
+           "camera.position = 0 inf 0",
+           "camera.orientation = 0 0 0 0",
+           "camera.vertical_fov = 0",
+           "camera.vertical_fov = 3.2",
+           "sun.surroundings.horizon = 1 -1 1",
+           "air.ground_radius = 0",
+           "air.ground_radius = 7000",
+           "air.top_radius = 6000",
+           "air.mie_scattering = -0.1",
+           "air.mie_height = 0",
+           "air.mie_asymmetry = 1",
+           "air.ground_albedo = 1.5",
+           "surfaces.bump_strength = -1",
+           "cycle.moon_age = 1e38",
+       }) {
+    CAPTURE(line);
+    demo::Note note = same_scene_as_started();
+    CHECK(demo::read_over(line, note).size() == 1);
+    CHECK(demo::to_text(note) == before);
+  }
+
+  // What is said, and that both ends of the limits are allowed.
+  demo::Note note;
+  note.display.smoothing = gfx::Smoothing{.cycle = 16};
+  CHECK(has(demo::read_over("smoothing.cycle = 5000\n", note),
+            "'smoothing.cycle' cannot be 5000: it must be from 1 to 1024"));
+  CHECK(has(demo::read_over("smoothing.cycle = 0\n", note),
+            "'smoothing.cycle' cannot be 0: it must be from 1 to 1024"));
+  CHECK(demo::read_over("smoothing.fresh_share = 0\n", note).size() == 1);
+  CHECK(demo::read_over("smoothing.spread = -1\n", note).size() == 1);
+  CHECK(held(note.display.smoothing).cycle == 16);
+  CHECK(demo::read_over("smoothing.cycle = 1024\n", note).empty());
+  CHECK(held(note.display.smoothing).cycle == gfx::longest_jitter_cycle);
+  CHECK(has(demo::read_over("sun.towards = 0 0 0\n", note),
+            "'sun.towards' has no length, so it is not a direction"));
+  CHECK(note.sun.towards == gfx::Sun{}.towards);
+}
+
+TEST_CASE("The limits of a note's numbers are ones the renderer accepts", "[demo][note]") {
+  // The least of each that has limits. The renderer's own checks throw.
+  demo::Note note = same_scene_as_started();
+  note.display.smoothing.emplace();
+  CHECK(demo::read_over("air.ground_radius = 1\n"
+                        "air.rayleigh_scattering = 0 0 0\n"
+                        "air.mie_scattering = 0\n"
+                        "air.mie_absorption = 0\n"
+                        "air.ozone_absorption = 0 0 0\n"
+                        "air.rayleigh_height = 0.01\n"
+                        "air.mie_height = 0.01\n"
+                        "air.ozone_half_width = 0.01\n"
+                        "air.mie_asymmetry = -0.999\n"
+                        "air.ground_albedo = 0\n"
+                        "smoothing.fresh_share = 0.001\n"
+                        "smoothing.spread = 0\n",
+                        note)
+            .empty());
+  CHECK_NOTHROW(gfx::transmittance_to_top(held(note.sun.air), 0.0F, 1.0F));
+  CHECK_NOTHROW(gfx::check_mix(held(note.display.smoothing).fresh_share,
+                               held(note.display.smoothing).spread));
+}
+
+TEST_CASE("A direction typed in by hand need not be one unit long", "[demo][note]") {
+  demo::Note note;
+  CHECK(demo::read_over("camera.orientation = 2 0 0 0\nsun.towards = 0 3 0\n", note).empty());
+  CHECK(note.camera_orientation == glm::quat{1.0F, 0.0F, 0.0F, 0.0F});
+  CHECK(note.sun.towards == glm::vec3{0.0F, 3.0F, 0.0F});
+}
+
+TEST_CASE("A setting the time of day decides otherwise is said", "[demo][note]") {
+  demo::Note note = same_scene_as_started();
+  const std::vector<std::string> problems = demo::read_over("cycle.hours = 12\n"
+                                                            "sun.towards = 1 0 0\n"
+                                                            "moon.towards = 1 0 0\n"
+                                                            "sun.surroundings_tint = 1 1 1\n"
+                                                            "display.exposure_stops = -3\n",
+                                                            note);
+  CHECK(problems.size() == 4);
+  CHECK(has(problems, "'sun.towards' is decided by the time of day here, not by the note"));
+  CHECK(has(problems, "'moon.towards' is decided by the time of day here, not by the note"));
+  CHECK(
+      has(problems, "'sun.surroundings_tint' is decided by the time of day here, not by the note"));
+  CHECK(has(problems,
+            "'display.exposure_stops' is decided by the time of day here, not by the note"));
+
+  // Only what the note names is told of, and only where there is a day.
+  CHECK(demo::read_over("cycle.hours = 3\n", note).empty());
+  note.cycle.reset();
+  CHECK(demo::read_over("sun.towards = 1 0 0\n", note).empty());
 }
 
 TEST_CASE("A text with no scene in it names none", "[demo][note]") {

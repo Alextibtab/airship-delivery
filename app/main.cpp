@@ -785,13 +785,13 @@ int run(const Options &options) {
         cycle->hours = gfx::hours_after(*cycle, cycle->hours,
                                         std::chrono::duration<float>{frame_time}.count());
       }
-      sun.towards = gfx::sun_at(*cycle, cycle->hours);
+      const gfx::DayLook look = gfx::day_look(*cycle);
+      sun.towards = look.towards_sun;
       if (sun.moon) {
-        sun.moon->towards = gfx::moon_at(*cycle, cycle->hours);
+        sun.moon->towards = look.towards_moon;
       }
-      const float elevation = gfx::sky_angles(sun.towards).elevation;
-      sun.surroundings_tint = gfx::surroundings_at(*cycle, elevation);
-      display.exposure_stops = gfx::exposure_at(*cycle, elevation);
+      sun.surroundings_tint = look.surroundings;
+      display.exposure_stops = look.exposure_stops;
     }
     if (setup.animate != nullptr) {
       setup.animate(scene_seconds, placements);

@@ -109,7 +109,13 @@ How close is the playing to what was recorded? Everything is in the same place i
 airship-delivery --note <file> [--still]
 ```
 
-`--note` starts the game in the note's scene, with the camera and every setting as the note has them. A setting the file does not name stays as the scene has it, so a note can be a few lines written by hand. What could not be applied is printed: a value that makes no sense, or a name this version of the game has no setting for (a dial that was renamed since, or a moon in a scene that has none). `--note` and `--scene` do not go together, since a note names its own scene.
+`--note` starts the game in the note's scene, with the camera and every setting as the note has them. A setting the file does not name stays as the scene has it, so a note can be a few lines written by hand. What could not be applied is printed:
+
+- A value that makes no sense, or that the renderer would refuse: a field of view of 0, a sun in no direction, a clock at `nan`. The setting stays as the scene has it. The limits stand beside the settings in `each_setting`; the panel's sliders stay within them.
+- A name this version of the game has no setting for: a dial that was renamed since, or a moon in a scene that has none.
+- A setting the time of day decides. In a scene with a day and a night, `sun.towards`, `moon.towards`, `sun.surroundings_tint` and `display.exposure_stops` follow `cycle.hours` every frame, so a note that says something else of them is not listened to. A note the game wrote agrees with its own time of day, and nothing is printed.
+
+`--note` and `--scene` do not go together, since a note names its own scene.
 
 `--still` makes time stand still: the scene's clock stays where the note has it, and the time of day does not move on. Without it a scene with a day and a night has moved on by the time a picture is taken a few seconds after starting. With it, two pictures taken seconds apart are the same but for the debug panel's own numbers. The camera can still be moved.
 
@@ -136,4 +142,4 @@ Until then there is a tripwire at the top of `note.cpp`. Each of those types is 
 static_assert(floats_in<gfx::Moon> == 15);
 ```
 
-Adding a setting changes the size and stops the build at that line, where a comment says what to do: add it to `each_setting`, then correct the count.
+Adding a setting changes the size and stops the build at that line, where a comment says what to do: add it to `each_setting`, then correct the count. The sun and the display hold more than floats, so they are checked another way: each must be exactly as big as the members the list names, added up.
