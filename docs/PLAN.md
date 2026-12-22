@@ -136,7 +136,7 @@ CLAUDE.md       conventions for me to follow in every session
 - One idea per PR, aiming for under roughly 400 changed lines so you can actually read it. Larger features are split into a chain of PRs.
 - The PR title follows Conventional Commits (`feat(sim): add wind field`). It becomes the squash commit and feeds the changelog.
 - The PR description uses a template: what changed, why, how it was tested, and a screenshot or clip for anything visual.
-- I open the PR. CodeRabbit reviews it. I answer or fix its comments. **You review and merge; I never merge.**
+- I open the PR. Claude reviews it, and CodeRabbit too when it is asked (section 5, "Reviews"). I answer or fix their comments. **You review and merge; I never merge.**
 - Each PR links to a GitHub issue, and issues are grouped into the milestones in section 6.
 
 **Because you want to follow the code,** every PR description also carries a short "what to look at" note pointing to the two or three places where the real decisions are, and new Vulkan or C++26 techniques get a comment or a `docs/` note the first time they appear.
@@ -209,13 +209,57 @@ Proven in M0 PR 5: the `windows-2025-vs2026` runner (Visual Studio 2026, MSVC 19
 - CMake has no C++26 flag for MSVC yet and rejects `CMAKE_CXX_STANDARD 26` there. The build defines that mapping itself, to `/std:c++latest`, MSVC's newest language mode. Because "latest" moves with each MSVC release, an update to the runner image can change what compiles.
 - The consequence is that the code must stay within what both Clang and MSVC implement. Nothing tells us that list in advance; the Windows job fails when a PR uses something MSVC lacks, and that PR then has to do without it. If that becomes too limiting, the fallback is Clang under MSYS2.
 
+### Reviews
+
+Two reviewers read a pull request before you do.
+
+| | Claude | CodeRabbit |
+|---|---|---|
+| Reviews | Every pull request of ours, when it is marked ready | The ones listed below, when asked |
+| How soon | A few minutes | One review an hour for the whole repository, a second look after a fix included |
+| Costs | Nothing beyond your Claude subscription, whose usage it draws on | Nothing: the free plan for public repositories |
+| Runs as | `.github/workflows/claude-review.yml` | CodeRabbit's GitHub app, settings in `.coderabbit.yaml` |
+
+Claude's review is quick but it is not independent: the reviewer is a model of the same family as the one that wrote the code, and is likely to share its blind spots. CodeRabbit is the unrelated one, and its hour is spent where that matters most. **CodeRabbit is asked for a pull request that:**
+
+- changes how the GPU's resources are made, kept or destroyed, or a shader and the C++ that has to match it;
+- changes CI, releases, repository settings, or anything that holds a secret;
+- is over the size a pull request aims for;
+- or that you ask it to read.
+
+The rest, small fixes and documentation among them, go ahead on Claude's review.
+
+**Setup for Claude's review.** Two steps are yours, because the token must not pass through me. Run them in a terminal of your own, not from inside a Claude Code session, where the token would be printed into the conversation:
+
+1. `claude setup-token` signs in with your Claude subscription in the browser and prints a token.
+2. `gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo Alextibtab/airship-delivery` asks for it; paste it there.
+
+Until the secret is set the workflow passes with a note saying so, and reviews nothing. To stop the reviews, delete the secret.
+
+**What Claude's review does and does not do.**
+
+- It reads `CLAUDE.md`, so the conventions are written once for both reviewers.
+- What it looks for is written in the workflow, as its instructions: bugs the change adds, rules in `CLAUDE.md` it breaks, a description that does not match the diff, and unsafe workflow changes. It leaves out style and whatever CI already checks.
+- It always leaves one comment headed "Claude review", findings or none, so that a pull request with no such comment is one that was not reviewed. Findings are also comments on their lines.
+- It reviews each time a pull request becomes ready, not on every push. For a second look after a fix I make the pull request a draft and mark it ready again.
+- It reviews only pull requests from branches of this repository. One from a fork is skipped: GitHub gives a fork's run no secrets, and the text of a stranger's pull request should not be handed to a reviewer that holds a token. Dependabot's pull requests are skipped for the first of those reasons, and the release pull request because release-please writes it and nothing in it is ours to change, as for CodeRabbit. A draft is not reviewed until it is marked ready.
+- It can read the code and write comments on the pull request, and nothing else: the job's token cannot push or merge, and the reviewer is refused any tool that is not on the workflow's short list.
+- Its comments appear under the name `github-actions`.
+
+**The review loop for each PR.**
+
+1. I open a draft PR; CI runs.
+2. When CI is green I mark it ready; Claude reviews, and I ask CodeRabbit if the pull request is one of those above.
+3. I fix or answer each review comment and say which I disagreed with and why.
+4. You read the description's "what to look at" notes, the diff, and the review threads, then merge or ask for changes.
+
 ### CodeRabbit
 
 **Cost depends on repository visibility.** The repository is public, so the left column applies.
 
 | | Public repo | Private repo |
 |---|---|---|
-| CodeRabbit | Free, full line-by-line reviews | Free plan gives PR summaries only. Full reviews need a paid plan, from $24 per month billed annually or $30 monthly. A 14-day trial comes first. |
+| CodeRabbit | Free, full line-by-line reviews, at a rate that goes by the repository's stars: one an hour for this one, asked for by hand while it has fewer than ten | Free plan gives PR summaries only. Full reviews need a paid plan, from $24 per month billed annually or $30 monthly. A 14-day trial comes first. |
 | GitHub Actions | Free | A monthly allowance of free minutes; check the current figure. |
 
 **Setup.** One step is yours: sign in at coderabbit.ai with GitHub and install the app on this repository only. Everything else is a `.coderabbit.yaml` file I add in M0 PR 4:
@@ -226,17 +270,10 @@ Proven in M0 PR 5: the `windows-2025-vs2026` runner (Visual Studio 2026, MSVC 19
 - Path instructions tell it our rules: modules and `import std` only, RAII ownership of Vulkan handles, shader bindings matching the C++ side, target-based CMake.
 - Its bundled linters for shell scripts, workflow files, YAML, Markdown and leaked secrets are on, plus cppcheck. Its clang-tidy integration is off: it needs the compiled module interfaces that only a build produces, and CodeRabbit does not build the project. Our own CI job runs clang-tidy instead.
 - Release pull requests are not reviewed: release-please writes them, and their description becomes the release notes.
-- It never pauses: every push to a pull request that is ready is reviewed again.
+- It never pauses of its own accord. While the repository has fewer than ten stars it reviews only when asked, though, so a push is reviewed again when I ask.
 - It reads `CLAUDE.md` by default, so the conventions are written once.
 
 **Useful comments on a PR:** `@coderabbitai review`, `full review`, `pause`, `resume`, `resolve`, `summary`. You can also just ask it questions in a review thread.
-
-**The review loop for each PR.**
-
-1. I open a draft PR; CI runs.
-2. When CI is green I mark it ready; CodeRabbit reviews.
-3. I fix or answer each CodeRabbit comment and say which I disagreed with and why.
-4. You read the description's "what to look at" notes, the diff, and the CodeRabbit thread, then merge or ask for changes.
 
 **Before CI exists.** M0 PRs 1 and 2 are opened before PR 3 adds the CI workflow. For those two, local runs stand in for CI: I run the `dev`, `asan` and `release` workflows and the format check, and report the results in the PR description.
 
@@ -398,5 +435,6 @@ The pipeline below is decided and in use. The art direction, and so the choice o
 1. Install the CodeRabbit GitHub app on that repository (coderabbit.ai, sign in with GitHub, "Only select repositories").
 2. Optional, for local CodeRabbit reviews: install its command-line tool and run `coderabbit auth login`. I have not run its installer, since it is a script piped from the internet and needs your account anyway.
 3. Create the personal access token the release workflow needs and store it as the `RELEASE_PLEASE_TOKEN` secret. The steps are in `docs/RELEASING.md`. Previews and test builds work without it.
+4. Make the token Claude's review signs in with and store it as the `CLAUDE_CODE_OAUTH_TOKEN` secret: the two commands under "Reviews" in section 5. Pull requests are not reviewed by Claude without it; nothing else is affected.
 
 **What happens next.** M0 is nine small PRs (section 6), each going through the loop in section 5 (the first two with local checks standing in for CI), so the process itself is tested before the first line of game code.

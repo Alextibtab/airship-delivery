@@ -1,0 +1,154 @@
+name: Claude review
+
+# Claude reads a pull request once it is ready for review and leaves what it
+# finds as comments on the lines they are about. It is the reviewer that is
+# always there: CodeRabbit's free plan reviews one pull request an hour, and is
+# kept for the pull requests where a second, unrelated reviewer is worth the
+# wait. docs/PLAN.md, "Reviews", says how the two are used and how the token
+# below is made.
+#
+# It runs each time a pull request becomes ready: opened ready, marked ready,
+# or opened again. A push is not reviewed by itself, so that a string of small
+# fixes does not each spend a review; for a second look, make the pull request
+# a draft and mark it ready again.
+on:
+  pull_request:
+    types: [opened, ready_for_review, reopened]
+
+concurrency:
+  group: claude-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  review:
+    name: Claude review
+    # Not for a draft: it is marked ready when CI has passed, and that starts
+    # this. Not for a pull request from a fork: GitHub gives such a run no
+    # secrets, so there would be no token, and a stranger's text should not be
+    # handed to a reviewer that holds one. Not for dependabot's, whose runs get
+    # no secrets either. Not for the release pull request: release-please
+    # writes it, and nothing in it is ours to change.
+    if: >-
+      !github.event.pull_request.draft
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && github.event.pull_request.user.login != 'dependabot[bot]'
+      && !startsWith(github.head_ref, 'release-please--')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      # To read the code and the issue a pull request closes, and to write
+      # comments on the pull request. Nothing here can push or merge.
+      contents: read
+      issues: read
+      pull-requests: write
+    steps:
+      # Without the token the job passes and says why, so that a missing or
+      # withdrawn token never shows as a failed check on somebody's work.
+      - name: Look for the token
+        id: token
+        env:
+          TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          if [ -n "$TOKEN" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Claude did not review this pull request: the secret CLAUDE_CODE_OAUTH_TOKEN is not set. docs/PLAN.md, 'Reviews', says how to set it."
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.token.outputs.present == 'true'
+        with:
+          # The pull request's own last commit. Left to itself, checkout takes
+          # what the pull request would be once merged into main, and the
+          # reviewer would read the diff of one thing and the files of another.
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      # The action runs Claude Code on the runner with the instructions below.
+      # They are kept here, in the workflow, and not taken from Anthropic's
+      # ready-made /code-review plugin, for three reasons found by trying it:
+      # the plugin decides for itself that some pull requests need no review
+      # and then says nothing at all; it is fetched when the job runs, at
+      # whatever its repository holds that day, which nothing here can pin;
+      # and what a review looks for is worth being able to read and change.
+      #
+      # claude_code_oauth_token signs in with the owner's Claude subscription,
+      # so a review costs nothing beyond it. github_token is the token GitHub
+      # gives this job, with the permissions above: with it the comments come
+      # from github-actions and the Claude GitHub App need not be installed,
+      # which would be given more than a review needs.
+      #
+      # --allowedTools is everything the reviewer may do beyond reading the
+      # files: write a comment on a line, read the pull request and its issue,
+      # and write the one summary. --permission-mode dontAsk is what makes that
+      # list a limit: anything not on it is refused. Without it the action runs
+      # in its "auto" mode, where a second model decides call by call what else
+      # to let through, and the last line of the instructions would be a
+      # request and not a rule. The model is named, because without a name the
+      # action uses whatever was the default when its version was made.
+      #
+      # display_report puts the reviewer's own account of what it did on the
+      # run's summary page. The action warns that this shows text Claude
+      # wrote; here that text is about a pull request from this repository
+      # only (the `if` above), the same text the comments carry.
+      #
+      # Only the pull request's number goes into the instructions from the
+      # event. Its title and description are read by the reviewer with `gh`,
+      # as text to review, never pasted in as instructions.
+      - name: Review
+        if: steps.token.outputs.present == 'true'
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          display_report: "true"
+          claude_args: >-
+            --model claude-opus-5-5
+            --permission-mode dontAsk
+            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(gh issue view:*)"
+          prompt: |
+            You are reviewing pull request #${{ github.event.pull_request.number }} of ${{ github.repository }} for the
+            repository's owner, who reads every change and merges it by hand. The pull request's
+            head is checked out in the working directory. A second reviewer, CodeRabbit, reads
+            only some pull requests, so yours may be the only review this one gets before the
+            owner's.
+
+            What to read. CLAUDE.md first: it holds the project's rules. Then
+            `gh pr view ${{ github.event.pull_request.number }}` for the description and the issue it closes, and
+            `gh pr diff ${{ github.event.pull_request.number }}` for the change. Where the diff alone does not tell you
+            whether something is right, read the code around it in the checkout.
+
+            What to look for:
+            - Bugs the change adds: wrong results, crashes, a Vulkan handle or other resource
+              destroyed too early, too late or twice, a shader and the C++ that must match it
+              disagreeing, code that Clang or MSVC will not build.
+            - A rule in CLAUDE.md that the change breaks. Quote the rule.
+            - Something the description says the change does that the diff does not do, or the
+              other way about.
+            - In workflows and scripts: an action not pinned to a commit, a secret that could
+              leak, text from a pull request or an issue run as a command.
+
+            What to leave out: matters of style and taste; what the formatters, clang-tidy and
+            the build in CI already check; problems that were there before this change; and
+            anything you are not sure is real after checking it against the code. A comment
+            that turns out wrong costs the owner more than a missed one, so check each finding
+            before you post it.
+
+            What to post:
+            - For each finding, one comment on its line with
+              mcp__github_inline_comment__create_inline_comment (set confirmed to true): what is
+              wrong, why it matters, and the change that would fix it. Use a suggestion block
+              only when the suggestion is the whole fix.
+            - Then always exactly one summary, with
+              `gh pr comment ${{ github.event.pull_request.number }} --body "..."`. It starts with the heading
+              "## Claude review", says in a sentence what the pull request does, then lists the
+              findings one line each, or says "No problems found." Then say what you checked
+              and what you could not: you have not built or run anything. This comment is how
+              the owner knows the review ran, so post it even when there is nothing else to
+              say.
+
+            Do not edit files, push, approve the pull request or ask for changes on it.
