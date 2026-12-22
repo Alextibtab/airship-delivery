@@ -52,6 +52,20 @@ struct Note {
 // the window and the GPU. They are not read back.
 [[nodiscard]] std::string to_text(const Note &note, std::span<const std::string> remarks = {});
 
+// The name a note's file is given: when it was saved, to the second and in
+// UTC, then its title cut down to what is safe in a file's name on every
+// system. Sorted by name, notes are in the order they were saved.
+//   2026-12-22-141503-the-shadow-under-the-gondola.note
+[[nodiscard]] std::string file_name(const Note &note, std::chrono::system_clock::time_point saved);
+
+// Writes the note as a file in `folder`, which is made if it is not there,
+// and returns the file. A file that is already there is never written over:
+// the new one's name is given a number. Returns why not, as a sentence, if
+// the file could not be written.
+[[nodiscard]] std::expected<std::filesystem::path, std::string>
+save(const Note &note, std::span<const std::string> remarks, const std::filesystem::path &folder,
+     std::chrono::system_clock::time_point saved);
+
 // The scene a note's text names, if it names one. Asked before the rest is
 // read, because the rest is read over that scene's own settings.
 [[nodiscard]] std::optional<std::string> scene_named_in(std::string_view text);

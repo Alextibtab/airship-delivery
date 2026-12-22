@@ -347,6 +347,57 @@ std::string to_text(const Note &note, std::span<const std::string> remarks) {
   return values.to_text();
 }
 
+std::string file_name(const Note &note, std::chrono::system_clock::time_point saved) {
+  // Letters and digits are kept, in lower case, and each run of anything
+  // else becomes one dash.
+  std::string words;
+  for (const char character : note.title) {
+    const bool capital = character >= 'A' && character <= 'Z';
+    const bool small = character >= 'a' && character <= 'z';
+    const bool digit = character >= '0' && character <= '9';
+    if (capital || small || digit) {
+      // A capital's small letter is the same distance after it for all 26.
+      words += capital ? static_cast<char>(character - 'A' + 'a') : character;
+    } else if (!words.empty() && words.back() != '-') {
+      words += '-';
+    }
+  }
+  words.resize(std::min<std::size_t>(words.size(), 48));
+  while (!words.empty() && words.back() == '-') {
+    words.pop_back();
+  }
+  // Without the floor the seconds would be written with their fraction.
+  return std::format("{:%Y-%m-%d-%H%M%S}-{}.note", std::chrono::floor<std::chrono::seconds>(saved),
+                     words.empty() ? "untitled" : words);
+}
+
+std::expected<std::filesystem::path, std::string>
+save(const Note &note, std::span<const std::string> remarks, const std::filesystem::path &folder,
+     std::chrono::system_clock::time_point saved) {
+  // The forms of these that take an error_code report through it and do not
+  // throw: a full disk or a folder that may not be written is no reason to
+  // end the game.
+  std::error_code error;
+  std::filesystem::create_directories(folder, error);
+  if (error) {
+    return std::unexpected(
+        std::format("the folder {} could not be made: {}", folder.string(), error.message()));
+  }
+  const std::string name = file_name(note, saved);
+  const std::string_view before_ending = std::string_view{name}.substr(0, name.rfind('.'));
+  std::filesystem::path file = folder / name;
+  for (int copy = 2; std::filesystem::exists(file, error); ++copy) {
+    file = folder / std::format("{}-{}.note", before_ending, copy);
+  }
+  std::ofstream out{file, std::ios::binary};
+  out << to_text(note, remarks);
+  out.close();
+  if (!out) {
+    return std::unexpected(std::format("{} could not be written", file.string()));
+  }
+  return file;
+}
+
 std::optional<std::string> scene_named_in(std::string_view text) {
   core::Values values = core::Values::from_text(text);
   std::string scene;

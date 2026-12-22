@@ -26,6 +26,22 @@ cycle.hours = 18.6
 
 The names are the names of the fields in the code, so a line can be found by searching for it. That also means the units are the code's: angles in radians, colours linear, the camera's direction as a quaternion (w, x, y, z). The debug panel shows some of these in friendlier units.
 
+## Saving one
+
+The debug panel's last page, "Note", has a box for a title, a box for a description, and a button.
+
+![The Note page of the debug panel, filled in](../images/debug-panel-note.png)
+
+*The page at its real size, 1920 by 1080, on a GeForce RTX 4090.*
+
+"Save note" writes the note to the folder the game keeps for its user: `~/.local/share/airship-delivery/notes` on Linux, and `AppData\Roaming\airship-delivery\notes` on Windows. It is the same folder whichever copy of the game is run and wherever from (`platform::user_directory`), so a note saved from one checkout is found from another. The page then says which file it wrote, or why it could not, and "Copy path" puts the file's path on the clipboard.
+
+The file is named for when it was saved, in UTC, and its title: `2026-12-22-141503-the-shadow-under-the-gondola.note`. A file is never written over. It starts with a few lines of comment that are not settings: when it was saved, the window's size in pixels, the GPU, and the direction the camera faces as three plain numbers.
+
+Typing in the boxes does not fly the camera or quit the game: while a box has the keyboard, key presses go to it and not to the game (`ui::Overlay::wants_keyboard`).
+
+The panel only collects the words (`ui::NoteForm`). `app/main.cpp` owns the scene, the camera and the settings, so it fills in the note and saves it (`save_note`).
+
 ## Starting from a note
 
 ```sh

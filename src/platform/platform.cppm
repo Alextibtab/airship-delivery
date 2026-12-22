@@ -162,4 +162,11 @@ private:
 // matter which folder the game was started from.
 [[nodiscard]] std::filesystem::path executable_directory();
 
+// A folder for files the game writes for whoever is running it, such as notes
+// of a view: ~/.local/share/airship-delivery on Linux, and under
+// AppData\Roaming on Windows. It is the same folder whichever copy of the game
+// is run and wherever it is run from, and it is made if it is not there.
+// Throws Error if there is no such folder to be had.
+[[nodiscard]] std::filesystem::path user_directory();
+
 } // namespace airship::platform

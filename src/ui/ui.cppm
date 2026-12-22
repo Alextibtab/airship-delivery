@@ -61,6 +61,24 @@ struct ShadowViews {
   bool show_maps = false;
 };
 
+// What the debug panel's "Note" page is filled in with, for a note of a view
+// (demo::Note, docs/notes/view-notes.md). The panel only takes the words and
+// says when the button is pressed; writing the file is up to the caller, who
+// has the scene, the camera and the settings the note is of.
+struct NoteForm {
+  // The words as they are typed. ImGui's text boxes write into a block of
+  // chars of a fixed length that ends with a zero, which is what these are.
+  std::array<char, 80> title{};
+  std::array<char, 1200> description{};
+  // Set when "Save note" is pressed. The caller saves, says how it went in
+  // the two below, and clears this.
+  bool save_pressed = false;
+  // How the last save went, for the page to show: the file the note is in,
+  // or why there is none. Empty until a note has been saved.
+  std::string outcome;
+  bool failed = false;
+};
+
 // The scenes the debug panel offers, and the one being shown.
 struct SceneMenu {
   // One title for each scene, in the order they are listed.
@@ -102,11 +120,11 @@ public:
   // day and night, if it has one),
   // `bump_strength` (what every material's picture of bumps is applied by:
   // gfx::View::bump_strength) and `display` (the exposure and the
-  // tone-mapping curve).
+  // tone-mapping curve). `note_form` is the form on its "Note" page.
   void debug_panel(const DebugStats &stats, float &vertical_fov, gfx::Sun &sun,
                    std::vector<gfx::PointLight> &lights, std::optional<gfx::DayCycle> &cycle,
                    float &bump_strength, gfx::Display &display, ShadowViews &shadows,
-                   SceneMenu &scenes);
+                   SceneMenu &scenes, NoteForm &note_form);
   void end_frame();
 
   // Draws what was built between begin_frame and end_frame. Pass it to

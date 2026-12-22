@@ -14,7 +14,7 @@ The debug panel has three parts.
 
 ![Three of the panel's pages: Time of day, Sky and Lights](../images/debug-panel-pages.png)
 
-It used to be one list of sections, each folding away, and every new group of dials made it longer: at 1080 pixels high it showed less than half of itself. A new group is now a page, or a heading on one (`page_list` and the functions named `…_page` in `src/ui/ui.cpp`), and the panel stays the size it is. The pages are in groups, with a little room between: how fast the game runs; how the picture is taken; the sky; what is in the scene; and looking inside the renderer.
+It used to be one list of sections, each folding away, and every new group of dials made it longer: at 1080 pixels high it showed less than half of itself. A new group is now a page, or a heading on one (`page_list` and the functions named `…_page` in `src/ui/ui.cpp`), and the panel stays the size it is. The pages are in groups, with a little room between: how fast the game runs; how the picture is taken; the sky; what is in the scene; looking inside the renderer; and, last, "Note", which saves what is on screen to a file with a few words on what looks wrong ([view-notes.md](view-notes.md)).
 
 The panel opens at a fixed size and can be dragged to another by its corner. Its sizes are multiples of the height of a line of text, so it keeps its proportions if the theme's text is made larger.
 

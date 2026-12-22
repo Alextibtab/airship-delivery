@@ -276,3 +276,61 @@ TEST_CASE("A text with no scene in it names none", "[demo][note]") {
   CHECK_FALSE(demo::scene_named_in("scene =\n"));
   CHECK(demo::scene_named_in("# A note.\nscene = day-and-night\n") == "day-and-night");
 }
+
+TEST_CASE("A note's file is named for when it was saved and its title", "[demo][note]") {
+  using namespace std::chrono;
+  const system_clock::time_point saved = sys_days{2026y / December / 22} + 14h + 5min + 3s + 250ms;
+  demo::Note note;
+  CHECK(demo::file_name(note, saved) == "2026-12-22-140503-untitled.note");
+  note.title = "  The shadow, under the GONDOLA?! (2nd try) ";
+  CHECK(demo::file_name(note, saved) ==
+        "2026-12-22-140503-the-shadow-under-the-gondola-2nd-try.note");
+  // Nothing that could leave the folder or upset a file system.
+  note.title = "../../etc/passwd: a \"test\" <of> names|*";
+  CHECK(demo::file_name(note, saved) == "2026-12-22-140503-etc-passwd-a-test-of-names.note");
+  // A long title is cut short, and not in the middle of a dash.
+  note.title = std::string(47, 'a') + " b c d";
+  CHECK(demo::file_name(note, saved) == "2026-12-22-140503-" + std::string(47, 'a') + ".note");
+  // Letters outside the English alphabet are left out, not mangled.
+  note.title = "Caf\xC3\xA9 au lait";
+  CHECK(demo::file_name(note, saved) == "2026-12-22-140503-caf-au-lait.note");
+}
+
+TEST_CASE("A note is saved as a file that reads back, and never over another", "[demo][note]") {
+  using namespace std::chrono;
+  const system_clock::time_point saved = sys_days{2026y / December / 22} + 9h;
+  // A folder of this test's own, inside one that is not there yet.
+  const std::filesystem::path folder = std::filesystem::temp_directory_path() /
+                                       std::format("airship-note-test-{}", std::random_device{}()) /
+                                       "notes";
+  const demo::Note note = full_note();
+  const std::vector<std::string> remarks{"Saved by a test."};
+
+  const auto first = demo::save(note, remarks, folder, saved);
+  REQUIRE(first.has_value());
+  CHECK(first->parent_path() == folder);
+  CHECK(first->filename() == "2026-12-22-090000-the-shadow-under-the-gondola.note");
+  {
+    // In a block of its own, so that the file is closed again before the
+    // folder is removed below: Windows will not remove a file that is open.
+    std::ifstream file{*first, std::ios::binary};
+    const std::string text{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
+    CHECK(text == demo::to_text(note, remarks));
+  }
+
+  // The same title in the same second: a file of its own each time.
+  const auto second = demo::save(note, remarks, folder, saved);
+  const auto third = demo::save(note, remarks, folder, saved);
+  REQUIRE(second.has_value());
+  REQUIRE(third.has_value());
+  CHECK(second->filename() == "2026-12-22-090000-the-shadow-under-the-gondola-2.note");
+  CHECK(third->filename() == "2026-12-22-090000-the-shadow-under-the-gondola-3.note");
+
+  // Where a folder cannot be made, that is said and nothing is thrown: here
+  // the folder asked for is inside a file.
+  const auto nowhere = demo::save(note, remarks, *first / "inside-a-file", saved);
+  REQUIRE_FALSE(nowhere.has_value());
+  CHECK(nowhere.error().contains("could not be made"));
+
+  std::filesystem::remove_all(folder.parent_path());
+}

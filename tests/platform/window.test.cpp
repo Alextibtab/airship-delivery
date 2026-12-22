@@ -72,3 +72,14 @@ TEST_CASE("Mouse capture that the display cannot provide is reported, not thrown
   CHECK_NOTHROW(static_cast<void>(window.set_mouse_captured(true)));
   CHECK_NOTHROW(static_cast<void>(window.set_mouse_captured(false)));
 }
+
+TEST_CASE("There is a folder for the user's files, and it is there", "[platform]") {
+  // SDL finds it without a window or a display.
+  const Context context{{.headless = true}};
+  const std::filesystem::path folder = user_directory();
+  CHECK(folder.is_absolute());
+  CHECK(std::filesystem::is_directory(folder));
+  // The game's name is in it, so that it is the game's own.
+  CHECK(folder.string().contains("airship-delivery"));
+  CHECK(user_directory() == folder);
+}
