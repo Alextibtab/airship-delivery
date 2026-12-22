@@ -44,6 +44,17 @@ struct Options {
   // the mouse. For checking how a moving view is drawn with nobody there to
   // move it. The same every run, whatever the frame rate.
   bool camera_drifts = false;
+  // Start as a note of a view says (demo::Note): its scene, with the camera
+  // and every setting as they were when it was saved.
+  std::optional<std::filesystem::path> note;
+  // Whether --scene was given. A note names its own scene, so the two cannot
+  // both be asked for.
+  bool scene_chosen = false;
+  // Time stands still: the scene's clock stays where it starts (nought, or
+  // where a note has it) and the time of day does not move on. For taking a
+  // picture of a moment that was noted, however long after starting it is
+  // taken. The camera can still be moved.
+  bool still = false;
 };
 
 // What the player is doing to steer the debug camera, gathered from events as
@@ -113,8 +124,17 @@ constexpr double frame_budget_milliseconds = 1000.0 / 60.0;
 constexpr std::string_view usage =
     "usage: airship-delivery [--headless] [--frames <count>] [--scene <name>]"
     " [--next-scene-every <frames>] [--resize-every <frames>] [--no-smooth-edges] [--camera-drifts]"
-    " [--fail-frame <frame>]"
+    " [--fail-frame <frame>] [--note <file>] [--still]"
     " [--list-scenes]";
+
+// The whole of a text file. Throws if it cannot be read.
+std::string read_text(const std::filesystem::path &path) {
+  std::ifstream file{path, std::ios::binary};
+  if (!file) {
+    throw std::runtime_error{std::format("could not open {}", path.string())};
+  }
+  return std::string{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
+}
 
 // Returns the parsed options, or a message describing what was wrong.
 std::expected<Options, std::string> parse_options(std::span<const char *const> arguments) {
@@ -130,6 +150,13 @@ std::expected<Options, std::string> parse_options(std::span<const char *const> a
       options.smooth_edges = false;
     } else if (argument == "--camera-drifts") {
       options.camera_drifts = true;
+    } else if (argument == "--still") {
+      options.still = true;
+    } else if (argument == "--note") {
+      if (++i == arguments.size()) {
+        return std::unexpected("--note needs a file");
+      }
+      options.note = std::filesystem::path{arguments[i]};
     } else if (argument == "--list-scenes") {
       options.list_scenes = true;
     } else if (argument == "--frames" || argument == "--next-scene-every" ||
@@ -158,6 +185,7 @@ std::expected<Options, std::string> parse_options(std::span<const char *const> a
       if (++i == arguments.size()) {
         return std::unexpected("--scene needs a name");
       }
+      options.scene_chosen = true;
       options.scene = demo::find_scene(arguments[i]);
       if (options.scene == nullptr) {
         std::string names;
@@ -170,6 +198,9 @@ std::expected<Options, std::string> parse_options(std::span<const char *const> a
     } else {
       return std::unexpected(std::format("unknown option '{}'", argument));
     }
+  }
+  if (options.note && options.scene_chosen) {
+    return std::unexpected("a note names its own scene, so --note and --scene do not go together");
   }
   return options;
 }
@@ -196,9 +227,24 @@ int run(const Options &options) {
   const std::filesystem::path home = platform::executable_directory();
   const demo::Resources resources = demo::load_resources(home / "assets");
   const std::span<const demo::Entry> entries = demo::scenes();
+  // The scene to start in. A note says which itself, and is read in two
+  // steps: its scene here, and everything else further down, over that
+  // scene's own settings once they are in place.
+  const demo::Entry *first = options.scene;
+  std::optional<std::string> note_text;
+  if (options.note) {
+    note_text = read_text(*options.note);
+    const std::optional<std::string> name = demo::scene_named_in(*note_text);
+    first = name ? demo::find_scene(*name) : nullptr;
+    if (first == nullptr) {
+      throw std::runtime_error{
+          std::format("the note {} does not name a scene this game has (its 'scene' line)",
+                      options.note->string())};
+    }
+  }
   // The scene being shown: its place in the list, and what it was built into.
-  auto shown = static_cast<std::size_t>(options.scene - entries.data());
-  demo::Setup setup = options.scene->build(resources);
+  auto shown = static_cast<std::size_t>(first - entries.data());
+  demo::Setup setup = first->build(resources);
   if (!options.headless) {
     device.emplace(gfx::DeviceOptions{
         .surface = gfx::SurfaceSource{
@@ -231,9 +277,20 @@ int run(const Options &options) {
   // For a scene in which things move: when it was shown, and where each of
   // its items is now.
   auto scene_shown = std::chrono::steady_clock::now();
+  // Where the scene's clock stands when time stands still (--still).
+  float held_seconds = 0.0F;
+  // How long the scene has been shown, in seconds. A note can put this
+  // forward: the scene then counts as shown that much earlier.
+  const auto scene_time = [&] {
+    return options.still
+               ? held_seconds
+               : std::chrono::duration<float>{std::chrono::steady_clock::now() - scene_shown}
+                     .count();
+  };
   std::vector<glm::mat4> placements;
   const auto placements_as_built = [&] {
     scene_shown = std::chrono::steady_clock::now();
+    held_seconds = 0.0F;
     placements.clear();
     for (const gfx::SceneSource::Item &item : setup.content.items) {
       placements.push_back(item.placement);
@@ -280,6 +337,57 @@ int run(const Options &options) {
       static_cast<void>(window.set_mouse_captured(false));
     }
   };
+
+  // A note of what is on screen now: the scene, the camera, and every setting
+  // above as it stands.
+  const auto noted = [&] {
+    return demo::Note{
+        .title = {},
+        .description = {},
+        .scene = std::string{entries[shown].name},
+        .camera_position = camera.position,
+        .camera_orientation = camera.orientation,
+        .camera_vertical_fov = camera.vertical_fov,
+        .seconds = scene_time(),
+        .sun = sun,
+        .lights = lights,
+        .cycle = cycle,
+        .display = display,
+        .bump_strength = bump_strength,
+        .colour_stretches = shadow_views.colour_stretches,
+    };
+  };
+  // Puts the camera, the clock and every setting where a note has them. The
+  // note must be of the scene being shown.
+  const auto take_up = [&](const demo::Note &note) {
+    camera.position = note.camera_position;
+    camera.orientation = note.camera_orientation;
+    camera.vertical_fov = note.camera_vertical_fov;
+    // The controller keeps the camera's direction as two angles of its own.
+    fly = scene::FlyCamera{camera};
+    held_seconds = note.seconds;
+    scene_shown = std::chrono::steady_clock::now() -
+                  std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                      std::chrono::duration<float>{note.seconds});
+    sun = note.sun;
+    lights = note.lights;
+    cycle = note.cycle;
+    display = note.display;
+    bump_strength = note.bump_strength;
+    shadow_views.colour_stretches = note.colour_stretches;
+  };
+  if (note_text) {
+    // Read over what the scene starts with, so that a setting the note does
+    // not name is as the scene has it.
+    demo::Note note = noted();
+    const std::vector<std::string> problems = demo::read_over(*note_text, note);
+    take_up(note);
+    std::println("Note: {}{}", note.title.empty() ? "(no title)" : note.title,
+                 problems.empty() ? "." : ", but not all of it could be applied:");
+    for (const std::string &problem : problems) {
+      std::println("  {}", problem);
+    }
+  }
 
   // Replaces the scene being shown with another from the list. Nothing waits
   // for the GPU: the old scene's models are retired, to be destroyed once the
@@ -505,13 +613,12 @@ int run(const Options &options) {
     // Worked out here, after any change of scene, so that the time is that of
     // the scene about to be drawn; and from the clock afresh, since `now` was
     // read before a scene shown this frame began.
-    const float scene_seconds =
-        std::chrono::duration<float>{std::chrono::steady_clock::now() - scene_shown}.count();
+    const float scene_seconds = scene_time();
     // A scene with a day and a night: the time of day moves on with the
     // frame's time, and places the sun and the moon, and the light from the
     // surroundings and the exposure follow the sun.
     if (cycle) {
-      if (cycle->running) {
+      if (cycle->running && !options.still) {
         cycle->hours = gfx::hours_after(*cycle, cycle->hours,
                                         std::chrono::duration<float>{frame_time}.count());
       }
