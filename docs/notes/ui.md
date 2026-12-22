@@ -4,6 +4,26 @@ The debug overlay is drawn with [Dear ImGui](https://github.com/ocornut/imgui) (
 
 ![The debug panel](../images/debug-overlay.png)
 
+## The look
+
+`src/ui/theme.cppm` has the look as numbers in one place: a `ui::Theme` of ten colours, two typefaces and a few sizes. Change one there to try another look, or hand `ui::Overlay` a different `Theme`.
+
+**Colour says what a thing is.** The rule is the one aircraft cockpit displays keep:
+
+| Colour | Means |
+| --- | --- |
+| White | Words: the names of things |
+| Cyan | What can be set: a slider's grab, a tick |
+| Green | What is measured, while it is within its limits: the graphs' lines |
+| Amber | What is over a limit, and the limit itself: the budget's line |
+| Red | What has failed. Nothing uses it yet |
+
+**The grounds are dark and nearly grey** on purpose. The panel sits beside a picture whose colours are being judged, and a strongly coloured panel changes how the colours next to it look.
+
+**The typeface is B612**, drawn for Airbus's cockpit screens to be read at a glance at small sizes, and free to use and pass on (`assets/CREDITS.md`). ImGui's own is a pixel font of one size. A typeface is read from a file with `AddFontFromFileTTF`; ImGui keeps its outlines and draws the letters at whatever size is asked for the first time they are needed.
+
+**ImGui's settings** are a table of colours with a slot for each part of each ready-made control (`ImGuiCol_…`), and a list of sizes (`ImGuiStyle`). A theme has ten colours and the table some sixty slots, so `apply` in `src/ui/ui.cpp` fills most slots with one of the ten or something between two of them, and keeps the ten by name in a `Look` for what the panel draws itself.
+
 ## Immediate mode
 
 Most UI libraries are "retained": you create a button object, keep it, and get a callback when it is clicked. ImGui is "immediate": there are no objects. Every frame the code describes what is on screen, in order, and the call that describes a button also returns whether it was clicked this frame:
@@ -31,7 +51,7 @@ ImGui remembers only small things between frames, such as where a window was dra
 
 The top of the panel shows how long frames take: on the CPU (from one frame's start to the next), and on the GPU, as a whole and pass by pass (`gfx::PassTimer`, explained in [vulkan.md](vulkan.md), "Timing the GPU"). The GPU's times are a couple of frames old, since they are read only once the GPU has done the frame.
 
-Under them are two graphs of the last 240 frames, four seconds at 60 a second, kept by `core::Recent`. ImGui's `PlotLines` draws a graph from an array; the orange line across each is the budget, drawn afterwards on the same rectangle with ImGui's draw list, since its graphs have no such line. The budget is 60 frames a second for now (`frame_budget_milliseconds` in `app/main.cpp`), until the GPU it is meant for is chosen.
+Under them are two graphs of the last 240 frames, four seconds at 60 a second, kept by `core::Recent`. ImGui's `PlotLines` draws a graph from an array; the amber line across each is the budget, drawn afterwards on the same rectangle with ImGui's draw list, since its graphs have no such line. The budget is 60 frames a second for now (`frame_budget_milliseconds` in `app/main.cpp`), until the GPU it is meant for is chosen.
 
 ![The top of the debug panel, with the frame-time graphs and each pass's time on the GPU](../images/debug-panel-gpu-times.png)
 
@@ -77,4 +97,6 @@ ImGui itself knows nothing about windows or graphics. It ships small "backends" 
 
 ## Colour
 
-ImGui's theme colours are sRGB values and it writes them to the window unconverted, but our window image expects linear values (see the Colour paragraph in `vulkan.md`). `Overlay` converts the theme to linear once at start-up so panels look as designed. Blending of see-through parts is still slightly off, which does not matter for a debug UI.
+ImGui's colours are sRGB values and it writes them to the window unconverted, but our window image expects linear values (see the Colour paragraph in `vulkan.md`). So each of the theme's colours is converted to linear once, when the overlay is made (`paint` in `src/ui/ui.cpp`), and the panels look as designed. Blending of see-through parts is still slightly off, which does not matter for a debug UI.
+
+One thing is lost on the way. ImGui keeps a colour as a byte for each of red, green and blue, and here the byte holds the linear value, of which the dark end has few: the darkest eight steps a byte can take cover the first fifth of what the eye sees as the way from black to white. So a dark colour is drawn as the nearest of those steps, and the panel's ground, 28, 33, 40 in the theme, reaches the window as 28, 34, 38. The theme's dark colours are near enough to grey for that not to show.

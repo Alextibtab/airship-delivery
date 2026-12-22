@@ -159,9 +159,12 @@ expected_airship=("231,222,202" "183,179,168" "135,107,83" "183,87,84")
 # A point inside the debug panel, which sits in the top left corner. It must not
 # be the sky colour. See Overlay::debug_panel in src/ui/ui.cpp. In a scene
 # other than the starting one, whose sky may be any colour, it must be the panel's
-# own dark grey.
-panel_point="60,60"
-expected_panel="38,38,38"
+# own colour: Theme::panel in src/ui/theme.cppm, 0x1C2128, which is 28,33,40,
+# as near as ImGui draws it (docs/notes/ui.md, "Colour"). The point is in the
+# strip between the panel's left edge and what is in it, below its title, where
+# there is never a word or a control.
+panel_point="18,100"
+expected_panel="28,34,38"
 # With --every-scene: how many times each scene must have been drawn and then
 # replaced, and how long the game has for each scene to get there. Twice, so
 # that each is also built a second time after having been taken off the GPU.
