@@ -26,6 +26,20 @@ static_assert(floats_in<gfx::DayCycle> == 18);
 static_assert(floats_in<gfx::Smoothing> == 3);
 static_assert(floats_in<gfx::Surroundings> == 9);
 
+// The sun and the display are not all floats, so they cannot be counted that
+// way. Each is checked to be exactly as big as the members the list below
+// names, added up; a member more makes it bigger and stops the build here.
+// (The sum is exact because every member is made of 4-byte pieces, so no
+// compiler leaves a gap between two of them.)
+static_assert(sizeof(gfx::Sun) == sizeof(gfx::Sun::towards) + sizeof(gfx::Sun::colour) +
+                                      sizeof(gfx::Sun::surroundings) + sizeof(gfx::Sun::air) +
+                                      sizeof(gfx::Sun::style) + sizeof(gfx::Sun::moon) +
+                                      sizeof(gfx::Sun::stars) +
+                                      sizeof(gfx::Sun::surroundings_tint));
+static_assert(sizeof(gfx::Display) == sizeof(gfx::Display::exposure_stops) +
+                                          sizeof(gfx::Display::tone_map) +
+                                          sizeof(gfx::Display::smoothing));
+
 // The tone-mapping curves by name, in the order of gfx::ToneMap's numbers.
 constexpr std::array<std::string_view, 4> tone_map_names{"clamp", "reinhard", "aces", "neutral"};
 

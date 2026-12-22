@@ -59,4 +59,4 @@ Until then there is a tripwire at the top of `note.cpp`. Each of those types is 
 static_assert(floats_in<gfx::Moon> == 15);
 ```
 
-Adding a setting changes the size and stops the build at that line, where a comment says what to do: add it to `each_setting`, then correct the count.
+Adding a setting changes the size and stops the build at that line, where a comment says what to do: add it to `each_setting`, then correct the count. The sun and the display hold more than floats, so they are checked another way: each must be exactly as big as the members the list names, added up.
