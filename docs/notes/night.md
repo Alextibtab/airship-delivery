@@ -1,6 +1,6 @@
 # Night: the moon and the stars
 
-A sun with air can have a moon (`gfx::Moon`) and stars (`gfx::Stars`), both on `gfx::Sun`. They are drawn by the sky's pass (`shaders/sky.slang`), and the moon lights the scene. Every number of both is a dial, on the debug panel's "Moon" and "Stars" sections, and the `night` demo scene shows them.
+A sun with air can have a moon (`gfx::Moon`) and stars (`gfx::Stars`), both on `gfx::Sun`. They are drawn by the sky's pass (`shaders/sky.slang`), and the moon lights the scene. Every number of both is a dial, on the debug panel's "Moon" and "Stars" pages, and the `night` demo scene shows them.
 
 ## The moon
 
@@ -28,7 +28,7 @@ The stars at a cube's edge are missed by the pixels just across it, which look o
 
 ## Day and night
 
-`gfx::DayCycle` runs a day: the time of day moves on with the frame's time, at `hours_per_second` (a day every two minutes at the default 0.2), and each frame places the sun and the moon and sets the look. The `day-and-night` demo scene has one, and the debug panel's "Time of day" section all its dials; while a scene has a cycle, the sun's and the moon's own bearing and height sliders are overruled by it.
+`gfx::DayCycle` runs a day: the time of day moves on with the frame's time, at `hours_per_second` (a day every two minutes at the default 0.2), and each frame places the sun and the moon and sets the look. The `day-and-night` demo scene has one, and the debug panel's "Time of day" page all its dials; while a scene has a cycle, the sun's and the moon's own bearing and height sliders are overruled by it.
 
 **Where the sun is** follows the real sky's sums for a place on the planet: its `latitude`, and the `season`, given as the sun's height above the equator's plane (23° at midsummer, 0 at the equinoxes, −23° at midwinter). At an equinox it rises due east at six, is due south at noon at 90° less the latitude, and sets due west at six in the evening; in summer it rises earlier and climbs higher. The tests check those against the sums.
 

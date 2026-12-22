@@ -4,6 +4,27 @@ The debug overlay is drawn with [Dear ImGui](https://github.com/ocornut/imgui) (
 
 ![The debug panel](../images/debug-overlay.png)
 
+## The panel
+
+The debug panel has three parts.
+
+- **Across the top**, whichever page is open: how long the last frame took, large, and a trace of the last few seconds beside it. Under them, a list to pick the scene from ([scenes.md](scenes.md)).
+- **Down the left**, the list of pages. The one that is open has a lighter ground and a bar beside it. A page with nothing in this scene (the moon's, in a scene with no moon) is fainter; it still opens, and says so.
+- **The page**: a handful of controls that belong together, their names in a column at the left and the controls filling the rest. A page longer than the panel scrolls, and the top and the list stay where they are.
+
+![Three of the panel's pages: Time of day, Sky and Lights](../images/debug-panel-pages.png)
+
+It used to be one list of sections, each folding away, and every new group of dials made it longer: at 1080 pixels high it showed less than half of itself. A new group is now a page, or a heading on one (`page_list` and the functions named `…_page` in `src/ui/ui.cpp`), and the panel stays the size it is. The pages are in groups, with a little room between: how fast the game runs; how the picture is taken; the sky; what is in the scene; and looking inside the renderer.
+
+The panel opens at a fixed size and can be dragged to another by its corner. Its sizes are multiples of the height of a line of text, so it keeps its proportions if the theme's text is made larger.
+
+How the parts are made, each with the ImGui it uses explained where it is used:
+
+- **A row** (`row`). Left to itself ImGui writes a control's name to the right of it and gives every control the same width. Here the name is written first, the control is placed at a fixed distance in, and told to take all the width that is left. The control itself is given a name that starts with `##`, which ImGui does not draw and uses only to tell controls apart.
+- **A slider** (`track`, `number_slider`). ImGui's slider is a box with a block in it, and its number is written across both, where the block makes it hard to read. The panel draws the track itself first, tinted from the left as far as the value with a line at the end of the tint, and then ImGui's slider over it with the box and the block made see-through, so that only the number is added.
+- **The list of pages and the page** are "children": windows inside the window, each with a scroll of its own (`BeginChild`).
+- **A page's name in the list** (`page_name`) and **the trace** (`frame_trace`) are drawn by hand. Every ImGui window has a list of shapes drawn with it, and anything may add rectangles, lines and words to it; a control that draws nothing (`InvisibleButton`, `Dummy`) takes the room and, for the name, the clicks.
+
 ## The look
 
 `src/ui/theme.cppm` has the look as numbers in one place: a `ui::Theme` of ten colours, two typefaces and a few sizes. Change one there to try another look, or hand `ui::Overlay` a different `Theme`.
@@ -13,14 +34,16 @@ The debug overlay is drawn with [Dear ImGui](https://github.com/ocornut/imgui) (
 | Colour | Means |
 | --- | --- |
 | White | Words: the names of things |
-| Cyan | What can be set: a slider's grab, a tick |
-| Green | What is measured, while it is within its limits: the graphs' lines |
-| Amber | What is over a limit, and the limit itself: the budget's line |
+| Cyan | What can be set: a slider's number and its tint, a tick, the open page's bar |
+| Green | What is measured, while it is within its limits: frame times, memory |
+| Amber | What is over a limit, and the limit itself: a frame over the budget, the budget's line |
 | Red | What has failed. Nothing uses it yet |
+
+So a number in cyan is one to change, and a number in green is one to read. A frame time turns amber when it is more than a tenth over the budget.
 
 **The grounds are dark and nearly grey** on purpose. The panel sits beside a picture whose colours are being judged, and a strongly coloured panel changes how the colours next to it look.
 
-**The typeface is B612**, drawn for Airbus's cockpit screens to be read at a glance at small sizes, and free to use and pass on (`assets/CREDITS.md`). ImGui's own is a pixel font of one size. A typeface is read from a file with `AddFontFromFileTTF`; ImGui keeps its outlines and draws the letters at whatever size is asked for the first time they are needed.
+**The typeface is B612**, drawn for Airbus's cockpit screens to be read at a glance at small sizes, and free to use and pass on (`assets/CREDITS.md`). ImGui's own is a pixel font of one size. A typeface is read from a file with `AddFontFromFileTTF`; ImGui keeps its outlines and draws the letters at whatever size is asked for the first time they are needed, so the panel can have smaller notes and a large figure from the same two files.
 
 **ImGui's settings** are a table of colours with a slot for each part of each ready-made control (`ImGuiCol_…`), and a list of sizes (`ImGuiStyle`). A theme has ten colours and the table some sixty slots, so `apply` in `src/ui/ui.cpp` fills most slots with one of the ten or something between two of them, and keeps the ten by name in a `Look` for what the panel draws itself.
 
@@ -49,17 +72,17 @@ ImGui remembers only small things between frames, such as where a window was dra
 
 ## Frame times
 
-The top of the panel shows how long frames take: on the CPU (from one frame's start to the next), and on the GPU, as a whole and pass by pass (`gfx::PassTimer`, explained in [vulkan.md](vulkan.md), "Timing the GPU"). The GPU's times are a couple of frames old, since they are read only once the GPU has done the frame.
+The top of the panel shows how long the last frame took, from one frame's start to the next on the CPU, and beside it a trace of the last 240 frames, four seconds at 60 a second, kept by `core::Recent`: the CPU's times as a white line, the GPU's as a green one, and the budget as an amber line across. ImGui has a graph of its own, `PlotLines`, which draws one line and no limit, so the trace is drawn by hand (`frame_trace`). Its top is twice the budget, or more if a frame took longer. The budget is 60 frames a second for now (`frame_budget_milliseconds` in `app/main.cpp`), until the GPU it is meant for is chosen.
 
-Under them are two graphs of the last 240 frames, four seconds at 60 a second, kept by `core::Recent`. ImGui's `PlotLines` draws a graph from an array; the amber line across each is the budget, drawn afterwards on the same rectangle with ImGui's draw list, since its graphs have no such line. The budget is 60 frames a second for now (`frame_budget_milliseconds` in `app/main.cpp`), until the GPU it is meant for is chosen.
+The "Frame" page has the rest: the two lines' latest and longest times as numbers, each pass's time on the GPU with a bar of its share of the whole (`gfx::PassTimer`, explained in [vulkan.md](vulkan.md), "Timing the GPU"), and the machine. The GPU's times are a couple of frames old, since they are read only once the GPU has done the frame.
 
-![The top of the debug panel, with the frame-time graphs and each pass's time on the GPU](../images/debug-panel-gpu-times.png)
+![The debug panel's Frame page: the frame time and its trace at the top, each pass's time on the GPU below](../images/debug-panel-gpu-times.png)
 
 ## Controls that change things
 
-![The debug panel with its Sun section](../images/sun-panel.png)
+![The debug panel with its Sun page](../images/sun-panel.png)
 
-The "Sun" section of the debug panel is the first part of the UI that changes the game and does not only report on it. In immediate mode a control is a function call that is handed a pointer to the value it edits:
+The "Sun" page of the debug panel was the first part of the UI that changed the game and did not only report on it. In immediate mode a control is a function call that is handed a pointer to the value it edits:
 
 ```cpp
 float height = ...;
@@ -70,11 +93,11 @@ if (ImGui::SliderFloat("Height", &height, 0.0F, 89.0F)) {
 
 The slider draws itself showing the value as it is now, and if the mouse is dragging it, writes the new value back and returns true. There is no "value changed" event to subscribe to and nothing to keep in step: the value lives in the game (here, the `gfx::Sun` in `app/main.cpp`), and the panel is given it afresh each frame.
 
-`sun_controls` in `src/ui/ui.cpp` shows the sun's direction as two angles, though the renderer wants a vector. It converts the vector to angles to show them, and converts back only on a frame when a slider moved. Converting both ways every frame would let rounding errors build up.
+`sky_direction` in `src/ui/ui.cpp` shows the sun's direction as two angles, though the renderer wants a vector. It converts the vector to angles to show them, and converts back only on a frame when a slider moved. Converting both ways every frame would let rounding errors build up.
 
 **A typed value is checked before it is kept.** Ctrl and click turns a slider into a box to type a number in. ImGui reads what is typed with C's own function for reading numbers, which takes "nan" and "inf" as well as digits, and its "always clamp" flag does not catch the first: clamping compares the value with the two ends of the range, and something that is not a number is neither below one nor above the other. Left alone, a "nan" typed for the sun's height would give the sun no direction, which the renderer refuses with an exception, and the game would end over a typing slip. So `number_slider` in `src/ui/ui.cpp` hands ImGui a copy of the value and keeps the copy only if it is inside the range, and every slider in the panel is one of those. The colour controls have no range to be inside, since light may be as bright as it likes, so `light_colour` keeps a typed colour only if all three numbers are finite.
 
-The panel's other sections work the same way, each on a value that `app/main.cpp` keeps and hands to the renderer with the next frame: "Camera" has one slider, for how wide the camera sees (below), "Surfaces" has one slider, for how strongly every material's picture of bumps is applied ([materials.md](materials.md), "Bumps"), and "Display" has the exposure and the tone-mapping curve ([tone-mapping.md](tone-mapping.md)) and a tick box for smooth edges ([anti-aliasing.md](anti-aliasing.md)).
+The panel's other pages work the same way, each on a value that `app/main.cpp` keeps and hands to the renderer with the next frame: "Camera" has one slider, for how wide the camera sees (below), "Surfaces" has one slider, for how strongly every material's picture of bumps is applied ([materials.md](materials.md), "Bumps"), and "Display" has the exposure and the tone-mapping curve ([tone-mapping.md](tone-mapping.md)) and a tick box for smooth edges ([anti-aliasing.md](anti-aliasing.md)).
 
 **Field of view.** How wide the camera sees is the angle from the bottom of its view to the top, and it changes how depth looks more than anything else a camera has. The two pictures below are stage 11 from the same direction, framed alike: above through 25 degrees from 22 m away, below through 60 degrees from 8.5 m.
 

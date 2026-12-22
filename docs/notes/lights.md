@@ -34,4 +34,4 @@ How bright its surface should be follows from its light. Seen from afar, a ball 
 
 ## Dials
 
-On the debug panel's "Lights" section: each light's colour, reach and size, and "All brighter" and "All dimmer", which make every light a quarter brighter or dimmer with each click.
+On the debug panel's "Lights" page: each light's colour, reach and size, and beside "All of them" the buttons "Brighter" and "Dimmer", which make every light a quarter brighter or dimmer with each click.
