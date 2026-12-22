@@ -69,6 +69,7 @@ airship_add_test(
   LOADS_GPU_DRIVER
   SOURCES
     gfx/atmosphere.test.cpp
+    gfx/capture.test.cpp
     gfx/colour.test.cpp
     gfx/commands.test.cpp
     gfx/day.test.cpp

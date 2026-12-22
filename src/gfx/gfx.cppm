@@ -3,6 +3,7 @@
 export module airship.gfx;
 
 export import :atmosphere;
+export import :capture;
 export import :commands;
 export import :day;
 export import :device;
