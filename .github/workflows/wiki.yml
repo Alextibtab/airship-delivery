@@ -1,0 +1,66 @@
+name: Wiki
+
+# The wiki's pages are written in docs/wiki, where a change to them goes
+# through a pull request like any other. This workflow checks them on a pull
+# request, and once a change is on main it copies them to the wiki itself.
+on:
+  pull_request:
+    paths:
+      - docs/wiki/**
+      - tools/publish-wiki.sh
+      - .github/workflows/wiki.yml
+  push:
+    branches: [main]
+    paths:
+      - docs/wiki/**
+      - tools/publish-wiki.sh
+      - .github/workflows/wiki.yml
+  # By hand as well, to put the wiki right if somebody has edited it there.
+  workflow_dispatch:
+
+# Publishing runs one at a time and is never cancelled part way: two copies
+# pushing at once would have one of them refused. A pull request's check gives
+# way to a newer one of the same pull request.
+concurrency:
+  group: wiki-${{ github.event_name == 'pull_request' && github.event.pull_request.number || 'publish' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions: {}
+
+jobs:
+  check:
+    name: Wiki pages
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the pages' links to each other
+        run: tools/publish-wiki.sh --check
+
+  publish:
+    name: Publish the wiki
+    needs: check
+    # Never from a pull request, and by hand only from main: the wiki shows
+    # what is merged.
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      # The wiki is a git repository beside this one, and writing to this
+      # one's contents is what lets the job's token push to it.
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Copy docs/wiki to the wiki
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          # Has git ask the gh tool for the token when GitHub wants one, so
+          # the token is never written into an address or a file.
+          gh auth setup-git
+          tools/publish-wiki.sh "https://github.com/$REPOSITORY.wiki.git"
