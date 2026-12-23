@@ -340,7 +340,7 @@ Things worth knowing about how it is done:
 
 ## Compute passes (`src/gfx/compute.cpp`)
 
-Everything else here draws: triangles go in, and the GPU works out a colour for each pixel of an image they cover. A **compute pass** draws nothing. Its shader is simply run a number of times, each run told which one it is, and reads and writes whatever its descriptor set points at, wherever it chooses. `gfx::ComputePass` is the pipeline for one. Its first use is to be the table of the air in front of the scene (#253).
+Everything else here draws: triangles go in, and the GPU works out a colour for each pixel of an image they cover. A **compute pass** draws nothing. Its shader is simply run a number of times, each run told which one it is, and reads and writes whatever its descriptor set points at, wherever it chooses. `gfx::ComputePass` is the pipeline for one, and its first use is the table of the air in front of the scene ([sky.md](sky.md), "The air in front of the scene").
 
 - **Groups.** The shader declares how many runs make a group (`[numthreads(8, 8, 1)]`: 8 across, 8 down, 1 in), and `dispatch` asks for a number of groups each way. The table is 32 by 32 rows, so it asks for 4 by 4 groups of 8 by 8.
 - **A picture it writes to is a storage image.** It is declared in the shader with its format (`RWTexture3D<float4>`, `rgba16f`) and written by a pixel's number, with no sampler. While it is being written that way it is in the layout called "general", the one layout that allows it, and a barrier moves it to the reading layout afterwards.

@@ -203,6 +203,11 @@ struct SkyOptions {
 // not.
 [[nodiscard]] glm::vec3 sky_light_of(const Sun &sun);
 [[nodiscard]] glm::vec3 moon_sky_light_of(const Sun &sun);
+// The same two as the sky is drawn with them: with the sky's style, and for
+// the moon its glow. The air in front of the scene is drawn with these too,
+// so that what is far away fades into the sky that is on screen.
+[[nodiscard]] glm::vec3 sky_light_as_drawn(const Sun &sun);
+[[nodiscard]] glm::vec3 moon_sky_light_as_drawn(const Sun &sun);
 
 // The sky drawn from an atmosphere: the tables, and the pass that draws it
 // behind a scene (docs/notes/sky.md, "Drawing the sky").

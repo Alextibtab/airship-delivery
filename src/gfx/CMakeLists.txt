@@ -6,6 +6,7 @@ target_sources(
   PUBLIC
     FILE_SET CXX_MODULES
       FILES
+        air_in_front.cppm
         atmosphere.cppm
         capture.cppm
         commands.cppm
@@ -39,6 +40,7 @@ target_sources(
         texture.cppm
         timing.cppm
   PRIVATE
+    air_in_front.cpp
     atmosphere.cpp
     capture.cpp
     commands.cpp

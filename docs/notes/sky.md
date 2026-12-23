@@ -149,6 +149,26 @@ What this does not do:
 - **Nothing in the scene is in the picture.** A polished sphere reflects the sky and the planet's ground, not the airship beside it.
 - **The picture is from where the camera is.** That is right for a sky, which looks the same from anywhere nearby.
 
+## The air in front of the scene
+
+Air is lit all the way from the camera to whatever it looks at, so a hill ten kilometres off is seen through ten kilometres of glowing air. Painters call the result aerial perspective: far things are paler, bluer by day and take on the sky's colour, until at the horizon they are the sky. The sky pass draws the air with nothing in front of it. This is the same air with the scene in it.
+
+### The table (`gfx::AirInFront`)
+
+It is worked out into a small 3D picture over what the camera sees, as Hillaire does it: 32 squares across the screen, 32 down, and 32 slices from the camera out to a reach, 60 km unless told otherwise. Each place holds two things about the air between there and the camera: the light it sends to the camera, and how much of what is behind it gets through. Something that far away is drawn as its own colour times what gets through, plus the light.
+
+- **Thin slices near, thick slices far.** Each slice's far end is at the square of its share of the way: the first ends at a thousandth of the reach, the sixteenth at a quarter. Close to the camera is where a little more distance changes the most. A slice holds what is true at its far end, so `AirInFront::depth_of` reads a distance half a slice nearer than its share of the way, and `share_of_first` fades the first slice in for what is nearer than its far end.
+- **The same sum as the sky.** Along each row the shader steps through the air and adds up the sunlight scattered once (the transmittance table) and more than once (the multiple-scattering table), exactly as the sky-view table's shader does along its directions. A test points a table that reaches past the top of the air at the sky and finds what the sky's own table holds, within two parts in a hundred.
+- **As the sky is drawn.** The light is the sun's and the moon's with the sky's style and the moon's glow, unlike the sky that lights the scene: a far hill has to fade into the sky that is on screen.
+- **One number for what gets through.** Air dims blue more than red, but there is room for one number beside the light's three, so it is the three colours' average, as in Hillaire's.
+- **It knows the planet's ground and nothing else.** Air in the shadow of a mountain or under a cloud is lit as if they were not there. Shafts of light through gaps need more than this.
+
+### A compute pass
+
+The table is filled by the project's first compute pass (`shaders/air-in-front.slang`, [vulkan.md](vulkan.md), "Compute passes"). A pass that draws fills one flat picture at a time, each pixel worked out alone. This wants each row filled from front to back with a running total, 32 slices from one walk through the air, which a compute shader can do: it is run once for each square of the screen and writes the whole row behind it.
+
+Nothing reads the table yet. Drawing the scene through it is the next step.
+
 ## Dials
 
 The sky is worked out from physics, but every part of it can be turned. There are two kinds of dial, and the debug panel's "Sky" page has both for any scene whose sun has air.
