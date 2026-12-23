@@ -1,0 +1,2555 @@
+# A recording of a view in motion: 977 frames over 4.1 seconds (docs/notes/view-notes.md). Play it with --note.
+# Saved 2026-12-22 19:55:55 UTC.
+# Window: 3840 by 2160 pixels.
+# GPU: NVIDIA GeForce RTX 4090.
+title = shadow noise when moving
+description = here you can see the animated sphere casting it's shadow on the ground when moving and the noise that appears around the edge when in motion.
+scene = day-and-night
+camera.position = 3.0314002 1.7300218 -1.4263523
+camera.orientation = 0.36497036 -0.20393759 -0.7930045 -0.4431139
+camera.vertical_fov = 1.2217305
+time.seconds = 85.81193
+cycle.hours = 11.651716
+cycle.hours_per_second = 0.2
+cycle.running = no
+cycle.latitude = 0.8727
+cycle.season = 0.2
+cycle.moon_age = 10
+cycle.day_surroundings = 0.06 0.075 0.11
+cycle.twilight_surroundings = 0.012 0.012 0.022
+cycle.night_surroundings = 0.0012 0.0016 0.0028
+cycle.day_exposure = 2
+cycle.twilight_exposure = 3.5
+cycle.night_exposure = 4.5
+sun.towards = 0.08923917 0.7795254 0.61998117
+sun.colour = 0.75 0.72 0.65
+sun.surroundings.overhead = 1 1 1
+sun.surroundings.horizon = 1 1 1
+sun.surroundings.below = 1 1 1
+sun.surroundings_tint = 0.06 0.075 0.11
+sky.air_on_sunlight = 1
+sky.lowest_light = 0.10471976
+sky.disc_size = 1
+sky.disc_brightness = 1
+sky.sky_brightness = 1
+sky.sky_tint = 1 1 1
+air.ground_radius = 6360
+air.top_radius = 6460
+air.rayleigh_scattering = 0.005802 0.013558 0.0331
+air.rayleigh_height = 8
+air.mie_scattering = 0.003996
+air.mie_absorption = 0.000444
+air.mie_height = 1.2
+air.mie_asymmetry = 0.8
+air.ozone_absorption = 0.00065 0.001881 8.5e-05
+air.ozone_centre = 25
+air.ozone_half_width = 15
+air.ground_albedo = 0.3
+moon.towards = 0.7927732 -0.46669334 -0.39205608
+moon.colour = 0.009 0.011 0.016
+moon.air_on_moonlight = 1
+moon.air_colour = 0.15
+moon.sky_glow = 1
+moon.disc_size = 5
+moon.disc_brightness = 0.001
+moon.disc_tint = 1 1 1
+moon.phase = 1
+stars.brightness = 1
+stars.density = 1
+stars.twinkle = 0.4
+stars.twinkle_speed = 1.5
+stars.tint = 1 1 1
+stars.gone_above = -0.035
+stars.full_below = -0.2
+light.0.place = -3.6 0.6 2.2
+light.0.colour = 0.3 0.135 0.030000001
+light.0.reach = 8
+light.0.size = 0.15
+light.1.place = -1.2 1.4 -1
+light.1.colour = 0.060000002 0.15 0.3
+light.1.reach = 8
+light.1.size = 0.15
+light.2.place = 1.6 0.4 1.8
+light.2.colour = 0.09 0.3 0.105000004
+light.2.reach = 6
+light.2.size = 0.12
+light.3.place = 2.4 1.9 -2
+light.3.colour = 0.3 0.060000002 0.18
+light.3.reach = 9
+light.3.size = 0.18
+light.4.place = -0.2 0.3 4.2
+light.4.colour = 0.3 0.27 0.18
+light.4.reach = 5
+light.4.size = 0.1
+display.exposure_stops = 2
+display.tone_map = neutral
+display.smooth_edges = yes
+smoothing.cycle = 8
+smoothing.fresh_share = 0.1
+smoothing.spread = 4
+surfaces.bump_strength = 1
+shadows.colour_stretches = no
+
+# The 976 frames after the first. Under each line of dashes are the settings that differ from the frame before.
+--- frame 2
+time.seconds = 85.815216
+--- frame 3
+time.seconds = 85.819824
+--- frame 4
+time.seconds = 85.823654
+--- frame 5
+time.seconds = 85.827675
+--- frame 6
+time.seconds = 85.83283
+--- frame 7
+time.seconds = 85.83601
+--- frame 8
+time.seconds = 85.84072
+--- frame 9
+time.seconds = 85.84447
+--- frame 10
+time.seconds = 85.8485
+--- frame 11
+time.seconds = 85.85373
+--- frame 12
+time.seconds = 85.85682
+--- frame 13
+time.seconds = 85.86119
+--- frame 14
+time.seconds = 85.86563
+--- frame 15
+time.seconds = 85.8695
+--- frame 16
+time.seconds = 85.8742
+--- frame 17
+time.seconds = 85.8777
+--- frame 18
+time.seconds = 85.88201
+--- frame 19
+time.seconds = 85.88619
+--- frame 20
+time.seconds = 85.89026
+--- frame 21
+time.seconds = 85.89525
+--- frame 22
+time.seconds = 85.898705
+--- frame 23
+time.seconds = 85.903114
+--- frame 24
+time.seconds = 85.90697
+--- frame 25
+time.seconds = 85.91103
+--- frame 26
+time.seconds = 85.91611
+--- frame 27
+time.seconds = 85.919365
+--- frame 28
+time.seconds = 85.92369
+--- frame 29
+time.seconds = 85.9279
+--- frame 30
+time.seconds = 85.93231
+--- frame 31
+time.seconds = 85.937035
+--- frame 32
+time.seconds = 85.9402
+--- frame 33
+time.seconds = 85.94467
+--- frame 34
+time.seconds = 85.949005
+--- frame 35
+time.seconds = 85.9528
+--- frame 36
+time.seconds = 85.95753
+--- frame 37
+time.seconds = 85.961235
+--- frame 38
+time.seconds = 85.96552
+--- frame 39
+time.seconds = 85.96959
+--- frame 40
+time.seconds = 85.974014
+--- frame 41
+time.seconds = 85.97835
+--- frame 42
+time.seconds = 85.98242
+--- frame 43
+time.seconds = 85.986206
+--- frame 44
+time.seconds = 85.990326
+--- frame 45
+time.seconds = 85.994446
+--- frame 46
+time.seconds = 85.99939
+--- frame 47
+time.seconds = 86.00282
+--- frame 48
+time.seconds = 86.0112
+--- frame 49
+time.seconds = 86.013
+--- frame 50
+time.seconds = 86.01524
+--- frame 51
+time.seconds = 86.02029
+--- frame 52
+time.seconds = 86.023605
+--- frame 53
+time.seconds = 86.03199
+--- frame 54
+time.seconds = 86.0338
+--- frame 55
+time.seconds = 86.03623
+--- frame 56
+time.seconds = 86.04086
+--- frame 57
+time.seconds = 86.044426
+--- frame 58
+time.seconds = 86.05284
+--- frame 59
+time.seconds = 86.05469
+--- frame 60
+time.seconds = 86.05691
+--- frame 61
+time.seconds = 86.06201
+--- frame 62
+time.seconds = 86.06534
+--- frame 63
+time.seconds = 86.07374
+--- frame 64
+time.seconds = 86.07559
+--- frame 65
+time.seconds = 86.07778
+--- frame 66
+time.seconds = 86.08267
+--- frame 67
+time.seconds = 86.08639
+--- frame 68
+time.seconds = 86.0945
+--- frame 69
+time.seconds = 86.09631
+--- frame 70
+time.seconds = 86.09862
+--- frame 71
+time.seconds = 86.1036
+--- frame 72
+time.seconds = 86.10694
+--- frame 73
+time.seconds = 86.11154
+--- frame 74
+time.seconds = 86.11533
+--- frame 75
+time.seconds = 86.11956
+--- frame 76
+time.seconds = 86.12422
+--- frame 77
+time.seconds = 86.12781
+--- frame 78
+time.seconds = 86.13263
+--- frame 79
+time.seconds = 86.13618
+--- frame 80
+time.seconds = 86.14059
+--- frame 81
+time.seconds = 86.14534
+--- frame 82
+time.seconds = 86.14866
+--- frame 83
+time.seconds = 86.1533
+--- frame 84
+time.seconds = 86.157326
+--- frame 85
+time.seconds = 86.16148
+--- frame 86
+time.seconds = 86.165955
+--- frame 87
+time.seconds = 86.16948
+--- frame 88
+time.seconds = 86.173775
+--- frame 89
+time.seconds = 86.17787
+--- frame 90
+time.seconds = 86.18251
+--- frame 91
+time.seconds = 86.18693
+--- frame 92
+time.seconds = 86.19039
+--- frame 93
+time.seconds = 86.1946
+--- frame 94
+time.seconds = 86.198906
+--- frame 95
+time.seconds = 86.2029
+--- frame 96
+time.seconds = 86.20776
+--- frame 97
+time.seconds = 86.21122
+--- frame 98
+time.seconds = 86.21543
+--- frame 99
+time.seconds = 86.21977
+--- frame 100
+time.seconds = 86.22401
+--- frame 101
+time.seconds = 86.22834
+--- frame 102
+time.seconds = 86.23215
+--- frame 103
+time.seconds = 86.236305
+--- frame 104
+camera.orientation = 0.3639788 -0.20338354 -0.79346013 -0.4433685
+time.seconds = 86.24038
+--- frame 105
+time.seconds = 86.24452
+--- frame 106
+camera.orientation = 0.36174086 -0.2027268 -0.79381216 -0.44486818
+time.seconds = 86.249504
+--- frame 107
+camera.orientation = 0.36074826 -0.20217054 -0.7942637 -0.44512126
+time.seconds = 86.252945
+--- frame 108
+camera.orientation = 0.35876143 -0.20105708 -0.79516315 -0.4456253
+time.seconds = 86.25733
+--- frame 109
+camera.orientation = 0.3577672 -0.20049988 -0.79561096 -0.44587627
+time.seconds = 86.2612
+--- frame 110
+camera.orientation = 0.35552746 -0.1998291 -0.7959443 -0.44737145
+time.seconds = 86.265366
+--- frame 111
+camera.orientation = 0.3525402 -0.19815007 -0.7972719 -0.44811764
+time.seconds = 86.27012
+--- frame 112
+camera.orientation = 0.35029933 -0.1974672 -0.79758936 -0.449609
+time.seconds = 86.27362
+--- frame 113
+camera.orientation = 0.346307 -0.19521669 -0.7993309 -0.45059073
+time.seconds = 86.27807
+--- frame 114
+camera.orientation = 0.34406465 -0.1945198 -0.7996297 -0.45207727
+time.seconds = 86.28212
+--- frame 115
+camera.orientation = 0.33982167 -0.19268195 -0.80077314 -0.45404556
+time.seconds = 86.28619
+--- frame 116
+camera.orientation = 0.3355753 -0.19082895 -0.80189276 -0.45600602
+time.seconds = 86.29084
+--- frame 117
+camera.orientation = 0.3313257 -0.18896087 -0.8029888 -0.45795858
+time.seconds = 86.29473
+--- frame 118
+camera.orientation = 0.32707304 -0.18707772 -0.8040611 -0.45990312
+time.seconds = 86.298744
+--- frame 119
+camera.orientation = 0.32181078 -0.18460208 -0.80551267 -0.46207064
+time.seconds = 86.302826
+--- frame 120
+camera.orientation = 0.31429797 -0.18133828 -0.80713594 -0.4656875
+time.seconds = 86.307106
+--- frame 121
+camera.orientation = 0.3070018 -0.17764054 -0.8092703 -0.46826833
+time.seconds = 86.31192
+--- frame 122
+camera.orientation = 0.30171925 -0.17508769 -0.8105859 -0.47038302
+time.seconds = 86.3153
+--- frame 123
+camera.orientation = 0.29541674 -0.17192432 -0.8122358 -0.47269866
+time.seconds = 86.31991
+--- frame 124
+camera.orientation = 0.29012305 -0.1693294 -0.81347346 -0.4747812
+time.seconds = 86.32364
+--- frame 125
+camera.orientation = 0.28258038 -0.16587561 -0.8147876 -0.47828305
+time.seconds = 86.32781
+--- frame 126
+camera.orientation = 0.27421692 -0.16142748 -0.81697214 -0.48093954
+time.seconds = 86.33283
+--- frame 127
+camera.orientation = 0.26768658 -0.15848562 -0.81779784 -0.48418266
+time.seconds = 86.33612
+--- frame 128
+camera.orientation = 0.2613518 -0.15517662 -0.8191751 -0.48638207
+time.seconds = 86.34043
+--- frame 129
+camera.orientation = 0.25622687 -0.15213372 -0.82079256 -0.48734245
+time.seconds = 86.34453
+--- frame 130
+camera.orientation = 0.24987794 -0.14878686 -0.82207996 -0.48949772
+time.seconds = 86.34865
+--- frame 131
+camera.orientation = 0.24146473 -0.14418647 -0.82392323 -0.49199143
+time.seconds = 86.35335
+--- frame 132
+camera.orientation = 0.23510273 -0.14078647 -0.8250941 -0.49409074
+time.seconds = 86.35693
+--- frame 133
+camera.orientation = 0.2235682 -0.13425922 -0.82762796 -0.49701473
+time.seconds = 86.36535
+--- frame 134
+camera.orientation = 0.2192624 -0.13204667 -0.8281127 -0.49871537
+time.seconds = 86.36715
+--- frame 135
+camera.orientation = 0.21615547 -0.13017558 -0.8289291 -0.49920702
+time.seconds = 86.36938
+--- frame 136
+camera.orientation = 0.20977423 -0.1266902 -0.82990104 -0.50120705
+time.seconds = 86.37426
+--- frame 137
+camera.orientation = 0.20235167 -0.12255292 -0.83107626 -0.5033357
+time.seconds = 86.37799
+--- frame 138
+camera.orientation = 0.19507211 -0.11814411 -0.832815 -0.50438875
+time.seconds = 86.38202
+--- frame 139
+camera.orientation = 0.18867745 -0.11459381 -0.8336224 -0.5063031
+time.seconds = 86.38604
+--- frame 140
+camera.orientation = 0.18228135 -0.11102127 -0.83437943 -0.50819165
+time.seconds = 86.3904
+--- frame 141
+camera.orientation = 0.17275146 -0.10551323 -0.8357398 -0.5104536
+time.seconds = 86.39501
+--- frame 142
+camera.orientation = 0.1684418 -0.1031703 -0.8359537 -0.5120202
+time.seconds = 86.39876
+--- frame 143
+camera.orientation = 0.16007398 -0.09804503 -0.83759636 -0.51302624
+time.seconds = 86.4031
+--- frame 144
+camera.orientation = 0.15471722 -0.09503018 -0.83793765 -0.5146768
+time.seconds = 86.40679
+--- frame 145
+camera.orientation = 0.1462178 -0.0900616 -0.83879775 -0.51665026
+time.seconds = 86.41124
+--- frame 146
+camera.orientation = 0.1387658 -0.08571106 -0.8393976 -0.5184682
+time.seconds = 86.41609
+--- frame 147
+camera.orientation = 0.13341367 -0.082635805 -0.8395991 -0.52004373
+time.seconds = 86.41931
+--- frame 148
+camera.orientation = 0.11641524 -0.07251037 -0.84079266 -0.52369595
+time.seconds = 86.427895
+--- frame 149
+camera.orientation = 0.11536414 -0.07185569 -0.8409375 -0.5237861
+time.seconds = 86.4297
+--- frame 150
+camera.orientation = 0.10257728 -0.06424775 -0.84125865 -0.5269098
+time.seconds = 86.436195
+--- frame 151
+camera.orientation = 0.098292634 -0.061735332 -0.84110135 -0.5282763
+time.seconds = 86.43804
+--- frame 152
+camera.orientation = 0.08665045 -0.054574307 -0.84171134 -0.5301278
+time.seconds = 86.44493
+--- frame 153
+camera.orientation = 0.085598215 -0.05391159 -0.8418189 -0.5301956
+time.seconds = 86.4468
+--- frame 154
+camera.orientation = 0.08132394 -0.051361647 -0.8415727 -0.5315109
+time.seconds = 86.44861
+--- frame 155
+camera.orientation = 0.07395719 -0.04670904 -0.842252 -0.5319399
+time.seconds = 86.45305
+--- frame 156
+camera.orientation = 0.06653216 -0.04213606 -0.8422008 -0.5333815
+time.seconds = 86.45781
+--- frame 157
+camera.orientation = 0.060166076 -0.03820976 -0.84200835 -0.5347355
+time.seconds = 86.46114
+--- frame 158
+camera.orientation = 0.054902364 -0.034866925 -0.84236795 -0.53496385
+time.seconds = 86.46536
+--- frame 159
+camera.orientation = 0.04854447 -0.030914431 -0.8420863 -0.53626335
+time.seconds = 86.46945
+--- frame 160
+camera.orientation = 0.044333454 -0.028232742 -0.84231853 -0.53641117
+time.seconds = 86.47363
+--- frame 161
+camera.orientation = 0.038014833 -0.024208874 -0.8426273 -0.53660786
+time.seconds = 86.47837
+--- frame 162
+camera.orientation = 0.03377431 -0.021567782 -0.8421353 -0.53777534
+time.seconds = 86.48193
+--- frame 163
+camera.orientation = 0.02322664 -0.0148730995 -0.84181845 -0.5390556
+time.seconds = 86.4905
+--- frame 164
+camera.orientation = 0.021121973 -0.0135253845 -0.8418739 -0.5390911
+time.seconds = 86.49232
+--- frame 165
+camera.orientation = 0.019017177 -0.012177586 -0.8419241 -0.53912324
+time.seconds = 86.494514
+--- frame 166
+camera.orientation = 0.013754795 -0.008807836 -0.8420265 -0.5391888
+time.seconds = 86.49916
+--- frame 167
+camera.orientation = 0.009536865 -0.006123722 -0.84141004 -0.5402783
+time.seconds = 86.50311
+--- frame 168
+camera.orientation = 0.0011224356 -0.0007207277 -0.8414633 -0.5403125
+time.seconds = 86.51119
+--- frame 169
+camera.orientation = 7.058169e-05 -4.5321252e-05 -0.8414641 -0.540313
+time.seconds = 86.51299
+--- frame 170
+camera.orientation = 0.0020314178 -0.001307984 0.8407856 0.5413628
+time.seconds = 86.51524
+--- frame 171
+camera.orientation = 0.0062352987 -0.004014768 0.84076494 0.54134953
+time.seconds = 86.52001
+--- frame 172
+camera.orientation = 0.009388088 -0.006044778 0.8407357 0.5413307
+time.seconds = 86.52363
+--- frame 173
+camera.orientation = 0.013580678 -0.008768326 0.84000087 0.54234415
+time.seconds = 86.52818
+--- frame 174
+camera.orientation = 0.01673055 -0.0108020315 0.83994406 0.54230744
+time.seconds = 86.531906
+--- frame 175
+camera.orientation = 0.019880187 -0.0128355855 0.8398754 0.54226315
+time.seconds = 86.53645
+--- frame 176
+camera.orientation = 0.023029545 -0.014868959 0.83979493 0.5422112
+time.seconds = 86.54115
+--- frame 177
+camera.orientation = 0.025108704 -0.01625587 0.8390563 0.5432216
+time.seconds = 86.54445
+--- frame 178
+camera.orientation = 0.03244936 -0.021008356 0.83880454 0.5430586
+time.seconds = 86.55318
+--- frame 179
+camera.orientation = 0.033497863 -0.021687176 0.8387633 0.5430319
+time.seconds = 86.55497
+--- frame 180
+camera.orientation = 0.037691243 -0.024402052 0.8385853 0.54291666
+time.seconds = 86.561386
+--- frame 181
+camera.orientation = 0.03873947 -0.025080694 0.8385376 0.5428858
+time.seconds = 86.56321
+--- frame 182
+camera.orientation = 0.041883674 -0.027116317 0.83838636 0.54278785
+time.seconds = 86.5697
+--- frame 183
+camera.orientation = 0.04289687 -0.027848437 0.8376543 0.54380107
+time.seconds = 86.571526
+--- frame 184
+camera.orientation = 0.046037737 -0.029887473 0.8374875 0.54369277
+time.seconds = 86.57815
+--- frame 185
+camera.orientation = 0.04708459 -0.030567082 0.83742934 0.543655
+time.seconds = 86.57997
+--- frame 186
+camera.orientation = 0.04813136 -0.031246642 0.83736986 0.54361635
+time.seconds = 86.582504
+--- frame 187
+camera.orientation = 0.049178056 -0.03192615 0.837309 0.5435769
+time.seconds = 86.58639
+--- frame 188
+camera.orientation = 0.051271223 -0.033285026 0.8371835 0.54349536
+time.seconds = 86.59041
+--- frame 189
+camera.orientation = 0.052317686 -0.033964384 0.8371187 0.54345334
+time.seconds = 86.594406
+--- frame 190
+camera.orientation = 0.054410364 -0.03532294 0.8369853 0.54336673
+time.seconds = 86.59859
+--- frame 191
+camera.orientation = 0.056502707 -0.03668128 0.83684665 0.5432767
+time.seconds = 86.60354
+--- frame 192
+camera.orientation = 0.05754874 -0.03736036 0.83677536 0.5432305
+time.seconds = 86.6069
+--- frame 193
+camera.orientation = 0.06068621 -0.039397188 0.83655363 0.5430865
+time.seconds = 86.61555
+--- frame 194
+camera.orientation = 0.06173188 -0.040076032 0.83647716 0.5430369
+time.seconds = 86.61733
+--- frame 195
+camera.orientation = 0.063822925 -0.041433528 0.8363202 0.54293495
+time.seconds = 86.62366
+--- frame 196
+camera.orientation = 0.06486829 -0.04211218 0.8362398 0.54288274
+time.seconds = 86.62549
+--- frame 197
+camera.orientation = 0.06794847 -0.044232648 0.83531153 0.5437656
+time.seconds = 86.632324
+--- frame 198
+camera.orientation = 0.06899258 -0.044912335 0.83522594 0.54370993
+time.seconds = 86.634315
+--- frame 199
+camera.orientation = 0.072124146 -0.046950907 0.83496135 0.5435377
+time.seconds = 86.640564
+--- frame 200
+camera.orientation = 0.07316782 -0.04763031 0.8348706 0.54347855
+time.seconds = 86.64242
+--- frame 201
+camera.orientation = 0.074211374 -0.048309635 0.8347784 0.5434186
+time.seconds = 86.645
+--- frame 202
+camera.orientation = 0.07838432 -0.05102611 0.83439696 0.5431703
+time.seconds = 86.653305
+--- frame 203
+camera.orientation = 0.07942727 -0.051705047 0.8342983 0.5431061
+time.seconds = 86.65516
+--- frame 204
+camera.orientation = 0.08151282 -0.05306268 0.83409715 0.54297507
+time.seconds = 86.66113
+--- frame 205
+camera.orientation = 0.0825554 -0.053741373 0.83399457 0.5429083
+time.seconds = 86.662964
+--- frame 206
+camera.orientation = 0.083597854 -0.054419983 0.8338908 0.5428408
+time.seconds = 86.66586
+--- frame 207
+camera.orientation = 0.084640175 -0.055098504 0.8337856 0.5427723
+time.seconds = 86.66949
+--- frame 208
+camera.orientation = 0.08769476 -0.05724315 0.83278346 0.54360324
+time.seconds = 86.67786
+--- frame 209
+time.seconds = 86.67967
+--- frame 210
+camera.orientation = 0.08873569 -0.057922628 0.83267325 0.54353124
+time.seconds = 86.68193
+--- frame 211
+camera.orientation = 0.089776486 -0.058602013 0.8325617 0.54345846
+time.seconds = 86.68689
+--- frame 212
+camera.orientation = 0.090817146 -0.059281304 0.8324488 0.54338473
+time.seconds = 86.69037
+--- frame 213
+camera.orientation = 0.092898026 -0.060639612 0.8322191 0.5432348
+time.seconds = 86.69886
+--- frame 214
+camera.orientation = 0.09393825 -0.06131862 0.83210236 0.5431586
+time.seconds = 86.70067
+--- frame 215
+camera.orientation = 0.09497833 -0.06199754 0.8319843 0.5430815
+time.seconds = 86.70705
+--- frame 216
+time.seconds = 86.70881
+--- frame 217
+camera.orientation = 0.097058035 -0.06335507 0.8317442 0.5429248
+time.seconds = 86.715294
+--- frame 218
+camera.orientation = 0.09809767 -0.064033695 0.8316223 0.54284525
+time.seconds = 86.71703
+--- frame 219
+time.seconds = 86.71933
+--- frame 220
+camera.orientation = 0.09913714 -0.06471222 0.831499 0.5427648
+time.seconds = 86.723526
+--- frame 221
+camera.orientation = 0.10121562 -0.06606896 0.8312485 0.5426013
+time.seconds = 86.72858
+--- frame 222
+camera.orientation = 0.10329348 -0.06742529 0.8309929 0.5424344
+time.seconds = 86.73188
+--- frame 223
+camera.orientation = 0.107359365 -0.070270866 0.82978773 0.54312825
+time.seconds = 86.740585
+--- frame 224
+camera.orientation = 0.108396545 -0.07094973 0.8296529 0.54304
+time.seconds = 86.74229
+--- frame 225
+camera.orientation = 0.10943355 -0.071628496 0.82951677 0.54295087
+time.seconds = 86.74432
+--- frame 226
+camera.orientation = 0.11254343 -0.07366403 0.82910055 0.5426784
+time.seconds = 86.74944
+--- frame 227
+camera.orientation = 0.11461587 -0.07502053 0.82881653 0.5424925
+time.seconds = 86.75265
+--- frame 228
+camera.orientation = 0.121763706 -0.079916656 0.8271041 0.54284966
+time.seconds = 86.76141
+--- frame 229
+camera.orientation = 0.12279752 -0.080595165 0.8269512 0.54274935
+time.seconds = 86.76307
+--- frame 230
+camera.orientation = 0.12383113 -0.081273556 0.82679707 0.5426482
+time.seconds = 86.76514
+--- frame 231
+camera.orientation = 0.12796354 -0.08398577 0.8261676 0.5422351
+time.seconds = 86.77002
+--- frame 232
+camera.orientation = 0.13095312 -0.0861823 0.82500386 0.542948
+time.seconds = 86.77348
+--- frame 233
+camera.orientation = 0.13713694 -0.090251975 0.8239985 0.54228634
+time.seconds = 86.78193
+--- frame 234
+time.seconds = 86.78352
+--- frame 235
+camera.orientation = 0.14228424 -0.0936395 0.82312536 0.5417117
+time.seconds = 86.79017
+--- frame 236
+camera.orientation = 0.14331307 -0.09431658 0.8229468 0.5415942
+time.seconds = 86.791756
+--- frame 237
+camera.orientation = 0.14833142 -0.09788518 0.82135814 0.5420213
+time.seconds = 86.7986
+--- frame 238
+camera.orientation = 0.14935803 -0.09856265 0.8211721 0.5418985
+time.seconds = 86.80019
+--- frame 239
+camera.orientation = 0.1503844 -0.09923996 0.8209847 0.54177487
+time.seconds = 86.80272
+--- frame 240
+camera.orientation = 0.15243644 -0.10059411 0.82060623 0.54152507
+time.seconds = 86.806816
+--- frame 241
+camera.orientation = 0.15551262 -0.1026241 0.82002884 0.5411441
+time.seconds = 86.81155
+--- frame 242
+camera.orientation = 0.15756224 -0.103976674 0.8196375 0.5408858
+time.seconds = 86.81518
+--- frame 243
+camera.orientation = 0.16165844 -0.10667979 0.81883943 0.54035914
+time.seconds = 86.82354
+--- frame 244
+time.seconds = 86.825096
+--- frame 245
+camera.orientation = 0.16254754 -0.107558444 0.81796074 0.54124826
+time.seconds = 86.827614
+--- frame 246
+camera.orientation = 0.16561373 -0.10958734 0.8173454 0.5408411
+time.seconds = 86.83273
+--- frame 247
+camera.orientation = 0.16765662 -0.11093914 0.8169288 0.54056543
+time.seconds = 86.835945
+--- frame 248
+camera.orientation = 0.17071888 -0.11296545 0.8162944 0.54014564
+time.seconds = 86.84438
+--- frame 249
+camera.orientation = 0.17275913 -0.114315495 0.815865 0.53986156
+time.seconds = 86.845955
+--- frame 250
+camera.orientation = 0.17377885 -0.11499024 0.81564844 0.5397182
+time.seconds = 86.84844
+--- frame 251
+camera.orientation = 0.17581747 -0.116339214 0.8152114 0.53942907
+time.seconds = 86.85361
+--- frame 252
+camera.orientation = 0.17887324 -0.11836123 0.81454635 0.538989
+time.seconds = 86.85689
+--- frame 253
+camera.orientation = 0.18380834 -0.12195746 0.8127391 0.53925514
+time.seconds = 86.8656
+--- frame 254
+camera.orientation = 0.18583967 -0.123305246 0.81227696 0.53894854
+time.seconds = 86.86723
+--- frame 255
+camera.orientation = 0.1898987 -0.12599844 0.81133765 0.53832525
+time.seconds = 86.87389
+--- frame 256
+camera.orientation = 0.19091275 -0.12667125 0.81109965 0.53816736
+time.seconds = 86.87552
+--- frame 257
+camera.orientation = 0.19597837 -0.13003232 0.8098906 0.53736514
+time.seconds = 86.88206
+--- frame 258
+camera.orientation = 0.1958157 -0.13027719 0.8092183 0.5383771
+time.seconds = 86.88369
+--- frame 259
+camera.orientation = 0.19884884 -0.13229516 0.8084783 0.5378848
+time.seconds = 86.88607
+--- frame 260
+camera.orientation = 0.20187922 -0.13431129 0.8077269 0.53738487
+time.seconds = 86.890274
+--- frame 261
+camera.orientation = 0.2059153 -0.13699652 0.80670744 0.5367066
+time.seconds = 86.89494
+--- frame 262
+camera.orientation = 0.20793147 -0.1383379 0.80619013 0.53636247
+time.seconds = 86.898445
+--- frame 263
+camera.orientation = 0.21397203 -0.14235671 0.804608 0.53530985
+time.seconds = 86.907074
+--- frame 264
+time.seconds = 86.908775
+--- frame 265
+camera.orientation = 0.21598293 -0.14369455 0.80407053 0.5349523
+time.seconds = 86.910934
+--- frame 266
+camera.orientation = 0.217811 -0.14530389 0.8028591 0.53559536
+time.seconds = 86.91596
+--- frame 267
+camera.orientation = 0.21981752 -0.14664246 0.8023121 0.5352304
+time.seconds = 86.91963
+--- frame 268
+camera.orientation = 0.2228246 -0.14864852 0.80148214 0.53467673
+time.seconds = 86.92774
+--- frame 269
+camera.orientation = 0.2238263 -0.14931676 0.80120295 0.5344905
+time.seconds = 86.9294
+--- frame 270
+camera.orientation = 0.22482768 -0.14998479 0.8009225 0.5343034
+time.seconds = 86.932045
+--- frame 271
+camera.orientation = 0.22582868 -0.15065256 0.8006409 0.53411555
+time.seconds = 86.93665
+--- frame 272
+camera.orientation = 0.2278296 -0.1519874 0.8000738 0.53373724
+time.seconds = 86.94019
+--- frame 273
+camera.orientation = 0.22982913 -0.15332131 0.7995017 0.5333556
+time.seconds = 86.94857
+--- frame 274
+camera.orientation = 0.23082834 -0.1539879 0.7992138 0.5331635
+time.seconds = 86.9502
+--- frame 275
+camera.orientation = 0.23282571 -0.15532036 0.79863423 0.5327769
+time.seconds = 86.95716
+--- frame 276
+time.seconds = 86.95882
+--- frame 277
+camera.orientation = 0.2348216 -0.15665184 0.7980496 0.5323869
+time.seconds = 86.965225
+--- frame 278
+time.seconds = 86.9668
+--- frame 279
+camera.orientation = 0.23581898 -0.1573172 0.7977555 0.5321907
+time.seconds = 86.96944
+--- frame 280
+camera.orientation = 0.23681602 -0.15798233 0.7974601 0.53199357
+time.seconds = 86.9735
+--- frame 281
+camera.orientation = 0.23880897 -0.15931185 0.7968655 0.53159696
+time.seconds = 86.97841
+--- frame 282
+camera.orientation = 0.23980491 -0.15997626 0.79656637 0.5313974
+time.seconds = 86.98248
+--- frame 283
+camera.orientation = 0.24179561 -0.16130427 0.79596436 0.5309958
+time.seconds = 86.99048
+--- frame 284
+camera.orientation = 0.24279042 -0.1619679 0.7956615 0.5307937
+time.seconds = 86.992386
+--- frame 285
+time.seconds = 86.99428
+--- frame 286
+camera.orientation = 0.24477886 -0.16329442 0.79505205 0.53038716
+time.seconds = 86.99929
+--- frame 287
+camera.orientation = 0.24577248 -0.16395728 0.7947454 0.5301826
+time.seconds = 87.00264
+--- frame 288
+camera.orientation = 0.24895826 -0.16563322 0.79447955 0.52857137
+time.seconds = 87.01133
+--- frame 289
+time.seconds = 87.01293
+--- frame 290
+camera.orientation = 0.24995118 -0.16629381 0.79416776 0.52836394
+time.seconds = 87.015205
+--- frame 291
+camera.orientation = 0.25094372 -0.16695416 0.79385465 0.5281556
+time.seconds = 87.01989
+--- frame 292
+camera.orientation = 0.25193587 -0.16761424 0.79354036 0.5279465
+time.seconds = 87.02348
+--- frame 293
+camera.orientation = 0.25292763 -0.16827406 0.7932248 0.5277366
+time.seconds = 87.027725
+--- frame 294
+camera.orientation = 0.25490993 -0.1695929 0.79259 0.52731425
+time.seconds = 87.031944
+--- frame 295
+time.seconds = 87.036026
+--- frame 296
+camera.orientation = 0.2559005 -0.17025194 0.7922707 0.5271018
+time.seconds = 87.040825
+--- frame 297
+camera.orientation = 0.25689065 -0.17091069 0.7919502 0.5268886
+time.seconds = 87.04436
+--- frame 298
+camera.orientation = 0.25788042 -0.17156918 0.7916285 0.5266745
+time.seconds = 87.048615
+--- frame 299
+camera.orientation = 0.2588698 -0.17222741 0.79130554 0.52645963
+time.seconds = 87.05281
+--- frame 300
+camera.orientation = 0.25985876 -0.17288537 0.7909813 0.526244
+time.seconds = 87.05694
+--- frame 301
+camera.orientation = 0.26084727 -0.17354305 0.79065585 0.52602744
+time.seconds = 87.062195
+--- frame 302
+camera.orientation = 0.26183543 -0.17420046 0.7903292 0.5258101
+time.seconds = 87.0651
+--- frame 303
+camera.orientation = 0.26282316 -0.1748576 0.7900013 0.5255919
+time.seconds = 87.07358
+--- frame 304
+camera.orientation = 0.2638105 -0.17551447 0.78967214 0.5253729
+time.seconds = 87.0751
+--- frame 305
+camera.orientation = 0.26501736 -0.17583992 0.7899975 0.524166
+time.seconds = 87.08222
+--- frame 306
+time.seconds = 87.08372
+--- frame 307
+camera.orientation = 0.26600468 -0.17649502 0.78966564 0.5239458
+time.seconds = 87.090485
+--- frame 308
+time.seconds = 87.092026
+--- frame 309
+camera.orientation = 0.2669916 -0.17714982 0.78933245 0.52372473
+time.seconds = 87.094315
+--- frame 310
+camera.orientation = 0.26797807 -0.17780435 0.7889981 0.5235029
+time.seconds = 87.10266
+--- frame 311
+time.seconds = 87.104195
+--- frame 312
+camera.orientation = 0.2689641 -0.1784586 0.7886625 0.52328026
+time.seconds = 87.11104
+--- frame 313
+camera.orientation = 0.26994973 -0.17911257 0.78832567 0.52305675
+time.seconds = 87.11256
+--- frame 314
+time.seconds = 87.11513
+--- frame 315
+camera.orientation = 0.27093497 -0.17976627 0.78798765 0.52283245
+time.seconds = 87.1196
+--- frame 316
+camera.orientation = 0.27191976 -0.18041968 0.7876483 0.5226073
+time.seconds = 87.12448
+--- frame 317
+camera.orientation = 0.27290413 -0.18107282 0.7873078 0.52238137
+time.seconds = 87.1278
+--- frame 318
+camera.orientation = 0.27411506 -0.18138316 0.78761816 0.5211705
+time.seconds = 87.13217
+--- frame 319
+camera.orientation = 0.27509937 -0.18203448 0.7872749 0.52094334
+time.seconds = 87.13644
+--- frame 320
+camera.orientation = 0.27608326 -0.18268554 0.7869304 0.52071536
+time.seconds = 87.14017
+--- frame 321
+camera.orientation = 0.27804977 -0.18398678 0.7862377 0.52025706
+time.seconds = 87.14541
+--- frame 322
+camera.orientation = 0.27903238 -0.18463697 0.7858895 0.5200266
+time.seconds = 87.148476
+--- frame 323
+camera.orientation = 0.28099626 -0.1859365 0.7851895 0.51956344
+time.seconds = 87.15734
+--- frame 324
+time.seconds = 87.1589
+--- frame 325
+camera.orientation = 0.28197753 -0.18658581 0.7848376 0.51933056
+time.seconds = 87.16091
+--- frame 326
+camera.orientation = 0.28319225 -0.18688099 0.7851329 0.5181159
+time.seconds = 87.16625
+--- frame 327
+camera.orientation = 0.28417346 -0.1875285 0.78477824 0.5178819
+time.seconds = 87.16925
+--- frame 328
+camera.orientation = 0.28515422 -0.18817572 0.7844224 0.5176471
+time.seconds = 87.173706
+--- frame 329
+camera.orientation = 0.28613457 -0.18882264 0.78406537 0.5174115
+time.seconds = 87.17812
+--- frame 330
+camera.orientation = 0.28711447 -0.1894693 0.7837071 0.517175
+time.seconds = 87.18196
+--- frame 331
+time.seconds = 87.186775
+--- frame 332
+camera.orientation = 0.2880939 -0.19011563 0.78334755 0.51693773
+time.seconds = 87.19022
+--- frame 333
+camera.orientation = 0.28931108 -0.19040017 0.78363204 0.51572055
+time.seconds = 87.19465
+--- frame 334
+camera.orientation = 0.29029045 -0.19104469 0.7832698 0.5154821
+time.seconds = 87.198524
+--- frame 335
+camera.orientation = 0.29126933 -0.19168891 0.78290635 0.51524293
+time.seconds = 87.20277
+--- frame 336
+camera.orientation = 0.2932257 -0.19297644 0.78217566 0.5147621
+time.seconds = 87.20765
+--- frame 337
+camera.orientation = 0.29420322 -0.19361976 0.7818085 0.51452047
+time.seconds = 87.21143
+--- frame 338
+camera.orientation = 0.29640028 -0.19453512 0.7817125 0.513058
+time.seconds = 87.21942
+--- frame 339
+camera.orientation = 0.2973772 -0.19517632 0.7813414 0.51281446
+time.seconds = 87.220955
+--- frame 340
+camera.orientation = 0.29932967 -0.19645776 0.7805955 0.51232487
+time.seconds = 87.22771
+--- frame 341
+time.seconds = 87.22936
+--- frame 342
+camera.orientation = 0.30128026 -0.19773799 0.77984464 0.5118321
+time.seconds = 87.23605
+--- frame 343
+time.seconds = 87.23757
+--- frame 344
+camera.orientation = 0.30225486 -0.19837764 0.77946746 0.5115845
+time.seconds = 87.24017
+--- frame 345
+camera.orientation = 0.30542582 -0.19991302 0.7789665 0.50986373
+time.seconds = 87.24847
+--- frame 346
+time.seconds = 87.24997
+--- frame 347
+camera.orientation = 0.30639932 -0.20055021 0.77858406 0.50961345
+time.seconds = 87.25257
+--- frame 348
+camera.orientation = 0.3093168 -0.20245984 0.77742964 0.5088578
+time.seconds = 87.2611
+--- frame 349
+time.seconds = 87.262634
+--- frame 350
+camera.orientation = 0.31248522 -0.20397615 0.7768988 0.50712425
+time.seconds = 87.269646
+--- frame 351
+time.seconds = 87.27115
+--- frame 352
+camera.orientation = 0.31539634 -0.20587641 0.7757215 0.50635576
+time.seconds = 87.27789
+--- frame 353
+camera.orientation = 0.31636578 -0.2065092 0.77532667 0.50609803
+time.seconds = 87.27942
+--- frame 354
+time.seconds = 87.28185
+--- frame 355
+camera.orientation = 0.32049948 -0.20863664 0.77436584 0.5040916
+time.seconds = 87.290596
+--- frame 356
+camera.orientation = 0.32146722 -0.20926662 0.77396464 0.50383043
+time.seconds = 87.29212
+--- frame 357
+camera.orientation = 0.32366407 -0.21012112 0.7737871 0.50233877
+time.seconds = 87.298546
+--- frame 358
+camera.orientation = 0.32463107 -0.2107489 0.7733819 0.50207573
+time.seconds = 87.30007
+--- frame 359
+time.seconds = 87.302704
+--- frame 360
+camera.orientation = 0.32656357 -0.21200345 0.77256787 0.5015472
+time.seconds = 87.30677
+--- frame 361
+camera.orientation = 0.3287603 -0.2128459 0.7723747 0.5000506
+time.seconds = 87.31156
+--- frame 362
+camera.orientation = 0.32972553 -0.21347082 0.7719631 0.49978414
+time.seconds = 87.31574
+--- frame 363
+camera.orientation = 0.33069023 -0.21409538 0.77155036 0.4995169
+time.seconds = 87.31977
+--- frame 364
+camera.orientation = 0.33165446 -0.21471962 0.7711364 0.4992489
+time.seconds = 87.32383
+--- frame 365
+camera.orientation = 0.33288708 -0.21492758 0.77134436 0.49801627
+time.seconds = 87.32787
+--- frame 366
+camera.orientation = 0.333851 -0.21554995 0.7709276 0.4977472
+time.seconds = 87.332756
+--- frame 367
+camera.orientation = 0.33481443 -0.21617198 0.7705097 0.49747738
+time.seconds = 87.33607
+--- frame 368
+camera.orientation = 0.33577734 -0.21679367 0.7700906 0.49720678
+time.seconds = 87.34033
+--- frame 369
+camera.orientation = 0.3367397 -0.21741502 0.76967025 0.4969354
+time.seconds = 87.34442
+--- frame 370
+camera.orientation = 0.33770156 -0.21803604 0.7692487 0.4966632
+time.seconds = 87.34857
+--- frame 371
+camera.orientation = 0.33893594 -0.21823318 0.7694459 0.4954288
+time.seconds = 87.35332
+--- frame 372
+camera.orientation = 0.3398975 -0.21885233 0.76902163 0.49515563
+time.seconds = 87.35702
+--- frame 373
+camera.orientation = 0.34181905 -0.22008955 0.76816946 0.49460694
+time.seconds = 87.365685
+--- frame 374
+camera.orientation = 0.342779 -0.22070767 0.76774156 0.49433145
+time.seconds = 87.36722
+--- frame 375
+camera.orientation = 0.34373844 -0.22132541 0.76731247 0.49405518
+time.seconds = 87.373856
+--- frame 376
+time.seconds = 87.37537
+--- frame 377
+camera.orientation = 0.34593362 -0.22212763 0.76706696 0.49254182
+time.seconds = 87.382065
+--- frame 378
+time.seconds = 87.38358
+--- frame 379
+camera.orientation = 0.3468922 -0.22274315 0.7666339 0.49226376
+time.seconds = 87.385994
+--- frame 380
+camera.orientation = 0.34785023 -0.22335832 0.76619977 0.49198496
+time.seconds = 87.39066
+--- frame 381
+camera.orientation = 0.34880772 -0.22397314 0.7657643 0.49170536
+time.seconds = 87.39509
+--- frame 382
+time.seconds = 87.39881
+--- frame 383
+camera.orientation = 0.3497647 -0.2245876 0.7653277 0.491425
+time.seconds = 87.40301
+--- frame 384
+camera.orientation = 0.35100234 -0.22476315 0.7655032 0.4901874
+time.seconds = 87.40706
+--- frame 385
+camera.orientation = 0.35195896 -0.22537573 0.7650639 0.48990604
+time.seconds = 87.4111
+--- frame 386
+camera.orientation = 0.35291502 -0.22598794 0.7646233 0.48962393
+time.seconds = 87.41599
+--- frame 387
+camera.orientation = 0.35387057 -0.22659981 0.76418155 0.48934105
+time.seconds = 87.41965
+--- frame 388
+camera.orientation = 0.35577995 -0.22782248 0.76329446 0.48877302
+time.seconds = 87.428024
+--- frame 389
+time.seconds = 87.42958
+--- frame 390
+camera.orientation = 0.35606447 -0.22737758 0.76390487 0.48781854
+time.seconds = 87.43174
+--- frame 391
+camera.orientation = 0.35797316 -0.22859645 0.7630123 0.48724854
+time.seconds = 87.43693
+--- frame 392
+time.seconds = 87.44027
+--- frame 393
+camera.orientation = 0.3601666 -0.22936383 0.76272273 0.48572242
+time.seconds = 87.44897
+--- frame 394
+camera.orientation = 0.36111975 -0.22997081 0.76227194 0.48543537
+time.seconds = 87.45052
+--- frame 395
+time.seconds = 87.45689
+--- frame 396
+camera.orientation = 0.36207232 -0.23057744 0.7618199 0.4851475
+time.seconds = 87.458466
+--- frame 397
+camera.orientation = 0.36302432 -0.23118371 0.7613667 0.4848589
+time.seconds = 87.465485
+--- frame 398
+time.seconds = 87.46712
+--- frame 399
+camera.orientation = 0.36331305 -0.23072976 0.7619722 0.48390684
+time.seconds = 87.46951
+--- frame 400
+camera.orientation = 0.36426523 -0.23133446 0.76151747 0.48361802
+time.seconds = 87.47364
+--- frame 401
+time.seconds = 87.47823
+--- frame 402
+camera.orientation = 0.36521688 -0.23193882 0.7610615 0.48332846
+time.seconds = 87.4821
+--- frame 403
+camera.orientation = 0.36616793 -0.23254283 0.7606044 0.48303816
+time.seconds = 87.49061
+--- frame 404
+camera.orientation = 0.36645833 -0.23208492 0.7612076 0.482087
+time.seconds = 87.49218
+--- frame 405
+camera.orientation = 0.36836025 -0.23328942 0.7602891 0.48150524
+time.seconds = 87.49898
+--- frame 406
+time.seconds = 87.500534
+--- frame 407
+camera.orientation = 0.37055272 -0.23402947 0.7599663 0.47997087
+time.seconds = 87.50735
+--- frame 408
+camera.orientation = 0.3715024 -0.23462924 0.75950253 0.47967798
+time.seconds = 87.50892
+--- frame 409
+camera.orientation = 0.3724515 -0.23522869 0.7590376 0.47938433
+time.seconds = 87.51519
+--- frame 410
+camera.orientation = 0.37340003 -0.23582774 0.7585714 0.4790899
+time.seconds = 87.516975
+--- frame 411
+camera.orientation = 0.37464324 -0.23595832 0.758702 0.47784674
+time.seconds = 87.51989
+--- frame 412
+camera.orientation = 0.37778258 -0.23727651 0.7578873 0.4760115
+time.seconds = 87.52924
+--- frame 413
+time.seconds = 87.5308
+--- frame 414
+camera.orientation = 0.37967616 -0.23846582 0.7569405 0.4754168
+time.seconds = 87.53746
+--- frame 415
+camera.orientation = 0.38062206 -0.23905991 0.7564653 0.47511837
+time.seconds = 87.53901
+--- frame 416
+camera.orientation = 0.38186663 -0.23917647 0.75658184 0.47387376
+time.seconds = 87.54582
+--- frame 417
+camera.orientation = 0.38281208 -0.23976864 0.7561039 0.4735744
+time.seconds = 87.54737
+--- frame 418
+camera.orientation = 0.3840571 -0.23988055 0.7562159 0.47232944
+time.seconds = 87.55403
+--- frame 419
+camera.orientation = 0.3850021 -0.2404708 0.7557352 0.4720292
+time.seconds = 87.55555
+--- frame 420
+camera.orientation = 0.3859465 -0.24106066 0.7552533 0.47172824
+time.seconds = 87.562256
+--- frame 421
+camera.orientation = 0.38719204 -0.24116631 0.75535893 0.47048265
+time.seconds = 87.5638
+--- frame 422
+camera.orientation = 0.38813597 -0.24175425 0.75487435 0.4701808
+time.seconds = 87.57034
+--- frame 423
+time.seconds = 87.571846
+--- frame 424
+camera.orientation = 0.39126807 -0.2430268 0.7539996 0.4683288
+time.seconds = 87.579094
+--- frame 425
+time.seconds = 87.5806
+--- frame 426
+camera.orientation = 0.3925145 -0.24312158 0.75409436 0.46708238
+time.seconds = 87.58695
+--- frame 427
+camera.orientation = 0.39345682 -0.24370524 0.7536031 0.4667781
+time.seconds = 87.588486
+--- frame 428
+camera.orientation = 0.3947036 -0.24379534 0.7536932 0.46553132
+time.seconds = 87.59541
+--- frame 429
+camera.orientation = 0.3956454 -0.24437708 0.7531992 0.4652262
+time.seconds = 87.596924
+--- frame 430
+camera.orientation = 0.39689255 -0.24446252 0.75328463 0.46397913
+time.seconds = 87.6034
+--- frame 431
+camera.orientation = 0.39783385 -0.24504231 0.75278795 0.46367317
+time.seconds = 87.60495
+--- frame 432
+camera.orientation = 0.39971465 -0.24620076 0.751791 0.46305913
+time.seconds = 87.612045
+--- frame 433
+camera.orientation = 0.40002206 -0.2457009 0.7523692 0.46211898
+time.seconds = 87.61359
+--- frame 434
+camera.orientation = 0.40190178 -0.24685544 0.7513668 0.46150327
+time.seconds = 87.6202
+--- frame 435
+time.seconds = 87.62171
+--- frame 436
+camera.orientation = 0.4031497 -0.2469284 0.75143975 0.46025535
+time.seconds = 87.62404
+--- frame 437
+camera.orientation = 0.4062752 -0.24814491 0.7504962 0.45838836
+time.seconds = 87.632484
+--- frame 438
+camera.orientation = 0.40721303 -0.24871773 0.74998784 0.45807782
+time.seconds = 87.634
+--- frame 439
+camera.orientation = 0.40939882 -0.24935062 0.7495387 0.45651802
+time.seconds = 87.64039
+--- frame 440
+camera.orientation = 0.41033542 -0.24992108 0.74902636 0.45620596
+time.seconds = 87.6419
+--- frame 441
+camera.orientation = 0.4115842 -0.24997686 0.7490821 0.4549572
+time.seconds = 87.64486
+--- frame 442
+camera.orientation = 0.41470462 -0.25116298 0.74810034 0.4530818
+time.seconds = 87.65314
+--- frame 443
+camera.orientation = 0.41563943 -0.25172913 0.7475814 0.4527675
+time.seconds = 87.65492
+--- frame 444
+camera.orientation = 0.4178229 -0.2523382 0.7471045 0.45120317
+time.seconds = 87.661476
+--- frame 445
+camera.orientation = 0.41875648 -0.25290203 0.7465816 0.45088738
+time.seconds = 87.662994
+--- frame 446
+camera.orientation = 0.42000592 -0.25294062 0.74662024 0.44963795
+time.seconds = 87.666145
+--- frame 447
+camera.orientation = 0.42280275 -0.254625 0.74504 0.44868627
+time.seconds = 87.673775
+--- frame 448
+time.seconds = 87.67531
+--- frame 449
+camera.orientation = 0.4240524 -0.25465575 0.74507076 0.4474366
+time.seconds = 87.67764
+--- frame 450
+camera.orientation = 0.42716348 -0.25579807 0.7440329 0.4455488
+time.seconds = 87.686386
+--- frame 451
+time.seconds = 87.68791
+--- frame 452
+camera.orientation = 0.42902228 -0.25691116 0.7429626 0.44490787
+time.seconds = 87.69463
+--- frame 453
+camera.orientation = 0.4302722 -0.2569295 0.74298096 0.44365802
+time.seconds = 87.69618
+--- frame 454
+time.seconds = 87.69844
+--- frame 455
+camera.orientation = 0.43305528 -0.25859135 0.7413622 0.44269142
+time.seconds = 87.707184
+--- frame 456
+time.seconds = 87.708664
+--- frame 457
+camera.orientation = 0.43615732 -0.2597046 0.7402846 0.44079354
+time.seconds = 87.71559
+--- frame 458
+time.seconds = 87.71723
+--- frame 459
+camera.orientation = 0.43833238 -0.26025808 0.7397415 0.43921855
+time.seconds = 87.723785
+--- frame 460
+time.seconds = 87.725334
+--- frame 461
+camera.orientation = 0.4392567 -0.26080692 0.739193 0.43889287
+time.seconds = 87.7283
+--- frame 462
+camera.orientation = 0.44202557 -0.2624509 0.7375406 0.43791178
+time.seconds = 87.736084
+--- frame 463
+time.seconds = 87.737625
+--- frame 464
+camera.orientation = 0.4441972 -0.26298985 0.73697925 0.43633336
+time.seconds = 87.74464
+--- frame 465
+camera.orientation = 0.4451181 -0.26353505 0.73642343 0.43600428
+time.seconds = 87.74618
+--- frame 466
+time.seconds = 87.74947
+--- frame 467
+camera.orientation = 0.44603828 -0.26407987 0.7358664 0.4356745
+time.seconds = 87.75254
+--- frame 468
+camera.orientation = 0.44728824 -0.26406536 0.7358519 0.43442455
+time.seconds = 87.75725
+--- frame 469
+camera.orientation = 0.4482077 -0.26460817 0.7352922 0.4340941
+time.seconds = 87.76104
+--- frame 470
+camera.orientation = 0.45004457 -0.2656926 0.73416936 0.4334312
+time.seconds = 87.76541
+--- frame 471
+camera.orientation = 0.45096195 -0.2662342 0.7336062 0.43309876
+time.seconds = 87.77005
+--- frame 472
+camera.orientation = 0.4522118 -0.26621032 0.7335824 0.43184897
+time.seconds = 87.773476
+--- frame 473
+camera.orientation = 0.4531284 -0.26674992 0.7330165 0.43151587
+time.seconds = 87.77778
+--- frame 474
+camera.orientation = 0.45495957 -0.2678279 0.7318813 0.43084762
+time.seconds = 87.78188
+--- frame 475
+camera.orientation = 0.4571237 -0.26833305 0.73127884 0.42926294
+time.seconds = 87.78603
+--- frame 476
+camera.orientation = 0.4589505 -0.26940536 0.7301337 0.42859077
+time.seconds = 87.79088
+--- frame 477
+camera.orientation = 0.4598628 -0.2699409 0.7295594 0.42825368
+time.seconds = 87.79425
+--- frame 478
+camera.orientation = 0.4629345 -0.2709665 0.72836334 0.42632824
+time.seconds = 87.802765
+--- frame 479
+camera.orientation = 0.4638446 -0.2714992 0.72778404 0.42598918
+time.seconds = 87.804344
+--- frame 480
+camera.orientation = 0.46566266 -0.27256334 0.72662216 0.4253091
+time.seconds = 87.81095
+--- frame 481
+time.seconds = 87.81254
+--- frame 482
+camera.orientation = 0.4669116 -0.27251133 0.7265701 0.42406014
+time.seconds = 87.815125
+--- frame 483
+camera.orientation = 0.46963295 -0.27409965 0.7248141 0.42303523
+time.seconds = 87.823555
+--- frame 484
+camera.orientation = 0.47053865 -0.27462825 0.7242265 0.42269227
+time.seconds = 87.82512
+--- frame 485
+time.seconds = 87.8276
+--- frame 486
+camera.orientation = 0.47269195 -0.2750934 0.7235749 0.4211002
+time.seconds = 87.83275
+--- frame 487
+camera.orientation = 0.4735961 -0.2756196 0.7229834 0.420756
+time.seconds = 87.835945
+--- frame 488
+camera.orientation = 0.47630396 -0.2771955 0.7212023 0.41971946
+time.seconds = 87.84439
+--- frame 489
+camera.orientation = 0.4766501 -0.2765999 0.72172636 0.4188176
+time.seconds = 87.84596
+--- frame 490
+camera.orientation = 0.4775519 -0.27712324 0.72113 0.41847154
+time.seconds = 87.848526
+--- frame 491
+camera.orientation = 0.47845295 -0.27764612 0.7205325 0.41812482
+time.seconds = 87.85367
+--- frame 492
+camera.orientation = 0.47935328 -0.2781686 0.7199338 0.4177774
+time.seconds = 87.85681
+--- frame 493
+camera.orientation = 0.48239896 -0.2791305 0.7186516 0.41583332
+time.seconds = 87.865685
+--- frame 494
+camera.orientation = 0.4832969 -0.27965006 0.718048 0.41548404
+time.seconds = 87.86723
+--- frame 495
+time.seconds = 87.869286
+--- frame 496
+camera.orientation = 0.4850905 -0.28068787 0.7168375 0.41478363
+time.seconds = 87.874565
+--- frame 497
+time.seconds = 87.8776
+--- frame 498
+camera.orientation = 0.48812768 -0.2816314 0.71553 0.41283405
+time.seconds = 87.8866
+--- frame 499
+camera.orientation = 0.48902172 -0.28214726 0.71491927 0.4124817
+time.seconds = 87.888145
+--- frame 500
+camera.orientation = 0.48991504 -0.28266266 0.71430737 0.41212866
+time.seconds = 87.89476
+--- frame 501
+camera.orientation = 0.49080753 -0.28317758 0.71369445 0.41177502
+time.seconds = 87.89658
+--- frame 502
+camera.orientation = 0.4929451 -0.28359017 0.7129785 0.41017485
+time.seconds = 87.90297
+--- frame 503
+time.seconds = 87.90446
+--- frame 504
+camera.orientation = 0.493836 -0.28410268 0.7123617 0.40982002
+time.seconds = 87.906876
+--- frame 505
+camera.orientation = 0.4956153 -0.28512633 0.7111249 0.4091085
+time.seconds = 87.91566
+--- frame 506
+camera.orientation = 0.49597135 -0.2845066 0.71163577 0.40821925
+time.seconds = 87.917206
+--- frame 507
+camera.orientation = 0.4977489 -0.28552625 0.7103936 0.4075067
+time.seconds = 87.923935
+--- frame 508
+camera.orientation = 0.49863654 -0.28603542 0.70977086 0.40714946
+time.seconds = 87.92549
+--- frame 509
+time.seconds = 87.927734
+--- frame 510
+camera.orientation = 0.50165373 -0.28693336 0.70840305 0.40518877
+time.seconds = 87.9361
+--- frame 511
+camera.orientation = 0.50253886 -0.28743964 0.70777535 0.40482977
+time.seconds = 87.93765
+--- frame 512
+camera.orientation = 0.5034232 -0.28794545 0.70714664 0.40447015
+time.seconds = 87.94437
+--- frame 513
+camera.orientation = 0.5043068 -0.28845084 0.7065168 0.40410987
+time.seconds = 87.94592
+--- frame 514
+camera.orientation = 0.5051896 -0.28895578 0.7058859 0.40374902
+time.seconds = 87.94859
+--- frame 515
+camera.orientation = 0.5060715 -0.2894602 0.7052538 0.40338746
+time.seconds = 87.95265
+--- frame 516
+camera.orientation = 0.5073148 -0.28933033 0.7051239 0.40214422
+time.seconds = 87.957855
+--- frame 517
+camera.orientation = 0.509076 -0.2903348 0.70385337 0.40141964
+time.seconds = 87.96093
+--- frame 518
+camera.orientation = 0.51083404 -0.2913374 0.7025785 0.40069255
+time.seconds = 87.96962
+--- frame 519
+camera.orientation = 0.5111978 -0.29069862 0.7030788 0.399814
+time.seconds = 87.97125
+--- frame 520
+camera.orientation = 0.5129539 -0.29169723 0.7017986 0.399086
+time.seconds = 87.97811
+--- frame 521
+camera.orientation = 0.5138308 -0.2921959 0.70115685 0.39872107
+time.seconds = 87.97974
+--- frame 522
+camera.orientation = 0.5159482 -0.29254705 0.7003671 0.39711416
+time.seconds = 87.98624
+--- frame 523
+time.seconds = 87.98775
+--- frame 524
+camera.orientation = 0.51682323 -0.29304323 0.6997216 0.39674816
+time.seconds = 87.990234
+--- frame 525
+camera.orientation = 0.5176975 -0.29353896 0.699075 0.39638153
+time.seconds = 87.99482
+--- frame 526
+camera.orientation = 0.5194436 -0.29452896 0.6977786 0.39564645
+time.seconds = 87.99926
+--- frame 527
+camera.orientation = 0.5206838 -0.2943727 0.69762224 0.39440623
+time.seconds = 88.00306
+--- frame 528
+camera.orientation = 0.52329624 -0.29584965 0.69566476 0.39329958
+time.seconds = 88.01103
+--- frame 529
+camera.orientation = 0.52366567 -0.29519528 0.6961559 0.39242965
+time.seconds = 88.01256
+--- frame 530
+camera.orientation = 0.5245355 -0.2956856 0.69550073 0.39206034
+time.seconds = 88.015205
+--- frame 531
+camera.orientation = 0.52627254 -0.2966648 0.6941872 0.3913199
+time.seconds = 88.020195
+--- frame 532
+camera.orientation = 0.5271399 -0.29715377 0.69352883 0.39094877
+time.seconds = 88.02345
+--- frame 533
+camera.orientation = 0.5301098 -0.29795533 0.69203395 0.38896695
+time.seconds = 88.032196
+--- frame 534
+time.seconds = 88.03372
+--- frame 535
+camera.orientation = 0.5309745 -0.29844132 0.6913707 0.38859418
+time.seconds = 88.03594
+--- frame 536
+camera.orientation = 0.5322115 -0.29826176 0.6911912 0.38735712
+time.seconds = 88.041084
+--- frame 537
+camera.orientation = 0.5330751 -0.29874575 0.69052535 0.38698396
+time.seconds = 88.04427
+--- frame 538
+camera.orientation = 0.53479975 -0.29971227 0.6891905 0.3862359
+time.seconds = 88.05311
+--- frame 539
+time.seconds = 88.05465
+--- frame 540
+camera.orientation = 0.5368965 -0.300006 0.68833274 0.3846253
+time.seconds = 88.06127
+--- frame 541
+time.seconds = 88.06281
+--- frame 542
+camera.orientation = 0.53861564 -0.30096665 0.68698835 0.38387406
+time.seconds = 88.06952
+--- frame 543
+time.seconds = 88.07105
+--- frame 544
+camera.orientation = 0.539474 -0.30144626 0.6863145 0.38349754
+time.seconds = 88.07371
+--- frame 545
+camera.orientation = 0.5403315 -0.3019254 0.6856397 0.38312042
+time.seconds = 88.07808
+--- frame 546
+camera.orientation = 0.5415657 -0.30172735 0.68544155 0.38188618
+time.seconds = 88.08251
+--- frame 547
+camera.orientation = 0.5424221 -0.30220446 0.684764 0.3815087
+time.seconds = 88.086
+--- frame 548
+camera.orientation = 0.54413235 -0.30315733 0.6834059 0.38075203
+time.seconds = 88.09439
+--- frame 549
+camera.orientation = 0.5449862 -0.30363303 0.6827252 0.38037276
+time.seconds = 88.09592
+--- frame 550
+time.seconds = 88.09855
+--- frame 551
+camera.orientation = 0.54669124 -0.30458298 0.68136054 0.3796125
+time.seconds = 88.103455
+--- frame 552
+camera.orientation = 0.5470716 -0.30389938 0.6818346 0.3787605
+time.seconds = 88.106766
+--- frame 553
+camera.orientation = 0.5496246 -0.30531758 0.6797782 0.3776182
+time.seconds = 88.11547
+--- frame 554
+time.seconds = 88.11702
+--- frame 555
+camera.orientation = 0.5504739 -0.30578938 0.6790907 0.37723622
+time.seconds = 88.12362
+--- frame 556
+camera.orientation = 0.5517048 -0.30557132 0.6788725 0.37600538
+time.seconds = 88.12514
+--- frame 557
+camera.orientation = 0.552553 -0.3060411 0.67818236 0.3756231
+time.seconds = 88.13229
+--- frame 558
+time.seconds = 88.13384
+--- frame 559
+camera.orientation = 0.5534003 -0.3065104 0.6774911 0.37524027
+time.seconds = 88.13611
+--- frame 560
+time.seconds = 88.140434
+--- frame 561
+camera.orientation = 0.5542467 -0.3069792 0.6767988 0.37485683
+time.seconds = 88.14527
+--- frame 562
+camera.orientation = 0.55463004 -0.30628613 0.6772669 0.3740105
+time.seconds = 88.148605
+--- frame 563
+camera.orientation = 0.5563215 -0.3072202 0.6758782 0.37324363
+time.seconds = 88.15734
+--- frame 564
+time.seconds = 88.15887
+--- frame 565
+time.seconds = 88.160995
+--- frame 566
+camera.orientation = 0.5571659 -0.30768654 0.6751823 0.3728593
+time.seconds = 88.16577
+--- frame 567
+time.seconds = 88.16932
+--- frame 568
+camera.orientation = 0.55839425 -0.3074546 0.6749503 0.37163097
+time.seconds = 88.17821
+--- frame 569
+time.seconds = 88.17972
+--- frame 570
+camera.orientation = 0.55923754 -0.30791894 0.6742518 0.37124637
+time.seconds = 88.18185
+--- frame 571
+time.seconds = 88.18668
+--- frame 572
+camera.orientation = 0.56007993 -0.30838275 0.6735522 0.37086114
+time.seconds = 88.19046
+--- frame 573
+time.seconds = 88.194626
+--- frame 574
+camera.orientation = 0.56092143 -0.30884612 0.67285156 0.37047538
+time.seconds = 88.199196
+--- frame 575
+camera.orientation = 0.5617621 -0.30930895 0.67214984 0.37008902
+time.seconds = 88.2027
+--- frame 576
+camera.orientation = 0.5621483 -0.3086065 0.67261195 0.3692485
+time.seconds = 88.20765
+--- frame 577
+camera.orientation = 0.56298864 -0.30906782 0.67190874 0.36886248
+time.seconds = 88.21147
+--- frame 578
+camera.orientation = 0.5638281 -0.30952868 0.6712045 0.36847585
+time.seconds = 88.21589
+--- frame 579
+camera.orientation = 0.5646667 -0.30998906 0.67049915 0.36808863
+time.seconds = 88.2197
+--- frame 580
+time.seconds = 88.22379
+--- frame 581
+camera.orientation = 0.56634116 -0.3109083 0.66908544 0.36731252
+time.seconds = 88.22856
+--- frame 582
+camera.orientation = 0.56672937 -0.31020012 0.66954404 0.36647588
+time.seconds = 88.23225
+--- frame 583
+camera.orientation = 0.5675659 -0.31065798 0.66883504 0.36608782
+time.seconds = 88.2365
+--- frame 584
+camera.orientation = 0.5684015 -0.31111535 0.6681251 0.3656992
+time.seconds = 88.24061
+--- frame 585
+time.seconds = 88.244606
+--- frame 586
+camera.orientation = 0.5692362 -0.31157225 0.667414 0.36530998
+time.seconds = 88.24905
+--- frame 587
+camera.orientation = 0.5700701 -0.31202865 0.666702 0.36492026
+time.seconds = 88.252655
+--- frame 588
+camera.orientation = 0.57045966 -0.31131583 0.66715753 0.36408657
+time.seconds = 88.25741
+--- frame 589
+camera.orientation = 0.5712932 -0.3117707 0.66644394 0.36369714
+time.seconds = 88.26114
+--- frame 590
+camera.orientation = 0.5721258 -0.31222507 0.6657293 0.36330715
+time.seconds = 88.26586
+--- frame 591
+time.seconds = 88.26998
+--- frame 592
+camera.orientation = 0.5729575 -0.312679 0.6650136 0.36291656
+time.seconds = 88.27346
+--- frame 593
+camera.orientation = 0.57378834 -0.31313238 0.66429687 0.36252543
+time.seconds = 88.2779
+--- frame 594
+camera.orientation = 0.5741793 -0.3124149 0.6647495 0.36169475
+time.seconds = 88.28245
+--- frame 595
+camera.orientation = 0.5750098 -0.3128668 0.66403127 0.36130396
+time.seconds = 88.285965
+--- frame 596
+camera.orientation = 0.57583946 -0.3133182 0.66331196 0.3609126
+time.seconds = 88.29088
+--- frame 597
+camera.orientation = 0.5766682 -0.3137691 0.66259164 0.36052066
+time.seconds = 88.29464
+--- frame 598
+camera.orientation = 0.577496 -0.31421953 0.66187024 0.36012813
+time.seconds = 88.29889
+--- frame 599
+camera.orientation = 0.5783229 -0.31466946 0.6611479 0.3597351
+time.seconds = 88.302986
+--- frame 600
+camera.orientation = 0.5795423 -0.31439468 0.66087306 0.35851565
+time.seconds = 88.30681
+--- frame 601
+camera.orientation = 0.5803679 -0.31484258 0.6601481 0.35812238
+time.seconds = 88.3118
+--- frame 602
+camera.orientation = 0.5811927 -0.31529 0.6594221 0.3577285
+time.seconds = 88.31556
+--- frame 603
+camera.orientation = 0.5820165 -0.31573695 0.65869504 0.3573341
+time.seconds = 88.319756
+--- frame 604
+time.seconds = 88.32366
+--- frame 605
+camera.orientation = 0.5828395 -0.31618336 0.65796703 0.35693917
+time.seconds = 88.327866
+--- frame 606
+camera.orientation = 0.58405685 -0.3158995 0.65768313 0.3557218
+time.seconds = 88.33274
+--- frame 607
+camera.orientation = 0.58487856 -0.3163439 0.6569525 0.35532662
+time.seconds = 88.33599
+--- frame 608
+camera.orientation = 0.5856993 -0.31678784 0.65622085 0.35493094
+time.seconds = 88.34065
+--- frame 609
+camera.orientation = 0.5865191 -0.31723124 0.65548825 0.35453466
+time.seconds = 88.344536
+--- frame 610
+camera.orientation = 0.58733803 -0.31767416 0.6547546 0.35413784
+time.seconds = 88.34852
+--- frame 611
+camera.orientation = 0.58855325 -0.31738117 0.65446156 0.35292265
+time.seconds = 88.35367
+--- frame 612
+camera.orientation = 0.58937085 -0.31782207 0.6537253 0.35252565
+time.seconds = 88.3568
+--- frame 613
+camera.orientation = 0.59100336 -0.3187024 0.6522499 0.35173
+time.seconds = 88.36152
+--- frame 614
+camera.orientation = 0.5918182 -0.31914183 0.6515106 0.35133132
+time.seconds = 88.36574
+--- frame 615
+camera.orientation = 0.59303117 -0.3188397 0.6512084 0.35011837
+time.seconds = 88.36935
+--- frame 616
+camera.orientation = 0.5938447 -0.3192771 0.6504666 0.34971955
+time.seconds = 88.37445
+--- frame 617
+camera.orientation = 0.59465736 -0.319714 0.64972377 0.34932017
+time.seconds = 88.37767
+--- frame 618
+camera.orientation = 0.59546906 -0.32015043 0.64897996 0.34892023
+time.seconds = 88.38199
+--- frame 619
+camera.orientation = 0.59627986 -0.32058635 0.6482351 0.34851977
+time.seconds = 88.38667
+--- frame 620
+time.seconds = 88.39062
+--- frame 621
+camera.orientation = 0.5974905 -0.32027516 0.6479238 0.34730914
+time.seconds = 88.394905
+--- frame 622
+time.seconds = 88.39852
+--- frame 623
+camera.orientation = 0.5982999 -0.32070905 0.64717644 0.3469085
+time.seconds = 88.40298
+--- frame 624
+camera.orientation = 0.59910846 -0.32114244 0.64642805 0.34650734
+time.seconds = 88.407135
+--- frame 625
+camera.orientation = 0.60031754 -0.3208252 0.6461108 0.34529826
+time.seconds = 88.41099
+--- frame 626
+camera.orientation = 0.6011247 -0.32125658 0.6453598 0.34489694
+time.seconds = 88.415985
+--- frame 627
+camera.orientation = 0.601931 -0.32168743 0.6446079 0.3444951
+time.seconds = 88.41931
+--- frame 628
+camera.orientation = 0.6031385 -0.32136413 0.6442846 0.34328762
+time.seconds = 88.4236
+--- frame 629
+camera.orientation = 0.6039434 -0.32179302 0.6435302 0.34288564
+time.seconds = 88.427864
+--- frame 630
+camera.orientation = 0.60555035 -0.32264924 0.6420183 0.34208012
+time.seconds = 88.43194
+--- frame 631
+camera.orientation = 0.6067558 -0.3223184 0.64168745 0.34087467
+time.seconds = 88.43693
+--- frame 632
+camera.orientation = 0.6075574 -0.32274425 0.6409285 0.3404715
+time.seconds = 88.44056
+--- frame 633
+camera.orientation = 0.60835814 -0.32316962 0.6401685 0.34006777
+time.seconds = 88.444855
+--- frame 634
+camera.orientation = 0.61036116 -0.32325608 0.63906914 0.3384602
+time.seconds = 88.449005
+--- frame 635
+camera.orientation = 0.61115956 -0.32367888 0.6383057 0.33805588
+time.seconds = 88.45297
+--- frame 636
+camera.orientation = 0.61195695 -0.3241012 0.63754123 0.337651
+time.seconds = 88.45762
+--- frame 637
+camera.orientation = 0.6131586 -0.3237568 0.63719684 0.33644935
+time.seconds = 88.46107
+--- frame 638
+camera.orientation = 0.61474967 -0.32459694 0.63566196 0.33563894
+time.seconds = 88.46988
+--- frame 639
+camera.orientation = 0.615155 -0.32382825 0.63608104 0.3348441
+time.seconds = 88.4717
+--- frame 640
+time.seconds = 88.47353
+--- frame 641
+camera.orientation = 0.61594963 -0.32424656 0.63531154 0.33443904
+time.seconds = 88.47884
+--- frame 642
+camera.orientation = 0.61674327 -0.32466438 0.63454115 0.3340335
+time.seconds = 88.48187
+--- frame 643
+camera.orientation = 0.61794186 -0.3243095 0.6341862 0.3328349
+time.seconds = 88.48632
+--- frame 644
+camera.orientation = 0.6187341 -0.3247253 0.63341326 0.33242923
+time.seconds = 88.49048
+--- frame 645
+camera.orientation = 0.61952543 -0.32514057 0.63263935 0.33202305
+time.seconds = 88.49436
+--- frame 646
+camera.orientation = 0.62072223 -0.32477972 0.63227844 0.33082628
+time.seconds = 88.49907
+--- frame 647
+camera.orientation = 0.62151206 -0.325193 0.63150203 0.33042005
+time.seconds = 88.50268
+--- frame 648
+camera.orientation = 0.622301 -0.32560578 0.63072467 0.33001328
+time.seconds = 88.50716
+--- frame 649
+camera.orientation = 0.62308896 -0.32601807 0.62994623 0.329606
+time.seconds = 88.51125
+--- frame 650
+camera.orientation = 0.623496 -0.32523897 0.63035774 0.32881832
+time.seconds = 88.515274
+--- frame 651
+camera.orientation = 0.62428343 -0.32564974 0.62957793 0.32841152
+time.seconds = 88.52019
+--- frame 652
+camera.orientation = 0.62507 -0.32606 0.62879705 0.32800418
+time.seconds = 88.52396
+--- frame 653
+camera.orientation = 0.6270481 -0.32609543 0.6276409 0.3264037
+time.seconds = 88.53218
+--- frame 654
+camera.orientation = 0.62745523 -0.32531136 0.6280484 0.32561892
+time.seconds = 88.53369
+--- frame 655
+camera.orientation = 0.6282398 -0.32571813 0.6272636 0.325212
+time.seconds = 88.53603
+--- frame 656
+camera.orientation = 0.6294306 -0.3253379 0.62688327 0.32402125
+time.seconds = 88.541115
+--- frame 657
+camera.orientation = 0.63021374 -0.32574266 0.626096 0.3236143
+time.seconds = 88.54483
+--- frame 658
+camera.orientation = 0.6321847 -0.32576072 0.6249215 0.32201803
+time.seconds = 88.548996
+--- frame 659
+camera.orientation = 0.6329653 -0.326163 0.6241307 0.32161057
+time.seconds = 88.55324
+--- frame 660
+camera.orientation = 0.633745 -0.32656476 0.623339 0.3212026
+time.seconds = 88.55728
+--- frame 661
+camera.orientation = 0.6349319 -0.3261726 0.62294686 0.3200157
+time.seconds = 88.56176
+--- frame 662
+camera.orientation = 0.6357101 -0.32657236 0.6221527 0.31960773
+time.seconds = 88.56525
+--- frame 663
+camera.orientation = 0.6368956 -0.32617578 0.6217561 0.31842235
+time.seconds = 88.56999
+--- frame 664
+camera.orientation = 0.63844794 -0.32697082 0.6201619 0.31760588
+time.seconds = 88.57415
+--- frame 665
+camera.orientation = 0.6396314 -0.32656828 0.6197594 0.31642246
+time.seconds = 88.57813
+--- frame 666
+camera.orientation = 0.64040565 -0.32696357 0.6189593 0.316014
+time.seconds = 88.5824
+--- frame 667
+camera.orientation = 0.6415875 -0.32655662 0.61855227 0.3148321
+time.seconds = 88.58609
+--- frame 668
+camera.orientation = 0.6423602 -0.3269499 0.6177498 0.31442365
+time.seconds = 88.59048
+--- frame 669
+camera.orientation = 0.6431319 -0.3273427 0.61694634 0.3140147
+time.seconds = 88.59506
+--- frame 670
+camera.orientation = 0.64431185 -0.32692984 0.61653346 0.31283483
+time.seconds = 88.59864
+--- frame 671
+camera.orientation = 0.645082 -0.32732064 0.6157276 0.31242594
+time.seconds = 88.603455
+--- frame 672
+time.seconds = 88.60697
+--- frame 673
+camera.orientation = 0.64626026 -0.32690334 0.61531025 0.31124762
+time.seconds = 88.611404
+--- frame 674
+camera.orientation = 0.6470289 -0.32729214 0.61450195 0.31083876
+time.seconds = 88.61589
+--- frame 675
+time.seconds = 88.61986
+--- frame 676
+camera.orientation = 0.6477966 -0.32768047 0.6136927 0.3104294
+time.seconds = 88.62436
+--- frame 677
+camera.orientation = 0.6485632 -0.32806826 0.61288244 0.31001952
+time.seconds = 88.62823
+--- frame 678
+camera.orientation = 0.6489728 -0.3272573 0.6132695 0.3092532
+time.seconds = 88.63243
+--- frame 679
+camera.orientation = 0.6497389 -0.3276436 0.61245775 0.30884385
+time.seconds = 88.63642
+--- frame 680
+camera.orientation = 0.650504 -0.32802942 0.6116451 0.30843404
+time.seconds = 88.64028
+--- frame 681
+camera.orientation = 0.651268 -0.32841468 0.6108315 0.30802378
+time.seconds = 88.64493
+--- frame 682
+camera.orientation = 0.651678 -0.32760036 0.61121607 0.30726
+time.seconds = 88.64928
+--- frame 683
+camera.orientation = 0.6524416 -0.3279842 0.6104009 0.30685025
+time.seconds = 88.65324
+--- frame 684
+time.seconds = 88.65714
+--- frame 685
+camera.orientation = 0.6532041 -0.32836753 0.60958487 0.30644
+time.seconds = 88.66112
+--- frame 686
+time.seconds = 88.665794
+--- frame 687
+camera.orientation = 0.654376 -0.3279326 0.60914993 0.3052681
+time.seconds = 88.669464
+--- frame 688
+time.seconds = 88.674065
+--- frame 689
+time.seconds = 88.678505
+--- frame 690
+camera.orientation = 0.65513694 -0.32831395 0.6083315 0.30485797
+time.seconds = 88.68196
+--- frame 691
+time.seconds = 88.68669
+--- frame 692
+time.seconds = 88.69064
+--- frame 693
+time.seconds = 88.69469
+--- frame 694
+time.seconds = 88.69926
+--- frame 695
+time.seconds = 88.70291
+--- frame 696
+time.seconds = 88.70763
+--- frame 697
+time.seconds = 88.71149
+--- frame 698
+time.seconds = 88.715576
+--- frame 699
+time.seconds = 88.71979
+--- frame 700
+time.seconds = 88.723694
+--- frame 701
+time.seconds = 88.72856
+--- frame 702
+time.seconds = 88.732025
+--- frame 703
+time.seconds = 88.736275
+--- frame 704
+time.seconds = 88.7407
+--- frame 705
+time.seconds = 88.74468
+--- frame 706
+camera.orientation = 0.6558969 -0.3286948 0.60751206 0.3044473
+time.seconds = 88.7491
+--- frame 707
+time.seconds = 88.75305
+--- frame 708
+camera.orientation = 0.6563072 -0.32787463 0.6078921 0.30368766
+time.seconds = 88.75702
+--- frame 709
+time.seconds = 88.76133
+--- frame 710
+camera.orientation = 0.6570666 -0.32825398 0.6070712 0.30327758
+time.seconds = 88.765816
+--- frame 711
+time.seconds = 88.77044
+--- frame 712
+time.seconds = 88.77363
+--- frame 713
+time.seconds = 88.77823
+--- frame 714
+time.seconds = 88.782524
+--- frame 715
+time.seconds = 88.78613
+--- frame 716
+time.seconds = 88.79072
+--- frame 717
+time.seconds = 88.79476
+--- frame 718
+time.seconds = 88.79889
+--- frame 719
+time.seconds = 88.803444
+--- frame 720
+time.seconds = 88.807434
+--- frame 721
+time.seconds = 88.81155
+--- frame 722
+time.seconds = 88.815796
+--- frame 723
+time.seconds = 88.8195
+--- frame 724
+time.seconds = 88.82381
+--- frame 725
+time.seconds = 88.82779
+--- frame 726
+time.seconds = 88.832726
+--- frame 727
+time.seconds = 88.83614
+--- frame 728
+time.seconds = 88.84075
+--- frame 729
+time.seconds = 88.844864
+--- frame 730
+time.seconds = 88.848694
+--- frame 731
+time.seconds = 88.853645
+--- frame 732
+time.seconds = 88.85698
+--- frame 733
+time.seconds = 88.86114
+--- frame 734
+time.seconds = 88.865486
+--- frame 735
+time.seconds = 88.86954
+--- frame 736
+time.seconds = 88.87448
+--- frame 737
+time.seconds = 88.87781
+--- frame 738
+time.seconds = 88.88251
+--- frame 739
+time.seconds = 88.8867
+--- frame 740
+time.seconds = 88.89068
+--- frame 741
+time.seconds = 88.89488
+--- frame 742
+time.seconds = 88.89886
+--- frame 743
+time.seconds = 88.90281
+--- frame 744
+time.seconds = 88.90721
+--- frame 745
+time.seconds = 88.91163
+--- frame 746
+time.seconds = 88.91573
+--- frame 747
+time.seconds = 88.91985
+--- frame 748
+time.seconds = 88.9237
+--- frame 749
+time.seconds = 88.92823
+--- frame 750
+time.seconds = 88.931984
+--- frame 751
+time.seconds = 88.93656
+--- frame 752
+time.seconds = 88.94031
+--- frame 753
+time.seconds = 88.94484
+--- frame 754
+time.seconds = 88.94903
+--- frame 755
+time.seconds = 88.953026
+--- frame 756
+time.seconds = 88.957405
+--- frame 757
+time.seconds = 88.96111
+--- frame 758
+time.seconds = 88.96577
+--- frame 759
+time.seconds = 88.97018
+--- frame 760
+time.seconds = 88.973755
+--- frame 761
+time.seconds = 88.978325
+--- frame 762
+time.seconds = 88.981995
+--- frame 763
+time.seconds = 88.98612
+--- frame 764
+time.seconds = 88.99086
+--- frame 765
+time.seconds = 88.99485
+--- frame 766
+time.seconds = 88.99923
+--- frame 767
+time.seconds = 89.00307
+--- frame 768
+time.seconds = 89.00717
+--- frame 769
+time.seconds = 89.01169
+--- frame 770
+time.seconds = 89.01531
+--- frame 771
+time.seconds = 89.01993
+--- frame 772
+time.seconds = 89.023605
+--- frame 773
+time.seconds = 89.027794
+--- frame 774
+time.seconds = 89.03213
+--- frame 775
+time.seconds = 89.036095
+--- frame 776
+time.seconds = 89.040764
+--- frame 777
+time.seconds = 89.04445
+--- frame 778
+time.seconds = 89.048615
+--- frame 779
+time.seconds = 89.05322
+--- frame 780
+time.seconds = 89.057205
+--- frame 781
+time.seconds = 89.0621
+--- frame 782
+time.seconds = 89.065254
+--- frame 783
+time.seconds = 89.069435
+--- frame 784
+time.seconds = 89.074036
+--- frame 785
+time.seconds = 89.07785
+--- frame 786
+time.seconds = 89.08251
+--- frame 787
+time.seconds = 89.086266
+--- frame 788
+time.seconds = 89.09025
+--- frame 789
+time.seconds = 89.09471
+--- frame 790
+time.seconds = 89.09926
+--- frame 791
+time.seconds = 89.103264
+--- frame 792
+time.seconds = 89.10727
+--- frame 793
+time.seconds = 89.11108
+--- frame 794
+time.seconds = 89.11586
+--- frame 795
+time.seconds = 89.11955
+--- frame 796
+time.seconds = 89.12432
+--- frame 797
+time.seconds = 89.127716
+--- frame 798
+time.seconds = 89.13193
+--- frame 799
+time.seconds = 89.136475
+--- frame 800
+time.seconds = 89.140465
+--- frame 801
+time.seconds = 89.14489
+--- frame 802
+time.seconds = 89.14863
+--- frame 803
+time.seconds = 89.152756
+--- frame 804
+time.seconds = 89.1571
+--- frame 805
+time.seconds = 89.16107
+--- frame 806
+time.seconds = 89.16616
+--- frame 807
+time.seconds = 89.169426
+--- frame 808
+time.seconds = 89.17402
+--- frame 809
+time.seconds = 89.17795
+--- frame 810
+time.seconds = 89.18196
+--- frame 811
+time.seconds = 89.18655
+--- frame 812
+time.seconds = 89.190216
+--- frame 813
+time.seconds = 89.194405
+--- frame 814
+time.seconds = 89.198784
+--- frame 815
+time.seconds = 89.20274
+--- frame 816
+time.seconds = 89.20738
+--- frame 817
+time.seconds = 89.211044
+--- frame 818
+time.seconds = 89.215454
+--- frame 819
+time.seconds = 89.219696
+--- frame 820
+time.seconds = 89.22363
+--- frame 821
+time.seconds = 89.22826
+--- frame 822
+time.seconds = 89.23194
+--- frame 823
+time.seconds = 89.23608
+--- frame 824
+time.seconds = 89.24046
+--- frame 825
+time.seconds = 89.2444
+--- frame 826
+time.seconds = 89.24905
+--- frame 827
+time.seconds = 89.25273
+--- frame 828
+time.seconds = 89.25692
+--- frame 829
+time.seconds = 89.26125
+--- frame 830
+time.seconds = 89.265434
+--- frame 831
+time.seconds = 89.27033
+--- frame 832
+time.seconds = 89.27357
+--- frame 833
+time.seconds = 89.27774
+--- frame 834
+time.seconds = 89.282486
+--- frame 835
+time.seconds = 89.28605
+--- frame 836
+time.seconds = 89.29086
+--- frame 837
+time.seconds = 89.29466
+--- frame 838
+time.seconds = 89.29858
+--- frame 839
+time.seconds = 89.30335
+--- frame 840
+time.seconds = 89.307304
+--- frame 841
+time.seconds = 89.31177
+--- frame 842
+time.seconds = 89.31533
+--- frame 843
+time.seconds = 89.31971
+--- frame 844
+time.seconds = 89.323746
+--- frame 845
+time.seconds = 89.327805
+--- frame 846
+time.seconds = 89.332466
+--- frame 847
+time.seconds = 89.33609
+--- frame 848
+time.seconds = 89.340256
+--- frame 849
+time.seconds = 89.34483
+--- frame 850
+time.seconds = 89.348595
+--- frame 851
+time.seconds = 89.353325
+--- frame 852
+time.seconds = 89.35685
+--- frame 853
+time.seconds = 89.36524
+--- frame 854
+time.seconds = 89.36674
+--- frame 855
+time.seconds = 89.369354
+--- frame 856
+time.seconds = 89.37411
+--- frame 857
+time.seconds = 89.377686
+--- frame 858
+time.seconds = 89.38622
+--- frame 859
+time.seconds = 89.387726
+--- frame 860
+time.seconds = 89.390205
+--- frame 861
+time.seconds = 89.39486
+--- frame 862
+time.seconds = 89.39873
+--- frame 863
+time.seconds = 89.402985
+--- frame 864
+time.seconds = 89.40733
+--- frame 865
+time.seconds = 89.41146
+--- frame 866
+time.seconds = 89.41594
+--- frame 867
+time.seconds = 89.419365
+--- frame 868
+time.seconds = 89.42387
+--- frame 869
+time.seconds = 89.428055
+--- frame 870
+time.seconds = 89.43186
+--- frame 871
+time.seconds = 89.43689
+--- frame 872
+time.seconds = 89.440636
+--- frame 873
+time.seconds = 89.44478
+--- frame 874
+time.seconds = 89.44898
+--- frame 875
+time.seconds = 89.452965
+--- frame 876
+time.seconds = 89.4576
+--- frame 877
+time.seconds = 89.4611
+--- frame 878
+time.seconds = 89.46535
+--- frame 879
+time.seconds = 89.46998
+--- frame 880
+time.seconds = 89.47363
+--- frame 881
+time.seconds = 89.47839
+--- frame 882
+time.seconds = 89.48189
+--- frame 883
+time.seconds = 89.48604
+--- frame 884
+time.seconds = 89.490814
+--- frame 885
+time.seconds = 89.49478
+--- frame 886
+time.seconds = 89.499214
+--- frame 887
+time.seconds = 89.503006
+--- frame 888
+time.seconds = 89.50712
+--- frame 889
+time.seconds = 89.511734
+--- frame 890
+time.seconds = 89.51536
+--- frame 891
+time.seconds = 89.520164
+--- frame 892
+time.seconds = 89.52396
+--- frame 893
+time.seconds = 89.52803
+--- frame 894
+time.seconds = 89.53206
+--- frame 895
+time.seconds = 89.536026
+--- frame 896
+time.seconds = 89.54073
+--- frame 897
+time.seconds = 89.544426
+--- frame 898
+time.seconds = 89.54857
+--- frame 899
+time.seconds = 89.55292
+--- frame 900
+time.seconds = 89.556854
+--- frame 901
+time.seconds = 89.56155
+--- frame 902
+time.seconds = 89.5652
+--- frame 903
+time.seconds = 89.5694
+--- frame 904
+time.seconds = 89.57372
+--- frame 905
+time.seconds = 89.57769
+--- frame 906
+time.seconds = 89.58251
+--- frame 907
+time.seconds = 89.58611
+--- frame 908
+time.seconds = 89.59023
+--- frame 909
+time.seconds = 89.594574
+--- frame 910
+time.seconds = 89.59858
+--- frame 911
+time.seconds = 89.603226
+--- frame 912
+time.seconds = 89.60724
+--- frame 913
+time.seconds = 89.61131
+--- frame 914
+time.seconds = 89.61556
+--- frame 915
+time.seconds = 89.619446
+--- frame 916
+time.seconds = 89.62408
+--- frame 917
+time.seconds = 89.627716
+--- frame 918
+time.seconds = 89.632164
+--- frame 919
+time.seconds = 89.63641
+--- frame 920
+time.seconds = 89.64042
+--- frame 921
+time.seconds = 89.64524
+--- frame 922
+time.seconds = 89.64889
+--- frame 923
+time.seconds = 89.653
+--- frame 924
+time.seconds = 89.657265
+--- frame 925
+time.seconds = 89.66124
+--- frame 926
+time.seconds = 89.66618
+--- frame 927
+time.seconds = 89.66939
+--- frame 928
+time.seconds = 89.67415
+--- frame 929
+time.seconds = 89.67807
+--- frame 930
+time.seconds = 89.68208
+--- frame 931
+time.seconds = 89.687096
+--- frame 932
+time.seconds = 89.69014
+--- frame 933
+time.seconds = 89.69469
+--- frame 934
+time.seconds = 89.69909
+--- frame 935
+time.seconds = 89.70269
+--- frame 936
+time.seconds = 89.70756
+--- frame 937
+time.seconds = 89.711006
+--- frame 938
+time.seconds = 89.71605
+--- frame 939
+time.seconds = 89.71989
+--- frame 940
+time.seconds = 89.72397
+--- frame 941
+time.seconds = 89.7284
+--- frame 942
+time.seconds = 89.73231
+--- frame 943
+time.seconds = 89.73604
+--- frame 944
+time.seconds = 89.74037
+--- frame 945
+time.seconds = 89.74431
+--- frame 946
+time.seconds = 89.74903
+--- frame 947
+time.seconds = 89.75266
+--- frame 948
+time.seconds = 89.75687
+--- frame 949
+time.seconds = 89.76116
+--- frame 950
+time.seconds = 89.765236
+--- frame 951
+time.seconds = 89.770294
+--- frame 952
+time.seconds = 89.77349
+--- frame 953
+time.seconds = 89.77771
+--- frame 954
+time.seconds = 89.78243
+--- frame 955
+time.seconds = 89.78641
+--- frame 956
+time.seconds = 89.79129
+--- frame 957
+time.seconds = 89.79431
+--- frame 958
+time.seconds = 89.80273
+--- frame 959
+time.seconds = 89.80424
+--- frame 960
+time.seconds = 89.81148
+--- frame 961
+time.seconds = 89.812965
+--- frame 962
+time.seconds = 89.81978
+--- frame 963
+time.seconds = 89.82138
+--- frame 964
+time.seconds = 89.823685
+--- frame 965
+time.seconds = 89.83243
+--- frame 966
+time.seconds = 89.834045
+--- frame 967
+time.seconds = 89.84063
+--- frame 968
+time.seconds = 89.84216
+--- frame 969
+time.seconds = 89.84451
+--- frame 970
+time.seconds = 89.85275
+--- frame 971
+time.seconds = 89.85438
+--- frame 972
+time.seconds = 89.861496
+--- frame 973
+time.seconds = 89.86299
+--- frame 974
+time.seconds = 89.865364
+--- frame 975
+time.seconds = 89.86932
+--- frame 976
+time.seconds = 89.87451
+--- frame 977
+time.seconds = 89.87763

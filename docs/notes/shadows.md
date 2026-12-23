@@ -94,6 +94,18 @@ Still to come: controls in the debug panel for how many maps, where the first en
 
 One limit is known already. Places in the world are floats, and a float has about seven digits. Tens of kilometres from the middle of the world the map's whole-pixel steps stop being whole, and shadows there will shimmer. The cure is to draw everything relative to the camera, which is a change to the whole renderer and not to shadows.
 
+## A known fault: noise at the edge of a moving shadow
+
+With smooth edges on, the soft edge of a shadow is worked out from a few reads that change every frame, and it is clean only once a dozen or so frames have been mixed ([anti-aliasing.md](anti-aliasing.md)). A shadow that moves never gets them, and its edge is toothed and grainy for as long as it moves. Measured on a recording the owner saved, the edge strays three times as far from a smooth outline while moving as when still. The report is [reports/2026-12-22-shadow-edges.pdf](../reports/2026-12-22-shadow-edges.pdf), and the fault is [#302](https://github.com/Alextibtab/airship-delivery/issues/302).
+
+Three cures were tried and set aside. None is in the game:
+
+- **One fixed filter, five map pixels wide, and no mixing** ([#276](https://github.com/Alextibtab/airship-delivery/pull/276)). No grain. But a map keeps one depth a pixel, so the steps of the map are still there under the blur, and they crawl whenever the sun or the thing casting the shadow moves. The owner found it worse than the grain.
+- **Maps that keep where an outline crosses each pixel** ([#278](https://github.com/Alextibtab/airship-delivery/pull/278), [#281](https://github.com/Alextibtab/airship-delivery/pull/281)). Each map was drawn with several depths a pixel and kept as two layers and the share between them. Edges were clean in captures, but to the owner's eye it was "pretty similar" to what is merged, for twelve times the work in the shadow pass and 704 MB of maps.
+- **Maps blurred as moments** (an experiment, never a pull request). Clean edges, but light leaked where the outline of one shadow crossed another's, worst with a high thing over low ones.
+
+What that leaves is in the report's last pages. The finished game is likely to have more than one way of drawing shadows, chosen by a graphics setting, so the next attempt need not suit every machine.
+
 ## Seeing the maps
 
 The debug panel's "Shadow maps" page has ways of looking at how the shadows are made.
