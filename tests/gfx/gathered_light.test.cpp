@@ -97,25 +97,53 @@ TEST_CASE("The GPU gathers the matt light of the surroundings as the CPU does",
   CHECK(device->validation_message_count() == 0);
 }
 
-TEST_CASE("A bigger picture's matt light is gathered from as many directions, and is as good",
+TEST_CASE("A bigger picture's matt light is gathered from every pixel, four at a time",
           "[gfx][gathered_light]") {
   const auto device = open_device({.validation = Validation::Required});
   const Code code;
-  // Four times as many pixels a side as directions are gathered from: the
-  // GPU reads one place in every four by four pixels, the CPU every pixel.
+  // Four times as many pixels a side: the GPU reads where four pixels meet,
+  // and the CPU every pixel.
   const CubeImage picture = as_held(make_cube(4 * GatheredLight::side, lopsided_sky));
 
   {
     const GatheredLight light{*device, code.gather, code.sum};
     const MattLight on_gpu = gathered_on_gpu(*device, light, picture);
     const MattLight on_cpu = matt_light(picture);
-    // Within a two-hundredth, in light that runs from 0.1 to 2, whichever way
-    // a surface faces (0.0015 at most, when this was written): a sky has no
-    // detail the fewer directions miss.
+    // Within a five-hundredth, in light that runs from 0.1 to 2, whichever
+    // way a surface faces: every pixel is in both sums, weighed four at a
+    // time in the one and singly in the other.
     for (const glm::vec3 normal : {glm::vec3{0.0F, 1.0F, 0.0F}, glm::vec3{0.0F, -1.0F, 0.0F},
                                    glm::normalize(glm::vec3{1.0F, 0.2F, 0.3F}),
                                    glm::normalize(glm::vec3{-1.0F, 0.5F, -2.0F})}) {
-      check_close(matt_light_on(on_gpu, normal), matt_light_on(on_cpu, normal), 0.005F);
+      check_close(matt_light_on(on_gpu, normal), matt_light_on(on_cpu, normal), 0.002F);
+    }
+  }
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("No pixel's light is skipped, however sharp the picture", "[gfx][gathered_light]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const Code code;
+  // Stripes two pixels wide, white and black, set so that reading one place
+  // in every four by four pixels would land on black every time and find no
+  // light at all. At the biggest size whose every pixel is counted, and at
+  // half of it.
+  for (const std::uint32_t size : {GatheredLight::whole_up_to / 2, GatheredLight::whole_up_to}) {
+    CubeImage picture{.size = size, .pixels = std::vector<glm::vec3>(std::size_t{6} * size * size)};
+    for (std::size_t pixel = 0; pixel < picture.pixels.size(); ++pixel) {
+      const std::size_t across = pixel % size;
+      picture.pixels[pixel] = glm::vec3{across % 4 == 0 || across % 4 == 3 ? 1.0F : 0.0F};
+    }
+    const GatheredLight light{*device, code.gather, code.sum};
+    const MattLight on_gpu = gathered_on_gpu(*device, light, picture);
+    const MattLight on_cpu = matt_light(picture);
+    CAPTURE(size);
+    // Half the pixels are white: half the light of a white sky, which is 1
+    // on a surface facing any way.
+    CHECK(matt_light_on(on_cpu, {0.0F, 1.0F, 0.0F}).x == Approx(0.5F).margin(0.01F));
+    for (std::size_t i = 0; i < on_cpu.size(); ++i) {
+      CAPTURE(i);
+      check_close(on_gpu[i], on_cpu[i], 0.002F);
     }
   }
   CHECK(device->validation_message_count() == 0);
@@ -161,6 +189,22 @@ TEST_CASE("The gathered light can be worked out again and copied part-way into a
       check_close(two[i], expected_two[i], 0.001F);
     }
   }
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("The gathered light is copied to a whole number of pixels into a buffer",
+          "[gfx][gathered_light]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const Code code;
+  const GatheredLight light{*device, code.gather, code.sum};
+  const Buffer buffer{*device, 4 + GatheredLight::byte_count,
+                      vk::BufferUsageFlagBits::eTransferDst};
+  // Refused before anything is recorded: nothing has been gathered here,
+  // and nothing needs to have been.
+  run_commands(*device, [&](const vk::raii::CommandBuffer &commands) {
+    CHECK_THROWS_WITH(light.copy_into(commands, buffer.handle(), 4),
+                      ContainsSubstring("a multiple of 16 bytes"));
+  });
   CHECK(device->validation_message_count() == 0);
 }
 
