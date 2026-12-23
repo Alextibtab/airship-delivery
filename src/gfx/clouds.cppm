@@ -58,10 +58,11 @@ private:
 };
 
 struct CloudsOptions {
-  // Compiled shaders/clouds.slang and shaders/cloud-noise.slang (see
-  // load_spirv).
+  // Compiled shaders/clouds.slang, shaders/cloud-noise.slang and
+  // shaders/cloud-upsample.slang (see load_spirv).
   std::span<const std::uint32_t> code;
   std::span<const std::uint32_t> noise_code;
+  std::span<const std::uint32_t> upsample_code;
   // The format of the picture the clouds are drawn over. It must be one that
   // can be blended into, which every format the scene is drawn in is.
   vk::Format target_format = vk::Format::eUndefined;
@@ -76,6 +77,40 @@ struct CloudsOptions {
 //
 // Constructing it fills the noise, which waits for the GPU. The device must
 // outlive it.
+// What laying clouds drawn apart over the scene's picture reads: the picture
+// they were drawn into, and the scene's depths. One is made for each pair, so
+// again when the window changes size.
+//
+// The clouds it was made by and both pictures must outlive it, and the GPU
+// must have finished any work that uses it before it is destroyed.
+class CloudsApartSource {
+public:
+  // Both must be in the layout for being read by a shader whenever
+  // Clouds::lay_over is drawn with this. `sampler` is how they are read: the
+  // shader takes pixels as they are, so any will do.
+  CloudsApartSource(const Device &device, const Clouds &clouds, vk::ImageView apart,
+                    vk::ImageView depths, vk::Sampler sampler);
+
+  [[nodiscard]] vk::DescriptorSet set() const { return *m_set; }
+
+private:
+  vk::raii::DescriptorPool m_pool{nullptr};
+  vk::raii::DescriptorSet m_set{nullptr};
+};
+
+// Where a draw of the clouds goes.
+enum class CloudsOnto : std::uint8_t {
+  // Straight over the scene's picture, which is being drawn to.
+  Picture,
+  // Into a picture of their own that is being drawn to, of the scene's
+  // format and any size, cleared beforehand to no light and an alpha of 1
+  // ("no cloud"). Clouds::lay_over then puts it over the scene's picture.
+  // Drawn at half the scene's size each way this is a quarter of the walks,
+  // which is where the clouds' cost is (docs/notes/clouds.md, "At half
+  // size").
+  Apart,
+};
+
 class Clouds {
 public:
   // How many steps the walk through the cloud takes at most.
@@ -90,25 +125,44 @@ public:
   [[nodiscard]] const CloudCover &cover() const { return m_cover; }
   // What a CloudSource is made against.
   [[nodiscard]] vk::DescriptorSetLayout source_layout() const { return *m_source_layout; }
+  // What a CloudsApartSource is made against.
+  [[nodiscard]] vk::DescriptorSetLayout apart_layout() const { return *m_apart_layout; }
 
   // Draws `cloud` over the picture being drawn to, which must be the one
   // whose depths `source` reads, with no depth image of its own in the pass.
   // The viewport and the scissor must have been set, and `frame` written
   // with this frame's values.
+  //
+  // With CloudsOnto::Apart the picture being drawn to is one of the clouds'
+  // own, of any size: the depths `source` reads are still the scene's, and
+  // each pixel takes the depth of the place it stands for.
   void draw(const vk::raii::CommandBuffer &commands, const FrameUniforms &frame,
-            const CloudSource &source, const Cloud &cloud) const;
+            const CloudSource &source, const Cloud &cloud,
+            CloudsOnto onto = CloudsOnto::Picture) const;
   // The same for a layer of clouds over the whole sky.
   void draw(const vk::raii::CommandBuffer &commands, const FrameUniforms &frame,
-            const CloudSource &source, const CloudLayer &layer) const;
+            const CloudSource &source, const CloudLayer &layer,
+            CloudsOnto onto = CloudsOnto::Picture) const;
+
+  // Lays clouds drawn apart over the scene's picture, which is being drawn
+  // to with no depth image and with the viewport and the scissor set to all
+  // of it. Each of the scene's pixels takes its clouds from the pixels of
+  // the smaller picture that were walked to about its own depth, so that a
+  // hill in front of a cloud keeps a clean edge.
+  void lay_over(const vk::raii::CommandBuffer &commands, const CloudsApartSource &source) const;
 
 private:
   void draw(const vk::raii::CommandBuffer &commands, const FrameUniforms &frame,
-            const CloudSource &source, const CloudConstants &constants) const;
+            const CloudSource &source, const CloudConstants &constants, CloudsOnto onto) const;
 
   CloudNoise m_noise;
   CloudCover m_cover;
   vk::raii::DescriptorSetLayout m_source_layout;
+  vk::raii::DescriptorSetLayout m_apart_layout;
   ScreenPass m_pass;
+  // The same shader, laid onto a picture that is itself a veil.
+  ScreenPass m_apart_pass;
+  ScreenPass m_lay_over;
 };
 
 } // namespace airship::gfx

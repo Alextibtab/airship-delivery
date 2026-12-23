@@ -54,7 +54,14 @@ enum class ScreenBlend : std::uint8_t {
   // colour's alpha, and the colour's red, green and blue are added. A pass
   // that draws something part see-through in front of the picture, such as a
   // cloud, gives the light the thing sends and how much gets through it.
+  // The image's own alpha is left as it was.
   Veil,
+  // The same, onto an image that is itself a veil and not a picture: its
+  // alpha, the share that gets through what is in it so far, is multiplied
+  // by the colour's alpha too. One veil laid on another like this is the
+  // veil of both together. The image begins as no veil at all: no light,
+  // and an alpha of 1.
+  VeilOnVeil,
 };
 
 // What a ScreenPass is built from.
