@@ -883,6 +883,7 @@ void day_page(const Look &look, gfx::DayCycle &cycle) {
   light_colour(look, "At twilight", cycle.twilight_surroundings);
   light_colour(look, "At night", cycle.night_surroundings);
   ImGui::PopID();
+  note(look, "The sky lights the scene now, and these three do nothing. They are to be removed.");
 
   heading(look, "Exposure");
   ImGui::PushID("exposure");
@@ -908,6 +909,9 @@ void sun_page(const Look &look, gfx::Sun &sun, bool placed_by_day) {
   light_colour(look, "Sky overhead", sun.surroundings.overhead);
   light_colour(look, "Sky at horizon", sun.surroundings.horizon);
   light_colour(look, "From below", sun.surroundings.below);
+  if (sun.air) {
+    note(look, "This sun has a sky, which lights the scene: the three above do nothing here.");
+  }
   note(look, "1 is a screen's white. Light may be brighter.");
 }
 

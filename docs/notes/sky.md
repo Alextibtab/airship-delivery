@@ -114,7 +114,7 @@ With air, `Sun::colour` is the sun's light above it, and what lights the scene i
 
 `SkyStyle::air_on_sunlight` is the first of the dials (see "Dials" below): 1 as the air has it, 0 the sun's light as given whatever its height, and anything between a mix. A style that wants a warm but never dark evening turns it down.
 
-Two things are not done yet, and show. The light on the scene comes from the sun as the air leaves it, but not from this sky: its surroundings are still the grey stand-in, which is several times brighter than this sky would make them, so the `sky` scene sets them by hand to about what the sky gives and raises the exposure by two stops, as a camera's would be outdoors (piece 6 does it properly). And nothing in the scene fades into the haze with distance (piece 7, aerial perspective), so the `sky` scene's field of grass is as green at the horizon as at the camera's feet.
+One thing is not done yet, and shows: nothing in the scene fades into the haze with distance (piece 7, aerial perspective), so the `sky` scene's field of grass is as green at the horizon as at the camera's feet. The `sky` scene's exposure is two stops up, as a camera's would be outdoors, where the sky is far dimmer than what the sun lights.
 
 ## The sky lights the scene
 
@@ -122,7 +122,7 @@ A surface is lit by the sun and by everything else round it, and under the open 
 
 ### A picture of the sky all round (`gfx::SkyPicture`)
 
-The sky pass draws the sky the camera looks at. `SkyPicture` draws all of it: six square pictures, the faces of a cube round the camera, each pixel's direction looked up in the same sky-view tables (`shaders/sky-cube.slang`). It is drawn again every frame, since the sky changes with the sun, and it is small, 64 pixels a side, since nothing lit by it can tell finer detail than that.
+The sky pass draws the sky the camera looks at. `SkyPicture` draws all of it: six square pictures, the faces of a cube round the camera, each pixel's direction looked up in the same sky-view tables (`shaders/sky-cube.slang`). It is drawn again every frame, since the sky changes with the sun, and it is small. The renderer asks for 128 pixels a side (`sky_light_size` in `src/gfx/renderer.cpp`), which is about as sharp as the sky's own tables; a `SkyPicture` made without saying has 64.
 
 It is not quite the sky as drawn:
 
@@ -130,6 +130,24 @@ It is not quite the sky as drawn:
 - **No stars.** They are too faint to light anything.
 - **No style.** `sky_brightness` and `sky_tint` are for how the sky looks, and so is the moon's `sky_glow`. The light the sky gives is the air's own.
 - **The ground is in it.** Below the horizon the tables hold the planet's ground, lit by the sun, and so does the picture: light comes up from below as well as down from above.
+
+### Each frame, in the renderer
+
+A sun with air has a sky, and the renderer lights the scene from it. Each frame, after the sky's tables and before the scene is drawn, three things happen on the GPU:
+
+1. `SkyPicture` draws the sky all round the camera, 128 pixels a side.
+2. `LightCube` blurs it by roughness into five levels, which is what shiny surfaces reflect ([materials.md](materials.md), "Blurring on the GPU").
+3. `GatheredLight` boils it down to the nine numbers of matt light, and copies them straight into the values the scene's shader reads that frame. They never come back to the CPU, so the light is this frame's sky and not one from a few frames ago.
+
+Together they are "Light from the sky" in the debug panel: about 0.09 ms on an RTX 4090 at 2560 × 1440, and the same at any window size, since none of it depends on the window.
+
+A sun without air keeps the surroundings it was given (`Sun::surroundings`), worked out on the CPU as before. With air those are not used, and neither is `Sun::surroundings_tint`, which the time of day used to dim them by hand.
+
+What this does not do:
+
+- **Nothing in the scene shades the sky's light.** A surface under a roof is lit by the whole sky as if the roof were not there. Shade from the sun is right, since that is the shadow maps' doing; shade from the sky wants ambient occlusion, which is not built.
+- **Nothing in the scene is in the picture.** A polished sphere reflects the sky and the planet's ground, not the airship beside it.
+- **The picture is from where the camera is.** That is right for a sky, which looks the same from anywhere nearby.
 
 ## Dials
 
