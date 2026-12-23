@@ -990,6 +990,58 @@ Setup cloud(const Resources &resources) {
   return setup;
 }
 
+// How far below the shadows scene's ground the sea of the sea scene lies, in
+// metres: the ground becomes a deck standing over the water.
+constexpr float deck_height = 3.0F;
+
+// The sea (docs/notes/sea.md): the sky scene with its field taken away and
+// the sea in its place, three metres under the ground the things stand on,
+// which is then a deck over the water with a shadow of its own. Islands as
+// plain cones stand in the sea from 400 m to 50 km off, to show the sea
+// meeting things, their shadows on it, and the air in front of it. Like the
+// shadows scene, it is a set of cases and not a look for the game.
+Setup sea(const Resources &resources) {
+  Setup setup = sky(resources);
+  // The field is the last thing the sky scene put in.
+  setup.content.items.pop_back();
+  setup.sun.sea = gfx::Sea{.level = -deck_height};
+  gfx::ModelSource islands;
+  gfx::ModelSource::Mesh &island = islands.meshes.emplace_back(cone(14));
+  island.colour = {hill_colour, 1.0F};
+  // A few islands at each of the far hills' distances, spread well apart,
+  // each standing a tenth of its height under the water so that the sea
+  // cuts across its side. The numbers are always the same, so the picture
+  // does not change from run to run.
+  std::uint32_t number = 0;
+  for (const Range &range : far_ranges) {
+    const float width = 2.4F * range.height;
+    const float spacing = 5.0F * width;
+    const auto to_each_side = static_cast<int>(1.2F * range.away / spacing);
+    for (int place = -to_each_side; place <= to_each_side; ++place) {
+      const auto count = static_cast<float>(++number);
+      const float tall = 0.6F + 0.8F * glm::fract(0.618F * count);
+      const float wide = 0.8F + 0.6F * glm::fract(0.414F * count);
+      const float north = range.away * (0.7F + 0.5F * glm::fract(0.732F * count));
+      const float east =
+          spacing * (static_cast<float>(place) + 0.6F * glm::fract(0.323F * count) - 0.3F);
+      const float height = tall * range.height;
+      const glm::vec3 foot{east, -deck_height - 0.1F * height, -north};
+      islands.parts.push_back(
+          {.mesh = 0,
+           .transform = glm::scale(glm::translate(glm::mat4{1.0F}, foot),
+                                   glm::vec3{wide * width, 1.1F * height, wide * width})});
+    }
+  }
+  setup.content.items.push_back({.model = std::move(islands)});
+  // From over the deck's north edge, looking out over the water a little to
+  // the sun's side and a little down: the sun's highlight on the sea, the
+  // islands, and a corner of the deck.
+  setup.camera_position = {-30.0F, 16.0F, -62.0F};
+  setup.camera_target = {-76.0F, 0.4F, -149.0F};
+  setup.camera_view = glm::radians(60.0F);
+  return setup;
+}
+
 // One model alone, standing on the world's origin with its nose to the north
 // (-Z), seen from ahead of it and to its left. `middle` is the height of the
 // point looked at, and the camera is 34 m from it: right for something about
@@ -1201,6 +1253,11 @@ constexpr std::array entries{
           .about = "One cloud over the far hills, with a peak standing in it, lit by the sun and "
                    "the sky. Change it under Clouds.",
           .build = cloud},
+    Entry{.name = "sea",
+          .title = "The sea",
+          .about = "A flat sea to the horizon under the sky, with a deck over it and islands "
+                   "from 400 m to 50 km off. Change it under Sea.",
+          .build = sea},
     Entry{.name = "lights",
           .title = "Lights",
           .about = "Coloured orbs at dusk, each lighting what is near it. Change them under "

@@ -36,6 +36,7 @@ demo::Note full_note() {
                               .thickness = 0.012F,
                               .wisps = 0.35F,
                               .glow = 1.4F};
+  note.sun.sea = gfx::Sea{.level = -3.5F, .colour = {0.02F, 0.05F, 0.11F}, .roughness = 0.35F};
   note.lights = {gfx::PointLight{.place = {1.0F, 2.0F, 3.0F}, .reach = 14.0F},
                  gfx::PointLight{.colour = {4.0F, 5.0F, 6.0F}, .size = 0.3F}};
   note.cycle = gfx::DayCycle{.hours = 19.4F, .running = false, .moon_age = 3.0F};
@@ -61,6 +62,7 @@ demo::Note same_scene_as_started() {
   note.sun.moon.emplace();
   note.sun.stars.emplace();
   note.sun.cloud.emplace();
+  note.sun.sea.emplace();
   note.lights.resize(2);
   note.cycle.emplace();
   return note;

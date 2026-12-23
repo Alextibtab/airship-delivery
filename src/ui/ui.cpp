@@ -649,6 +649,7 @@ enum class Page : std::uint8_t {
   Moon,
   Stars,
   Clouds,
+  Sea,
   Lights,
   Surfaces,
   Shadows,
@@ -675,6 +676,7 @@ constexpr std::array page_list{
     PageEntry{.page = Page::Moon, .title = "Moon", .starts_group = false},
     PageEntry{.page = Page::Stars, .title = "Stars", .starts_group = false},
     PageEntry{.page = Page::Clouds, .title = "Clouds", .starts_group = false},
+    PageEntry{.page = Page::Sea, .title = "Sea", .starts_group = false},
     PageEntry{.page = Page::Lights, .title = "Lights", .starts_group = true},
     PageEntry{.page = Page::Surfaces, .title = "Surfaces", .starts_group = false},
     PageEntry{.page = Page::Shadows, .title = "Shadow maps", .starts_group = true},
@@ -995,6 +997,21 @@ void clouds_page(const Look &look, gfx::Cloud &cloud) {
     const glm::vec3 centre = cloud.centre;
     cloud = gfx::Cloud{};
     cloud.centre = centre;
+  }
+}
+
+// The sea's dials (gfx::Sea, docs/notes/sea.md).
+void sea_page(const Look &look, gfx::Sea &sea) {
+  light_colour(look, "Water", sea.colour);
+  number_slider(look, "Roughness", sea.roughness, 0.0F, 1.0F, "%.2f");
+  number_slider(look, "Level", sea.level, -50.0F, 200.0F, "%.1f m");
+  note(look, "Water is the colour of the sea seen from straight above: the share of the light "
+             "going into it that comes back out. Roughness stands in for waves: more spreads "
+             "the sun's highlight and blurs the sky seen in the sea.");
+  if (action("Sea as it began")) {
+    const float level = sea.level;
+    sea = gfx::Sea{};
+    sea.level = level;
   }
 }
 
@@ -1370,6 +1387,8 @@ void Overlay::debug_panel(const DebugStats &stats, float &vertical_fov, gfx::Sun
         return sun.stars.has_value();
       case Page::Clouds:
         return sun.cloud.has_value();
+      case Page::Sea:
+        return sun.sea.has_value();
       case Page::Lights:
         return !lights.empty();
       default:
@@ -1458,6 +1477,13 @@ void Overlay::debug_panel(const DebugStats &stats, float &vertical_fov, gfx::Sun
           clouds_page(look, *sun.cloud);
         } else {
           note(look, "This scene has no cloud.");
+        }
+        break;
+      case Page::Sea:
+        if (sun.sea) {
+          sea_page(look, *sun.sea);
+        } else {
+          note(look, "This scene has no sea.");
         }
         break;
       case Page::Lights:

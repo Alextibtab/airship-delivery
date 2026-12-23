@@ -4,6 +4,12 @@ The sea comes in steps, each a picture that can be judged before the next (issue
 
 What it is built from: the order of work is the one Crest (Bowles, SIGGRAPH 2017 and 2019) and the sea of Atlas (GDC 2019) arrive at, simplest first; the lighting is the renderer's own ([materials.md](materials.md)).
 
+![The sea in the sea scene](../images/sea.png)
+
+*The `sea` scene on an RTX 4090 at 2560 by 1440, a part of each picture at its own size: as the scene opens, with the sun low and ahead, and from 3 km up.*
+
+What it does not do yet shows in the pictures: the water is as smooth as glass, so the sun's highlight is one soft column where a real sea glitters, and the far sea mirrors the sky like a lake. Ripples are the next step, and are what cures both.
+
 ## A surface with no edge (`gfx::SeaSurface`, `shaders/sea.slang`)
 
 The sea has no mesh. A mesh has a size, and whatever size is chosen there is a height from which its edge shows below the horizon. The sea's shader makes four triangles instead, which meet at the place on the sea under the camera, and whose other corners are *endlessly far away*.
@@ -29,6 +35,12 @@ Like a mesh, by the same functions (`shaders/lighting.slang`), with three number
 - **The sun's highlight** is the one any shiny surface gets, where a mirror would show the sun, as broad as the roughness makes it. The picture of the sky leaves the sun's disc out, so it is not counted twice.
 - **Shadows fall on it** from the sun's maps, as on the ground. The sea is not drawn into those maps: it is flat, and has nothing to shade.
 - **The air in front of it** dims it and adds its own light with distance, as for everything else. The table of the air stops at its reach, so the sea beyond that is hazed as if it were that far away and no further.
+
+## In a frame
+
+A scene with a sea (`Sun::sea`) has it drawn at the end of the scene's pass. "Sea" is its row in the debug panel's times: at 2560 by 1440 on an RTX 4090 it is 0.03 ms where the sea is a third of the picture and 0.16 ms where it is nearly all of it, since each pixel is lit once and nothing is walked through. The Sea page of the debug panel has the three numbers, and a note keeps them (`sea.level`, `sea.colour`, `sea.roughness`).
+
+The `sea` scene ([scenes.md](scenes.md)) is where to look at it.
 
 ## What is missing
 
