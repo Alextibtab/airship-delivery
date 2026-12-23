@@ -322,8 +322,8 @@ struct FrameConstants {
   glm::vec4 eye{0.0F};
   // The view's time in the first number. The renderer fills in the next two:
   // how many frames it has drawn, and 1 if smooth edges are on (the shadow
-  // filter changes from frame to frame then). In the last, 1 if the view
-  // asks for its stretches to be coloured (View::colour_stretches).
+  // filter and the walk through a cloud change from frame to frame then). In the last, 1 if the
+  // view asks for its stretches to be coloured (View::colour_stretches).
   glm::vec4 time{0.0F};
   // The light from the surroundings on a matt surface: nine colours, each
   // three numbers and one of padding (SkyNumbers::matt).
