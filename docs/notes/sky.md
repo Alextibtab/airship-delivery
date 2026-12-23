@@ -128,7 +128,7 @@ It is not quite the sky as drawn:
 
 - **No discs.** The sun and the moon already light the scene as lights of their own, with shadows. A picture that held their discs too would light everything twice.
 - **No stars.** They are too faint to light anything.
-- **No style.** `sky_brightness` and `sky_tint` are for how the sky looks. The light it gives is the air's own.
+- **No style.** `sky_brightness` and `sky_tint` are for how the sky looks, and so is the moon's `sky_glow`. The light the sky gives is the air's own.
 - **The ground is in it.** Below the horizon the tables hold the planet's ground, lit by the sun, and so does the picture: light comes up from below as well as down from above.
 
 ## Dials

@@ -849,7 +849,7 @@ TEST_CASE("The sky all round is the sky as it is drawn, without the sun's disc",
   CHECK(device->validation_message_count() == 0);
 }
 
-TEST_CASE("The sky all round leaves out the sky's style, and has the moon's light at night",
+TEST_CASE("The sky all round leaves out the sky's style and the moon's glow, and has its light",
           "[gfx][sky][gpu][sky_picture][night]") {
   const auto device = open_device({.validation = Validation::Required});
   const Atmosphere earth{};
@@ -867,7 +867,8 @@ TEST_CASE("The sky all round leaves out the sky's style, and has the moon's ligh
   CHECK(with_style == as_it_is);
 
   // With the sun well down, the sky overhead is next to nothing; a moon
-  // gives it light, and twice the glow gives twice as much.
+  // gives it light. Its glow is a dial for how the moonlit sky looks, and
+  // like the style changes nothing here.
   Sun night{.towards = glm::normalize(glm::vec3{0.0F, -1.0F, 0.2F})};
   const glm::vec3 dark = sky_all_round(*device, earth, eye, night).towards(up);
   night.moon = Moon{.towards = glm::normalize(glm::vec3{0.2F, 1.0F, 0.3F})};
@@ -875,8 +876,7 @@ TEST_CASE("The sky all round leaves out the sky's style, and has the moon's ligh
   night.moon->sky_glow *= 2.0F;
   const glm::vec3 brighter = sky_all_round(*device, earth, eye, night).towards(up);
   CHECK(moonlit.z > 10.0F * dark.z);
-  CHECK_THAT(brighter.z, WithinAbs(static_cast<double>(2.0F * moonlit.z),
-                                   0.02 * static_cast<double>(moonlit.z)));
+  CHECK(glowing == moonlit);
   CHECK(device->validation_message_count() == 0);
 }
 
