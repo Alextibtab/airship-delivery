@@ -54,4 +54,17 @@ inline constexpr int max_image_dimension = 8192;
 // file of 2 GiB or more is refused without being read.
 [[nodiscard]] Image load_image(const std::filesystem::path &path);
 
+// A picture as the bytes of a PNG file: the other way from decode_image.
+// `rgba` is the picture's rows from the top, four bytes a pixel (red, green,
+// blue, alpha), which is what Image::pixels holds too. Throws Error if there
+// are not exactly that many bytes for the size, or a side is nought or longer
+// than max_image_dimension.
+[[nodiscard]] std::vector<std::byte> encode_png(core::Extent size,
+                                                std::span<const std::uint8_t> rgba);
+
+// Writes a picture to a PNG file, replacing any that is there. Throws Error
+// as encode_png does, or if the file cannot be written.
+void save_png(const std::filesystem::path &path, core::Extent size,
+              std::span<const std::uint8_t> rgba);
+
 } // namespace airship::assets

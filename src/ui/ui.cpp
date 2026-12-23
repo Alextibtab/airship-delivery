@@ -1047,7 +1047,7 @@ void note_page(const Look &look, NoteForm &form) {
   // lines. Long lines are wrapped at the box's edge and not at a new line
   // of the text's own.
   ImGui::InputTextMultiline("##description", form.description.data(), form.description.size(),
-                            ImVec2{0.0F, 9.0F * em()}, ImGuiInputTextFlags_WordWrap);
+                            ImVec2{0.0F, 6.0F * em()}, ImGuiInputTextFlags_WordWrap);
   if (action("Save note")) {
     form.save_pressed = true;
   }
@@ -1057,8 +1057,8 @@ void note_page(const Look &look, NoteForm &form) {
             form.failed ? look.caution : look.normal);
     // The file's whole path, put where Ctrl+V finds it: for pasting to
     // whoever is to open the note.
-    if (!form.failed && action("Copy path")) {
-      ImGui::SetClipboardText(form.outcome.c_str());
+    if (!form.saved_path.empty() && action("Copy path")) {
+      ImGui::SetClipboardText(form.saved_path.c_str());
     }
   }
 }
@@ -1167,6 +1167,41 @@ Overlay::~Overlay() {
   ImGui_ImplVulkan_Shutdown();
   ImGui_ImplSDL3_Shutdown();
   ImGui::DestroyContext();
+}
+
+void Overlay::note_picture(const NoteForm &form) {
+  if (!form.picture) {
+    return;
+  }
+  // ImGui's handle for a picture is made for one view of one image, and each
+  // note's picture is in an image of its own, so the handle is made again for
+  // each picture.
+  if (!m_note_texture || form.picture_number != m_note_picture) {
+    if (m_note_texture) {
+      // A frame still being drawn may use the handle, and one in use may not
+      // be given back. This happens once for each note saved, so the simple
+      // cure will do: wait for the GPU to finish.
+      m_device->handle().waitIdle();
+      ImGui_ImplVulkan_RemoveTexture(static_cast<VkDescriptorSet>(m_note_texture));
+      m_note_texture = nullptr;
+    }
+    // As for the sun's maps: a handle that could not be made is tried again
+    // next frame, and the failure ImGui reported is put aside.
+    const vk::Result failed_before = m_backend_failure;
+    m_note_texture = ImGui_ImplVulkan_AddTexture(static_cast<VkImageView>(*form.picture),
+                                                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    if (!m_note_texture) {
+      m_backend_failure = failed_before;
+      return;
+    }
+    m_note_picture = form.picture_number;
+  }
+  ImGui::Spacing();
+  const float width = ImGui::GetContentRegionAvail().x;
+  ImGui::Image(static_cast<ImTextureID>(
+                   reinterpret_cast<std::uintptr_t>(static_cast<VkDescriptorSet>(m_note_texture))),
+               ImVec2{width, width / std::max(form.picture_shape, 0.01F)});
+  note(*m_look, "The picture saved beside the note: the frame without this panel.");
 }
 
 void Overlay::sun_map_window(std::span<const vk::ImageView> maps, bool &open) {
@@ -1363,6 +1398,7 @@ void Overlay::debug_panel(const DebugStats &stats, float &vertical_fov, gfx::Sun
         break;
       case Page::Note:
         note_page(look, note_form);
+        note_picture(note_form);
         break;
       }
     }

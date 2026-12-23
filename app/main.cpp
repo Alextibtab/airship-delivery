@@ -1,5 +1,6 @@
 import std;
 import glm;
+import airship.assets;
 import airship.core;
 import airship.demo;
 import airship.gfx;
@@ -55,6 +56,12 @@ struct Options {
   // picture of a moment that was noted, however long after starting it is
   // taken. The camera can still be moved.
   bool still = false;
+  // Write every frame that is drawn into this folder as a PNG, numbered in
+  // order, without the debug panel over it: for looking at a run of frames
+  // one by one. Each frame then waits for the GPU and for its file, so the
+  // game runs slowly; what is drawn in each frame is not changed by that
+  // where time stands still or a recording is being played.
+  std::optional<std::filesystem::path> save_frames;
 };
 
 // What the player is doing to steer the debug camera, gathered from events as
@@ -124,7 +131,7 @@ constexpr double frame_budget_milliseconds = 1000.0 / 60.0;
 constexpr std::string_view usage =
     "usage: airship-delivery [--headless] [--frames <count>] [--scene <name>]"
     " [--next-scene-every <frames>] [--resize-every <frames>] [--no-smooth-edges] [--camera-drifts]"
-    " [--fail-frame <frame>] [--note <file>] [--still]"
+    " [--fail-frame <frame>] [--note <file>] [--still] [--save-frames <folder>]"
     " [--list-scenes]";
 
 // The whole of a text file. Throws if it cannot be read.
@@ -157,6 +164,11 @@ std::expected<Options, std::string> parse_options(std::span<const char *const> a
         return std::unexpected("--note needs a file");
       }
       options.note = std::filesystem::path{arguments[i]};
+    } else if (argument == "--save-frames") {
+      if (++i == arguments.size()) {
+        return std::unexpected("--save-frames needs a folder");
+      }
+      options.save_frames = std::filesystem::path{arguments[i]};
     } else if (argument == "--list-scenes") {
       options.list_scenes = true;
     } else if (argument == "--frames" || argument == "--next-scene-every" ||
@@ -279,6 +291,9 @@ int run(const Options &options) {
   auto scene_shown = std::chrono::steady_clock::now();
   // Where the scene's clock stands when time stands still (--still).
   float held_seconds = 0.0F;
+  // What the scene's clock said for the frame last drawn, which is what a
+  // note of that frame records.
+  float drawn_seconds = 0.0F;
   // How long the scene has been shown, in seconds. A note can put this
   // forward: the scene then counts as shown that much earlier.
   const auto scene_time = [&] {
@@ -291,6 +306,7 @@ int run(const Options &options) {
   const auto placements_as_built = [&] {
     scene_shown = std::chrono::steady_clock::now();
     held_seconds = 0.0F;
+    drawn_seconds = 0.0F;
     placements.clear();
     for (const gfx::SceneSource::Item &item : setup.content.items) {
       placements.push_back(item.placement);
@@ -317,6 +333,57 @@ int run(const Options &options) {
   ui::ShadowViews shadow_views;
   // The panel's form for a note of what is on screen.
   ui::NoteForm note_form;
+  // Whether a note is waiting to be saved. It is saved with a picture of the
+  // frame, so it waits for the next frame to be drawn and kept.
+  bool note_wanted = false;
+  // For --save-frames: how many have been handed over to be written, which
+  // numbers their files, and how many are in their files. The second is
+  // counted by the threads that write them, so it is atomic; and it is made
+  // before their futures, further down, so that it outlives the threads.
+  std::uint64_t frames_kept = 0;
+  std::atomic<std::uint64_t> frames_written = 0;
+  if (options.save_frames) {
+    std::filesystem::create_directories(*options.save_frames);
+  }
+  // Pictures on their way into files. Packing a frame as a PNG takes a good
+  // part of a second, far longer than a frame, so it is not done here in the
+  // loop: each picture is handed to a thread of its own (std::async starts
+  // one and gives back a "future", which is how its end is waited for).
+  // `written`, if there is one, is counted up once the picture is in its file.
+  std::deque<std::future<void>> pictures_being_written;
+  const auto write_picture = [&](std::filesystem::path file, gfx::Pixels picture,
+                                 std::atomic<std::uint64_t> *written) {
+    // Said and passed over: a picture that could not be written is no reason
+    // to end the game, and nothing waits to be told.
+    const auto say_failed = [](const std::exception &error) {
+      std::println(std::cerr, "A picture could not be saved: {}", error.what());
+    };
+    // No more than a few at once: each holds a whole frame in memory. When
+    // that many are under way, the oldest is waited for, which is also what
+    // paces --save-frames.
+    constexpr std::size_t most_at_once = 8;
+    while (pictures_being_written.size() >= most_at_once) {
+      pictures_being_written.front().get();
+      pictures_being_written.pop_front();
+    }
+    try {
+      pictures_being_written.push_back(
+          std::async(std::launch::async,
+                     [file = std::move(file), picture = std::move(picture), written, say_failed] {
+                       try {
+                         assets::save_png(file, picture.size, picture.rgba);
+                         if (written != nullptr) {
+                           ++*written;
+                         }
+                       } catch (const std::exception &error) {
+                         say_failed(error);
+                       }
+                     }));
+    } catch (const std::exception &error) {
+      // The system would not start another thread, say.
+      say_failed(error);
+    }
+  };
 
   // The scene also says where it is first seen from.
   scene::Camera camera;
@@ -350,7 +417,7 @@ int run(const Options &options) {
         .camera_position = camera.position,
         .camera_orientation = camera.orientation,
         .camera_vertical_fov = camera.vertical_fov,
-        .seconds = scene_time(),
+        .seconds = drawn_seconds,
         .sun = sun,
         .lights = lights,
         .cycle = cycle,
@@ -368,6 +435,7 @@ int run(const Options &options) {
     // The controller keeps the camera's direction as two angles of its own.
     fly = scene::FlyCamera{camera};
     held_seconds = note.seconds;
+    drawn_seconds = note.seconds;
     scene_shown = std::chrono::steady_clock::now() -
                   std::chrono::duration_cast<std::chrono::steady_clock::duration>(
                       std::chrono::duration<float>{note.seconds});
@@ -393,8 +461,10 @@ int run(const Options &options) {
 
   // Saves a note of what is on screen, with the words typed into the panel's
   // form, and tells the form how it went. A note that cannot be saved is
-  // said so on the page and the game goes on.
-  const auto save_note = [&](std::string_view gpu) {
+  // said so on the page and the game goes on. `picture` is the frame the
+  // note is of, if it could be kept: it is saved beside the note, as a PNG
+  // with the same name.
+  const auto save_note = [&](std::string_view gpu, const gfx::Pixels *picture) {
     demo::Note note = noted();
     note.title = note_form.title.data();
     note.description = note_form.description.data();
@@ -416,7 +486,22 @@ int run(const Options &options) {
       file = std::unexpected(std::string{error.what()});
     }
     note_form.failed = !file.has_value();
-    note_form.outcome = file ? file->string() : file.error();
+    // The page shows the file's name, which is short enough to read; the
+    // folder is always the same one, and "Copy path" gives the whole of it.
+    note_form.outcome = file ? file->filename().string() : file.error();
+    note_form.saved_path = file ? file->string() : std::string{};
+    if (file && picture != nullptr) {
+      write_picture(std::filesystem::path{*file}.replace_extension(".png"), *picture, nullptr);
+      // And shown on the page, from the GPU: the renderer sets its copy aside,
+      // so that it stays this note's picture whatever is kept later.
+      note_form.picture = renderer->set_capture_aside();
+      note_form.picture_shape =
+          static_cast<float>(picture->size.width) / static_cast<float>(picture->size.height);
+      ++note_form.picture_number;
+    } else if (file) {
+      // A note with no picture is not shown with the last one's.
+      note_form.picture.reset();
+    }
     if (file) {
       // The words are in the file now. The boxes are emptied for the next.
       note_form.title = {};
@@ -628,9 +713,10 @@ int run(const Options &options) {
           note_form);
       overlay->end_frame();
       wanted = menu.current;
-      if (std::exchange(note_form.save_pressed, false)) {
-        save_note(device->info().name);
-      }
+      // Taken whether or not a note is waiting already: a press left standing
+      // would save a second, empty note once the first is saved.
+      const bool save_pressed = std::exchange(note_form.save_pressed, false);
+      note_wanted = note_wanted || save_pressed;
     }
     if (options.next_scene_every && frames > 0 && frames % *options.next_scene_every == 0) {
       wanted = (shown + 1) % entries.size();
@@ -656,6 +742,7 @@ int run(const Options &options) {
     // the scene about to be drawn; and from the clock afresh, since `now` was
     // read before a scene shown this frame began.
     const float scene_seconds = scene_time();
+    drawn_seconds = scene_seconds;
     // A scene with a day and a night: the time of day moves on with the
     // frame's time, and places the sun and the moon, and the light from the
     // surroundings and the exposure follow the sun.
@@ -702,6 +789,11 @@ int run(const Options &options) {
         throw std::runtime_error{"this frame was made to fail (--fail-frame)"};
       };
     }
+    // A frame that a note is waiting for, or that is to be written out, is
+    // kept as a picture as it is drawn.
+    if (renderer && (note_wanted || options.save_frames)) {
+      renderer->capture_next_frame();
+    }
     bool drawn = false;
     try {
       drawn = renderer && scene &&
@@ -726,6 +818,19 @@ int run(const Options &options) {
       failed_on_purpose = true;
       std::println("Frame {} failed, as asked: {}. Drawing on.", frames, error.what());
     }
+    if (drawn && (note_wanted || options.save_frames)) {
+      // Nothing comes back where the window's format is one that cannot be
+      // kept; a note is then saved without a picture.
+      std::optional<gfx::Pixels> picture = renderer->take_capture();
+      if (std::exchange(note_wanted, false)) {
+        save_note(device->info().name, picture ? &*picture : nullptr);
+      }
+      if (picture && options.save_frames) {
+        write_picture(*options.save_frames / std::format("frame-{:05}.png", frames_kept),
+                      std::move(*picture), &frames_written);
+        ++frames_kept;
+      }
+    }
     if (drawn) {
       ++drawn_frames;
     } else {
@@ -739,8 +844,16 @@ int run(const Options &options) {
   // of events as the request to quit.
   stop_looking();
 
+  // Every picture is in its file before anything says so.
+  for (std::future<void> &written : pictures_being_written) {
+    written.get();
+  }
+  pictures_being_written.clear();
   say_drawn();
   std::println("Ran {} frames and {} simulation steps.", frames, steps);
+  if (options.save_frames) {
+    std::println("Wrote {} frames to {}.", frames_written.load(), options.save_frames->string());
+  }
 
   // Shut the debug UI, the scene and the renderer down before counting, so
   // that anything the validation layers say about how they were shut down is

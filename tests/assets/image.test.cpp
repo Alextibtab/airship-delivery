@@ -206,3 +206,24 @@ TEST_CASE("Files that are not readable PNG images are refused by name", "[assets
     CHECK_THROWS_WITH(decode_image(huge, "huge.png"), ContainsSubstring("largest image accepted"));
   }
 }
+
+TEST_CASE("A picture written as a PNG reads back the same", "[assets][image]") {
+  // Every byte different, so that a row or a colour out of place would show.
+  const Extent size{.width = 7, .height = 5};
+  std::vector<std::uint8_t> rgba(std::size_t{4} * size.width * size.height);
+  std::ranges::iota(rgba, std::uint8_t{3});
+
+  const std::vector<std::byte> file = encode_png(size, rgba);
+  const Image read = decode_image(file, "the picture just written");
+  CHECK(read.size == size);
+  REQUIRE(read.pixels.size() == rgba.size());
+  CHECK(std::ranges::equal(read.pixels, rgba, {},
+                           [](std::byte byte) { return std::to_integer<std::uint8_t>(byte); }));
+}
+
+TEST_CASE("A picture that is not the size it says is not written", "[assets][image]") {
+  const std::vector<std::uint8_t> rgba(std::size_t{4} * 4 * 4);
+  CHECK_THROWS_AS(encode_png({.width = 4, .height = 3}, rgba), Error);
+  CHECK_THROWS_AS(encode_png({.width = 0, .height = 4}, {}), Error);
+  CHECK_NOTHROW(encode_png({.width = 4, .height = 4}, rgba));
+}

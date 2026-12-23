@@ -73,10 +73,22 @@ struct NoteForm {
   // Set when "Save note" is pressed. The caller saves, says how it went in
   // the two below, and clears this.
   bool save_pressed = false;
-  // How the last save went, for the page to show: the file the note is in,
-  // or why there is none. Empty until a note has been saved.
+  // How the last save went, for the page to show: the name of the file the
+  // note is in, or why there is none. Empty until a note has been saved.
   std::string outcome;
   bool failed = false;
+  // The whole path of that file, for "Copy path". Empty if there is none.
+  std::string saved_path;
+  // The picture saved with the last note, for the page to show: the frame as
+  // the renderer set it aside on the GPU (gfx::Renderer::set_capture_aside),
+  // and its width over its height. None if the last note has no picture.
+  // The view must be good for as long as it is here.
+  std::optional<vk::ImageView> picture;
+  float picture_shape = 1.0F;
+  // Which picture it is: the caller adds one for each new picture. The view
+  // cannot say, because Vulkan may give a new view the same handle as one
+  // that has been destroyed.
+  std::uint64_t picture_number = 0;
 };
 
 // The scenes the debug panel offers, and the one being shown.
@@ -146,6 +158,8 @@ private:
   void build_pipeline(vk::Format target_format);
   // Throws Error if a Vulkan call made by ImGui has failed since the last check.
   void throw_if_backend_failed(std::string_view action);
+  // Shows the picture saved with the last note, as wide as the page.
+  void note_picture(const NoteForm &form);
   // A window showing each of the sun's maps, open while `open` is.
   void sun_map_window(std::span<const vk::ImageView> maps, bool &open);
 
@@ -160,6 +174,10 @@ private:
   vk::Result m_backend_failure = vk::Result::eSuccess;
   // ImGui's handle for each map's picture, made the first time they are shown.
   std::vector<vk::DescriptorSet> m_map_textures;
+  // The same for the picture on the Note page, and which picture it was made
+  // for (NoteForm::picture_number).
+  vk::DescriptorSet m_note_texture;
+  std::uint64_t m_note_picture = 0;
   // Which page of the debug panel is open, counted down its list of pages.
   std::size_t m_page{};
 };
