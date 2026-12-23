@@ -82,15 +82,32 @@ jobs:
       # from github-actions and the Claude GitHub App need not be installed,
       # which would be given more than a review needs.
       #
-      # --allowedTools is everything the reviewer may do: read and search the
-      # checked-out files, write a comment on a line, read the pull request and
-      # its issue, and write the one summary. --permission-mode dontAsk is what
-      # makes that list a limit: anything not on it is refused. Without it the
-      # action runs in its "auto" mode, where a second model decides call by
-      # call what else to let through, and the last line of the instructions
-      # would be a request and not a rule. The model is named, because without
-      # a name the action uses whatever was the default when its version was
+      # --allowedTools is everything the reviewer may do beyond reading the
+      # checked-out files: write a comment on a line, and read the pull
+      # request and its issue. --permission-mode dontAsk is what makes that
+      # list a limit: anything not on it is refused. Without it the action
+      # runs in its "auto" mode, where a second model decides call by call
+      # what else to let through, and the last line of the instructions would
+      # be a request and not a rule. The model is named, because without a
+      # name the action uses whatever was the default when its version was
       # made.
+      #
+      # Reading is not on the list on purpose. Claude Code may read the folder
+      # it runs in without being given leave, and under dontAsk is refused a
+      # file anywhere else (tried with Claude Code 2.1.355: a file in the
+      # folder was read, /etc/hostname was refused). Naming the Read tool on
+      # the list would allow it every path on the runner, the ones that hold
+      # this job's tokens among them.
+      #
+      # --json-schema makes the reviewer's last answer a record with one
+      # field, the summary, which the action hands on as its output
+      # "structured_output". The step after this one posts it. The reviewer
+      # used to post the summary itself with `gh pr comment --body "..."`,
+      # and that stopped working once summaries grew: a command whose text
+      # runs over several lines or holds backticks does not match the rule
+      # that allowed it, so it was refused and no summary appeared. Posting it
+      # from the workflow cannot be refused, and takes a command away from the
+      # reviewer.
       #
       # --effort high is how hard the model thinks before it answers. Left
       # out, this model works at "medium", which with the first instructions
@@ -107,6 +124,7 @@ jobs:
       # event. Its title and description are read by the reviewer with `gh`,
       # as text to review, never pasted in as instructions.
       - name: Review
+        id: review
         if: steps.token.outputs.present == 'true'
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
@@ -117,7 +135,8 @@ jobs:
             --model claude-opus-5-5
             --effort high
             --permission-mode dontAsk
-            --allowedTools "mcp__github_inline_comment__create_inline_comment,Read,Grep,Glob,Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(gh issue view:*)"
+            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh issue view:*)"
+            --json-schema '{"type":"object","properties":{"summary":{"type":"string"}},"required":["summary"],"additionalProperties":false}'
           prompt: |
             You are reviewing pull request #${{ github.event.pull_request.number }} of ${{ github.repository }} for the
             repository's owner, who reads every change and merges it by hand. The pull request's
@@ -193,13 +212,34 @@ jobs:
               mcp__github_inline_comment__create_inline_comment (set confirmed to true): its
               mark, what is wrong, the case that sets it off, and the change that would fix
               it. Use a suggestion block only when the suggestion is the whole fix.
-            - Then always exactly one summary, with `gh pr comment ${{ github.event.pull_request.number }} --body "..."`. It starts
-              with the heading "## Claude review" and says in a sentence what the pull request
-              does. Then the findings, one line each with its mark, the notes among them, or
-              "No problems found." Then "Looked at and set aside:" with one line for each
-              candidate you knocked down and why, so that the owner can see what was
-              considered. Then what you could not check: you have not built or run anything.
-              This comment is how the owner knows the review ran, so post it even when there
-              is nothing else to say.
+            - Then end with the summary, as the `summary` field of your final answer, in
+              Markdown. Do not post it yourself: the workflow posts it as a comment on the
+              pull request. It starts with the heading "## Claude review" and says in a
+              sentence what the pull request does. Then the findings, one line each with its
+              mark, the notes among them, or "No problems found." Then "Looked at and set
+              aside:" with one line for each candidate you knocked down and why, so that the
+              owner can see what was considered. Then what you could not check: you have not
+              built or run anything. This comment is how the owner knows the review ran, so
+              give it even when there is nothing else to say.
 
             Do not edit files, push, approve the pull request or ask for changes on it.
+
+      # The summary, posted by the workflow and not by the reviewer (see
+      # above). What the reviewer wrote reaches the shell only as the value of
+      # a variable and then as a file, never as part of a command. If the
+      # review ended without a summary, the comment says so, so that a pull
+      # request never looks reviewed when it was not.
+      - name: Post the summary
+        if: always() && steps.token.outputs.present == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ANSWER: ${{ steps.review.outputs.structured_output }}
+          PULL_REQUEST: ${{ github.event.pull_request.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          summary="$RUNNER_TEMP/claude-review-summary.md"
+          if ! printf '%s' "$ANSWER" | jq -er '.summary | select(type == "string" and length > 0)' > "$summary"; then
+            printf '## Claude review\n\nThe review ended without a summary, so this pull request has not been reviewed by Claude. [The run](%s) has what happened.\n' "$RUN_URL" > "$summary"
+            echo "::warning::Claude's review ended without a summary."
+          fi
+          gh pr comment "$PULL_REQUEST" --repo "$GITHUB_REPOSITORY" --body-file "$summary"
