@@ -173,6 +173,7 @@ FrameConstants FrameConstants::from(const View &view, const Sun &sun, const SkyN
       .light_colours = light_colours,
       .surroundings_tint = glm::vec4{glm::max(sun.surroundings_tint, glm::vec3{0.0F}), 0.0F},
       .air_in_front = glm::vec4{1.0F, std::max(sun.style.air_distance, 0.0F), 0.0F, 0.0F},
+      .from_screen = glm::inverse(view.view_projection),
   };
 }
 

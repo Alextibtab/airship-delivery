@@ -19,10 +19,13 @@ TEST_CASE("The frame constants are laid out as the shader declares them", "[gfx]
   STATIC_CHECK(most_cascades == 4);
   // Then the point lights' count, the second light (two groups of four),
   // and two groups of four for each point light.
-  // And last, the surroundings' tint and the reach of the air in front.
+  // And last, the surroundings' tint, the reach of the air in front, and the
+  // camera's matrix turned round.
   STATIC_CHECK(sizeof(FrameConstants) ==
-               (16 + 15 * 4 + 4 * 16 + 5 * 4 + 16 + 4 + 8 + most_point_lights * 8 + 4 + 4) *
+               (16 + 15 * 4 + 4 * 16 + 5 * 4 + 16 + 4 + 8 + most_point_lights * 8 + 4 + 4 + 16) *
                    sizeof(float));
+  STATIC_CHECK(offsetof(FrameConstants, from_screen) ==
+               (196 + most_point_lights * 8) * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, air_in_front) ==
                (192 + most_point_lights * 8) * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, surroundings_tint) ==
@@ -154,6 +157,21 @@ TEST_CASE("A sun with no direction is refused", "[gfx][frame]") {
   CHECK_THROWS_AS(FrameConstants::from({}, Sun{.towards = {not_a_number, 1.0F, 0.0F}}), Error);
   const float endless = std::numeric_limits<float>::infinity();
   CHECK_THROWS_AS(FrameConstants::from({}, Sun{.towards = {0.0F, endless, 0.0F}}), Error);
+}
+
+TEST_CASE("The frame constants hold the way back from the screen", "[gfx][frame]") {
+  // A camera's matrix: any that can be turned round will do.
+  glm::mat4 camera{0.0F};
+  camera[0][0] = 0.7F;
+  camera[1][1] = -1.3F;
+  camera[2][3] = -1.0F;
+  camera[3][2] = 0.1F;
+  camera[3][0] = 4.0F;
+  const FrameConstants constants = FrameConstants::from({.view_projection = camera}, Sun{});
+  // A place in the world taken to the screen and back is where it was.
+  const glm::vec4 place{3.0F, -2.0F, -40.0F, 1.0F};
+  const glm::vec4 back = constants.from_screen * (constants.view_projection * place);
+  CHECK(glm::distance(back / back.w, place) < 1e-3F);
 }
 
 TEST_CASE("The frame constants say the camera has not moved unless told", "[gfx][frame]") {
