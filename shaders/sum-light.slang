@@ -1,12 +1,12 @@
 // Adds up the parts shaders/gather-light.slang drew: for each of the nine
-// numbers of matt light, the 24 parts of its sum, one above another in a
+// numbers of matt light, the 384 parts of its sum, one above another in a
 // picture nine pixels wide. Drawn by gfx::GatheredLight to a picture nine
 // pixels wide and one high, which then holds the nine numbers.
 
 // The parts. Read pixel by pixel, never blended.
 [[vk::binding(0, 0)]] Sampler2D parts;
 
-static const int PARTS = 24;
+static const int PARTS = 384;
 
 struct VertexOutput {
     float4 position : SV_Position;

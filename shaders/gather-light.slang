@@ -6,23 +6,27 @@
 // It is gfx::matt_light, which does the same sum on the CPU, moved here so
 // that it can be done again every frame. The two are held together by a test.
 //
-// The sum is over directions all round, 16 by 16 to each face of a cube. A
-// pixel's shader runs its steps one after another, and the GPU is quick only
-// because it runs a great many pixels at once, so the sum is cut into 24
-// parts, four to a face, each 64 directions, and this pass draws the parts:
-// a picture nine pixels wide, a number to a column, and 24 high, a part to a
-// row. shaders/sum-light.slang adds each column up.
+// The sum is over the whole picture: every pixel of a cube up to 128 pixels
+// a side is counted, four at a time. A pixel's shader runs its steps one
+// after another, and the GPU is quick only because it runs a great many
+// pixels at once, so the sum is cut into 384 parts, 64 to a face, each at
+// most 64 places, and this pass draws the parts: a picture nine pixels wide,
+// a number to a column, and 384 high, a part to a row.
+// shaders/sum-light.slang adds each column up.
 
 #include "cube.slang"
 
 // The picture of the surroundings, read by direction.
 [[vk::binding(0, 0)]] SamplerCube source;
 
-// How many directions a side each face is gathered from, and how many of them
-// a side one part takes: as gfx::GatheredLight has them. A matt surface
-// cannot tell finer detail in its surroundings than this.
-static const uint SIDE = 16u;
-static const uint PART = 8u;
+// How many parts a side each face is cut into, as gfx::GatheredLight has it:
+// 64 parts to a face, 384 in all.
+static const uint PARTS_A_SIDE = 8u;
+// The fewest and the most places a side that one part reads the picture at.
+// At the fewest a face is read at 16 by 16 places, and at the most at 64 by
+// 64.
+static const uint FEWEST_PLACES = 2u;
+static const uint MOST_PLACES = 8u;
 
 struct VertexOutput {
     float4 position : SV_Position;
@@ -86,20 +90,35 @@ float4 fragment_main(VertexOutput input) : SV_Target {
     // Which of the nine numbers this pixel is part of, and which part:
     // SV_Position is the pixel's middle, 0.5 for the first.
     const uint which = min(uint(input.position.x), 8u);
-    const uint part = min(uint(input.position.y), 23u);
-    const uint face = part / 4u;
-    // The corner of the face the part is in: two parts across, two down.
-    const uint2 corner = uint2((part % 4u) % 2u, (part % 4u) / 2u) * PART;
+    const uint parts_a_face = PARTS_A_SIDE * PARTS_A_SIDE;
+    const uint part = min(uint(input.position.y), 6u * parts_a_face - 1u);
+    const uint face = part / parts_a_face;
+    // Where on the face the part is: eight parts across, eight down.
+    const uint2 at = uint2((part % parts_a_face) % PARTS_A_SIDE, (part % parts_a_face) / PARTS_A_SIDE);
 
-    // Each direction of the part, weighed by the shape and by how much of the
+    // How many places a side this part reads the picture at. A read is
+    // blended from the four pixels round it, so reading at half as many
+    // places a side as the face has pixels, each where four pixels meet,
+    // counts every pixel once: no pixel's light is skipped, however sharp
+    // the picture. GetDimensions asks the picture how many pixels a side its
+    // faces have. A picture of 32 pixels a side or fewer is read at 16 by 16
+    // places a face, and one of more than 128 at 64 by 64, where pixels
+    // between the places are missed again.
+    uint size;
+    uint height;
+    source.GetDimensions(size, height);
+    const uint places = clamp(size / (2u * PARTS_A_SIDE), FEWEST_PLACES, MOST_PLACES);
+    const uint side = PARTS_A_SIDE * places;
+
+    // Each place of the part, weighed by the shape and by how much of the
     // sphere it stands for.
     float3 total = float3(0.0);
-    for (uint down = 0u; down < PART; ++down) {
-        for (uint across = 0u; across < PART; ++across) {
-            const uint2 cell = corner + uint2(across, down);
-            const float3 direction = cube_direction(face, (float2(cell) + 0.5) / float(SIDE));
+    for (uint down = 0u; down < places; ++down) {
+        for (uint across = 0u; across < places; ++across) {
+            const uint2 cell = at * places + uint2(across, down);
+            const float3 direction = cube_direction(face, (float2(cell) + 0.5) / float(side));
             total += source.SampleLevel(direction, 0.0).rgb *
-                     (shape(which, direction) * solid_angle(cell.x, cell.y, SIDE));
+                     (shape(which, direction) * solid_angle(cell.x, cell.y, side));
         }
     }
     // A matt surface answers to each of the three orders of shape by a fixed
