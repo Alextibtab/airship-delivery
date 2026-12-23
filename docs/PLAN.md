@@ -218,7 +218,7 @@ Two reviewers read a pull request before you do.
 | | Claude | CodeRabbit |
 |---|---|---|
 | Reviews | Every pull request of ours, when it is marked ready | The ones listed below, when asked |
-| How soon | A few minutes | One review an hour for the whole repository, a second look after a fix included |
+| How soon | Two to five minutes | One review an hour for the whole repository, a second look after a fix included |
 | Costs | Nothing beyond your Claude subscription, whose usage it draws on | Nothing: the free plan for public repositories |
 | Runs as | `.github/workflows/claude-review.yml` | CodeRabbit's GitHub app, settings in `.coderabbit.yaml` |
 
@@ -241,12 +241,24 @@ Until the secret is set the workflow passes with a note saying so, and reviews n
 **What Claude's review does and does not do.**
 
 - It reads `CLAUDE.md`, so the conventions are written once for both reviewers.
-- What it looks for is written in the workflow, as its instructions: bugs the change adds, rules in `CLAUDE.md` it breaks, a description that does not match the diff, and unsafe workflow changes. It leaves out style and whatever CI already checks.
-- It always leaves one comment headed "Claude review", findings or none, so that a pull request with no such comment is one that was not reviewed. Findings are also comments on their lines.
+- What it looks for is written in the workflow, as its instructions. It lists what the change adds, then asks five questions of it one at a time, reading the code round the change for each: does it do what it says, with awkward values; what does it take for granted that nothing checks; what does it hold and for how long; do the two sides (shader and C++, caller and function, comment and code, test and what it is named for) agree; and does it break a rule in `CLAUDE.md`. Then it tries to prove each thing it found wrong, and reports what is left, however narrow the case, marked major, minor or note. It leaves out style and whatever CI already checks.
+- It always leaves one comment headed "Claude review", findings or none, so that a pull request with no such comment is one that was not reviewed. Major and minor findings are also comments on their lines. The summary ends with what it looked at and set aside, so that a quiet review can be told from a shallow one.
 - It reviews each time a pull request becomes ready, not on every push. For a second look after a fix I make the pull request a draft and mark it ready again.
 - It reviews only pull requests from branches of this repository. One from a fork is skipped: GitHub gives a fork's run no secrets, and the text of a stranger's pull request should not be handed to a reviewer that holds a token. Dependabot's pull requests are skipped for the first of those reasons, and the release pull request because release-please writes it and nothing in it is ours to change, as for CodeRabbit. A draft is not reviewed until it is marked ready.
 - It can read the code and write comments on the pull request, and nothing else: the job's token cannot push or merge, and the reviewer is refused any tool that is not on the workflow's short list.
 - Its comments appear under the name `github-actions`.
+
+**Why the instructions are these.** The first instructions were one quick pass (about a minute, at the model's default effort) that was told to leave out anything it was not sure of, because "a comment that turns out wrong costs the owner more than a missed one". Over its first 31 pull requests it reported findings on 8, and on the 10 that both reviewers read and CodeRabbit commented on, CodeRabbit left 27 comments on lines to its 4. What CodeRabbit found and it did not were nearly all of one kind: something the new code takes for granted (a queue that can run compute shaders, a format that can be kept, a value in range) that nothing checks. That is exactly what "leave out what you are not sure of" screens out.
+
+Three past pull requests where CodeRabbit had found six such problems (#299, #318, #320) were reviewed again as they stood before the fixes, once with each set of instructions, on the same model:
+
+| Instructions | Of the six found | Time for a review | Usage, at API prices |
+|---|---|---|---|
+| The first: one pass, quiet when unsure | 0 | 0.5 to 1.5 minutes | $0.29 to $0.67 |
+| Five questions, then knock each down; one reviewer thinking harder (these) | 3 | 2 to 5 minutes | $0.66 to $1.38 |
+| The same, each question given to a separate helper and each finding to another to disprove | 3 or 4 | about 30 minutes of model time | $6.46 to $10.71 |
+
+Both new sets also raised findings that neither reviewer had reported; I have not checked each of those against the code. The third costs ten times the second for at most one more of the six, so the second is the one in the workflow. Three pull requests reviewed once each is a small measure: it shows the direction, not a rate. The shape of the instructions follows the published ones that work this way: OpenAI's review rubric for Codex ("all findings that the original author would fix if they knew"), Qodo's PR-Agent ("do not skip a genuine problem just because the trigger scenario is narrow"), Anthropic's own code-review plugin (try to disprove each finding before reporting it) and Gemini's review command (a severity on every finding). CodeRabbit is still the independent reviewer, for the reason above.
 
 **The review loop for each PR.**
 
