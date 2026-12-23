@@ -9,6 +9,7 @@ airship_compile_shaders(
   SOURCES
     air-in-front.slang
     blur-cube.slang
+    cloud-noise.slang
     display.slang
     effects.slang
     gather-light.slang
