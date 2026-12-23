@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.0.7](https://github.com/Alextibtab/airship-delivery/compare/v0.0.6...v0.0.7) (2026-12-23)
+
+
+### Features
+
+* **core:** named values that are written to a text file and read back ([#293](https://github.com/Alextibtab/airship-delivery/issues/293)) ([6fc837e](https://github.com/Alextibtab/airship-delivery/commit/6fc837e75dbc3848c247e52efa834e0cf9b6a4c8))
+* **demo:** a note of a view, and --note to start the game from one ([#294](https://github.com/Alextibtab/airship-delivery/issues/294)) ([80e902b](https://github.com/Alextibtab/airship-delivery/commit/80e902b739047ecedfbcc8e748b1042208d7b37c))
+* **demo:** record a view in motion and play it back frame for frame ([#301](https://github.com/Alextibtab/airship-delivery/issues/301)) ([8ca6202](https://github.com/Alextibtab/airship-delivery/commit/8ca6202d9873366f183604e1c41ec3f652d2593e))
+* **gfx:** keep a drawn frame as a picture that can be read back ([#299](https://github.com/Alextibtab/airship-delivery/issues/299)) ([03e8ea7](https://github.com/Alextibtab/airship-delivery/commit/03e8ea7b89fd52b8f7adda6b3d46cfd59f0dd2a4))
+* **ui:** a page in the debug panel that saves a note of the view ([#295](https://github.com/Alextibtab/airship-delivery/issues/295)) ([6f4050b](https://github.com/Alextibtab/airship-delivery/commit/6f4050b3d0fcabee03a9e2b2c8f126b40ee62bf1))
+* **ui:** give the debug panels a theme and a typeface of their own ([#285](https://github.com/Alextibtab/airship-delivery/issues/285)) ([ba01349](https://github.com/Alextibtab/airship-delivery/commit/ba013498521241c51e3ad776f6b17b91be238308))
+* **ui:** save a picture with each note and show it on the Note page ([#300](https://github.com/Alextibtab/airship-delivery/issues/300)) ([7107204](https://github.com/Alextibtab/airship-delivery/commit/7107204c963170dac6b536af80466343bbae7f60))
+* **ui:** sort the debug panel's dials into pages ([#286](https://github.com/Alextibtab/airship-delivery/issues/286)) ([2661941](https://github.com/Alextibtab/airship-delivery/commit/266194166acef2a90ef6fb91cfd704874814d5b5))
+
 ## [0.0.6](https://github.com/Alextibtab/airship-delivery/compare/v0.0.5...v0.0.6) (2026-12-21)
 
 
