@@ -1085,8 +1085,8 @@ Setup island(const Resources &resources) {
 constexpr glm::vec3 airship_hangs{-700.0F, 160.0F, -800.0F};
 
 // Everything the renderer draws so far in one place, to see the pieces with
-// each other and not each alone: the island in its rippled sea, a cloud
-// behind it, the detailed airship at its full size on the way there, the
+// each other and not each alone: the island in its rippled sea, a sky of
+// clouds over it, the detailed airship at its full size on the way there, the
 // deck with its things and its orbs, and a day and a night with the moon and
 // the stars. The clock stands still at seven in the morning, with the sun
 // low in the east to the camera's right, until it is started under Time of
@@ -1094,10 +1094,8 @@ constexpr glm::vec3 airship_hangs{-700.0F, 160.0F, -800.0F};
 // own scene has it.
 Setup all_together(const Resources &resources) {
   Setup setup = island(resources);
-  // Behind the island and to its east, lower and smaller than the cloud
-  // scene's, so that it is in the picture over the island from the south.
-  setup.sun.cloud = gfx::Cloud{.centre = {600.0F, 1050.0F, -island_north - 700.0F},
-                               .size = {2400.0F, 900.0F, 2400.0F}};
+  // A sky of clouds, over everything out to the horizon.
+  setup.sun.clouds = gfx::CloudLayer{};
   // The orbs among the deck's things, turned down as the night scene's are
   // for the night's exposure.
   add_orbs(setup);
@@ -1123,10 +1121,10 @@ Setup all_together(const Resources &resources) {
   setup.sun.surroundings = gfx::Surroundings::even({1.0F, 1.0F, 1.0F});
   // The light comes from where the sun is, however low (lowest_light stays
   // 0, unlike the day-and-night scene): the glitter on the sea and the lit
-  // side of the cloud have to line up with the sun's disc.
+  // sides of the clouds have to line up with the sun's disc.
   setup.cycle = gfx::DayCycle{.hours = 7.0F, .running = false};
   // From behind the airship, above it and to its left, looking past it at
-  // the island and the cloud.
+  // the island and the clouds.
   const glm::vec3 ahead = glm::normalize(glm::vec3{to_island.x, 0.0F, to_island.z});
   const glm::vec3 left{ahead.z, 0.0F, -ahead.x};
   setup.camera_position =
@@ -1374,8 +1372,8 @@ constexpr std::array entries{
           .build = day_and_night},
     Entry{.name = "all-together",
           .title = "All together",
-          .about = "Everything so far in one place: the island in its sea, a cloud, the "
-                   "airship, the deck and its orbs, and a day and a night. Start the clock "
+          .about = "Everything so far in one place: the island in its sea, a sky of clouds, "
+                   "the airship, the deck and its orbs, and a day and a night. Start the clock "
                    "under Time of day.",
           .build = all_together},
 };

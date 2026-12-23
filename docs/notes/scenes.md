@@ -80,15 +80,15 @@ What matches: metal reflects its surroundings and takes its colour from the surf
 
 `all-together` has every piece so far in one place, to see them with each other and not each alone:
 
-![The all-together scene as it opens: the island in the sea, a cloud behind it, and the airship on its way there](../images/all-together.png)
+![The all-together scene as it opens: the island in the sea under a sky of clouds, and the airship on its way there](../images/all-together.png)
 
 (2560 by 1440 on an RTX 4090, shown at half size.)
 
-It is the `island` scene with more put in. A cloud stands behind the island, smaller and lower than the `cloud` scene's so that it is in the picture from the south. The detailed airship hangs at its full size 160 m over the sea to the south-west, its nose towards the island, and the camera opens behind it. The deck at the origin keeps the shadows scene's things, with the `lights` scene's orbs among them. And it has a day and a night as `day-and-night` does, with the moon and the stars.
+It is the `island` scene with more put in. Over it all is a sky of clouds, out to the horizon ([clouds.md](clouds.md), "A sky of clouds"), drifting with a light wind. The detailed airship hangs at its full size 160 m over the sea to the south-west, its nose towards the island, and the camera opens behind it. The deck at the origin keeps the shadows scene's things, with the `lights` scene's orbs among them. And it has a day and a night as `day-and-night` does, with the moon and the stars.
 
 The clock stands still at seven in the morning until "Running" is ticked under "Time of day": a scene for looking round in should not change its light while one looks. With the sun low in the east, a turn to the right from the opening view has its glitter on the water.
 
-Nothing in it is new, and nothing is tuned for it: each piece is as its own scene has it, with its own page on the debug panel. It is not a look for the game. What it is for is the joins, which no scene of one piece shows: the cloud over land and sea at dusk, the sea's ripples under the moon, the island through the air from far off, the orbs against a night that has an island in it.
+Nothing in it is new, and nothing is tuned for it: each piece is as its own scene has it, with its own page on the debug panel. It is not a look for the game. What it is for is the joins, which no scene of one piece shows: the clouds over land and sea at dusk, the sea's ripples under the moon, the island through the air from far off, the orbs against a night that has an island in it.
 
 ## Scenes that are files
 

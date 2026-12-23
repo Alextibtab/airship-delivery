@@ -1000,6 +1000,33 @@ void clouds_page(const Look &look, gfx::Cloud &cloud) {
   }
 }
 
+// The dials of a sky of clouds (gfx::CloudLayer, docs/notes/clouds.md).
+void cloud_layer_page(const Look &look, gfx::CloudLayer &clouds) {
+  number_slider(look, "Cover", clouds.cover, 0.0F, 1.0F, "%.2f of the sky");
+  number_slider(look, "Cloud size", clouds.size, 500.0F, 8'000.0F, "%.0f m");
+  number_slider(look, "Base", clouds.base, 0.0F, 6'000.0F, "%.0f m up");
+  number_slider(look, "Height", clouds.height, 100.0F, 5'000.0F, "%.0f m");
+  number_slider(look, "Which sky", clouds.seed, 0.0F, 60.0F, "%.0f");
+  note(look, "Cover is the share of the sky that is cloud; more of it also makes the clouds "
+             "taller. Cloud size is how far across a small one is.");
+
+  heading(look, "Wind");
+  // A bearing, in degrees as the Sun page gives one.
+  float towards = glm::degrees(clouds.towards);
+  if (number_slider(look, "Towards", towards, 0.0F, 360.0F, "%.0f degrees")) {
+    clouds.towards = glm::radians(towards);
+  }
+  number_slider(look, "Speed", clouds.speed, 0.0F, 60.0F, "%.0f m/s");
+
+  heading(look, "The cloud itself");
+  number_slider(look, "Thickness", clouds.thickness, 0.0F, 0.1F, "%.4f lost a metre");
+  number_slider(look, "Wisps", clouds.wisps, 0.0F, 1.0F, "%.2f");
+  number_slider(look, "Glow", clouds.glow, 0.0F, 3.0F, "%.2f times");
+  if (action("Sky as it began")) {
+    clouds = gfx::CloudLayer{};
+  }
+}
+
 // The sea's dials (gfx::Sea, docs/notes/sea.md).
 void sea_page(const Look &look, gfx::Sea &sea) {
   light_colour(look, "Water", sea.colour);
@@ -1398,7 +1425,7 @@ void Overlay::debug_panel(const DebugStats &stats, float &vertical_fov, gfx::Sun
       case Page::Stars:
         return sun.stars.has_value();
       case Page::Clouds:
-        return sun.cloud.has_value();
+        return sun.cloud.has_value() || sun.clouds.has_value();
       case Page::Sea:
         return sun.sea.has_value();
       case Page::Lights:
@@ -1485,9 +1512,16 @@ void Overlay::debug_panel(const DebugStats &stats, float &vertical_fov, gfx::Sun
         }
         break;
       case Page::Clouds:
+        if (sun.clouds) {
+          cloud_layer_page(look, *sun.clouds);
+        }
         if (sun.cloud) {
+          if (sun.clouds) {
+            heading(look, "The one cloud");
+          }
           clouds_page(look, *sun.cloud);
-        } else {
+        }
+        if (!sun.cloud && !sun.clouds) {
           note(look, "This scene has no cloud.");
         }
         break;
