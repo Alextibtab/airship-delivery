@@ -33,9 +33,20 @@ vk::raii::DescriptorSetLayout create_cloud_source_layout(const Device &device) {
   }
 }
 
+bool real(glm::vec3 numbers) {
+  return std::isfinite(numbers.x) && std::isfinite(numbers.y) && std::isfinite(numbers.z);
+}
+
 } // namespace
 
 CloudConstants CloudConstants::from(const Cloud &cloud) {
+  // A number that is not one would pass through every limit below, since it is
+  // neither less nor more than anything.
+  if (!real(cloud.centre) || !real(cloud.size) || !std::isfinite(cloud.seed) ||
+      !std::isfinite(cloud.thickness) || !std::isfinite(cloud.wisps) ||
+      !std::isfinite(cloud.glow)) {
+    throw Error{"Every number describing a cloud must be an ordinary number."};
+  }
   return {
       .centre = {cloud.centre, std::max(cloud.thickness, 0.0F)},
       // A box with no size would be divided by.
