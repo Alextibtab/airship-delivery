@@ -90,7 +90,8 @@ std::vector<float> depths_from(const Device &device, std::span<const Scene *cons
   // the sun's. They point at a sky because frame values always do; this
   // shader does not read it.
   const SkyLight sky{device, Surroundings{}};
-  FrameUniforms uniforms{device, *frame_layout, sky, map.source()};
+  const PlainAir no_air{device};
+  FrameUniforms uniforms{device, *frame_layout, sky, map.source(), no_air.source()};
   FrameConstants constants;
   constants.view_projection = sun.world_to_map;
   uniforms.write(constants);
@@ -316,11 +317,13 @@ TEST_CASE("Each of the sun's maps holds what was drawn into it", "[gfx][shadow]"
        .material_layout = *material_layout}};
   REQUIRE(maps.maps() == 3);
   const SkyLight sky{*device, Surroundings{}};
+  const PlainAir no_air{*device};
   std::vector<FrameUniforms> values;
   for (const SunView &sun : suns) {
     FrameConstants constants;
     constants.view_projection = sun.world_to_map;
-    values.emplace_back(*device, *frame_layout, sky, maps.source()).write(constants);
+    values.emplace_back(*device, *frame_layout, sky, maps.source(), no_air.source())
+        .write(constants);
   }
 
   // The whole stack as it is after `drawn` of the maps were drawn, one map
@@ -391,7 +394,7 @@ TEST_CASE("Each of the sun's maps holds what was drawn into it", "[gfx][shadow]"
   CHECK(stack_after(1)[0] == alone[0]);
 
   // More than there are is refused, before anything is recorded.
-  values.emplace_back(*device, *frame_layout, sky, maps.source());
+  values.emplace_back(*device, *frame_layout, sky, maps.source(), no_air.source());
   run_commands(*device, [&](const vk::raii::CommandBuffer &commands) {
     CHECK_THROWS_WITH(maps.draw(commands, values, scene), ContainsSubstring("3 maps"));
   });

@@ -167,7 +167,20 @@ It is worked out into a small 3D picture over what the camera sees, as Hillaire 
 
 The table is filled by the project's first compute pass (`shaders/air-in-front.slang`, [vulkan.md](vulkan.md), "Compute passes"). A pass that draws fills one flat picture at a time, each pixel worked out alone. This wants each row filled from front to back with a running total, 32 slices from one walk through the air, which a compute shader can do: it is run once for each square of the screen and writes the whole row behind it.
 
-Nothing reads the table yet. Drawing the scene through it is the next step.
+### Drawing the scene through it
+
+![The far hills scene with no air in front, with the air as it is, and as if four times as far](../images/air-in-front.png)
+
+*The `far-hills` scene on a GeForce RTX 4090: strips cut at full size from pictures 2560 pixels wide. Every hill is the same dark green; the ranges stand 600 m, 1.5, 4, 10, 25 and 50 km off.*
+
+Everything the scene's shaders draw ends with `through_air` (`shaders/frame-inputs.slang`): the colour worked out for the surface, times what gets through the air in front of it, plus that air's light. Where on the screen the surface is, and how far from the camera, say where in the table to read.
+
+- **The table travels with the frame.** It is binding 3 of the frame's set, beside the surroundings and the sun's map. Each frame the renderer fills it after the sky's light is worked out and before the scene is drawn ("Air in front" on the debug panel, about 0.02 to 0.04 ms on the GPU above).
+- **A scene with no air reads a table of no air.** `gfx::PlainAir` is one place that adds no light and lets everything through, so the shaders have one way of working and no test for whether there is air.
+- **32 squares across the screen are enough.** The table is blended between its places, and air changes slowly across a view. Nothing in the pictures above shows the squares.
+- **`air_distance` is for how it looks.** Each thing's distance is multiplied by it before the table is read: 0 draws the scene with no air in front, 1 is the air as it is, and more gives a small world the haze of a large one. Real air takes kilometres to show, and the game's world may not be that big.
+
+What it does not do: the sky itself and the sun's disc are drawn by the sky pass and already have all the air in front of them; and something the camera sees through glass or water, when there are such things, will need the air in front of what is behind it worked out again.
 
 ## Dials
 
@@ -184,6 +197,7 @@ The sky is worked out from physics, but every part of it can be turned. There ar
 | `disc_size` | 1 | How big the sun's disc is, as a multiple of the real sun's. Bigger, it is as bright, not dimmer, and lights the scene no more. |
 | `disc_brightness` | 1 | How bright the disc is. |
 | `sky_brightness`, `sky_tint` | 1, white | The sky's own light, multiplied. Neither changes the light on the scene. |
+| `air_distance` | 1 | How many times further away than it is each thing is taken to be, for the air in front of it. 0 draws everything with no air in front; more gives a small world the haze of a large one. |
 
 More dials can be added the same way: a field with a neutral default, read where its effect is made, and a slider. The stars and the moon (to come) are built like this from the start.
 

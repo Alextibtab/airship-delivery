@@ -26,6 +26,7 @@ demo::Note full_note() {
                            .below = {0.01F, 0.02F, 0.03F}};
   note.sun.style.sky_tint = {1.1F, 1.2F, 1.3F};
   note.sun.style.disc_size = 2.5F;
+  note.sun.style.air_distance = 3.5F;
   note.sun.air = gfx::Atmosphere{.mie_asymmetry = 0.76F};
   note.sun.moon = gfx::Moon{.phase = 0.37F};
   note.sun.stars = gfx::Stars{.density = 1.7F};

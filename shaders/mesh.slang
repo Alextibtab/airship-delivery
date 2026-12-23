@@ -692,5 +692,5 @@ float4 fragment_main(VertexOutput input, bool is_front : SV_IsFrontFace) : SV_Ta
     }
     // What the surface gives off by itself is added on top, whatever the
     // light.
-    return float4(lit + draw.emissive.rgb, surface.a);
+    return float4(through_air(lit + draw.emissive.rgb, input.world), surface.a);
 }

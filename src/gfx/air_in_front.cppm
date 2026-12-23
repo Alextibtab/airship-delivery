@@ -106,6 +106,10 @@ public:
   // A sampler that blends between the table's places and holds to its
   // edges.
   [[nodiscard]] vk::Sampler sampler() const { return *m_sampler; }
+  // The two together, as the frame's values take them (FrameUniforms).
+  [[nodiscard]] AirSource source() const {
+    return {.table = m_table.view(), .sampler = *m_sampler};
+  }
 
   // The table brought back from the GPU: the place `across`, `down`, `in` is
   // at (in * side + down) * side + across. It must have been filled. Waits
@@ -121,6 +125,31 @@ private:
   vk::raii::DescriptorPool m_pool{nullptr};
   vk::raii::DescriptorSets m_sets{nullptr};
   std::vector<Buffer> m_values;
+};
+
+// The air in front of the scene given as numbers, the same across the whole
+// screen: one place for each slice, nearest first, each the air's light (red,
+// green, blue) and how much gets through (alpha).
+//
+// Given none, it is no air at all: one slice that adds no light and lets
+// everything through. That is what the scene's shaders are pointed at where
+// there is no air, so that they need no second way of working. Given some,
+// it is a table whose every number is known, for tests.
+//
+// The device must outlive it, and the GPU must have finished any work that
+// uses it before it is destroyed.
+class PlainAir {
+public:
+  // Throws Error if the table cannot be made.
+  explicit PlainAir(const Device &device, std::span<const glm::vec4> slices = {});
+
+  [[nodiscard]] AirSource source() const {
+    return {.table = m_table.view(), .sampler = *m_sampler};
+  }
+
+private:
+  Image m_table;
+  vk::raii::Sampler m_sampler{nullptr};
 };
 
 } // namespace airship::gfx

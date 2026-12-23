@@ -4,6 +4,7 @@ import std;
 import glm;
 import vulkan;
 import airship.core;
+import :air_in_front;
 import :capture;
 import :device;
 import :environment;
@@ -372,6 +373,10 @@ private:
   ScreenSource m_sky_to_blur;
   GatheredLight m_sky_matt;
   ScreenSource m_sky_to_gather;
+  // The air in front of the scene, filled each frame under a sky, and the
+  // table of no air that the scene's shaders read where there is none.
+  AirInFront m_air_in_front;
+  PlainAir m_no_air;
   // Empty until the first frame, and replaced when the window's size changes.
   std::optional<SceneTarget> m_target;
 

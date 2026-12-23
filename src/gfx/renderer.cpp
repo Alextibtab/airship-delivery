@@ -61,6 +61,10 @@ void change_layout(const vk::raii::CommandBuffer &commands, vk::Image image,
 // half the sky, which is a little over one to a degree, and a cube's face
 // covers 90 degrees.
 constexpr std::uint32_t sky_light_size = 128;
+// How far the table of the air in front of the scene reaches, in metres.
+// What is further away is drawn as if it were this far. Its slices are thin
+// near the camera whatever this is: the first ends at a thousandth of it.
+constexpr float air_reach = 60'000.0F;
 
 // One opaque white pixel: the texture of anything that has none.
 constexpr std::array white_pixel{std::byte{255}, std::byte{255}, std::byte{255}, std::byte{255}};
@@ -145,7 +149,11 @@ Renderer::Renderer(const Device &device, core::Extent size,
       m_sky_matt{device, load_spirv(shader_directory / "gather-light.spv"),
                  load_spirv(shader_directory / "sum-light.spv")},
       m_sky_to_gather{m_sky_matt.source_from(m_sky_picture.picture().view())},
-      m_display_code{load_spirv(shader_directory / "display.spv")},
+      m_air_in_front{
+          device,
+          m_atmosphere.tables(),
+          {.code = load_spirv(shader_directory / "air-in-front.spv"), .slots = frames_in_flight}},
+      m_no_air{device}, m_display_code{load_spirv(shader_directory / "display.spv")},
       m_history_code{load_spirv(shader_directory / "history.spv")},
       m_moved_code{load_spirv(shader_directory / "moved.spv")},
       m_screen_sampler{create_screen_sampler(device)},
@@ -171,7 +179,8 @@ Renderer::Renderer(const Device &device, core::Extent size,
       std::vector<FrameUniforms> from_the_sun;
       from_the_sun.reserve(m_sun_map.maps());
       for (std::uint32_t map = 0; map < m_sun_map.maps(); ++map) {
-        from_the_sun.emplace_back(device, *m_frame_layout, m_sky, m_sun_map.source());
+        from_the_sun.emplace_back(device, *m_frame_layout, m_sky, m_sun_map.source(),
+                                  m_no_air.source());
       }
       m_slots.push_back(FrameSlot{
           .commands = std::move(buffer),
@@ -180,7 +189,8 @@ Renderer::Renderer(const Device &device, core::Extent size,
           // last" passes the first time, when there was none.
           .done = vk::raii::Fence{handle,
                                   vk::FenceCreateInfo{.flags = vk::FenceCreateFlagBits::eSignaled}},
-          .uniforms = FrameUniforms{device, *m_frame_layout, m_sky, m_sun_map.source()},
+          .uniforms =
+              FrameUniforms{device, *m_frame_layout, m_sky, m_sun_map.source(), m_no_air.source()},
           .from_the_sun = std::move(from_the_sun),
       });
     }
@@ -316,6 +326,11 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     } else if (!by_sky && (slot.lit_by_sky || slot.sky_shown != m_sky_number)) {
       slot.uniforms.show(m_sky);
     }
+    // The same for the air in front of the scene: the table this frame
+    // fills, or without air the table of none.
+    if (by_sky != slot.lit_by_sky) {
+      slot.uniforms.show_air(by_sky ? m_air_in_front.source() : m_no_air.source());
+    }
     slot.lit_by_sky = by_sky;
     slot.sky_shown = m_sky_number;
     // The sun as it lights the scene: through the air, if it has some. The
@@ -349,6 +364,7 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
                : m_sky.numbers());
     constants.towards_second = glm::vec4{second.towards, 0.0F};
     constants.second_colour = glm::vec4{second.colour, 0.0F};
+    constants.air_in_front.x = air_reach;
     // Where the camera was, for the pass that draws how far each moving thing
     // moved: as the caller gave it, like `back` below. Before the first frame
     // it is where it is.
@@ -760,6 +776,15 @@ void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window, Sce
     commands.setScissor(0, vk::Rect2D{.extent = extent});
   }
   m_timer.end(commands, row, Pass::SkyLight);
+
+  // And the air in front of the scene, worked out by a compute pass into the
+  // table the scene's shader reads what it draws through.
+  if (sun.air) {
+    m_air_in_front.fill(
+        commands, row, *sun.air,
+        {.view_projection = view.view_projection, .eye = view.eye, .reach = air_reach}, sun);
+  }
+  m_timer.end(commands, row, Pass::AirInFront);
 
   // Clearing is not a command of its own: it is what happens to the image when
   // rendering to it begins (the "load operation").
