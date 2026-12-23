@@ -133,7 +133,9 @@ struct CloudLayer {
   // turn east), and how fast, in metres a second.
   float towards = 1.2F;
   float speed = 8.0F;
-  // Which sky: each whole number starts from another part of the map.
+  // Which sky: each whole number from 0 to 1000 starts from another part of
+  // the map. A fraction is dropped, and a number outside that is taken as the
+  // nearer end.
   float seed = 1.0F;
   // As a single cloud's (Cloud): the share of light lost in each metre of
   // the thickest cloud, how much the edges are eaten away, and what the

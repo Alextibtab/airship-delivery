@@ -58,6 +58,12 @@ CloudConstants CloudConstants::from(const Cloud &cloud) {
 }
 
 CloudConstants CloudConstants::from(const CloudLayer &layer) {
+  // As for one cloud: a number that is not one would pass through the limits.
+  const std::array numbers{layer.base,  layer.height, layer.cover,     layer.size,  layer.towards,
+                           layer.speed, layer.seed,   layer.thickness, layer.wisps, layer.glow};
+  if (!std::ranges::all_of(numbers, [](float number) { return std::isfinite(number); })) {
+    throw Error{"Every number describing a layer of clouds must be an ordinary number."};
+  }
   // A layer with no height would be divided by.
   const float half_height = 0.5F * std::max(layer.height, 1.0F);
   // The way a bearing points: north is -Z, east +X.

@@ -313,6 +313,24 @@ TEST_CASE("A layer's numbers are held to what can be drawn", "[gfx][clouds]") {
   CHECK(CloudConstants::from(CloudLayer{.cover = -1.0F}).layer.x == 0.0F);
 }
 
+TEST_CASE("A layer with a number that is not one is refused", "[gfx][clouds]") {
+  constexpr float nan = std::numeric_limits<float>::quiet_NaN();
+  constexpr float infinity = std::numeric_limits<float>::infinity();
+  CHECK_THROWS_AS(CloudConstants::from(CloudLayer{.base = nan}), Error);
+  CHECK_THROWS_AS(CloudConstants::from(CloudLayer{.height = infinity}), Error);
+  CHECK_THROWS_AS(CloudConstants::from(CloudLayer{.cover = nan}), Error);
+  CHECK_THROWS_AS(CloudConstants::from(CloudLayer{.size = infinity}), Error);
+  CHECK_THROWS_AS(CloudConstants::from(CloudLayer{.towards = nan}), Error);
+  CHECK_THROWS_AS(CloudConstants::from(CloudLayer{.speed = -infinity}), Error);
+  CHECK_THROWS_AS(CloudConstants::from(CloudLayer{.seed = nan}), Error);
+  CHECK_THROWS_AS(CloudConstants::from(CloudLayer{.thickness = nan}), Error);
+  CHECK_THROWS_AS(CloudConstants::from(CloudLayer{.wisps = infinity}), Error);
+  CHECK_THROWS_AS(CloudConstants::from(CloudLayer{.glow = nan}), Error);
+  // One that is a number, but further than a layer can go, is held to what
+  // can be drawn.
+  CHECK_NOTHROW(CloudConstants::from(CloudLayer{.cover = 9.0F, .seed = 1e9F}));
+}
+
 TEST_CASE("A layer of clouds covers as much of the sky as it is asked to", "[gfx][clouds][gpu]") {
   const auto device = open_device({.validation = Validation::Required});
   {

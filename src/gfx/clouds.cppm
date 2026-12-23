@@ -31,7 +31,7 @@ struct CloudConstants {
   // them is not a number or is infinite.
   [[nodiscard]] static CloudConstants from(const Cloud &cloud);
   // A layer's: its base and height as the box's bottom and top, a cover
-  // from 0 to 1, clouds of some size.
+  // from 0 to 1, clouds of some size. Throws Error as one cloud's does.
   [[nodiscard]] static CloudConstants from(const CloudLayer &layer);
 };
 
