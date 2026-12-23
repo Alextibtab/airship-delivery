@@ -168,7 +168,8 @@ Applied by `tools/github-settings.sh`, with the rulesets in `.github/rulesets/`,
 - The wiki is on, since 2026-12-22, for a short way in for a newcomer. Its pages are the files under `docs/wiki` and are changed there, by pull request; `wiki.yml` copies them to the wiki, and anything written in the wiki by hand is overwritten the next time. GitHub's setting "Restrict editing to collaborators only" stays ticked; it has no place in the settings script, because GitHub offers no way to set it but the browser.
 - A ruleset on release tags (`v*`): once made they cannot be moved or deleted.
 - A second ruleset on release tags: only a repository administrator can make one, which lets the release token through and no workflow's own token.
-- A ruleset on `main`: changes only through PRs, required status checks must pass, linear history, no force pushes or deletion. Zero required approvals, since you are the only human; you still do the merging.
+- A ruleset on `main`: changes only through PRs, linear history, no force pushes or deletion. Zero required approvals, since you are the only human; you still do the merging. Nobody is let past it.
+- A second ruleset on `main`: the checks a pull request must pass before it is merged. You, as the repository's administrator, are let past this one, since 2026-12-23: the pull request's page offers you "merge without waiting for requirements to be met". It is meant for one case. After one pull request of a stack is squash-merged, I merge `main` into the next one's branch and check that this changed none of its files; GitHub still wants a full run on the new commit, 15 to 25 minutes for an answer already known. When I have said the files are unchanged, you can merge without waiting. For anything else, wait for the checks: nothing but your own care stops the box being ticked on a pull request whose checks are failing.
 - Dependabot keeps GitHub Actions versions current. Actions are pinned by commit SHA.
 
 ### Workflows
