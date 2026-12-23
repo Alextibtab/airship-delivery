@@ -84,7 +84,7 @@ One cloud in a box is for looking at a cloud. A sky has hundreds, out to the hor
 
 **Its cost** at 2560 by 1440 on an RTX 4090, in the `all-together` scene: 0.5 ms at a cover of 0.15, 0.8 ms at the default 0.4, 1.3 ms at dusk when more steps reach the sun through cloud, and 1.5 ms at 0.8. A card a tenth as fast would spend most of a frame on it, so the next step is the one every engine takes: draw the clouds at a half or a quarter of the picture's size and fill in from the frame before (issue #323). Until then this is affordable on a fast card only.
 
-**Not yet.** The clouds cast no shadow on the ground or the sea, and do not dim the sky's light under them; the game cannot ask whether a place is in cloud, though the map is made on the CPU so that it will be able to; and close up a cloud is soft and blank.
+**Not yet.** The clouds cast no shadow on the ground or the sea, and do not dim the sky's light under them; the game cannot ask whether a place is in cloud, though the map is made on the CPU so that it will be able to (the pattern's code is in `airship.gfx`, which the simulation may not import, so it moves to a module that runs headless first); and close up a cloud is soft and blank.
 
 | `CloudLayer` | Default | What it does |
 | --- | --- | --- |
