@@ -5,6 +5,7 @@ export module airship.gfx;
 export import :air_in_front;
 export import :atmosphere;
 export import :capture;
+export import :cloud_noise;
 export import :commands;
 export import :compute;
 export import :day;
