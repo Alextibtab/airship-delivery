@@ -1121,7 +1121,9 @@ Setup all_together(const Resources &resources) {
   setup.sun.moon = moon;
   setup.sun.stars = gfx::Stars{};
   setup.sun.surroundings = gfx::Surroundings::even({1.0F, 1.0F, 1.0F});
-  setup.sun.style.lowest_light = glm::radians(6.0F);
+  // The light comes from where the sun is, however low (lowest_light stays
+  // 0, unlike the day-and-night scene): the glitter on the sea and the lit
+  // side of the cloud have to line up with the sun's disc.
   setup.cycle = gfx::DayCycle{.hours = 7.0F, .running = false};
   // From behind the airship, above it and to its left, looking past it at
   // the island and the cloud.
