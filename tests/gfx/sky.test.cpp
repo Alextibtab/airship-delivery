@@ -326,9 +326,11 @@ Table sky_drawn(const Device &device, const Atmosphere &air, glm::vec3 eye, glm:
   return result;
 }
 
-// Draws the sky all round `eye` into a cube and copies it back.
-CubeImage sky_all_round(const Device &device, const Atmosphere &air, glm::vec3 eye,
-                        const Sun &sun) {
+// Draws the sky all round `eye` into a cube and copies it back. Given a sun
+// to draw under `before`, the same picture is first drawn under that one with
+// the first frame's values, and then under `sun` with the second frame's.
+CubeImage sky_all_round(const Device &device, const Atmosphere &air, glm::vec3 eye, const Sun &sun,
+                        const std::optional<Sun> &before = std::nullopt) {
   const std::filesystem::path shaders{AIRSHIP_SHADER_DIRECTORY};
   const std::vector<std::uint32_t> transmittance = load_spirv(shaders / "transmittance.spv");
   const std::vector<std::uint32_t> multiple = load_spirv(shaders / "multiple-scattering.spv");
@@ -343,9 +345,15 @@ CubeImage sky_all_round(const Device &device, const Atmosphere &air, glm::vec3 e
            .target_format = sky_table_format}};
   SkyPicture picture{device, sky.tables(), {.code = cube_code}};
   run_commands(device, [&](const vk::raii::CommandBuffer &commands) {
-    sky.prepare(commands, air, eye, sun.towards,
-                sun.moon ? std::optional{sun.moon->towards} : std::nullopt);
-    picture.draw(commands, 0, air, eye, sun);
+    const auto draw_under = [&](const Sun &light, std::size_t slot) {
+      sky.prepare(commands, air, eye, light.towards,
+                  light.moon ? std::optional{light.moon->towards} : std::nullopt);
+      picture.draw(commands, slot, air, eye, light);
+    };
+    if (before) {
+      draw_under(*before, 0);
+    }
+    draw_under(sun, before ? 1 : 0);
   });
   return picture.picture().read_back(0);
 }
@@ -864,11 +872,14 @@ TEST_CASE("The sky all round is the sky as it is drawn, without the sun's disc",
   CHECK(all_round.size == 64);
 
   // Overhead, towards the horizon away from the sun, a third of the way up
-  // beside it, and down at the planet's ground.
+  // beside it, and down at the planet's ground. Then the two faces of the
+  // cube those miss, -x and -y, each off its middle: a little above the
+  // horizon, and nearly straight down.
   for (const glm::vec3 direction :
        {glm::vec3{0.0F, 1.0F, 0.0F}, glm::normalize(glm::vec3{-0.4F, 0.15F, 1.0F}),
-        glm::normalize(glm::vec3{1.0F, 0.6F, -0.2F}),
-        glm::normalize(glm::vec3{0.5F, -0.5F, 0.7F})}) {
+        glm::normalize(glm::vec3{1.0F, 0.6F, -0.2F}), glm::normalize(glm::vec3{0.5F, -0.5F, 0.7F}),
+        glm::normalize(glm::vec3{-1.0F, 0.3F, 0.4F}),
+        glm::normalize(glm::vec3{-0.3F, -1.0F, 0.2F})}) {
     CAPTURE(direction.x, direction.y, direction.z);
     const glm::vec3 drawn = sky_drawn(*device, earth, eye, direction, sun).at(8, 8);
     const glm::vec3 held = all_round.towards(direction);
@@ -914,6 +925,52 @@ TEST_CASE("The sky all round leaves out the sky's style and the moon's glow, and
   const glm::vec3 glowing = sky_all_round(*device, earth, eye, night).towards(up);
   CHECK(moonlit.z > 10.0F * dark.z);
   CHECK(glowing == moonlit);
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("The sky all round holds no light past a half-float's largest, however bright the sun",
+          "[gfx][sky][gpu][sky_picture]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const Sun blinding{.towards = glm::normalize(glm::vec3{0.3F, 0.5F, -1.0F}),
+                     .colour = glm::vec3{1.0e9F}};
+  const CubeImage all_round = sky_all_round(*device, Atmosphere{}, {0.0F, 100.0F, 0.0F}, blinding);
+  CHECK(std::ranges::all_of(all_round.pixels, [](glm::vec3 pixel) {
+    return std::isfinite(pixel.r) && std::isfinite(pixel.g) && std::isfinite(pixel.b);
+  }));
+  CHECK(std::ranges::all_of(all_round.pixels, [](glm::vec3 pixel) {
+    return std::max({pixel.r, pixel.g, pixel.b}) <= largest_half_float;
+  }));
+  // And the sun is bright enough to have gone past it: overhead, the light is
+  // held at the limit.
+  CHECK(all_round.towards({0.0F, 1.0F, 0.0F}).b > 0.99F * largest_half_float);
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("The sky all round drawn again for the next frame is as if drawn once",
+          "[gfx][sky][gpu][sky_picture]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const Atmosphere earth{};
+  const glm::vec3 eye{0.0F, 100.0F, 0.0F};
+  const Sun sun{.towards = glm::normalize(glm::vec3{0.3F, 0.5F, -1.0F}),
+                .colour = {2.0F, 1.0F, 0.5F}};
+  // The frame before had another sun, lower, elsewhere and of another colour,
+  // so anything left of its picture or its values would show.
+  const Sun before{.towards = glm::normalize(glm::vec3{-1.0F, 0.2F, 0.4F}),
+                   .colour = {0.5F, 1.0F, 3.0F}};
+  const CubeImage once = sky_all_round(*device, earth, eye, sun);
+  const CubeImage again = sky_all_round(*device, earth, eye, sun, before);
+  REQUIRE(again.pixels.size() == once.pixels.size());
+  // Every pixel of every face, each part within 3%.
+  std::size_t different = 0;
+  for (std::size_t pixel = 0; pixel < once.pixels.size(); ++pixel) {
+    for (int part = 0; part < 3; ++part) {
+      const float expected = once.pixels[pixel][part];
+      if (!(std::abs(again.pixels[pixel][part] - expected) <= 0.03F * expected)) {
+        ++different;
+      }
+    }
+  }
+  CHECK(different == 0);
   CHECK(device->validation_message_count() == 0);
 }
 

@@ -77,5 +77,9 @@ float4 fragment_main(VertexOutput input) : SV_Target {
             moon_view_table.SampleLevel(seen_from(air, radius, direction, sky.towards_moon.xyz), 0.0).rgb;
         light += lerp(float3(dot(from_moon, LUMA)), from_moon, sky.moon_light.w) * sky.moon_light.rgb;
     }
-    return float4(light, 1.0);
+    // No more than the largest number a half-float holds, which is what the
+    // picture is kept in (gfx::largest_half_float). A GPU may store light past
+    // that as infinity, and one infinite pixel spoils everything that is
+    // blurred or added up from the picture.
+    return float4(min(light, 65504.0), 1.0);
 }
