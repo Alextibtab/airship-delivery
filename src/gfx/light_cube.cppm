@@ -53,7 +53,8 @@ public:
 
   // What `blur` reads: a cube map, shown whole by `picture`, which must be in
   // the layout for being read by a shader whenever a blur that reads it runs.
-  // The picture must outlive what is returned.
+  // The picture must outlive what is returned, and so must this LightCube,
+  // whose sampler it is read through.
   [[nodiscard]] ScreenSource source_from(vk::ImageView picture) const;
 
   // Records the passes that fill every level from `source`: the first with
