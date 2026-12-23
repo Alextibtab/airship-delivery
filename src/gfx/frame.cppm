@@ -113,6 +113,21 @@ struct Cloud {
   float glow = 1.0F;
 };
 
+// The sea (docs/notes/sea.md): a flat surface at one height that reaches the
+// horizon. Like the cloud's, this is a description for trying it with.
+struct Sea {
+  // How high it lies, in metres.
+  float level = 0.0F;
+  // The colour of the water itself: the share of the light going into it
+  // that comes back out, linear red, green and blue. Deep sea water gives
+  // back a few hundredths, most of that blue.
+  glm::vec3 colour{0.006F, 0.03F, 0.06F};
+  // How rough the surface is, from 0 (a mirror) to 1. It stands in for the
+  // waves there are none of yet: the rougher, the broader the sun's
+  // highlight and the more blurred the sky seen in it.
+  float roughness = 0.2F;
+};
+
 // The stars, drawn in the sky behind everything (docs/notes/night.md). They
 // need air, as the sky does.
 struct Stars {

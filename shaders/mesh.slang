@@ -168,8 +168,8 @@ float4 fragment_main(VertexOutput input, bool is_front : SV_IsFrontFace) : SV_Ta
     }
     float3 stretch;
     const float sunlit = sun_reaching(input.world, facing * flat_normal, input.position.xy, stretch);
-    float3 lit =
-        light_from(input.world, surface.rgb, metallic, roughness, normal, shiny, towards_eye, kept, sunlit);
+    float3 lit = light_from(input.world, surface.rgb, metallic, roughness, ordinary_head_on, normal,
+                            shiny, towards_eye, kept, sunlit);
     // Coloured by which of the sun's maps the place was read from, when the
     // debug panel asks (frame.time.w).
     if (frame.time.w > 0.5) {

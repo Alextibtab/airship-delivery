@@ -32,6 +32,7 @@ target_sources(
         retire.cppm
         scene.cppm
         screen.cppm
+        sea.cppm
         shader.cppm
         shadow.cppm
         sky.cppm
@@ -66,6 +67,7 @@ target_sources(
     renderer.cpp
     scene.cpp
     screen.cpp
+    sea.cpp
     shader.cpp
     shadow.cpp
     sky.cpp
