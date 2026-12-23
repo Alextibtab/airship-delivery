@@ -391,7 +391,7 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
       // of place: only which part of the world each of its pixels holds.
       if (display.smoothing.has_value()) {
         // The disc the shadow filter reads round each place turns with the
-        // frame (shaders/mesh.slang, lit_share_turning). The count goes
+        // frame (shaders/lighting.slang, lit_share_turning). The count goes
         // round every 64, which the filter's noise cannot tell from
         // counting on, and keeps the float exact.
         constants.time.y = static_cast<float>(m_frames_drawn % 64);

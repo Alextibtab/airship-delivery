@@ -1,6 +1,6 @@
 # Materials
 
-How the renderer decides what a surface looks like in light. The code is the fragment shader in `shaders/mesh.slang`; the test that holds it to the formulas is `tests/gfx/shading.test.cpp`.
+How the renderer decides what a surface looks like in light. The code is `shaders/lighting.slang`, which the fragment shader in `shaders/mesh.slang` reads in; the test that holds it to the formulas is `tests/gfx/shading.test.cpp`.
 
 ## The idea
 
@@ -64,7 +64,7 @@ Lighting depends on which way a surface faces, and a triangle faces one way. To 
   ![The four made-up surfaces with their bumps at 0, at 1 and at 3 times](../images/bump-strengths.png)
 
   *Top to bottom: bumps at 0, at 1 and at 3 times. In the top row the rivets, the dents and the edge of the paint are gone, and what is left is the picture of colour and the picture of metal and roughness.*
-- **A dent has no wall, so what a bumped surface mirrors is kept above the surface** (`turned_back` and `reflection_kept` in `shaders/mesh.slang`). The picture changes only which way a place is taken to face; the surface stays where it was. Tilt a polished place far enough and the direction a mirror in it would show runs back through the object. Seen face on, that happens past 45 degrees of tilt. The surroundings are a picture round the whole scene with nothing in the way, so the place would show the ground under a ball through the ball.
+- **A dent has no wall, so what a bumped surface mirrors is kept above the surface** (`turned_back` and `reflection_kept` in `shaders/lighting.slang`). The picture changes only which way a place is taken to face; the surface stays where it was. Tilt a polished place far enough and the direction a mirror in it would show runs back through the object. Seen face on, that happens past 45 degrees of tilt. The surroundings are a picture round the whole scene with nothing in the way, so the place would show the ground under a ball through the ball.
 
   The aim is to draw what a path tracer draws when it is given the same picture of bumps: Blender's Cycles, in the right-hand column below. It does two things, and the shader does one of them and estimates the other. The first is done to everything the surface mirrors, which is the sun's highlight and the reflection of the surroundings; the second to the reflection of the surroundings only, so the highlight is turned back but not dimmed. The matt light goes by the tilted direction as it is.
 
@@ -130,7 +130,7 @@ The nine numbers are worked out on the GPU too, for the same reason (`gfx::Gathe
 
 ### In the shader
 
-`light_from` in `shaders/mesh.slang` splits the light from the surroundings as it splits the sun's:
+`light_from` in `shaders/lighting.slang` splits the light from the surroundings as it splits the sun's:
 
 ```
 matt part   = surface colour × (1 − glow) × light gathered from the half of the world the surface faces
