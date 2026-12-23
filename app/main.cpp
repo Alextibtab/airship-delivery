@@ -753,6 +753,11 @@ int run(const Options &options) {
     std::size_t wanted = shown;
     if (overlay && device) {
       ui::SceneMenu menu{.titles = titles, .about = entries[shown].about, .current = shown};
+      // The field of view goes in as the camera has it now, since a scene, a
+      // note or a recording may just have set it, and comes back out below
+      // with whatever the panel changed. The flying numbers are the dials'
+      // own.
+      camera_dials.vertical_fov = camera.vertical_fov;
       overlay->debug_panel(
           {
               .gpu_name = device->info().name,
