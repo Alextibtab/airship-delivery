@@ -1006,8 +1006,20 @@ void sea_page(const Look &look, gfx::Sea &sea) {
   number_slider(look, "Roughness", sea.roughness, 0.0F, 1.0F, "%.2f");
   number_slider(look, "Level", sea.level, -50.0F, 200.0F, "%.1f m");
   note(look, "Water is the colour of the sea seen from straight above: the share of the light "
-             "going into it that comes back out. Roughness stands in for waves: more spreads "
-             "the sun's highlight and blurs the sky seen in the sea.");
+             "going into it that comes back out. Roughness is of the water between its "
+             "ripples: more spreads each glint of the sun and blurs the sky seen in the sea.");
+
+  heading(look, "Ripples");
+  number_slider(look, "How steep", sea.ripples, 0.0F, gfx::SeaSurface::most_ripples, "%.2f");
+  number_slider(look, "Largest", sea.ripple_size, 1.0F, 100.0F, "%.1f m");
+  float towards = glm::degrees(sea.ripple_towards);
+  if (number_slider(look, "Drifting towards", towards, 0.0F, 360.0F, "%.0f degrees")) {
+    sea.ripple_towards = glm::radians(towards);
+  }
+  number_slider(look, "Drift", sea.ripple_speed, 0.0F, 10.0F, "%.1f m a second");
+  note(look, "Ripples tilt the surface and do not move it. Steepness is a slope: 0 is glass, "
+             "0.1 a light breeze, 0.2 a fresh one. Far off, where they are smaller than a "
+             "pixel, they are drawn as roughness. The bearing is clockwise from north.");
   if (action("Sea as it began")) {
     const float level = sea.level;
     sea = gfx::Sea{};

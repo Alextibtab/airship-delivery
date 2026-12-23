@@ -35,13 +35,21 @@ class SeaSurface {
 public:
   // How many corners the shader makes: four triangles.
   static constexpr std::uint32_t corners = 12;
+  // The steepest ripples drawn, as a slope: beyond it the surface would be
+  // tilted further than a sea of ripples is, and waves that move the
+  // surface are what is wanted. And the shortest "largest ripple", in
+  // metres, so that nothing is divided by nothing.
+  static constexpr float most_ripples = 0.5F;
+  static constexpr float least_ripple_size = 0.01F;
 
   // Throws Error if the pipeline cannot be built.
   SeaSurface(const Device &device, const SeaSurfaceOptions &options);
 
   // A sea's numbers as the shader is sent them, each held to what can be
-  // drawn: no colour below nothing, a roughness from 0 to 1. The matrix
-  // lifts a flat surface at height 0 to the sea's level.
+  // drawn: no colour below nothing, a roughness from 0 to 1, ripples from
+  // none to most_ripples and no shorter than least_ripple_size, and a drift
+  // that is no slower than standing still. The matrix lifts a flat surface
+  // at height 0 to the sea's level.
   [[nodiscard]] static DrawConstants constants_for(const Sea &sea);
 
   // Draws `sea`. Called inside the pass that draws the scene, to its picture

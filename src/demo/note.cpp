@@ -26,7 +26,7 @@ static_assert(floats_in<gfx::PointLight> == 8);
 static_assert(floats_in<gfx::DayCycle> == 18);
 static_assert(floats_in<gfx::Smoothing> == 3);
 static_assert(floats_in<gfx::Surroundings> == 9);
-static_assert(floats_in<gfx::Sea> == 5);
+static_assert(floats_in<gfx::Sea> == 9);
 
 // The sun and the display are not all floats, so they cannot be counted that
 // way. Each is checked to be exactly as big as the members the list below
@@ -158,6 +158,12 @@ void each_setting(Io &io, Note &note) {
     io("sea.level", note.sun.sea->level);
     io("sea.colour", note.sun.sea->colour, not_below_nothing);
     io("sea.roughness", note.sun.sea->roughness, Limits{.least = 0.0F, .most = 1.0F});
+    io("sea.ripples", note.sun.sea->ripples,
+       Limits{.least = 0.0F, .most = gfx::SeaSurface::most_ripples});
+    io("sea.ripple_size", note.sun.sea->ripple_size,
+       Limits{.least = gfx::SeaSurface::least_ripple_size, .most = 1e6F});
+    io("sea.ripple_towards", note.sun.sea->ripple_towards);
+    io("sea.ripple_speed", note.sun.sea->ripple_speed, not_below_nothing);
   }
 
   for (std::size_t i = 0; i < note.lights.size(); ++i) {
