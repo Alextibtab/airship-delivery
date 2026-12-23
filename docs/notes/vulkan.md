@@ -338,6 +338,17 @@ Things worth knowing about how it is done:
 - **The sun can be moved.** The debug panel has a "Sun" page: its compass bearing, its height above the horizon, and the colours of the sunlight and of the surroundings: overhead, at the horizon and below. The two angles are easier to set than a vector's three numbers; `gfx::sky_angles` and `gfx::direction_towards` convert between them (the compass is in `docs/notes/maths.md`).
 - **Nothing brighter than white.** The sun and the ambient light add up to 1 at most, because a result above 1 is simply cut off. Bright light that rolls off gracefully needs HDR and tone mapping, which are planned for M2, as are shadows.
 
+## Compute passes (`src/gfx/compute.cpp`)
+
+Everything else here draws: triangles go in, and the GPU works out a colour for each pixel of an image they cover. A **compute pass** draws nothing. Its shader is simply run a number of times, each run told which one it is, and reads and writes whatever its descriptor set points at, wherever it chooses. `gfx::ComputePass` is the pipeline for one. Its first use is to be the table of the air in front of the scene (#253).
+
+- **Groups.** The shader declares how many runs make a group (`[numthreads(8, 8, 1)]`: 8 across, 8 down, 1 in), and `dispatch` asks for a number of groups each way. The table is 32 by 32 rows, so it asks for 4 by 4 groups of 8 by 8.
+- **A picture it writes to is a storage image.** It is declared in the shader with its format (`RWTexture3D<float4>`, `rgba16f`) and written by a pixel's number, with no sampler. While it is being written that way it is in the layout called "general", the one layout that allows it, and a barrier moves it to the reading layout afterwards.
+- **Not while drawing.** A compute pass is recorded between one `endRendering` and the next `beginRendering`.
+- **3D pictures.** An `Image` can now be a block of slices (`ImageOptions::depth`), read by a place across, down and in. Unlike a stack of pictures, a read between two slices blends them.
+
+Compute needs no feature switched on: every Vulkan GPU has it, and can write to a picture of four 16-bit floats.
+
 ## GPU memory (`src/gfx/memory.cpp`)
 
 Vulkan separates a thing from the memory it lives in. Creating a buffer gives a handle with no storage; the program must then ask the driver for memory of a suitable kind and bind the two together. Doing that by hand for every buffer is a poor idea for three reasons:

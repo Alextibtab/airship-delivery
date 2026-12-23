@@ -9,6 +9,7 @@ target_sources(
         atmosphere.cppm
         capture.cppm
         commands.cppm
+        compute.cppm
         day.cppm
         device.cppm
         environment.cppm
@@ -41,6 +42,7 @@ target_sources(
     atmosphere.cpp
     capture.cpp
     commands.cpp
+    compute.cpp
     day.cpp
     device.cpp
     environment.cpp

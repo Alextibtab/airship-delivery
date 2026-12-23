@@ -215,6 +215,32 @@ TEST_CASE("An image can be a stack of pictures", "[gfx][memory]") {
   CHECK(device->validation_message_count() == 0);
 }
 
+TEST_CASE("An image can be a 3D picture", "[gfx][memory]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const Image block{*device,
+                    {.extent = {.width = 8, .height = 4},
+                     .format = vk::Format::eR16G16B16A16Sfloat,
+                     .usage = vk::ImageUsageFlagBits::eStorage | vk::ImageUsageFlagBits::eSampled,
+                     .depth = 16}};
+  CHECK(block.depth() == 16);
+  CHECK(block.layers() == 1);
+  // A flat picture is one slice deep.
+  const Image flat{*device,
+                   {.extent = {.width = 8, .height = 4},
+                    .format = vk::Format::eR8G8B8A8Unorm,
+                    .usage = vk::ImageUsageFlagBits::eSampled}};
+  CHECK(flat.depth() == 1);
+  // It is not a cube or a stack as well.
+  CHECK_THROWS_WITH((Image{*device,
+                           {.extent = {.width = 8, .height = 8},
+                            .format = vk::Format::eR8G8B8A8Unorm,
+                            .usage = vk::ImageUsageFlagBits::eSampled,
+                            .stack = 2,
+                            .depth = 4}}),
+                    ContainsSubstring("A 3D image is not a cube or a stack"));
+  CHECK(device->validation_message_count() == 0);
+}
+
 TEST_CASE("An image with no area is an error", "[gfx][memory]") {
   const auto device = open_device({.validation = Validation::Required});
 
