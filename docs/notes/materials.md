@@ -118,6 +118,14 @@ Blurring on the CPU is right for surroundings that keep still. A sky changes wit
 - **Drawing to one face of one copy.** A shader reads a cube map through a single *view* that shows all six faces and every copy. Drawing is always to one flat picture. So `LightCube` also makes a view of each face of each copy on its own, 30 for five copies, each of which shows that one square as an ordinary picture, and draws to them one after another.
 - **Reading and drawing the same image.** An image has a *layout* that says what it is being used for, and Vulkan keeps one for each face of each copy, not one for the whole image. That is what lets one copy be drawn to while the rest stay readable. Here the picture being blurred is a different image from the one drawn to, which keeps it simple: nothing is ever read and drawn at once.
 
+### The matt light on the GPU
+
+The nine numbers are worked out on the GPU too, for the same reason (`gfx::GatheredLight`, `shaders/gather-light.slang`). Nothing in the game uses this yet either.
+
+- **A picture nine pixels wide.** The pass draws to a picture nine pixels wide and one high, and each pixel is one of the nine numbers: its shader goes over every pixel of the surroundings and adds up, as `matt_light` does. That is nine times over a picture of some 25,000 pixels, which is little to a GPU. A test holds the answer within a thousandth of the CPU's.
+- **The numbers never come back to the CPU.** The obvious way to use them would be to copy them back and put them in the block of numbers the shader reads each frame (`FrameConstants`). Copying back means waiting for the GPU to finish, or using numbers a frame or two old. But nine pixels of four floats each are, byte for byte, the nine `vec4`s the shader's block holds. So the GPU copies its nine pixels straight into that buffer, at the place the nine numbers go (`copy_into`), and the draws that follow in the same frame read them. The CPU never sees them.
+- **A buffer the GPU writes needs handing on.** After the copy comes a *barrier* that says the buffer was written by a copy and will be read by shaders. Without it the GPU would be free to run the draws before the copy had landed.
+
 ### In the shader
 
 `light_from` in `shaders/mesh.slang` splits the light from the surroundings as it splits the sun's:

@@ -1,0 +1,156 @@
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
+
+import std;
+import glm;
+import vulkan;
+import airship.gfx;
+import airship.tests.gpu;
+
+using namespace airship::gfx;
+using airship::tests::open_device;
+using Catch::Approx;
+using Catch::Matchers::ContainsSubstring;
+
+namespace {
+
+std::vector<std::uint32_t> gather_code() {
+  return load_spirv(std::filesystem::path{AIRSHIP_SHADER_DIRECTORY} / "gather-light.spv");
+}
+
+// A sky that is not the same all the way round: three colours by height, and
+// a warm glow low on one side, as a sky has round a low sun.
+glm::vec3 lopsided_sky(glm::vec3 direction) {
+  const Surroundings colours{.overhead = {0.10F, 0.25F, 0.70F},
+                             .horizon = {0.60F, 0.65F, 0.70F},
+                             .below = {0.12F, 0.10F, 0.08F}};
+  const float towards_glow =
+      std::max(0.0F, glm::dot(direction, glm::normalize(glm::vec3{1.0F, 0.2F, 0.3F})));
+  return colours.towards(direction) + glm::vec3{1.6F, 0.9F, 0.3F} * std::pow(towards_glow, 6.0F);
+}
+
+// The picture as the GPU holds it: each number rounded to a half-float.
+CubeImage as_held(CubeImage picture) {
+  for (glm::vec3 &pixel : picture.pixels) {
+    pixel = {from_half_float(half_float(pixel.x)), from_half_float(half_float(pixel.y)),
+             from_half_float(half_float(pixel.z))};
+  }
+  return picture;
+}
+
+// Gathers the matt light of `picture` on the GPU and brings it back by way of
+// a buffer, `offset` bytes into it.
+MattLight gathered_on_gpu(const Device &device, const GatheredLight &light,
+                          const CubeImage &picture, std::size_t offset = 0) {
+  const CubeTexture given{device, std::span{&picture, 1}};
+  const ScreenSource source = light.source_from(given.view());
+  const Buffer buffer{device, offset + GatheredLight::byte_count,
+                      vk::BufferUsageFlagBits::eTransferDst};
+  run_commands(device, [&](const vk::raii::CommandBuffer &commands) {
+    light.gather(commands, source, picture.size);
+    light.copy_into(commands, buffer.handle(), offset);
+  });
+  return matt_light_from(buffer.bytes().subspan(offset));
+}
+
+void check_close(glm::vec3 actual, glm::vec3 expected, float margin) {
+  CAPTURE(actual.x, actual.y, actual.z, expected.x, expected.y, expected.z);
+  CHECK(actual.x == Approx(expected.x).margin(margin));
+  CHECK(actual.y == Approx(expected.y).margin(margin));
+  CHECK(actual.z == Approx(expected.z).margin(margin));
+}
+
+} // namespace
+
+TEST_CASE("The GPU gathers the matt light of the surroundings as the CPU does",
+          "[gfx][gathered_light]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const std::vector<std::uint32_t> code = gather_code();
+  const CubeImage picture = as_held(make_cube(32, lopsided_sky));
+
+  {
+    const GatheredLight light{*device, code};
+    const MattLight on_gpu = gathered_on_gpu(*device, light, picture);
+    const MattLight on_cpu = matt_light(picture);
+
+    // The same sum over the same pixels: the nine numbers agree to a
+    // thousandth, in light that runs from 0.1 to 2.
+    for (std::size_t i = 0; i < on_cpu.size(); ++i) {
+      CAPTURE(i);
+      check_close(on_gpu[i], on_cpu[i], 0.001F);
+    }
+    // And so does what a surface makes of them, whichever way it faces.
+    for (const glm::vec3 normal : {glm::vec3{0.0F, 1.0F, 0.0F}, glm::vec3{0.0F, -1.0F, 0.0F},
+                                   glm::normalize(glm::vec3{1.0F, 0.2F, 0.3F}),
+                                   glm::normalize(glm::vec3{-1.0F, 0.5F, -2.0F})}) {
+      check_close(matt_light_on(on_gpu, normal), matt_light_on(on_cpu, normal), 0.002F);
+    }
+  }
+  CHECK(memory_usage(*device).allocations == 0);
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("Light that is the same from everywhere lights a matt surface the same on the GPU",
+          "[gfx][gathered_light]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const std::vector<std::uint32_t> code = gather_code();
+  // Each a number a half-float holds exactly.
+  const glm::vec3 colour{0.25F, 0.5F, 0.75F};
+
+  {
+    const GatheredLight light{*device, code};
+    const MattLight gathered =
+        gathered_on_gpu(*device, light, make_cube(8, [&](glm::vec3) { return colour; }));
+    check_close(matt_light_on(gathered, {0.0F, 1.0F, 0.0F}), colour, 0.002F);
+    check_close(matt_light_on(gathered, glm::normalize(glm::vec3{1.0F, -2.0F, 0.5F})), colour,
+                0.002F);
+  }
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("The gathered light can be worked out again and copied part-way into a buffer",
+          "[gfx][gathered_light]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const std::vector<std::uint32_t> code = gather_code();
+  const CubeImage first = as_held(make_cube(16, lopsided_sky));
+  const CubeImage second =
+      as_held(make_cube(8, [](glm::vec3 direction) { return lopsided_sky(-direction); }));
+
+  {
+    const GatheredLight light{*device, code};
+    // A frame's numbers sit part-way into the buffer its shaders read.
+    constexpr std::size_t offset = 64;
+    const MattLight one = gathered_on_gpu(*device, light, first, offset);
+    const MattLight two = gathered_on_gpu(*device, light, second, offset);
+    const MattLight expected_one = matt_light(first);
+    const MattLight expected_two = matt_light(second);
+    for (std::size_t i = 0; i < one.size(); ++i) {
+      CAPTURE(i);
+      check_close(one[i], expected_one[i], 0.001F);
+      check_close(two[i], expected_two[i], 0.001F);
+    }
+  }
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("Gathering light needs a picture with pixels, and bytes enough to read it from",
+          "[gfx][gathered_light]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const std::vector<std::uint32_t> code = gather_code();
+  const CubeImage picture = make_cube(4, [](glm::vec3) { return glm::vec3{1.0F}; });
+
+  {
+    const GatheredLight light{*device, code};
+    const CubeTexture given{*device, std::span{&picture, 1}};
+    const ScreenSource source = light.source_from(given.view());
+    CHECK_THROWS_WITH(run_commands(*device,
+                                   [&](const vk::raii::CommandBuffer &commands) {
+                                     light.gather(commands, source, 0);
+                                   }),
+                      ContainsSubstring("no light to gather"));
+    const std::array<std::byte, GatheredLight::byte_count - 1> too_few{};
+    CHECK_THROWS_WITH(matt_light_from(too_few), ContainsSubstring("take 144 bytes"));
+  }
+  CHECK(device->validation_message_count() == 0);
+}
