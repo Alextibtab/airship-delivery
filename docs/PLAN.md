@@ -1,6 +1,6 @@
 # Airship Delivery — Project Plan
 
-Working title. Draft 2, 2026-12-14: the game's design is marked as undecided and the milestones are reordered (see below). Draft 1 was 2026-12-05, with the first decisions recorded the same day: the repository is public, there is no licence file for now (changed on 2026-12-09: the MIT licence), and Windows and Linux are both built from the first milestone.
+Working title. Draft 2, 2026-12-14: the game's design is marked as undecided and the milestones are reordered (see below). On 2026-12-23 the owner set what follows the sky: clouds, the sea, and islands made from noise (M3 and M3b in section 6). Draft 1 was 2026-12-05, with the first decisions recorded the same day: the repository is public, there is no licence file for now (changed on 2026-12-09: the MIT licence), and Windows and Linux are both built from the first milestone.
 
 Items marked **(decide)** are yours to choose; each has a recommendation, and they are collected in [section 9](#9-open-decisions-and-your-to-do-list).
 
@@ -29,7 +29,7 @@ Not decided: see the note at the top. This section describes one game that could
 **Pillars.**
 
 - *Flight feels good on its own.* Buoyancy, momentum and wind make simply flying around pleasant. This is prototyped first, in greybox, before any content.
-- *A readable world.* A handful of distinct, hand-placed islands you learn by sight, rather than an endless procedural sea.
+- *A readable world.* A handful of distinct, hand-placed islands you learn by sight, rather than an endless procedural sea. (On 2026-12-23 the owner asked for a basic generator that makes an island's base from noise, and would like to finish generated islands by hand later. That is M3b in section 6; how many islands there are and what is on them is still open.)
 - *Small and finishable.* Every milestone ends in something playable.
 
 **Flight model (arcade, not simulation).** Controls are throttle, rudder (yaw) and climb/descend (ballast and elevator combined). Forces are buoyant lift against total weight (hull, cargo, fuel), propeller thrust, high drag, and a wind field made of a prevailing wind plus local gusts and updrafts near islands. It runs at a fixed 60 Hz step, independent of rendering, so it is deterministic and unit-testable.
@@ -325,10 +325,20 @@ The order was changed on 2026-12-14. It used to go from the first renderer strai
 **M3 — Sky and atmosphere.** The owner wants to try published techniques here, with their cost measured against the budget from M2.
 
 - A physically based sky and aerial perspective (for example Hillaire's 2020 method), with the time of day.
-- Volumetric clouds (for example Schneider's "Nubis" work); the owner's `clouds` project is a head start.
+- Volumetric clouds (for example Schneider's "Nubis" work); the owner's `clouds` project is a head start, and so is the `cloud-lab` project the owner pointed to (github.com/lovisdotio/cloud-lab, MIT).
 - Distance fog, and the sky lighting the scene.
 
+The clouds come in steps (issue #323), each a picture that can be judged before the next: one cloud drawn by marching through it; lit by the sun and the sky; seen through the air in front of it; its shape and light worked out ahead into 3D pictures; drawn at half size and brought up; many clouds; their shadows on what is below; flying through them.
+
 *Gate: sky and clouds together stay within the frame budget set in M2, on the GPU that budget was set for, with each one's cost on screen.*
+
+**M3b — Sea and islands.** Added on 2026-12-23, when the owner set the order after the sky: clouds, then the sea, then islands. It comes before the general systems because it is what the sky and the clouds are seen over, and its cost belongs in the same budget.
+
+- The sea, in steps: a flat sea that reflects the sky; small ripples from pictures of bumps; a surface that reaches the horizon with few triangles; waves that move the surface; shallows and foam where it meets land; seeing into it. Waves worked out from a spectrum (FFT) can follow if the simpler waves are not enough.
+- Islands from noise: a basic generator first. An outline from noise that falls away to the sea, a height from each place's distance to the coast along a curve, and relief on top that fades out at the shore. An island is written to a small file, a description and a picture of heights, so that one that is liked can be kept.
+- Later, and not scheduled: a tool for painting islands, which the owner would like. It takes a generated island and lets it be finished by hand with brushes, with markers for where buildings and scripted events go. The generator's files are meant to be what that tool edits, so they keep what was generated apart from what was changed by hand.
+
+*Gate: an island in the sea, under the sky and the clouds, within the frame budget, with each one's cost on screen.*
 
 **M4 — General systems.** What a game needs that is not drawing.
 
@@ -338,7 +348,7 @@ The order was changed on 2026-12-14. It used to go from the first renderer strai
 - Audio (miniaudio).
 - Saving and loading.
 - Physics and collision (Jolt).
-- Large ground: heightmaps made by offline tools and drawn at a distance, as a tool for whatever world is chosen.
+- Large ground: heightmaps made by offline tools and drawn at a distance, as a tool for whatever world is chosen. The islands of M3b are the first use of it.
 
 **M5 — The game (draft).** What follows is the earlier plan for the game in section 1, kept for when its direction is chosen. None of it is scheduled, and it will be split into milestones of its own once there is a game to plan.
 
@@ -424,7 +434,7 @@ The pipeline below is decided and in use. The art direction, and so the choice o
 | 5 | SDL3 or GLFW | **Decided: SDL3** | Gamepad support and audio devices. |
 | 6 | Art direction | **Not decided.** Draft suggestion: flat-shaded low-poly, shared palette | Section 7. |
 | 7 | Tone of flight | **Not decided.** Draft suggestion: cozy arcade | A simulation needs much more tuning and UI to be fun. |
-| 8 | Islands hand-placed or procedural | **Not decided.** Draft suggestion: hand-placed, built from heightmaps | Memorable geography suits a delivery game. |
+| 8 | Islands hand-placed or procedural | **Partly decided 2026-12-23.** A basic generator makes an island's base from noise (M3b). The owner would like to finish generated islands by hand later, with a painting tool; that is wanted, not scheduled. Where the islands are in the world is open | The owner's choice. A generated base is quick to get and to throw away, and finishing by hand keeps the geography memorable. |
 | 12 | What the game is: its core loop, its world, what the player does | **Not decided.** Section 1 is one draft | To be chosen by the owner once the foundations in section 6 are far enough along to try ideas in. |
 | 13 | Renderer and systems before the game, or a gameplay prototype first | **Decided 2026-12-14: foundations first** | The owner wants to explore directions for the game without being held to choices made early, and to try published rendering techniques. The risk is in section 8. |
 | 14 | The GPU the frame budget is set for (M2, Measurement) | **Not decided.** Placeholder: 60 frames a second (16.7 ms), meant for an RTX 3060-class card | The debug panel draws the budget across its graphs of frame times (`frame_budget_milliseconds` in `app/main.cpp`). The number can only be checked on that card. |
