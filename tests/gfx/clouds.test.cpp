@@ -466,6 +466,32 @@ TEST_CASE("A layer of clouds is only between its base and its top", "[gfx][cloud
   CHECK(device->validation_message_count() == 0);
 }
 
+TEST_CASE("The walk through a layer goes all the way along it", "[gfx][clouds][gpu]") {
+  const auto device = open_device({.validation = Validation::Required});
+  {
+    Over over{*device};
+    // A layer that is cloud everywhere, and so thin a cloud that a few
+    // kilometres of it hide little: a haze. The camera is in the middle of
+    // its height, and the row of pixels just under the picture's middle
+    // looks down so slightly (1 in 64) that it is 25 km and more before it
+    // comes out of the layer's base, 400 m below. That much haze hides
+    // everything. The walk's steps at their plain lengths come to a little
+    // over 3 km, which would hide under half (measured: 0.53 to 0.73 of the
+    // picture behind got through, and under 0.01 does now).
+    CloudLayer layer = overhead();
+    layer.base = -400.0F;
+    layer.cover = 1.0F;
+    layer.wisps = 0.0F;
+    layer.thickness = 0.0002F;
+    const Picture seen = over.draw(layer, {});
+    for (std::uint32_t across = 0; across < Picture::side; ++across) {
+      CAPTURE(across);
+      CHECK(through(seen.at(across, 32)) < 0.1F);
+    }
+  }
+  CHECK(device->validation_message_count() == 0);
+}
+
 TEST_CASE("A layer's clouds drift with the wind, and stay put without it", "[gfx][clouds][gpu]") {
   const auto device = open_device({.validation = Validation::Required});
   {
