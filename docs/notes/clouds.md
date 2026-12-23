@@ -28,7 +28,7 @@ The first cloud is a full-screen pass drawn over the scene's picture. For each p
 
 **Its shape.** A heap of eight soft blobs standing on a flat base, big ones in the middle and smaller ones round them, placed by the cloud's number (`Cloud::seed`). From each blob's surface inwards the noise eats the cloud away wherever its billows are low, which leaves the round bumps of a cumulus; the finer noise then frays the edge. The noise only ever takes cloud away. Outside the blobs there is none, whatever the noise says, and that is what lets the walk stride over the empty air round the heap instead of creeping through it.
 
-**The walk.** Steps a fiftieth of the cloud's height, longer far away. Evenly spaced steps would show as bands, so each pixel starts a different part of a step in, and with smooth edges on a different part each frame, which the mixing of frames then averages away. The first and last stretches count only for the part of them inside the cloud, so a cloud meets a hillside cleanly. The sum over each step is the exact one (Hillaire's "energy-conserving integration"), which gives the same answer for long steps as for short.
+**The walk.** Steps a fiftieth of the cloud's height, longer far away. Evenly spaced steps would show as bands, so each pixel starts a different part of a step in, and with smooth edges on a different part each frame, which the mixing of frames then averages away. The walk may take only so many steps (`Clouds::steps`), and in a wide, shallow box they could run out in clear air before it came to the cloud, so a step is never shorter than what is left of the way shared out among the steps left: the far part is then coarser, but never missing. The first and last stretches count only for the part of them inside the cloud, so a cloud meets a hillside cleanly. The sum over each step is the exact one (Hillaire's "energy-conserving integration"), which gives the same answer for long steps as for short.
 
 **Its light**, at each step:
 
@@ -53,7 +53,7 @@ Also still to come: more than one cloud; clouds' shadows on the ground; fine det
 | `Cloud` | Default | What it does |
 | --- | --- | --- |
 | `centre`, `size` | 1700 m up; 3200 by 1200 by 3200 m | The box the cloud sits in. Its base is the box's bottom, and the heap fills about two thirds of the box. |
-| `seed` | 1 | Which cloud: each whole number is another heap. |
+| `seed` | 1 | Which cloud: each whole number from 0 to 1000 is another heap. A fraction is dropped, and a number outside that is taken as the nearer end. |
 | `thickness` | 0.03 | The share of light lost in each metre of the thickest cloud. Real clouds are about 0.03 to 0.1; much less makes a hazy one that shows what is behind it. |
 | `wisps` | 0.6 | How much the edges are eaten away, from smooth blobs at 0 to ragged at 1. |
 | `glow` | 1 | What the light turned many times is multiplied by. 0 leaves only the light turned once: a dark cloud with a bright rim. |

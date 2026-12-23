@@ -22,7 +22,8 @@ struct CloudConstants {
   glm::vec4 shape;
 
   // A cloud's numbers as the shader wants them, each held to what it can
-  // draw: a box of some size, nothing below nothing.
+  // draw: a box of some size, nothing below nothing. Throws Error if any of
+  // them is not a number or is infinite.
   [[nodiscard]] static CloudConstants from(const Cloud &cloud);
 };
 
