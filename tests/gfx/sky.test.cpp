@@ -326,6 +326,38 @@ Table sky_drawn(const Device &device, const Atmosphere &air, glm::vec3 eye, glm:
   return result;
 }
 
+// Draws the sky all round `eye` into a cube and copies it back. Given a sun
+// to draw under `before`, the same picture is first drawn under that one with
+// the first frame's values, and then under `sun` with the second frame's.
+CubeImage sky_all_round(const Device &device, const Atmosphere &air, glm::vec3 eye, const Sun &sun,
+                        const std::optional<Sun> &before = std::nullopt) {
+  const std::filesystem::path shaders{AIRSHIP_SHADER_DIRECTORY};
+  const std::vector<std::uint32_t> transmittance = load_spirv(shaders / "transmittance.spv");
+  const std::vector<std::uint32_t> multiple = load_spirv(shaders / "multiple-scattering.spv");
+  const std::vector<std::uint32_t> sky_view = load_spirv(shaders / "sky-view.spv");
+  const std::vector<std::uint32_t> sky_code = load_spirv(shaders / "sky.spv");
+  const std::vector<std::uint32_t> cube_code = load_spirv(shaders / "sky-cube.spv");
+  Sky sky{device,
+          {.transmittance_code = transmittance,
+           .multiple_scattering_code = multiple,
+           .sky_view_code = sky_view,
+           .sky_code = sky_code,
+           .target_format = sky_table_format}};
+  SkyPicture picture{device, sky.tables(), {.code = cube_code}};
+  run_commands(device, [&](const vk::raii::CommandBuffer &commands) {
+    const auto draw_under = [&](const Sun &light, std::size_t slot) {
+      sky.prepare(commands, air, eye, light.towards,
+                  light.moon ? std::optional{light.moon->towards} : std::nullopt);
+      picture.draw(commands, slot, air, eye, light);
+    };
+    if (before) {
+      draw_under(*before, 0);
+    }
+    draw_under(sun, before ? 1 : 0);
+  });
+  return picture.picture().read_back(0);
+}
+
 } // namespace
 
 TEST_CASE("The atmosphere is sent to the shaders as it is", "[gfx][sky]") {
@@ -573,7 +605,10 @@ TEST_CASE("The sky pass shows the sky-view table, times the sun's light", "[gfx]
   // round from the sun.
   const Table view =
       table_drawn(*device, earth, Which::SkyView, {.height = 0.1F, .cos_sun = sun.y});
-  const glm::vec3 overhead = view.at(view.extent.width / 2, 0) * sun_light;
+  // The light arriving is pi times the sun's colour, which is its light on a
+  // white surface.
+  const glm::vec3 overhead =
+      view.at(view.extent.width / 2, 0) * sun_light * std::numbers::pi_v<float>;
   const glm::vec3 middle = drawn.at(8, 8);
   for (int part = 0; part < 3; ++part) {
     CHECK_THAT(middle[part], WithinAbs(static_cast<double>(overhead[part]),
@@ -590,14 +625,15 @@ TEST_CASE("The sun's disc is its light spread over the sky it covers", "[gfx][sk
   // Looking straight at the sun, which covers far more than the middle
   // pixels: its radius is 0.0047 radians, and a pixel a hundredth of one.
   const Table drawn = sky_drawn(*device, earth, eye, sun, {.towards = sun, .colour = sun_light});
-  // Its light, after the air between it and the camera, spread over the
-  // patch of sky it covers: 2 pi (1 - cos radius) steradians. The sky
-  // behind it adds a few hundredths, nothing beside some ten thousand.
+  // Its light arriving, which is pi times its colour, after the air between
+  // it and the camera, spread over the patch of sky it covers:
+  // 2 pi (1 - cos radius) steradians. The sky behind it adds a few tenths,
+  // nothing beside some forty thousand.
   const double patch = 2.0 * std::numbers::pi * (1.0 - std::cos(double{sun_angular_radius}));
   const glm::vec3 through = transmittance_to_top(earth, 0.1F, sun.y);
   const glm::vec3 middle = drawn.at(8, 8);
   for (int part = 0; part < 3; ++part) {
-    const double expected = static_cast<double>(through[part]) / patch;
+    const double expected = std::numbers::pi * static_cast<double>(through[part]) / patch;
     CHECK_THAT(middle[part], WithinAbs(expected, 0.01 * expected));
   }
   // Away from the sun, the corners are only sky.
@@ -691,12 +727,13 @@ TEST_CASE("A full moon's disc is its light spread over the sky it covers",
   moon.colour = glm::vec3{0.05F};
   sun.moon = moon;
   const Table full = sky_drawn(*device, earth, eye, moon_towards, sun);
-  // As the sun's disc: its light over the real moon's patch of sky, after
-  // the air. The moon's own sky behind it adds next to nothing.
+  // As the sun's disc: its light arriving, pi times its colour, over the
+  // real moon's patch of sky, after the air. The moon's own sky behind it
+  // adds next to nothing.
   const double patch = 2.0 * std::numbers::pi * (1.0 - std::cos(double{moon_angular_radius}));
   const glm::vec3 through = transmittance_to_top(earth, 0.1F, moon_towards.y);
   for (int part = 0; part < 3; ++part) {
-    const double expected = 0.05 * static_cast<double>(through[part]) / patch;
+    const double expected = 0.05 * std::numbers::pi * static_cast<double>(through[part]) / patch;
     CHECK_THAT(full.at(8, 8)[part], WithinAbs(expected, 0.02 * expected));
   }
   // With the sun straight behind it, a new moon: only the faint light on
@@ -782,7 +819,154 @@ TEST_CASE("By moonlight the air's colours show only as much as asked", "[gfx][sk
     CHECK_THAT(seen[part], WithinAbs(bright, 0.02 * bright));
   }
   // Half the glow is half the light.
-  night.moon->sky_glow = 0.5F;
+  night.moon->sky_glow *= 0.5F;
   const glm::vec3 dimmer = sky_drawn(*device, earth, eye, forward, night).at(8, 8);
   CHECK_THAT(dimmer.g, WithinAbs(double{seen.g} / 2.0, 0.02 * double{seen.g}));
+}
+
+TEST_CASE("The sky all round is the sky as it is drawn, without the sun's disc",
+          "[gfx][sky][gpu][sky_picture]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const Atmosphere earth{};
+  const glm::vec3 eye{0.0F, 100.0F, 0.0F};
+  const Sun sun{.towards = glm::normalize(glm::vec3{0.3F, 0.5F, -1.0F}),
+                .colour = {2.0F, 1.0F, 0.5F}};
+  const CubeImage all_round = sky_all_round(*device, earth, eye, sun);
+  CHECK(all_round.size == 64);
+
+  // Overhead, towards the horizon away from the sun, a third of the way up
+  // beside it, and down at the planet's ground. Then the two faces of the
+  // cube those miss, -x and -y, each off its middle: a little above the
+  // horizon, and nearly straight down.
+  for (const glm::vec3 direction :
+       {glm::vec3{0.0F, 1.0F, 0.0F}, glm::normalize(glm::vec3{-0.4F, 0.15F, 1.0F}),
+        glm::normalize(glm::vec3{1.0F, 0.6F, -0.2F}), glm::normalize(glm::vec3{0.5F, -0.5F, 0.7F}),
+        glm::normalize(glm::vec3{-1.0F, 0.3F, 0.4F}),
+        glm::normalize(glm::vec3{-0.3F, -1.0F, 0.2F})}) {
+    CAPTURE(direction.x, direction.y, direction.z);
+    const glm::vec3 drawn = sky_drawn(*device, earth, eye, direction, sun).at(8, 8);
+    const glm::vec3 held = all_round.towards(direction);
+    for (int part = 0; part < 3; ++part) {
+      CHECK_THAT(held[part], WithinAbs(static_cast<double>(drawn[part]),
+                                       0.03 * static_cast<double>(drawn[part])));
+    }
+  }
+  // Straight at the sun the sky as drawn has its disc, thousands of times as
+  // bright as the air round it. The picture has only the air.
+  const glm::vec3 at_sun = all_round.towards(sun.towards);
+  const glm::vec3 disc = sky_drawn(*device, earth, eye, sun.towards, sun, 0.0F, 0.001F).at(8, 8);
+  CHECK(at_sun.x < disc.x / 100.0F);
+  CHECK(at_sun.x > 0.0F);
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("The sky all round leaves out the sky's style and the moon's glow, and has its light",
+          "[gfx][sky][gpu][sky_picture][night]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const Atmosphere earth{};
+  const glm::vec3 eye{0.0F, 2.0F, 0.0F};
+  const glm::vec3 up{0.0F, 1.0F, 0.0F};
+
+  // A sky made three times as bright and tinted lights the scene no more.
+  const Sun plain{.towards = glm::normalize(glm::vec3{0.0F, 1.0F, -1.0F})};
+  Sun styled = plain;
+  styled.style.sky_brightness = 3.0F;
+  styled.style.sky_tint = {1.0F, 0.5F, 0.5F};
+  const glm::vec3 as_it_is = sky_all_round(*device, earth, eye, plain).towards(up);
+  const glm::vec3 with_style = sky_all_round(*device, earth, eye, styled).towards(up);
+  CHECK(as_it_is.z > 0.0F);
+  CHECK(with_style == as_it_is);
+
+  // With the sun well down, the sky overhead is next to nothing; a moon
+  // gives it light. Its glow is a dial for how the moonlit sky looks, and
+  // like the style changes nothing here.
+  Sun night{.towards = glm::normalize(glm::vec3{0.0F, -1.0F, 0.2F})};
+  const glm::vec3 dark = sky_all_round(*device, earth, eye, night).towards(up);
+  night.moon = Moon{.towards = glm::normalize(glm::vec3{0.2F, 1.0F, 0.3F})};
+  const glm::vec3 moonlit = sky_all_round(*device, earth, eye, night).towards(up);
+  night.moon->sky_glow = 5.0F;
+  const glm::vec3 glowing = sky_all_round(*device, earth, eye, night).towards(up);
+  CHECK(moonlit.z > 10.0F * dark.z);
+  CHECK(glowing == moonlit);
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("The sky all round holds no light past a half-float's largest, however bright the sun",
+          "[gfx][sky][gpu][sky_picture]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const Sun blinding{.towards = glm::normalize(glm::vec3{0.3F, 0.5F, -1.0F}),
+                     .colour = glm::vec3{1.0e9F}};
+  const CubeImage all_round = sky_all_round(*device, Atmosphere{}, {0.0F, 100.0F, 0.0F}, blinding);
+  CHECK(std::ranges::all_of(all_round.pixels, [](glm::vec3 pixel) {
+    return std::isfinite(pixel.r) && std::isfinite(pixel.g) && std::isfinite(pixel.b);
+  }));
+  CHECK(std::ranges::all_of(all_round.pixels, [](glm::vec3 pixel) {
+    return std::max({pixel.r, pixel.g, pixel.b}) <= largest_half_float;
+  }));
+  // And the sun is bright enough to have gone past it: overhead, the light is
+  // held at the limit.
+  CHECK(all_round.towards({0.0F, 1.0F, 0.0F}).b > 0.99F * largest_half_float);
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("The sky all round drawn again for the next frame is as if drawn once",
+          "[gfx][sky][gpu][sky_picture]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const Atmosphere earth{};
+  const glm::vec3 eye{0.0F, 100.0F, 0.0F};
+  const Sun sun{.towards = glm::normalize(glm::vec3{0.3F, 0.5F, -1.0F}),
+                .colour = {2.0F, 1.0F, 0.5F}};
+  // The frame before had another sun, lower, elsewhere and of another colour,
+  // so anything left of its picture or its values would show.
+  const Sun before{.towards = glm::normalize(glm::vec3{-1.0F, 0.2F, 0.4F}),
+                   .colour = {0.5F, 1.0F, 3.0F}};
+  const CubeImage once = sky_all_round(*device, earth, eye, sun);
+  const CubeImage again = sky_all_round(*device, earth, eye, sun, before);
+  REQUIRE(again.pixels.size() == once.pixels.size());
+  // Every pixel of every face, each part within 3%.
+  std::size_t different = 0;
+  for (std::size_t pixel = 0; pixel < once.pixels.size(); ++pixel) {
+    for (int part = 0; part < 3; ++part) {
+      const float expected = once.pixels[pixel][part];
+      if (!(std::abs(again.pixels[pixel][part] - expected) <= 0.03F * expected)) {
+        ++different;
+      }
+    }
+  }
+  CHECK(different == 0);
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("The sky's picture has values for each frame in flight, and needs a sun with a direction",
+          "[gfx][sky][gpu][sky_picture]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const std::filesystem::path shaders{AIRSHIP_SHADER_DIRECTORY};
+  const std::vector<std::uint32_t> transmittance = load_spirv(shaders / "transmittance.spv");
+  const std::vector<std::uint32_t> multiple = load_spirv(shaders / "multiple-scattering.spv");
+  const std::vector<std::uint32_t> sky_view = load_spirv(shaders / "sky-view.spv");
+  const std::vector<std::uint32_t> cube_code = load_spirv(shaders / "sky-cube.spv");
+  {
+    const SkyTables tables{*device,
+                           {.transmittance_code = transmittance,
+                            .multiple_scattering_code = multiple,
+                            .sky_view_code = sky_view}};
+    CHECK_THROWS_WITH((SkyPicture{*device, tables, {.code = cube_code, .slots = 0}}),
+                      ContainsSubstring("at least one frame in flight"));
+    CHECK_THROWS_WITH((SkyPicture{*device, tables, {.code = cube_code, .size = 0}}),
+                      ContainsSubstring("cannot be given"));
+    SkyPicture picture{*device, tables, {.code = cube_code, .size = 16, .slots = 2}};
+    const Atmosphere earth{};
+    CHECK_THROWS_WITH(run_commands(*device,
+                                   [&](const vk::raii::CommandBuffer &commands) {
+                                     picture.draw(commands, 2, earth, {}, Sun{});
+                                   }),
+                      ContainsSubstring("asked for slot 2"));
+    CHECK_THROWS_WITH(run_commands(*device,
+                                   [&](const vk::raii::CommandBuffer &commands) {
+                                     picture.draw(commands, 0, earth, {}, Sun{.towards = {}});
+                                   }),
+                      ContainsSubstring("has no length"));
+  }
+  CHECK(memory_usage(*device).allocations == 0);
+  CHECK(device->validation_message_count() == 0);
 }

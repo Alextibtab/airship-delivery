@@ -13,9 +13,11 @@ target_sources(
         device.cppm
         environment.cppm
         frame.cppm
+        gathered_light.cppm
         gfx.cppm
         history.cppm
         jitter.cppm
+        light_cube.cppm
         material.cppm
         memory.cppm
         mesh.cppm
@@ -30,6 +32,7 @@ target_sources(
         shadow.cppm
         sky.cppm
         sky_light.cppm
+        sky_picture.cppm
         sun_map.cppm
         swapchain.cppm
         texture.cppm
@@ -42,8 +45,10 @@ target_sources(
     device.cpp
     environment.cpp
     frame.cpp
+    gathered_light.cpp
     history.cpp
     jitter.cpp
+    light_cube.cpp
     material.cpp
     memory.cpp
     mesh.cpp
@@ -57,6 +62,7 @@ target_sources(
     shadow.cpp
     sky.cpp
     sky_light.cpp
+    sky_picture.cpp
     sun_map.cpp
     swapchain.cpp
     texture.cpp

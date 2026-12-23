@@ -69,8 +69,10 @@ struct Moon {
   float air_colour = 0.15F;
   // How bright the moon's light in the air is, beside its disc, as a
   // multiple of what its light makes it. It does not change the light on the
-  // scene.
-  float sky_glow = 1.0F;
+  // scene. A third, not 1: the moon here is thousands of times as bright as
+  // the real one, so that the night can be seen by, and all of its glow would
+  // wash the stars out of the sky.
+  float sky_glow = 0.32F;
   // How big its disc looks, as a multiple of the real moon's, about half a
   // degree across. Bigger, it is as bright, only bigger. Held to at most 100
   // times, as the sun's is.
@@ -117,6 +119,8 @@ struct Sun {
   // direction unless a scene says otherwise. The renderer works out what the
   // shader needs from these each time they change, which is quick while they
   // are one colour and takes a moment when they are not (gfx::SkyLight).
+  // A sun with air has a sky, which lights the scene itself: these are then
+  // not used (docs/notes/sky.md, "The sky lights the scene").
   Surroundings surroundings = Surroundings::even({0.25F, 0.28F, 0.35F});
   // The air the sun shines through. When there is one, the sky is drawn from
   // it behind the scene, in place of the clear colour, and `colour` is the
@@ -132,7 +136,7 @@ struct Sun {
   // Changing the surroundings themselves works their light out again, which
   // waits for the GPU; this changes nothing but a number sent with each
   // frame, so it may change every frame, as the time of day does
-  // (DayCycle).
+  // (DayCycle). Not used by a sun with air, whose sky changes by itself.
   glm::vec3 surroundings_tint{1.0F};
 };
 
@@ -390,6 +394,16 @@ public:
   // the frame, as the renderer does. The sky's numbers are not written here:
   // they are part of the FrameConstants.
   void show(const SkyLight &sky);
+  // The same for any picture of the surroundings: a cube map with its
+  // blurred copies as its levels, shown whole by `surroundings`, which must
+  // be in the layout for being read by a shader whenever a draw reads it.
+  void show(vk::ImageView surroundings, vk::Sampler sampler);
+
+  // The buffer the values are in, which the GPU may copy into
+  // (GatheredLight::copy_into): the matt light is `matt_light_offset` bytes
+  // in. What the GPU writes there lasts until the next `write`.
+  [[nodiscard]] vk::Buffer buffer() const { return m_buffer.handle(); }
+  [[nodiscard]] static std::size_t matt_light_offset();
 
   // Makes these the frame values that the draw commands recorded after it
   // see. `pipeline_layout` is that of the pipeline they are drawn with.

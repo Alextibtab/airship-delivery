@@ -48,13 +48,6 @@ struct SkyValues {
 };
 [[vk::binding(2, 0)]] ConstantBuffer<SkyValues> sky;
 
-// How bright a colour looks: the share each of red, green and blue has in it
-// (Rec. 709's).
-static const float3 LUMA = float3(0.2126, 0.7152, 0.0722);
-
-// The sky-view table's size: gfx::sky_view_table_extent.
-static const float2 SKY_VIEW_SIZE = float2(192.0, 108.0);
-
 struct VertexOutput {
     float4 position : SV_Position;
     // Where on the screen this is, across and down, each from -1 to 1.
@@ -68,19 +61,6 @@ VertexOutput vertex_main(uint corner : SV_VertexID) {
     output.screen = uv * 2.0 - 1.0;
     output.position = float4(output.screen, 0.0, 1.0);
     return output;
-}
-
-
-// Where the sky-view table is read for a direction and a light (the sun or
-// the moon): the table is laid out round from its light, so the view and the
-// light are both laid flat.
-float2 seen_from(AtmosphereConstants air, float radius, float3 direction, float3 light) {
-    const float2 flat_view = direction.xz;
-    const float2 flat_light = light.xz;
-    const float cos_round = dot(flat_view, flat_view) > 1e-10 && dot(flat_light, flat_light) > 1e-10
-                                ? dot(normalize(flat_view), normalize(flat_light))
-                                : 1.0;
-    return texture_from_spot(sky_view_spot(air, radius, direction.y, cos_round), SKY_VIEW_SIZE);
 }
 
 // How much of a disc (the sun's or the moon's) a direction falls in, with its

@@ -8,7 +8,9 @@ import :capture;
 import :device;
 import :environment;
 import :frame;
+import :gathered_light;
 import :history;
+import :light_cube;
 import :material;
 import :memory;
 import :mesh;
@@ -20,6 +22,7 @@ import :screen;
 import :shadow;
 import :sky;
 import :sky_light;
+import :sky_picture;
 import :sun_map;
 import :swapchain;
 import :texture;
@@ -256,6 +259,9 @@ private:
     std::vector<FrameUniforms> from_the_sun;
     // Which working-out of the sky's light these point at (m_sky_number).
     std::uint64_t sky_shown = 0;
+    // Whether `uniforms` points at the sky's own light (m_sky_reflections)
+    // instead, as it does while the sun has air.
+    bool lit_by_sky = false;
   };
 
   // Puts back what a frame took before it was recorded, when recording it
@@ -354,6 +360,18 @@ private:
   SunMap m_sun_map;
   // The sky drawn from the air, for a frame whose sun has some (Sun::air).
   Sky m_atmosphere;
+  // The sky's light on the scene, for the same frames (docs/notes/sky.md,
+  // "The sky lights the scene"): a picture of the sky all round the camera,
+  // drawn each frame; that picture blurred by roughness, which is what
+  // shiny surfaces reflect; and the nine numbers matt surfaces are lit by,
+  // which the GPU copies into the frame's values. Each of the last two reads
+  // the picture through a source of its own. Declared in this order: each is
+  // made from the ones before.
+  SkyPicture m_sky_picture;
+  LightCube m_sky_reflections;
+  ScreenSource m_sky_to_blur;
+  GatheredLight m_sky_matt;
+  ScreenSource m_sky_to_gather;
   // Empty until the first frame, and replaced when the window's size changes.
   std::optional<SceneTarget> m_target;
 

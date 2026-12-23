@@ -26,6 +26,10 @@ TEST_CASE("The frame constants are laid out as the shader declares them", "[gfx]
   STATIC_CHECK(offsetof(FrameConstants, surroundings_tint) ==
                (188 + most_point_lights * 8) * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, light_count) == 176 * sizeof(float));
+  // Under a sky the GPU copies the nine numbers of matt light straight into
+  // the frame's values, to the place FrameUniforms says they are at.
+  CHECK(FrameUniforms::matt_light_offset() == offsetof(FrameConstants, matt_light));
+  STATIC_CHECK(sizeof(FrameConstants::matt_light) == 9 * sizeof(glm::vec4));
   STATIC_CHECK(offsetof(FrameConstants, towards_second) == 180 * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, second_colour) == 184 * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, light_places) == 188 * sizeof(float));

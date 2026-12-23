@@ -76,8 +76,10 @@ airship_add_test(
     gfx/device.test.cpp
     gfx/environment.test.cpp
     gfx/frame.test.cpp
+    gfx/gathered_light.test.cpp
     gfx/history.test.cpp
     gfx/jitter.test.cpp
+    gfx/light_cube.test.cpp
     gfx/material.test.cpp
     gfx/memory.test.cpp
     gfx/mesh.test.cpp

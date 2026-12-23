@@ -7,14 +7,18 @@ airship_compile_shaders(
   airship_shaders
   OUTPUT_DIRECTORY "${AIRSHIP_SHADER_DIRECTORY}"
   SOURCES
+    blur-cube.slang
     display.slang
     effects.slang
+    gather-light.slang
     history.slang
     mesh.slang
     moved.slang
     multiple-scattering.slang
     shadow.slang
+    sky-cube.slang
     sky-view.slang
     sky.slang
+    sum-light.slang
     transmittance.slang
 )

@@ -761,9 +761,6 @@ Setup lights(const Resources &resources) {
   Setup setup = sky(resources);
   setup.sun.towards =
       gfx::direction_towards({.bearing = glm::radians(290.0F), .elevation = glm::radians(-4.0F)});
-  // Dim and blue, as the surroundings are at dusk; set by hand until the sky
-  // lights the scene itself.
-  setup.sun.surroundings = gfx::Surroundings::even({0.004F, 0.006F, 0.012F});
   setup.display.exposure_stops = 2.0F;
   gfx::ModelSource orbs;
   // Each orb glows at about a hundredth of what its light would make it: at
@@ -806,12 +803,9 @@ Setup night(const Resources &resources) {
   // night sky the tone curve takes the whole disc to white, its dark side
   // and all, and its phase does not show.
   moon.disc_size = 5.0F;
-  moon.disc_brightness = 0.001F;
+  moon.disc_brightness = 0.00032F;
   setup.sun.moon = moon;
   setup.sun.stars = gfx::Stars{};
-  // The light from the surroundings at night, by hand until the sky lights
-  // the scene: a little of the moonlit sky's blue.
-  setup.sun.surroundings = gfx::Surroundings::even({0.0012F, 0.0016F, 0.0028F});
   setup.display.exposure_stops = 4.5F;
   // Looking north, up towards the moon, over the orbs.
   setup.camera_position = {-1.0F, 2.2F, 10.0F};
@@ -872,14 +866,11 @@ Setup sky(const Resources &resources) {
   setup.camera_position = {-2.8F, 1.7F, 14.0F};
   setup.camera_target = {-2.8F, 3.0F, 0.0F};
   setup.camera_view = glm::radians(70.0F);
-  // The sky is about a sixth as bright as a white surface in the sun, as it
-  // is outdoors, and the exposure is raised to suit, as a camera's would
-  // be. Until the sky lights the scene itself (docs/notes/sky.md, piece 6),
-  // the light from the surroundings is set by hand to about what this sky
-  // gives: the grey stand-in of the other scenes is several times brighter,
-  // and would make the ground glow beside it.
-  setup.sun.surroundings = gfx::Surroundings::even({0.025F, 0.035F, 0.055F});
-  setup.display.exposure_stops = 3.0F;
+  // The sky is far dimmer than a white surface in the sun, as it is
+  // outdoors, and the exposure is raised to suit, as a camera's would be.
+  // The sky lights the scene too (docs/notes/sky.md, "The sky lights the
+  // scene"), so no light from the surroundings is set here.
+  setup.display.exposure_stops = 2.0F;
   return setup;
 }
 
@@ -969,7 +960,12 @@ Setup model_alone(const assets::Model &model, float middle) {
 Setup metal_rough_spheres(const Resources &resources) {
   Setup setup;
   setup.content.items.push_back({.model = model_source(resources.metal_rough_spheres)});
-  setup.sky = clear_sky();
+  // Under a real sky, which is what the spheres reflect and are lit by: the
+  // polished ones show the horizon, the blue above it and the ground below.
+  // One stop up, which shows the sky without washing the highlights out of
+  // the pale spheres.
+  setup.sun.air = gfx::Atmosphere{};
+  setup.display.exposure_stops = 1.0F;
   // From in front, above and to the left, so that every sphere shows its
   // highlight, and none of them is in another's shadow.
   setup.sun.towards =

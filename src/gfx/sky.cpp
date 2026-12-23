@@ -209,6 +209,21 @@ vk::raii::DescriptorSetLayout create_sky_layout(const Device &device) {
   }
 }
 
+glm::vec3 sky_light_of(const Sun &sun) {
+  // The tables hold the air's light for a sun that sends one unit of light
+  // onto a surface facing it. Sun::colour is what a white matt surface makes
+  // of the sun's light, which is one part in pi of what arrives, so the light
+  // arriving is pi times it (as shaders/mesh.slang has it, lit_by).
+  return glm::max(sun.colour, glm::vec3{0.0F}) * std::numbers::pi_v<float>;
+}
+
+glm::vec3 moon_sky_light_of(const Sun &sun) {
+  if (!sun.moon) {
+    return glm::vec3{0.0F};
+  }
+  return glm::max(sun.moon->colour, glm::vec3{0.0F}) * std::numbers::pi_v<float>;
+}
+
 Sky::Sky(const Device &device, const SkyOptions &options)
     : m_tables{device,
                {.transmittance_code = options.transmittance_code,
@@ -339,11 +354,12 @@ void Sky::draw(const vk::raii::CommandBuffer &commands, std::size_t slot,
       .eye = {eye, air.ground_radius + (std::max(eye.y, 0.0F) / 1000.0F)},
       .towards_sun = {one_unit_long(sun.towards).value_or(glm::vec3{0.0F, 1.0F, 0.0F}),
                       std::cos(sun_angular_radius * std::clamp(sun.style.disc_size, 0.0F, 100.0F))},
-      .sky_light = {sun.colour * sun.style.sky_tint * sun.style.sky_brightness, air.ground_radius},
-      // The real sun's light spread over the patch of sky the real sun
-      // covers, 2 pi (1 - cos radius) steradians: drawn bigger, it is as
+      .sky_light = {sky_light_of(sun) * sun.style.sky_tint * sun.style.sky_brightness,
+                    air.ground_radius},
+      // The real sun's light arriving, spread over the patch of sky the real
+      // sun covers, 2 pi (1 - cos radius) steradians: drawn bigger, it is as
       // bright, not dimmer.
-      .disc_light = {sun.colour * sun.style.disc_brightness /
+      .disc_light = {sky_light_of(sun) * sun.style.disc_brightness /
                          (2.0F * std::numbers::pi_v<float> * (1.0F - std::cos(sun_angular_radius))),
                      air.top_radius},
   };
@@ -355,13 +371,16 @@ void Sky::draw(const vk::raii::CommandBuffer &commands, std::size_t slot,
     values.moon_towards = {
         one_unit_long(moon.towards).value_or(glm::vec3{0.0F, -1.0F, 0.0F}),
         std::cos(moon_angular_radius * std::clamp(moon.disc_size, 0.0F, 100.0F))};
-    values.moon_sky = {moon.colour * sun.style.sky_tint * sun.style.sky_brightness *
-                           std::max(moon.sky_glow, 0.0F),
+    // The glow is a matter of looks, as the style is: the sky drawn has it,
+    // and the sky that lights the scene (SkyPicture) does not.
+    values.moon_sky = {moon_sky_light_of(sun) * std::max(moon.sky_glow, 0.0F) * sun.style.sky_tint *
+                           sun.style.sky_brightness,
                        1.0F};
     values.moon_air = {std::clamp(moon.air_colour, 0.0F, 1.0F), 0.0F, 0.0F, 0.0F};
-    // As the sun's: the real moon's light over the real moon's patch of sky.
-    values.moon_disc = {moon.colour * moon.disc_tint * moon.disc_brightness /
-                            patch(moon_angular_radius),
+    // As the sun's: the real moon's light arriving, pi times its colour,
+    // over the real moon's patch of sky.
+    values.moon_disc = {moon.colour * std::numbers::pi_v<float> * moon.disc_tint *
+                            moon.disc_brightness / patch(moon_angular_radius),
                         std::clamp(moon.phase, 0.0F, 1.0F)};
   }
   if (sun.stars) {

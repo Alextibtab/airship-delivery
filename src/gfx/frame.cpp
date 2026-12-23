@@ -208,7 +208,10 @@ vk::raii::DescriptorSetLayout create_frame_layout(const Device &device) {
 FrameUniforms::FrameUniforms(const Device &device, vk::DescriptorSetLayout layout,
                              const SkyLight &sky, ShadowSource shadows)
     : m_device{&device},
-      m_buffer{device, sizeof(FrameConstants), vk::BufferUsageFlagBits::eUniformBuffer} {
+      // Read by shaders, and copied into by the GPU when the sky lights
+      // the scene (buffer()).
+      m_buffer{device, sizeof(FrameConstants),
+               vk::BufferUsageFlagBits::eUniformBuffer | vk::BufferUsageFlagBits::eTransferDst} {
   try {
     // A shader must never read memory nobody has written.
     write(FrameConstants{});
@@ -276,9 +279,13 @@ FrameUniforms::FrameUniforms(const Device &device, vk::DescriptorSetLayout layou
 }
 
 void FrameUniforms::show(const SkyLight &sky) {
+  show(sky.reflections().view(), sky.sampler());
+}
+
+void FrameUniforms::show(vk::ImageView surroundings, vk::Sampler sampler) {
   const vk::DescriptorImageInfo image{
-      .sampler = sky.sampler(),
-      .imageView = sky.reflections().view(),
+      .sampler = sampler,
+      .imageView = surroundings,
       .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal,
   };
   m_device->handle().updateDescriptorSets(
@@ -290,6 +297,15 @@ void FrameUniforms::show(const SkyLight &sky) {
           .pImageInfo = &image,
       },
       nullptr);
+}
+
+std::size_t FrameUniforms::matt_light_offset() {
+  // How far into the values the nine numbers are: where they are, less where
+  // the values start. (`offsetof` would say the same, but it is a macro, and
+  // `import std;` brings no macros.)
+  const FrameConstants constants{};
+  return static_cast<std::size_t>(std::as_bytes(std::span{&constants.matt_light, 1}).data() -
+                                  std::as_bytes(std::span{&constants, 1}).data());
 }
 
 void FrameUniforms::write(const FrameConstants &constants) {
