@@ -293,21 +293,30 @@ float4 fragment_main(VertexOutput input) : SV_Target {
     // and the last count only for the part of them that is inside: cut
     // short like that, a cloud meets a hillside without a ragged edge.
     float gone = enters - (1.0 - start) * step;
-    for (int i = 0; i < int(cloud.shape.y) && gone < leaves && through > 0.01; ++i) {
+    const int steps = int(cloud.shape.y);
+    for (int i = 0; i < steps && gone < leaves && through > 0.01; ++i) {
+        // Only so many steps are allowed, and in a wide, shallow box they
+        // could all be spent on clear air before the walk comes to the cloud.
+        // So a step is never shorter than what is left of the way shared out
+        // among the steps that are left: the last one always arrives at the
+        // far side. While there are steps enough this changes nothing. When
+        // there are not, the walk is coarser, which is better than a cloud
+        // that is missing.
+        const float reach = max(step, (leaves - gone) / float(steps - i));
         const float from = max(gone, enters);
-        const float length = min(gone + step, leaves) - from;
+        const float length = min(gone + reach, leaves) - from;
         const float middle = from + 0.5 * length;
         const float3 place = eye + along * middle;
         const float inside = inside_heap(place, blobs);
         if (inside <= 0.0) {
             // Outside every blob, where there is no cloud: stride as far
             // as the nearest blob's surface can be, and a step at least.
-            gone += max(step, (-inside - JOINED) * smallest - 0.5 * step);
+            gone += max(reach, (-inside - JOINED) * smallest - 0.5 * reach);
             continue;
         }
         const float thickness = thickness_at(place, inside, true);
         if (thickness <= 0.0) {
-            gone += step;
+            gone += reach;
             continue;
         }
         // The share of light lost in a metre here.
@@ -336,7 +345,7 @@ float4 fragment_main(VertexOutput input) : SV_Target {
         distance_sum += through * (1.0 - kept) * middle;
         weight_sum += through * (1.0 - kept);
         through *= kept;
-        gone += step;
+        gone += reach;
     }
     if (weight_sum <= 0.0) {
         return float4(0.0, 0.0, 0.0, 1.0);

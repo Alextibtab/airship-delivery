@@ -80,12 +80,21 @@ if [[ "$has_main" == false ]]; then
 fi
 
 # Every file in .github/rulesets is one ruleset, matched to the repository's by
-# its name: main.json protects the main branch, release-tags.json stops release
-# tags (v*) from being moved or deleted once made, and
+# its name: main.json protects the main branch, main-checks.json names the
+# checks a pull request must pass before it is merged there, release-tags.json
+# stops release tags (v*) from being moved or deleted once made, and
 # release-tags-creation.json says who may make one.
 #
-# The last two cannot be one ruleset. Whoever is let past a ruleset is let past
-# every rule in it, and nobody may be let past "never moved, never deleted".
+# Each pair cannot be one ruleset. Whoever is let past a ruleset is let past
+# every rule in it. The checks have a ruleset of their own so that the owner,
+# as the repository's administrator, can be let past them and nothing else:
+# on a pull request GitHub then offers "merge without waiting for requirements
+# to be met". It is for one case. After a pull request of a stack is merged,
+# main is merged into the next one's branch, which changes none of its files,
+# and GitHub would have the same files tested again before the merge. The
+# rules in main.json let nobody past: a change still needs a pull request, a
+# squash merge and a history in one line. For the tags, nobody may be let past
+# "never moved, never deleted".
 # Making a tag is the one thing somebody must be allowed to do: the repository's
 # administrators are, which in practice means the owner's personal token that
 # release-please runs with (docs/RELEASING.md). The token GitHub gives to a
