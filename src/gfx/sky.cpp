@@ -217,7 +217,7 @@ glm::vec3 moon_sky_light_of(const Sun &sun) {
   if (!sun.moon) {
     return glm::vec3{0.0F};
   }
-  return glm::max(sun.moon->colour, glm::vec3{0.0F}) * std::max(sun.moon->sky_glow, 0.0F);
+  return glm::max(sun.moon->colour, glm::vec3{0.0F});
 }
 
 Sky::Sky(const Device &device, const SkyOptions &options)
@@ -367,7 +367,10 @@ void Sky::draw(const vk::raii::CommandBuffer &commands, std::size_t slot,
     values.moon_towards = {
         one_unit_long(moon.towards).value_or(glm::vec3{0.0F, -1.0F, 0.0F}),
         std::cos(moon_angular_radius * std::clamp(moon.disc_size, 0.0F, 100.0F))};
-    values.moon_sky = {moon_sky_light_of(sun) * sun.style.sky_tint * sun.style.sky_brightness,
+    // The glow is a matter of looks, as the style is: the sky drawn has it,
+    // and the sky that lights the scene (SkyPicture) does not.
+    values.moon_sky = {moon_sky_light_of(sun) * std::max(moon.sky_glow, 0.0F) * sun.style.sky_tint *
+                           sun.style.sky_brightness,
                        1.0F};
     values.moon_air = {std::clamp(moon.air_colour, 0.0F, 1.0F), 0.0F, 0.0F, 0.0F};
     // As the sun's: the real moon's light over the real moon's patch of sky.
