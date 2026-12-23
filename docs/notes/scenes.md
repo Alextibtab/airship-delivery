@@ -58,7 +58,7 @@ scene.emplace(*device, setup.content, renderer->surroundings());
 
 *Left, Khronos' reference (`screenshot/screenshot.png` in the sample's folder). Right, this renderer on a GeForce RTX 4090, cut to the spheres and reduced to the same height.*
 
-What matches: metal reflects its surroundings and takes its colour from the surface, not-metal shows its own colour under a white sheen; a highlight is a point on the smooth spheres and spreads into a dim glow across to the rough ones, in every row. What does not, and why: the reference is lit by a photograph of a forest, which its smooth metals mirror; this renderer's surroundings are a plain grey stand-in for a sky (`Sun::surroundings`), so its smooth metals mirror grey while the background is the clear colour, blue. A comparison like for like wants the same photograph as the surroundings, which belongs with the sky (M3).
+What matches: metal reflects its surroundings and takes its colour from the surface, not-metal shows its own colour under a white sheen; a highlight is a point on the smooth spheres and spreads into a dim glow across to the rough ones, in every row. What does not, and why: the reference is lit by a photograph of a forest, which its smooth metals mirror; this renderer's are lit by the sky it works out from the air, so its smooth metals mirror blue above and brown ground below, the same sky and ground that are drawn behind them. A comparison like for like would need the same photograph as the surroundings.
 
 ## Scenes that are files
 
