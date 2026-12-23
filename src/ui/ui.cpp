@@ -377,17 +377,30 @@ void slider_box_done() {
 // test that the clamp should have been. The slider shows the kept value
 // again on the next frame.
 //
+//
+// `scale` is how the numbers are laid along the slider: evenly, or by their
+// size (Scale::BySize, a "logarithmic" slider), where each step along it
+// multiplies the number instead of adding to it. That is for a number worth
+// setting anywhere from one to thousands, which an even slider would give
+// all its length to the thousands. Its least must be more than nothing.
+enum class Scale : std::uint8_t { Even, BySize };
+
 bool number_slider(const Look &look, const char *name, float &value, float least, float most,
-                   const char *format) {
+                   const char *format, Scale scale = Scale::Even) {
   float edited = value;
   row(name);
-  track(look, (value - least) / (most - least), ImGui::GetStyle().GrabMinSize);
+  const bool by_size = scale == Scale::BySize;
+  // How far along the slider the number is, for the bar behind it.
+  const float along = by_size ? std::log(std::max(value, least) / least) / std::log(most / least)
+                              : (value - least) / (most - least);
+  track(look, along, ImGui::GetStyle().GrabMinSize);
   // The name goes into what ImGui tells this control apart by, since the
   // name it is given is the same for every slider.
   ImGui::PushID(name);
   slider_box(look);
-  const bool moved =
-      ImGui::SliderFloat("##value", &edited, least, most, format, ImGuiSliderFlags_AlwaysClamp);
+  const ImGuiSliderFlags flags = ImGuiSliderFlags_AlwaysClamp |
+                                 (by_size ? ImGuiSliderFlags_Logarithmic : ImGuiSliderFlags_None);
+  const bool moved = ImGui::SliderFloat("##value", &edited, least, most, format, flags);
   slider_box_done();
   ImGui::PopID();
   if (!moved || !(edited >= least && edited <= most)) {
@@ -797,17 +810,29 @@ void frame_page(const Look &look, const DebugStats &stats) {
 // Shown in degrees, since that is how a field of view is usually given, and
 // written back only on a frame the slider moved, so that turning radians
 // into degrees and back does not let rounding creep in.
-void camera_page(const Look &look, float &vertical_fov, glm::vec3 position) {
-  float degrees = glm::degrees(vertical_fov);
+void camera_page(const Look &look, CameraDials &camera, glm::vec3 position) {
+  float degrees = glm::degrees(camera.vertical_fov);
   if (number_slider(look, "Field of view", degrees, 15.0F, 110.0F, "%.0f degrees")) {
-    vertical_fov = glm::radians(degrees);
+    camera.vertical_fov = glm::radians(degrees);
   }
   note(look, "From the bottom of the view to the top.");
   readout("Position", std::format("{:.2f}, {:.2f}, {:.2f}", position.x, position.y, position.z),
           look.normal);
   heading(look, "Flying");
+  // From a walk to faster than sound: a scene may be a table or an island
+  // two kilometres off.
+  number_slider(look, "Speed", camera.speed, 0.5F, 2000.0F, "%.1f m a second", Scale::BySize);
+  number_slider(look, "With Shift", camera.fast_multiplier, 1.0F, 50.0F, "%.0f times as fast");
+  readout("Shift held", std::format("{:.0f} m a second", camera.speed * camera.fast_multiplier),
+          look.normal);
+  // Shown in thousandths of a radian, which is what a pixel turns it by.
+  float turning = camera.sensitivity * 1000.0F;
+  if (number_slider(look, "Mouse", turning, 0.5F, 10.0F, "%.1f thousandths a pixel")) {
+    camera.sensitivity = turning / 1000.0F;
+  }
   note(look, "Hold the right mouse button to look around. W A S D move, Q and E go down and up, "
-             "and Shift is faster.");
+             "and Shift is faster. These three stay as they are set when another scene is "
+             "picked; the field of view goes back to the scene's own.");
 }
 
 // The settings of smooth edges (gfx::Smoothing, docs/notes/anti-aliasing.md),
@@ -1363,7 +1388,7 @@ void Overlay::begin_frame() {
   ImGui::NewFrame();
 }
 
-void Overlay::debug_panel(const DebugStats &stats, float &vertical_fov, gfx::Sun &sun,
+void Overlay::debug_panel(const DebugStats &stats, CameraDials &camera, gfx::Sun &sun,
                           std::vector<gfx::PointLight> &lights, std::optional<gfx::DayCycle> &cycle,
                           float &bump_strength, gfx::Display &display, ShadowViews &shadows,
                           SceneMenu &scenes, NoteForm &note_form) {
@@ -1448,7 +1473,7 @@ void Overlay::debug_panel(const DebugStats &stats, float &vertical_fov, gfx::Sun
         frame_page(look, stats);
         break;
       case Page::Camera:
-        camera_page(look, vertical_fov, stats.camera_position);
+        camera_page(look, camera, stats.camera_position);
         break;
       case Page::Display:
         display_page(look, display);
