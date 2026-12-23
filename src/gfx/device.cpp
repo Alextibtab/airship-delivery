@@ -78,16 +78,22 @@ int preference(DeviceKind kind) {
   return 0;
 }
 
-// The index of a queue family that can run drawing commands and, when there is a
-// surface, show the result on it. A queue is the channel through which commands
-// are submitted to the GPU.
-std::optional<std::uint32_t> graphics_queue_family(const vk::raii::PhysicalDevice &gpu,
-                                                   const vk::raii::SurfaceKHR &surface) {
+// The index of a queue family that can run both drawing commands and compute
+// shaders and, when there is a surface, show the result on it. A queue is the
+// channel through which commands are submitted to the GPU, and a family is a
+// group of queues that can do the same things. The game submits everything to
+// one queue, so that one has to do it all. A family that draws need not run
+// compute shaders, so both are asked about. Vulkan promises that where
+// anything draws there is a family that does both, but not on which GPU, nor
+// that it can show images in this window.
+std::optional<std::uint32_t> shared_queue_family(const vk::raii::PhysicalDevice &gpu,
+                                                 const vk::raii::SurfaceKHR &surface) {
   const auto families = gpu.getQueueFamilyProperties();
   for (std::uint32_t index = 0; index < families.size(); ++index) {
     const bool draws{families[index].queueFlags & vk::QueueFlagBits::eGraphics};
+    const bool computes{families[index].queueFlags & vk::QueueFlagBits::eCompute};
     const bool presents = *surface == nullptr || gpu.getSurfaceSupportKHR(index, *surface);
-    if (draws && presents) {
+    if (draws && computes && presents) {
       return index;
     }
   }
@@ -139,8 +145,9 @@ std::optional<std::string> reason_unsuitable(const vk::raii::PhysicalDevice &gpu
   if (windowed && !has_extension(gpu, vk::KHRSwapchainExtensionName)) {
     return "cannot show images in a window";
   }
-  if (!graphics_queue_family(gpu, surface)) {
-    return windowed ? "cannot draw to this window" : "has no graphics queue";
+  if (!shared_queue_family(gpu, surface)) {
+    return windowed ? "has no queue that can draw to this window and run compute shaders"
+                    : "has no queue that can both draw and run compute shaders";
   }
   return std::nullopt;
 }
@@ -282,16 +289,16 @@ Device::Device(const DeviceOptions &options) try : m_context{load_vulkan()} {
                                   rejected.empty() ? " No Vulkan GPU was found." : rejected)};
   }
 
-  // Open the GPU with one graphics queue and the features the renderer is built
+  // Open the GPU with one queue and the features the renderer is built
   // on: dynamic rendering (drawing without render pass objects), the simpler
   // synchronisation interface, and shader draw parameters, which the code the
   // Slang compiler produces relies on. maintenance4 is for the memory allocator:
   // it is told this is Vulkan 1.4, and from 1.3 it may ask what memory a buffer
   // would need before the buffer exists, which is part of that feature.
-  const auto queue_family = graphics_queue_family(m_physical_device, m_surface);
+  const auto queue_family = shared_queue_family(m_physical_device, m_surface);
   if (!queue_family) {
     // The GPU was chosen for having one, so this would be a fault of ours.
-    throw Error{"The chosen GPU has no queue that can draw."};
+    throw Error{"The chosen GPU has no queue that can draw and run compute shaders."};
   }
   m_queue_family = *queue_family;
   const float priority = 1.0F;
