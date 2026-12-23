@@ -878,8 +878,17 @@ void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window, Sce
   }
   // The clouds are drawn over the scene's picture: to the same image, kept
   // as it is ("load") and with no depth image, since the pass reads the
-  // depths as a picture and an image cannot be both at once.
+  // depths as a picture and an image cannot be both at once. The barrier
+  // before it is the one the sky has after it: this pass reads the picture as
+  // it loads it, and again as it blends into it, so what the scene wrote must
+  // be finished and visible first. Nothing in between draws to the picture.
   if (clouded) {
+    change_layout(commands, target.colour.handle(),
+                  {.from = vk::ImageLayout::eColorAttachmentOptimal,
+                   .to = vk::ImageLayout::eColorAttachmentOptimal,
+                   .access_before = vk::AccessFlagBits2::eColorAttachmentWrite,
+                   .access_after = vk::AccessFlagBits2::eColorAttachmentRead |
+                                   vk::AccessFlagBits2::eColorAttachmentWrite});
     const vk::RenderingAttachmentInfo under_clouds{
         .imageView = target.colour.view(),
         .imageLayout = vk::ImageLayout::eColorAttachmentOptimal,
