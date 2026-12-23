@@ -818,7 +818,7 @@ void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window, Sce
   // them: the clouds' pass, to stop at what was drawn in front, and with
   // smooth edges the history pass, to find where each pixel was a frame ago.
   const bool smoothed = display.smoothing.has_value() && target.smoothed.has_value();
-  const bool clouded = sun.cloud.has_value();
+  const bool clouded = sun.cloud.has_value() || sun.clouds.has_value();
   const vk::RenderingAttachmentInfo depth_attachment{
       .imageView = target.depth.view(),
       .imageLayout = vk::ImageLayout::eDepthAttachmentOptimal,
@@ -901,7 +901,15 @@ void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window, Sce
         .colorAttachmentCount = 1,
         .pColorAttachments = &under_clouds,
     });
-    m_clouds.draw(commands, slot.uniforms, target.cloud_source, *sun.cloud);
+    // A layer first and one cloud over it: each is a veil over what is
+    // there already, and neither knows of the other, so where the two
+    // overlap the single cloud is simply drawn in front.
+    if (sun.clouds) {
+      m_clouds.draw(commands, slot.uniforms, target.cloud_source, *sun.clouds);
+    }
+    if (sun.cloud) {
+      m_clouds.draw(commands, slot.uniforms, target.cloud_source, *sun.cloud);
+    }
     commands.endRendering();
   }
   m_timer.end(commands, row, Pass::Clouds);

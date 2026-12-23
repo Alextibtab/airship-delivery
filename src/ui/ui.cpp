@@ -1018,10 +1018,37 @@ void clouds_page(const Look &look, gfx::Cloud &cloud) {
   number_slider(look, "East to west", cloud.size.x, 100.0F, 12'000.0F, "%.0f m");
   number_slider(look, "Height", cloud.size.y, 100.0F, 5'000.0F, "%.0f m");
   number_slider(look, "North to south", cloud.size.z, 100.0F, 12'000.0F, "%.0f m");
+  // Its look only: where the scene put it and the box the scene gave it are
+  // the scene's, not gfx::Cloud's own, and stay.
   if (action("Cloud as it began")) {
-    const glm::vec3 centre = cloud.centre;
-    cloud = gfx::Cloud{};
-    cloud.centre = centre;
+    cloud = gfx::Cloud{.centre = cloud.centre, .size = cloud.size};
+  }
+}
+
+// The dials of a sky of clouds (gfx::CloudLayer, docs/notes/clouds.md).
+void cloud_layer_page(const Look &look, gfx::CloudLayer &clouds) {
+  number_slider(look, "Cover", clouds.cover, 0.0F, 1.0F, "%.2f of the sky");
+  number_slider(look, "Cloud size", clouds.size, 500.0F, 8'000.0F, "%.0f m");
+  number_slider(look, "Base", clouds.base, 0.0F, 6'000.0F, "%.0f m up");
+  number_slider(look, "Height", clouds.height, 100.0F, 5'000.0F, "%.0f m");
+  number_slider(look, "Which sky", clouds.seed, 0.0F, 60.0F, "%.0f");
+  note(look, "Cover is the share of the sky that is cloud; more of it also makes the clouds "
+             "taller. Cloud size is how far across a small one is.");
+
+  heading(look, "Wind");
+  // A bearing, in degrees as the Sun page gives one.
+  float towards = glm::degrees(clouds.towards);
+  if (number_slider(look, "Towards", towards, 0.0F, 360.0F, "%.0f degrees")) {
+    clouds.towards = glm::radians(towards);
+  }
+  number_slider(look, "Speed", clouds.speed, 0.0F, 60.0F, "%.0f m/s");
+
+  heading(look, "The cloud itself");
+  number_slider(look, "Thickness", clouds.thickness, 0.0F, 0.1F, "%.4f lost a metre");
+  number_slider(look, "Wisps", clouds.wisps, 0.0F, 1.0F, "%.2f");
+  number_slider(look, "Glow", clouds.glow, 0.0F, 3.0F, "%.2f times");
+  if (action("Sky as it began")) {
+    clouds = gfx::CloudLayer{};
   }
 }
 
@@ -1423,7 +1450,7 @@ void Overlay::debug_panel(const DebugStats &stats, CameraDials &camera, gfx::Sun
       case Page::Stars:
         return sun.stars.has_value();
       case Page::Clouds:
-        return sun.cloud.has_value();
+        return sun.cloud.has_value() || sun.clouds.has_value();
       case Page::Sea:
         return sun.sea.has_value();
       case Page::Lights:
@@ -1510,9 +1537,16 @@ void Overlay::debug_panel(const DebugStats &stats, CameraDials &camera, gfx::Sun
         }
         break;
       case Page::Clouds:
+        if (sun.clouds) {
+          cloud_layer_page(look, *sun.clouds);
+        }
         if (sun.cloud) {
+          if (sun.clouds) {
+            heading(look, "The one cloud");
+          }
           clouds_page(look, *sun.cloud);
-        } else {
+        }
+        if (!sun.cloud && !sun.clouds) {
           note(look, "This scene has no cloud.");
         }
         break;

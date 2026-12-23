@@ -8,10 +8,10 @@ namespace airship::gfx {
 
 namespace {
 
-static_assert(sizeof(CloudConstants) == 12 * sizeof(float));
+static_assert(sizeof(CloudConstants) == 16 * sizeof(float));
 
-// The depths at binding 0 and the noise at binding 1, each with its sampler,
-// read by the fragment shader.
+// The depths at binding 0, the noise at binding 1 and the map of clouds at
+// binding 2, each with its sampler, read by the fragment shader.
 vk::raii::DescriptorSetLayout create_cloud_source_layout(const Device &device) {
   try {
     const auto picture = [](std::uint32_t binding) {
@@ -22,7 +22,7 @@ vk::raii::DescriptorSetLayout create_cloud_source_layout(const Device &device) {
           .stageFlags = vk::ShaderStageFlagBits::eFragment,
       };
     };
-    const std::array bindings{picture(0), picture(1)};
+    const std::array bindings{picture(0), picture(1), picture(2)};
     return vk::raii::DescriptorSetLayout{
         device.handle(), vk::DescriptorSetLayoutCreateInfo{
                              .bindingCount = static_cast<std::uint32_t>(bindings.size()),
@@ -46,12 +46,28 @@ CloudConstants CloudConstants::from(const Cloud &cloud) {
   };
 }
 
+CloudConstants CloudConstants::from(const CloudLayer &layer) {
+  // A layer with no height would be divided by.
+  const float half_height = 0.5F * std::max(layer.height, 1.0F);
+  // The way a bearing points: north is -Z, east +X.
+  const glm::vec2 drift =
+      std::max(layer.speed, 0.0F) * glm::vec2{std::sin(layer.towards), -std::cos(layer.towards)};
+  return {
+      .centre = {0.0F, layer.base + half_height, 0.0F, std::max(layer.thickness, 0.0F)},
+      .half_size = {1.0F, half_height, 1.0F, std::clamp(layer.wisps, 0.0F, 1.0F)},
+      .shape = {std::floor(std::clamp(layer.seed, 0.0F, 1000.0F)),
+                static_cast<float>(Clouds::steps), std::max(layer.glow, 0.0F), 1.0F},
+      .layer = {std::clamp(layer.cover, 0.0F, 1.0F), std::max(layer.size, Clouds::least_cloud_size),
+                drift.x, drift.y},
+  };
+}
+
 CloudSource::CloudSource(const Device &device, const Clouds &clouds, vk::ImageView depths,
                          vk::Sampler sampler) {
   try {
     const vk::raii::Device &handle = device.handle();
     const vk::DescriptorPoolSize room{.type = vk::DescriptorType::eCombinedImageSampler,
-                                      .descriptorCount = 2};
+                                      .descriptorCount = 3};
     m_pool = vk::raii::DescriptorPool{
         handle, vk::DescriptorPoolCreateInfo{
                     .flags = vk::DescriptorPoolCreateFlagBits::eFreeDescriptorSet,
@@ -73,6 +89,9 @@ CloudSource::CloudSource(const Device &device, const Clouds &clouds, vk::ImageVi
         vk::DescriptorImageInfo{.sampler = clouds.noise().sampler(),
                                 .imageView = clouds.noise().picture().view(),
                                 .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal},
+        vk::DescriptorImageInfo{.sampler = clouds.cover().sampler(),
+                                .imageView = clouds.cover().view(),
+                                .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal},
     };
     const std::array writes{
         vk::WriteDescriptorSet{.dstSet = *m_set,
@@ -85,6 +104,11 @@ CloudSource::CloudSource(const Device &device, const Clouds &clouds, vk::ImageVi
                                .descriptorCount = 1,
                                .descriptorType = vk::DescriptorType::eCombinedImageSampler,
                                .pImageInfo = &pictures[1]},
+        vk::WriteDescriptorSet{.dstSet = *m_set,
+                               .dstBinding = 2,
+                               .descriptorCount = 1,
+                               .descriptorType = vk::DescriptorType::eCombinedImageSampler,
+                               .pImageInfo = &pictures[2]},
     };
     handle.updateDescriptorSets(writes, nullptr);
   } catch (...) {
@@ -93,7 +117,8 @@ CloudSource::CloudSource(const Device &device, const Clouds &clouds, vk::ImageVi
 }
 
 Clouds::Clouds(const Device &device, const CloudsOptions &options)
-    : m_noise{device, options.noise_code}, m_source_layout{create_cloud_source_layout(device)},
+    : m_noise{device, options.noise_code}, m_cover{device},
+      m_source_layout{create_cloud_source_layout(device)},
       m_pass{device,
              {.code = options.code,
               .target_format = options.target_format,
@@ -104,7 +129,16 @@ Clouds::Clouds(const Device &device, const CloudsOptions &options)
 
 void Clouds::draw(const vk::raii::CommandBuffer &commands, const FrameUniforms &frame,
                   const CloudSource &source, const Cloud &cloud) const {
-  const CloudConstants constants = CloudConstants::from(cloud);
+  draw(commands, frame, source, CloudConstants::from(cloud));
+}
+
+void Clouds::draw(const vk::raii::CommandBuffer &commands, const FrameUniforms &frame,
+                  const CloudSource &source, const CloudLayer &layer) const {
+  draw(commands, frame, source, CloudConstants::from(layer));
+}
+
+void Clouds::draw(const vk::raii::CommandBuffer &commands, const FrameUniforms &frame,
+                  const CloudSource &source, const CloudConstants &constants) const {
   frame.bind(commands, m_pass.layout());
   m_pass.draw(commands, source.set(), std::as_bytes(std::span{&constants, 1}));
 }
