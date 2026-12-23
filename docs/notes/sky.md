@@ -122,7 +122,7 @@ A surface is lit by the sun and by everything else round it, and under the open 
 
 ### A picture of the sky all round (`gfx::SkyPicture`)
 
-The sky pass draws the sky the camera looks at. `SkyPicture` draws all of it: six square pictures, the faces of a cube round the camera, each pixel's direction looked up in the same sky-view tables (`shaders/sky-cube.slang`). It is drawn again every frame, since the sky changes with the sun, and it is small, 64 pixels a side, since nothing lit by it can tell finer detail than that.
+The sky pass draws the sky the camera looks at. `SkyPicture` draws all of it: six square pictures, the faces of a cube round the camera, each pixel's direction looked up in the same sky-view tables (`shaders/sky-cube.slang`). It is drawn again every frame, since the sky changes with the sun, and it is small. The renderer asks for 128 pixels a side (`sky_light_size` in `src/gfx/renderer.cpp`), which is about as sharp as the sky's own tables; a `SkyPicture` made without saying has 64.
 
 It is not quite the sky as drawn:
 
