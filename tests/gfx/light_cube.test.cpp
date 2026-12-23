@@ -53,13 +53,21 @@ std::vector<CubeImage> blurred_on_gpu(const Device &device, const LightCube &cub
 }
 
 // The largest difference between two pictures, in any of red, green and blue.
+// A difference that is not a number counts as endlessly far: std::max never
+// picks one, so without the check a picture full of them would pass for the
+// same as any other.
 float furthest_apart(const CubeImage &a, const CubeImage &b) {
   REQUIRE(a.size == b.size);
   REQUIRE(a.pixels.size() == b.pixels.size());
   float furthest = 0.0F;
   for (std::size_t i = 0; i < a.pixels.size(); ++i) {
     const glm::vec3 apart = glm::abs(a.pixels[i] - b.pixels[i]);
-    furthest = std::max({furthest, apart.x, apart.y, apart.z});
+    for (const float part : {apart.x, apart.y, apart.z}) {
+      if (!std::isfinite(part)) {
+        return std::numeric_limits<float>::infinity();
+      }
+      furthest = std::max(furthest, part);
+    }
   }
   return furthest;
 }
