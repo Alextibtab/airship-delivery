@@ -15,9 +15,13 @@ export namespace airship::gfx {
 // nine pixels wide (docs/notes/materials.md, "Light from the surroundings").
 // It is for surroundings that change every frame, as a sky does.
 //
-// Every pixel of a cube up to 128 pixels a side is counted, four at a time:
-// the picture is read where four pixels meet, and a read is blended from
-// those four. So nothing bright and small is missed, as it would be by
+// Every pixel of a cube whose side is a multiple of 16, up to 128 pixels, is
+// counted evenly, four at a time: the picture is read where four pixels
+// meet, and a read is blended from those four. (A side between two
+// multiples of 16 is read a little more closely than that: no pixel is left
+// out, but one midway between two reads counts for little, so give it a
+// cube whose side is a multiple of 16.) So nothing bright and small is
+// missed, as it would be by
 // reading only here and there, and the light does not flicker as such a
 // thing moves. A bigger cube is read at 64 by 64 places a face, between
 // which pixels are missed again. It is done in two passes, because a GPU is
@@ -40,7 +44,8 @@ public:
   // The fewest places a side each face of the cube is read at: a cube of
   // this many pixels a side is read pixel by pixel.
   static constexpr std::uint32_t side = 16;
-  // The biggest cube, in pixels a side, of which every pixel is counted.
+  // The biggest cube, in pixels a side, of which every pixel is counted:
+  // evenly, if its side is a multiple of 16.
   static constexpr std::uint32_t whole_up_to = 128;
 
   // `gather_code` and `sum_code` are compiled shaders/gather-light.slang and
