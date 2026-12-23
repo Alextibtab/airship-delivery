@@ -28,7 +28,7 @@ The first cloud is a full-screen pass drawn over the scene's picture. For each p
 
 **Its shape.** A heap of eight soft blobs standing on a flat base, big ones in the middle and smaller ones round them, placed by the cloud's number (`Cloud::seed`). From each blob's surface inwards the noise eats the cloud away wherever its billows are low, which leaves the round bumps of a cumulus; the finer noise then frays the edge. The noise only ever takes cloud away. Outside the blobs there is none, whatever the noise says, and that is what lets the walk stride over the empty air round the heap instead of creeping through it.
 
-**The walk.** Steps a fiftieth of the cloud's height, longer far away. Evenly spaced steps would show as bands, so each pixel starts a different part of a step in, and with smooth edges on a different part each frame, which the mixing of frames then averages away. A stride over empty air is a whole number of steps for the same reason: a stride of any length lands every pixel the same way short of the cloud, whatever its start was, and the steps then show on the cloud as evenly spaced ripples. The first and last stretches count only for the part of them inside the cloud, so a cloud meets a hillside cleanly. The sum over each step is the exact one (Hillaire's "energy-conserving integration"), which gives the same answer for long steps as for short.
+**The walk.** Steps a fiftieth of the cloud's height, longer far away. Evenly spaced steps would show as bands, so each pixel starts a different part of a step in, and with smooth edges on a different part each frame, which the mixing of frames then averages away. A stride over empty air is a whole number of steps for the same reason: a stride of any length lands every pixel the same way short of the cloud, whatever its start was, and the steps then show on the cloud as evenly spaced ripples. The walk may take only so many steps (`Clouds::steps`), and in a wide, shallow box they could run out in clear air before it came to the cloud, so a step is never shorter than what is left of the way shared out among the steps left: the far part is then coarser, but never missing. The first and last stretches count only for the part of them inside the cloud, so a cloud meets a hillside cleanly. The sum over each step is the exact one (Hillaire's "energy-conserving integration"), which gives the same answer for long steps as for short.
 
 ![Distant clouds with the walk's steps showing as ripples, and without](../images/cloud-ripples.png)
 
@@ -57,7 +57,7 @@ Also still to come: clouds' shadows on the ground; fine detail close up, where a
 | `Cloud` | Default | What it does |
 | --- | --- | --- |
 | `centre`, `size` | 1700 m up; 3200 by 1200 by 3200 m | The box the cloud sits in. Its base is the box's bottom, and the heap fills about two thirds of the box. |
-| `seed` | 1 | Which cloud: each whole number is another heap. |
+| `seed` | 1 | Which cloud: each whole number from 0 to 1000 is another heap. A fraction is dropped, and a number outside that is taken as the nearer end. |
 | `thickness` | 0.03 | The share of light lost in each metre of the thickest cloud. Real clouds are about 0.03 to 0.1; much less makes a hazy one that shows what is behind it. |
 | `wisps` | 0.6 | How much the edges are eaten away, from smooth blobs at 0 to ragged at 1. |
 | `glow` | 1 | What the light turned many times is multiplied by. 0 leaves only the light turned once: a dark cloud with a bright rim. |
@@ -118,5 +118,5 @@ It is not a quarter because laying the clouds over is itself a pass over every p
 | `cover` | 0.4 | The share of the sky that is cloud, 0 to 1. More of it also makes the clouds taller. |
 | `size` | 2500 m | How far across a small cloud is. Large ones are two or three times that, and the pattern repeats after 64 of them (160 km). |
 | `towards`, `speed` | 1.2 radians from north; 8 m/s | The way the clouds drift, as a bearing, and how fast. |
-| `seed` | 1 | Which sky: each whole number starts from another part of the map. |
+| `seed` | 1 | Which sky: each whole number from 0 to 1000 starts from another part of the map. A fraction is dropped, and a number outside that is taken as the nearer end. |
 | `thickness`, `wisps`, `glow` | 0.03; 0.6; 1 | As a single cloud's. |
