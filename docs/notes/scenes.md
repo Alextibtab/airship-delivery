@@ -52,7 +52,7 @@ scene.emplace(*device, setup.content, renderer->surroundings());
 
 ## Against a reference
 
-`metal-rough-spheres` shows Khronos' MetalRoughSpheres (`assets/khronos/`, kept with Git LFS, CC BY 4.0), a standard test of materials: metal at the top to not at the bottom, smooth on the left to rough on the right, each grey sphere with a yellow one behind it. Khronos publishes a picture of it, and the scene looks at it straight on to compare.
+`metal-rough-spheres` shows Khronos' MetalRoughSpheres (`assets/khronos/`, kept with Git LFS, CC BY 4.0), a standard test of materials: metal at the top to not at the bottom, smooth on the left to rough on the right, each grey sphere with a yellow one behind it. Khronos publishes a picture of it, and the scene looks at it straight on to compare. It stands under a sky, which lights it and is what the polished spheres reflect: the blue above, the bright horizon and the ground below.
 
 ![Khronos' reference picture beside this renderer's](../images/metal-rough-spheres.png)
 

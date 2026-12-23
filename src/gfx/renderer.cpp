@@ -55,6 +55,13 @@ void change_layout(const vk::raii::CommandBuffer &commands, vk::Image image,
       vk::DependencyInfo{.imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &barrier});
 }
 
+// How many pixels a side the picture of the sky that lights the scene is. A
+// mirror shows it, so it wants to be as sharp as the sky's own tables are
+// across the same angle, and no sharper: the tables have 192 pixels round
+// half the sky, which is a little over one to a degree, and a cube's face
+// covers 90 degrees.
+constexpr std::uint32_t sky_light_size = 128;
+
 // One opaque white pixel: the texture of anything that has none.
 constexpr std::array white_pixel{std::byte{255}, std::byte{255}, std::byte{255}, std::byte{255}};
 
@@ -125,6 +132,19 @@ Renderer::Renderer(const Device &device, core::Extent size,
            .sky_code = load_spirv(shader_directory / "sky.spv"),
            .target_format = scene_colour_format,
            .slots = frames_in_flight}},
+      m_sky_picture{device,
+                    m_atmosphere.tables(),
+                    {.code = load_spirv(shader_directory / "sky-cube.spv"),
+                     .size = sky_light_size,
+                     .slots = frames_in_flight}},
+      m_sky_reflections{device,
+                        {.blur_code = load_spirv(shader_directory / "blur-cube.spv"),
+                         .size = sky_light_size,
+                         .levels = SkyLight::plain_levels}},
+      m_sky_to_blur{m_sky_reflections.source_from(m_sky_picture.picture().view())},
+      m_sky_matt{device, load_spirv(shader_directory / "gather-light.spv"),
+                 load_spirv(shader_directory / "sum-light.spv")},
+      m_sky_to_gather{m_sky_matt.source_from(m_sky_picture.picture().view())},
       m_display_code{load_spirv(shader_directory / "display.spv")},
       m_history_code{load_spirv(shader_directory / "history.spv")},
       m_moved_code{load_spirv(shader_directory / "moved.spv")},
@@ -281,16 +301,31 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
       m_surroundings = sun.surroundings;
       ++m_sky_number;
     }
+    // Under a sky, the scene's own values point at the sky's light instead,
+    // which is one cube for as long as the renderer lives and is filled
+    // afresh by each frame. The passes that draw the sun's maps read no
+    // surroundings, and keep pointing at the stand-in, which is always there.
+    const bool by_sky = sun.air.has_value();
     if (slot.sky_shown != m_sky_number) {
-      slot.uniforms.show(m_sky);
       for (FrameUniforms &values : slot.from_the_sun) {
         values.show(m_sky);
       }
-      slot.sky_shown = m_sky_number;
     }
+    if (by_sky && !slot.lit_by_sky) {
+      slot.uniforms.show(m_sky_reflections.reflections().view(), m_sky_reflections.sampler());
+    } else if (!by_sky && (slot.lit_by_sky || slot.sky_shown != m_sky_number)) {
+      slot.uniforms.show(m_sky);
+    }
+    slot.lit_by_sky = by_sky;
+    slot.sky_shown = m_sky_number;
     // The sun as it lights the scene: through the air, if it has some. The
     // sky is drawn with the sun as given, above the air.
     Sun lit = sun_on_scene(sun, view.eye);
+    // The tint stands in for a sky by hand, dimming one colour of
+    // surroundings as the day goes. A sky's light is already what it is.
+    if (by_sky) {
+      lit.surroundings_tint = glm::vec3{1.0F};
+    }
     // The moon, if there is one, is a second light. Only one light has
     // shadows, and it is the brighter of the two on the scene: the sun by
     // day, the moon by night. The other is added without.
@@ -305,7 +340,13 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
       lit.towards = moon.towards;
       lit.colour = moon.colour;
     }
-    FrameConstants constants = FrameConstants::from(view, lit, m_sky.numbers());
+    // Under a sky the nine numbers of matt light are not known here: the GPU
+    // works them out and copies them over these noughts before the scene is
+    // drawn (draw_frame's commands, "Light from the sky").
+    FrameConstants constants = FrameConstants::from(
+        view, lit,
+        by_sky ? SkyNumbers{.matt = {}, .levels = m_sky_reflections.reflections().mip_levels()}
+               : m_sky.numbers());
     constants.towards_second = glm::vec4{second.towards, 0.0F};
     constants.second_colour = glm::vec4{second.colour, 0.0F};
     // Where the camera was, for the pass that draws how far each moving thing
@@ -698,6 +739,27 @@ void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window, Sce
                                    vk::AccessFlagBits2::eColorAttachmentWrite});
   }
   m_timer.end(commands, row, Pass::Sky);
+
+  // Then the sky's light on the scene: the sky all round the camera, drawn
+  // into a cube; the cube blurred, level by level, for what shiny surfaces
+  // reflect; and the nine numbers matt surfaces are lit by, worked out from
+  // it and copied into this frame's values, where the scene's shader reads
+  // them. Each pass draws to a picture of its own size, so the window's
+  // viewport and scissor are set again after them.
+  if (sun.air) {
+    m_sky_picture.draw(commands, row, *sun.air, view.eye, sun);
+    m_sky_reflections.blur(commands, m_sky_to_blur);
+    m_sky_matt.gather(commands, m_sky_to_gather);
+    m_sky_matt.copy_into(commands, slot.uniforms.buffer(), FrameUniforms::matt_light_offset());
+    commands.setViewport(0, vk::Viewport{
+                                .width = static_cast<float>(extent.width),
+                                .height = static_cast<float>(extent.height),
+                                .minDepth = 0.0F,
+                                .maxDepth = 1.0F,
+                            });
+    commands.setScissor(0, vk::Rect2D{.extent = extent});
+  }
+  m_timer.end(commands, row, Pass::SkyLight);
 
   // Clearing is not a command of its own: it is what happens to the image when
   // rendering to it begins (the "load operation").

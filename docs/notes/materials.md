@@ -111,7 +111,7 @@ Until there is a sky to take a picture of, `Surroundings` stands in for one: a c
 
 ### Blurring on the GPU
 
-Blurring on the CPU is right for surroundings that keep still. A sky changes with the sun, and a tenth of a second each time is a stall. So `gfx::LightCube` does the same blurring on the GPU (`shaders/blur-cube.slang`), where it is quick enough to do again every frame. Nothing in the game uses it yet: it is the first piece of lighting scenes with the sky.
+Blurring on the CPU is right for surroundings that keep still. A sky changes with the sun, and a tenth of a second each time is a stall. So `gfx::LightCube` does the same blurring on the GPU (`shaders/blur-cube.slang`), where it is quick enough to do again every frame. The renderer does it every frame for a sun with air, whose sky lights the scene ([sky.md](sky.md), "The sky lights the scene").
 
 - **It is the same sum.** For each pixel of each blurred copy, the shader gathers light from the directions a rough surface's facets would reflect it from, as `blurred_by_roughness` does. A test blurs the same picture both ways with the same number of samples and holds the two within a few thousandths of each other.
 - **Fewer samples are enough for a sky.** The CPU takes 256 for each pixel, which a hard edge between light and dark needs. A sky has no hard edge, and a `LightCube` takes 64 unless told otherwise, which a test finds about 0.05 from the 256 at worst, in light that runs up to 2.
@@ -120,7 +120,7 @@ Blurring on the CPU is right for surroundings that keep still. A sky changes wit
 
 ### The matt light on the GPU
 
-The nine numbers are worked out on the GPU too, for the same reason (`gfx::GatheredLight`). Nothing in the game uses this yet either.
+The nine numbers are worked out on the GPU too, for the same reason (`gfx::GatheredLight`).
 
 - **A picture nine pixels wide.** The answer is drawn to a picture nine pixels wide and one high, and each pixel is one of the nine numbers. A test holds it within a thousandth of the CPU's.
 - **From 16 by 16 directions a face.** The light is gathered from 1,536 directions all round, however many pixels the picture of the surroundings has. A matt surface cannot tell finer detail than that, and a test finds the answer for a picture four times as fine within a two-hundredth of the CPU's, which reads every pixel.
