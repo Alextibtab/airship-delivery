@@ -2,6 +2,7 @@
 // imports Vulkan.
 export module airship.gfx;
 
+export import :air_in_front;
 export import :atmosphere;
 export import :capture;
 export import :commands;

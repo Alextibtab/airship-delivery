@@ -350,6 +350,43 @@ CubeImage sky_all_round(const Device &device, const Atmosphere &air, glm::vec3 e
   return picture.picture().read_back(0);
 }
 
+// The air in front of a camera at `eye` looking along `forward`, brought
+// back from the GPU. The camera's view is narrow, so that every row of the
+// table looks very nearly the same way.
+struct AirSeen {
+  std::vector<glm::vec4> places;
+
+  // The row in the middle of the view, `in` slices from the camera.
+  [[nodiscard]] glm::vec4 middle(std::uint32_t in) const {
+    const std::size_t half = AirInFront::side / 2;
+    return places.at(((std::size_t{in} * AirInFront::side) + half) * AirInFront::side + half);
+  }
+};
+
+AirSeen air_in_front(const Device &device, const Atmosphere &air, glm::vec3 eye, glm::vec3 forward,
+                     const Sun &sun, float reach) {
+  const std::filesystem::path shaders{AIRSHIP_SHADER_DIRECTORY};
+  const std::vector<std::uint32_t> transmittance = load_spirv(shaders / "transmittance.spv");
+  const std::vector<std::uint32_t> multiple = load_spirv(shaders / "multiple-scattering.spv");
+  const std::vector<std::uint32_t> sky_view = load_spirv(shaders / "sky-view.spv");
+  const std::vector<std::uint32_t> sky_code = load_spirv(shaders / "sky.spv");
+  const std::vector<std::uint32_t> air_code = load_spirv(shaders / "air-in-front.spv");
+  Sky sky{device,
+          {.transmittance_code = transmittance,
+           .multiple_scattering_code = multiple,
+           .sky_view_code = sky_view,
+           .sky_code = sky_code,
+           .target_format = sky_table_format}};
+  AirInFront table{device, sky.tables(), {.code = air_code}};
+  run_commands(device, [&](const vk::raii::CommandBuffer &commands) {
+    sky.prepare(commands, air, eye, sun.towards,
+                sun.moon ? std::optional{sun.moon->towards} : std::nullopt);
+    table.fill(commands, 0, air,
+               {.view_projection = looking(eye, forward), .eye = eye, .reach = reach}, sun);
+  });
+  return {.places = table.read_back()};
+}
+
 } // namespace
 
 TEST_CASE("The atmosphere is sent to the shaders as it is", "[gfx][sky]") {
@@ -911,5 +948,142 @@ TEST_CASE("The sky's picture has values for each frame in flight, and needs a su
                       ContainsSubstring("has no length"));
   }
   CHECK(memory_usage(*device).allocations == 0);
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("The air in front of something beyond the air is the sky itself",
+          "[gfx][sky][gpu][air_in_front]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const Atmosphere earth{};
+  const glm::vec3 eye{0.0F, 100.0F, 0.0F};
+  const Sun sun{.towards = glm::normalize(glm::vec3{0.3F, 1.0F, -0.8F})};
+  // Looking up and away from the sun, and low and towards it. The table
+  // reaches 1000 km, out of the top of the air either way, so its last slice
+  // has all of the air in front of it: what the sky's own table holds for
+  // that direction, worked out in other steps by another shader.
+  for (const glm::vec3 towards : {glm::normalize(glm::vec3{-0.5F, 0.6F, 0.6F}),
+                                  glm::normalize(glm::vec3{0.3F, 0.12F, -0.8F})}) {
+    const AirSeen air = air_in_front(*device, earth, eye, towards, sun, 1'000'000.0F);
+    const glm::vec4 beyond = air.middle(AirInFront::slices - 1);
+    const glm::vec3 sky = sky_all_round(*device, earth, eye, sun).towards(towards);
+    CAPTURE(towards.y, beyond.x, beyond.y, beyond.z, sky.x, sky.y, sky.z);
+    for (int part = 0; part < 3; ++part) {
+      CHECK_THAT(beyond[part], WithinAbs(double{sky[part]}, 0.05 * double{sky[part]}));
+    }
+    // And what gets through all of the air is what the CPU says does.
+    const glm::vec3 through = transmittance_to_top(earth, 0.1F, towards.y);
+    CHECK_THAT(beyond.w, WithinAbs(double{(through.x + through.y + through.z) / 3.0F}, 0.02));
+  }
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("There is more air in front of what is further away, and none past the ground",
+          "[gfx][sky][gpu][air_in_front]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const Atmosphere earth{};
+  const Sun sun{.towards = glm::normalize(glm::vec3{0.3F, 1.0F, -0.8F})};
+
+  SECTION("looking level, the light grows and less gets through, as the air's numbers say") {
+    const glm::vec3 eye{0.0F, 100.0F, 0.0F};
+    const float reach = 40'000.0F;
+    const AirSeen air = air_in_front(*device, earth, eye, {1.0F, 0.0F, 0.0F}, sun, reach);
+    // The first slice ends 39 m away: next to nothing in front of it.
+    CHECK(air.middle(0).w > 0.999F);
+    CHECK(air.middle(0).z < 0.01F * air.middle(AirInFront::slices - 1).z);
+    for (std::uint32_t in = 1; in < AirInFront::slices; ++in) {
+      CHECK(air.middle(in).z > air.middle(in - 1).z);
+      CHECK(air.middle(in).w < air.middle(in - 1).w);
+    }
+    // Slice 15 ends a quarter of the way out, 10 km, and a level look from
+    // 100 m up is still within a few metres of that height there: what gets
+    // through is e to the minus what the air takes out in a kilometre, ten
+    // times over.
+    const glm::vec3 through = glm::exp(-extinction(earth, 0.1F) * 10.0F);
+    CHECK_THAT(air.middle(15).w,
+               WithinAbs(double{(through.x + through.y + through.z) / 3.0F}, 0.01));
+    CHECK_THAT(AirInFront::depth_of(10'000.0F, reach), WithinAbs(0.5, 1e-6));
+  }
+
+  SECTION("looking down, the air stops at the ground") {
+    // From 1 km up and straight down, the ground is 1 km away; the table
+    // reaches 16 km, and slice 7, a sixteenth of the way, ends there.
+    const glm::vec3 eye{0.0F, 1000.0F, 0.0F};
+    const AirSeen air = air_in_front(*device, earth, eye, {0.0F, -1.0F, 0.0F}, sun, 16'000.0F);
+    CHECK(air.middle(7).z > air.middle(3).z);
+    const glm::vec4 at_ground = air.middle(8);
+    const glm::vec4 far_below = air.middle(AirInFront::slices - 1);
+    for (int part = 0; part < 4; ++part) {
+      CHECK(far_below[part] == at_ground[part]);
+    }
+  }
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("The air in front is lit by the sun and the moon, and dark without them",
+          "[gfx][sky][gpu][air_in_front][night]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const Atmosphere earth{};
+  const glm::vec3 eye{0.0F, 100.0F, 0.0F};
+  const glm::vec3 level{1.0F, 0.0F, 0.0F};
+  const std::uint32_t last = AirInFront::slices - 1;
+
+  // No light, no light in the air; the air still dims what is behind it.
+  Sun sun{.towards = glm::normalize(glm::vec3{0.3F, 1.0F, -0.8F})};
+  const glm::vec4 lit = air_in_front(*device, earth, eye, level, sun, 40'000.0F).middle(last);
+  sun.colour = glm::vec3{0.0F};
+  const glm::vec4 unlit = air_in_front(*device, earth, eye, level, sun, 40'000.0F).middle(last);
+  CHECK(glm::vec3{unlit} == glm::vec3{0.0F});
+  CHECK(unlit.w == lit.w);
+
+  // As the sky is drawn, so is the air in front: twice as bright a sky is
+  // twice the light in front of a far hill, which then fades into that sky.
+  sun.colour = Sun{}.colour;
+  sun.style.sky_brightness = 2.0F;
+  const glm::vec4 styled = air_in_front(*device, earth, eye, level, sun, 40'000.0F).middle(last);
+  CHECK_THAT(styled.z, WithinAbs(double{2.0F * lit.z}, 0.01 * double{lit.z}));
+
+  // By night the moon lights it, and with none of the air's colouring shown
+  // the light is the moon's own colour, here white.
+  Sun night{.towards = glm::normalize(glm::vec3{0.0F, -1.0F, 0.2F})};
+  const glm::vec4 dark = air_in_front(*device, earth, eye, level, night, 40'000.0F).middle(last);
+  Moon moon{};
+  moon.towards = glm::normalize(glm::vec3{0.2F, 1.0F, 0.3F});
+  moon.colour = glm::vec3{0.05F};
+  moon.air_colour = 0.0F;
+  night.moon = moon;
+  const glm::vec4 moonlit = air_in_front(*device, earth, eye, level, night, 40'000.0F).middle(last);
+  CHECK(moonlit.y > 10.0F * dark.y);
+  CHECK_THAT(moonlit.x, WithinAbs(double{moonlit.z}, 0.01 * double{moonlit.z}));
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("The air in front has values for each frame in flight, and needs a sun with a direction",
+          "[gfx][sky][gpu][air_in_front]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const std::filesystem::path shaders{AIRSHIP_SHADER_DIRECTORY};
+  const std::vector<std::uint32_t> transmittance = load_spirv(shaders / "transmittance.spv");
+  const std::vector<std::uint32_t> multiple = load_spirv(shaders / "multiple-scattering.spv");
+  const std::vector<std::uint32_t> sky_view = load_spirv(shaders / "sky-view.spv");
+  const std::vector<std::uint32_t> sky_code = load_spirv(shaders / "sky.spv");
+  const std::vector<std::uint32_t> air_code = load_spirv(shaders / "air-in-front.spv");
+  const Sky sky{*device,
+                {.transmittance_code = transmittance,
+                 .multiple_scattering_code = multiple,
+                 .sky_view_code = sky_view,
+                 .sky_code = sky_code,
+                 .target_format = sky_table_format}};
+  CHECK_THROWS_WITH((AirInFront{*device, sky.tables(), {.code = air_code, .slots = 0}}),
+                    ContainsSubstring("at least one frame in flight"));
+  AirInFront table{*device, sky.tables(), {.code = air_code}};
+  CHECK(table.table().depth() == AirInFront::slices);
+  run_commands(*device, [&](const vk::raii::CommandBuffer &commands) {
+    CHECK_THROWS_WITH(table.fill(commands, 2, Atmosphere{}, {}, Sun{}),
+                      ContainsSubstring("asked for slot 2"));
+    CHECK_THROWS_WITH(table.fill(commands, 0, Atmosphere{}, {}, Sun{.towards = glm::vec3{0.0F}}),
+                      ContainsSubstring("needs a direction"));
+  });
+  // Nearer than nothing is at the camera, further than the reach is at it.
+  CHECK(AirInFront::depth_of(-5.0F, 100.0F) == 0.0F);
+  CHECK(AirInFront::depth_of(500.0F, 100.0F) == 1.0F);
   CHECK(device->validation_message_count() == 0);
 }

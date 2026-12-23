@@ -7,6 +7,7 @@ airship_compile_shaders(
   airship_shaders
   OUTPUT_DIRECTORY "${AIRSHIP_SHADER_DIRECTORY}"
   SOURCES
+    air-in-front.slang
     blur-cube.slang
     display.slang
     effects.slang
