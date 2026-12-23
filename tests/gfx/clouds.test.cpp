@@ -70,8 +70,10 @@ struct Picture {
 
 // What the picture is before the cloud: the same everywhere, and blue, so
 // that what still shows through the cloud can be told from the cloud's own
-// light whenever that light has no blue in it.
-constexpr glm::vec4 behind{0.0F, 0.0F, 0.5F, 1.0F};
+// light whenever that light has no blue in it. The blue is one a byte holds
+// exactly (153 of 255): a half is not, and whether it then reads back as
+// "the same" would hang on which way a GPU rounds it.
+constexpr glm::vec4 behind{0.0F, 0.0F, 0.6F, 1.0F};
 
 // Everything a cloud's draw needs, and a picture to draw it over.
 struct Over {
