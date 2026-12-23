@@ -109,6 +109,15 @@ Adding up a whole picture for every pixel on screen is far too slow, so the addi
 
 Until there is a sky to take a picture of, `Surroundings` stands in for one: a colour overhead, one at the horizon and one below, blended by height. A scene's are in `gfx::Sun::surroundings`. The renderer works the two answers out again whenever they change (`gfx::SkyLight`), which costs nothing to speak of while the three colours are the same and under a tenth of a second in a debug build when they are not: plain surroundings are the same all the way round, so the blurring is done once for each height and not for each pixel. The debug panel's three sky colours can be dragged for that reason.
 
+### Blurring on the GPU
+
+Blurring on the CPU is right for surroundings that keep still. A sky changes with the sun, and a tenth of a second each time is a stall. So `gfx::LightCube` does the same blurring on the GPU (`shaders/blur-cube.slang`), where it is quick enough to do again every frame. Nothing in the game uses it yet: it is the first piece of lighting scenes with the sky.
+
+- **It is the same sum.** For each pixel of each blurred copy, the shader gathers light from the directions a rough surface's facets would reflect it from, as `blurred_by_roughness` does. A test blurs the same picture both ways with the same number of samples and holds the two within a few thousandths of each other.
+- **Fewer samples are enough for a sky.** The CPU takes 256 for each pixel, which a hard edge between light and dark needs. A sky has no hard edge, and a `LightCube` takes 64 unless told otherwise, which a test finds about 0.05 from the 256 at worst, in light that runs up to 2.
+- **Drawing to one face of one copy.** A shader reads a cube map through a single *view* that shows all six faces and every copy. Drawing is always to one flat picture. So `LightCube` also makes a view of each face of each copy on its own, 30 for five copies, each of which shows that one square as an ordinary picture, and draws to them one after another.
+- **Reading and drawing the same image.** An image has a *layout* that says what it is being used for, and Vulkan keeps one for each face of each copy, not one for the whole image. That is what lets one copy be drawn to while the rest stay readable. Here the picture being blurred is a different image from the one drawn to, which keeps it simple: nothing is ever read and drawn at once.
+
 ### In the shader
 
 `light_from` in `shaders/mesh.slang` splits the light from the surroundings as it splits the sun's:

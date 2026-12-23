@@ -16,6 +16,7 @@ target_sources(
         gfx.cppm
         history.cppm
         jitter.cppm
+        light_cube.cppm
         material.cppm
         memory.cppm
         mesh.cppm
@@ -44,6 +45,7 @@ target_sources(
     frame.cpp
     history.cpp
     jitter.cpp
+    light_cube.cpp
     material.cpp
     memory.cpp
     mesh.cpp

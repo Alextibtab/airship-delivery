@@ -133,6 +133,23 @@ ImageOptions cube_options(std::span<const CubeImage> levels) {
   };
 }
 
+ImageOptions empty_cube_options(std::uint32_t size, std::uint32_t levels) {
+  // As blurred_by_roughness asks: a size has as many levels as it has binary
+  // digits.
+  if (size == 0 || levels == 0 || std::cmp_greater(levels, std::bit_width(size))) {
+    throw Error{std::format("A cube {} pixels a side cannot be given {} levels.", size, levels)};
+  }
+  return {
+      .extent = {.width = size, .height = size},
+      .format = vk::Format::eR16G16B16A16Sfloat,
+      // Drawn to, shown to shaders, and copied out of by tests.
+      .usage = vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled |
+               vk::ImageUsageFlagBits::eTransferSrc,
+      .mip_levels = levels,
+      .cube = true,
+  };
+}
+
 vk::ImageSubresourceLayers cube_level(std::uint32_t level) {
   return {
       .aspectMask = vk::ImageAspectFlagBits::eColor, .mipLevel = level, .layerCount = cube_faces};
@@ -244,6 +261,9 @@ CubeTexture::CubeTexture(const Device &device, std::span<const CubeImage> levels
                });
   });
 }
+
+CubeTexture::CubeTexture(const Device &device, std::uint32_t size, std::uint32_t levels)
+    : m_device{&device}, m_image{device, empty_cube_options(size, levels)} {}
 
 CubeImage CubeTexture::read_back(std::uint32_t level) const {
   if (level >= mip_levels()) {
