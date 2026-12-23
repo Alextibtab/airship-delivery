@@ -18,6 +18,11 @@ struct SkyNumbers {
   std::uint32_t levels = 1;
 };
 
+// The rules a picture of the surroundings is read by: blending between pixels,
+// and between one blurred copy and the next, so that roughness changes a
+// reflection smoothly. Throws Error if it cannot be made.
+[[nodiscard]] vk::raii::Sampler create_cube_sampler(const Device &device);
+
 // The light from a scene's surroundings, on the GPU, where a shader can light
 // surfaces with it: the picture and its blurred copies as a cube map, the
 // rules for reading it (a sampler), and the nine numbers for matt surfaces.

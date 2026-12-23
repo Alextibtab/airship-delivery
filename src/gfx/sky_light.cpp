@@ -50,6 +50,8 @@ std::vector<CubeImage> plain_levels_of(const Surroundings &given) {
   return blurred_by_roughness(surroundings, SkyLight::plain_size, SkyLight::plain_levels);
 }
 
+} // namespace
+
 vk::raii::Sampler create_cube_sampler(const Device &device) {
   try {
     return vk::raii::Sampler{device.handle(),
@@ -71,8 +73,6 @@ vk::raii::Sampler create_cube_sampler(const Device &device) {
     rethrow_as_gfx_error("creating a sampler");
   }
 }
-
-} // namespace
 
 SkyLight::SkyLight(const Device &device, std::span<const CubeImage> levels)
     : m_matt{matt_light(levels.front())}, m_reflections{device, levels},

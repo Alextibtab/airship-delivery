@@ -11,6 +11,7 @@ export import :environment;
 export import :frame;
 export import :history;
 export import :jitter;
+export import :light_cube;
 export import :material;
 export import :memory;
 export import :mesh;
