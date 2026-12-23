@@ -101,13 +101,19 @@ float4 fragment_main(VertexOutput input) : SV_Target {
     // places a side as the face has pixels, each where four pixels meet,
     // counts every pixel once: no pixel's light is skipped, however sharp
     // the picture. GetDimensions asks the picture how many pixels a side its
-    // faces have. A picture of 32 pixels a side or fewer is read at 16 by 16
-    // places a face, and one of more than 128 at 64 by 64, where pixels
-    // between the places are missed again.
+    // faces have. The places come in whole numbers to a part, so a face
+    // whose side is not a multiple of 16 is read at the next number up: the
+    // places are then less than two pixels apart and no longer where four
+    // pixels meet, so every pixel is still in some read, but one that falls
+    // midway between two reads counts for little. A picture of 32
+    // pixels a side or fewer is read at 16 by 16 places a face, and one of
+    // more than 128 at 64 by 64, where pixels between the places are missed
+    // again.
     uint size;
     uint height;
     source.GetDimensions(size, height);
-    const uint places = clamp(size / (2u * PARTS_A_SIDE), FEWEST_PLACES, MOST_PLACES);
+    const uint places = clamp((size + 2u * PARTS_A_SIDE - 1u) / (2u * PARTS_A_SIDE), FEWEST_PLACES,
+                              MOST_PLACES);
     const uint side = PARTS_A_SIDE * places;
 
     // Each place of the part, weighed by the shape and by how much of the
