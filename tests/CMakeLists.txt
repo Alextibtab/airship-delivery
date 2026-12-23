@@ -72,6 +72,7 @@ airship_add_test(
     gfx/capture.test.cpp
     gfx/colour.test.cpp
     gfx/commands.test.cpp
+    gfx/compute.test.cpp
     gfx/day.test.cpp
     gfx/device.test.cpp
     gfx/environment.test.cpp
