@@ -1000,6 +1000,19 @@ void moon_page(const Look &look, gfx::Moon &moon, bool placed_by_day) {
   number_slider(look, "Phase shown", moon.phase, 0.0F, 1.0F, "%.2f");
 }
 
+// How big the clouds are drawn (gfx::CloudDetail), for a scene with any.
+void cloud_detail_row(const Look &look, gfx::Display &display) {
+  // In the order of gfx::CloudDetail's numbers.
+  constexpr std::array<const char *, 2> sizes{"Full size", "Half size (a quarter of the work)"};
+  int chosen = static_cast<int>(std::to_underlying(display.cloud_detail));
+  row("Drawn at");
+  ImGui::PushStyleColor(ImGuiCol_Text, look.settable);
+  if (ImGui::Combo("##cloud-detail", &chosen, sizes.data(), static_cast<int>(sizes.size()))) {
+    display.cloud_detail = static_cast<gfx::CloudDetail>(chosen);
+  }
+  ImGui::PopStyleColor();
+}
+
 // The cloud's dials (gfx::Cloud, docs/notes/clouds.md).
 void clouds_page(const Look &look, gfx::Cloud &cloud) {
   number_slider(look, "Thickness", cloud.thickness, 0.0F, 0.1F, "%.4f lost a metre");
@@ -1537,6 +1550,9 @@ void Overlay::debug_panel(const DebugStats &stats, CameraDials &camera, gfx::Sun
         }
         break;
       case Page::Clouds:
+        if (sun.cloud || sun.clouds) {
+          cloud_detail_row(look, display);
+        }
         if (sun.clouds) {
           cloud_layer_page(look, *sun.clouds);
         }

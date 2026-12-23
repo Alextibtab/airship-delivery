@@ -11,6 +11,7 @@
 // light, and its alpha the share of the picture behind that gets through.
 
 #include "frame-inputs.slang"
+#include "cloud-depths.slang"
 
 // How far away the scene's surfaces are, as the scene's pass left them: the
 // walk stops at whatever was drawn in front.
@@ -334,7 +335,14 @@ float4 fragment_main(VertexOutput input) : SV_Target {
     // The walk stops at what the scene drew. The depths count down from 1 at
     // the camera to 0 at the far distance (docs/notes/vulkan.md), so 0 is a
     // pixel where nothing was drawn.
-    const float depth = depths.Load(int3(int2(input.position.xy), 0)).r;
+    //
+    // The pass may be drawing to a picture smaller than the scene's (drawn
+    // apart at half size), so the depth is looked up by where the pixel is
+    // across the picture and not by the pixel's own number.
+    uint depths_wide, depths_high;
+    depths.GetDimensions(depths_wide, depths_high);
+    const int2 depths_size = int2(int(depths_wide), int(depths_high));
+    const float depth = depths.Load(int3(depth_pixel(input.screen * 0.5 + 0.5, depths_size), 0)).r;
     if (depth > 0.0) {
         const float4 surface = mul(frame.from_screen, float4(input.screen, depth, 1.0));
         leaves = min(leaves, distance(surface.xyz / surface.w, eye));

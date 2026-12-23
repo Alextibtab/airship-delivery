@@ -10,26 +10,67 @@ namespace {
 
 static_assert(sizeof(CloudConstants) == 16 * sizeof(float));
 
-// The depths at binding 0, the noise at binding 1 and the map of clouds at
-// binding 2, each with its sampler, read by the fragment shader.
-vk::raii::DescriptorSetLayout create_cloud_source_layout(const Device &device) {
+// A layout of `count` pictures, each with its sampler, at bindings 0 up,
+// read by the fragment shader.
+vk::raii::DescriptorSetLayout create_pictures_layout(const Device &device, std::uint32_t count,
+                                                     std::string_view doing) {
   try {
-    const auto picture = [](std::uint32_t binding) {
-      return vk::DescriptorSetLayoutBinding{
+    std::vector<vk::DescriptorSetLayoutBinding> bindings;
+    bindings.reserve(count);
+    for (std::uint32_t binding = 0; binding < count; ++binding) {
+      bindings.push_back({
           .binding = binding,
           .descriptorType = vk::DescriptorType::eCombinedImageSampler,
           .descriptorCount = 1,
           .stageFlags = vk::ShaderStageFlagBits::eFragment,
-      };
-    };
-    const std::array bindings{picture(0), picture(1), picture(2)};
+      });
+    }
     return vk::raii::DescriptorSetLayout{
         device.handle(), vk::DescriptorSetLayoutCreateInfo{
                              .bindingCount = static_cast<std::uint32_t>(bindings.size()),
                              .pBindings = bindings.data(),
                          }};
   } catch (...) {
-    rethrow_as_gfx_error("describing what the clouds' pass reads");
+    rethrow_as_gfx_error(doing);
+  }
+}
+
+// A set against `layout` holding `pictures`, in order from binding 0, and
+// the pool it comes from.
+std::pair<vk::raii::DescriptorPool, vk::raii::DescriptorSet>
+create_pictures_set(const Device &device, vk::DescriptorSetLayout layout,
+                    std::span<const vk::DescriptorImageInfo> pictures, std::string_view doing) {
+  try {
+    const vk::raii::Device &handle = device.handle();
+    const auto count = static_cast<std::uint32_t>(pictures.size());
+    const vk::DescriptorPoolSize room{.type = vk::DescriptorType::eCombinedImageSampler,
+                                      .descriptorCount = count};
+    vk::raii::DescriptorPool pool{handle,
+                                  vk::DescriptorPoolCreateInfo{
+                                      .flags = vk::DescriptorPoolCreateFlagBits::eFreeDescriptorSet,
+                                      .maxSets = 1,
+                                      .poolSizeCount = 1,
+                                      .pPoolSizes = &room,
+                                  }};
+    vk::raii::DescriptorSet set = std::move(vk::raii::DescriptorSets{
+        handle, vk::DescriptorSetAllocateInfo{
+                    .descriptorPool = *pool,
+                    .descriptorSetCount = 1,
+                    .pSetLayouts = &layout,
+                }}.front());
+    std::vector<vk::WriteDescriptorSet> writes;
+    writes.reserve(count);
+    for (std::uint32_t binding = 0; binding < count; ++binding) {
+      writes.push_back({.dstSet = *set,
+                        .dstBinding = binding,
+                        .descriptorCount = 1,
+                        .descriptorType = vk::DescriptorType::eCombinedImageSampler,
+                        .pImageInfo = &pictures[binding]});
+    }
+    handle.updateDescriptorSets(writes, nullptr);
+    return {std::move(pool), std::move(set)};
+  } catch (...) {
+    rethrow_as_gfx_error(doing);
   }
 }
 
@@ -64,83 +105,85 @@ CloudConstants CloudConstants::from(const CloudLayer &layer) {
 
 CloudSource::CloudSource(const Device &device, const Clouds &clouds, vk::ImageView depths,
                          vk::Sampler sampler) {
-  try {
-    const vk::raii::Device &handle = device.handle();
-    const vk::DescriptorPoolSize room{.type = vk::DescriptorType::eCombinedImageSampler,
-                                      .descriptorCount = 3};
-    m_pool = vk::raii::DescriptorPool{
-        handle, vk::DescriptorPoolCreateInfo{
-                    .flags = vk::DescriptorPoolCreateFlagBits::eFreeDescriptorSet,
-                    .maxSets = 1,
-                    .poolSizeCount = 1,
-                    .pPoolSizes = &room,
-                }};
-    const vk::DescriptorSetLayout layout = clouds.source_layout();
-    m_set = std::move(vk::raii::DescriptorSets{
-        handle, vk::DescriptorSetAllocateInfo{
-                    .descriptorPool = *m_pool,
-                    .descriptorSetCount = 1,
-                    .pSetLayouts = &layout,
-                }}.front());
-    const std::array pictures{
-        vk::DescriptorImageInfo{.sampler = sampler,
-                                .imageView = depths,
-                                .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal},
-        vk::DescriptorImageInfo{.sampler = clouds.noise().sampler(),
-                                .imageView = clouds.noise().picture().view(),
-                                .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal},
-        vk::DescriptorImageInfo{.sampler = clouds.cover().sampler(),
-                                .imageView = clouds.cover().view(),
-                                .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal},
-    };
-    const std::array writes{
-        vk::WriteDescriptorSet{.dstSet = *m_set,
-                               .dstBinding = 0,
-                               .descriptorCount = 1,
-                               .descriptorType = vk::DescriptorType::eCombinedImageSampler,
-                               .pImageInfo = &pictures[0]},
-        vk::WriteDescriptorSet{.dstSet = *m_set,
-                               .dstBinding = 1,
-                               .descriptorCount = 1,
-                               .descriptorType = vk::DescriptorType::eCombinedImageSampler,
-                               .pImageInfo = &pictures[1]},
-        vk::WriteDescriptorSet{.dstSet = *m_set,
-                               .dstBinding = 2,
-                               .descriptorCount = 1,
-                               .descriptorType = vk::DescriptorType::eCombinedImageSampler,
-                               .pImageInfo = &pictures[2]},
-    };
-    handle.updateDescriptorSets(writes, nullptr);
-  } catch (...) {
-    rethrow_as_gfx_error("making what the clouds' pass reads");
-  }
+  const std::array pictures{
+      vk::DescriptorImageInfo{.sampler = sampler,
+                              .imageView = depths,
+                              .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal},
+      vk::DescriptorImageInfo{.sampler = clouds.noise().sampler(),
+                              .imageView = clouds.noise().picture().view(),
+                              .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal},
+      vk::DescriptorImageInfo{.sampler = clouds.cover().sampler(),
+                              .imageView = clouds.cover().view(),
+                              .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal},
+  };
+  std::tie(m_pool, m_set) = create_pictures_set(device, clouds.source_layout(), pictures,
+                                                "making what the clouds' pass reads");
+}
+
+CloudsApartSource::CloudsApartSource(const Device &device, const Clouds &clouds,
+                                     vk::ImageView apart, vk::ImageView depths,
+                                     vk::Sampler sampler) {
+  const std::array pictures{
+      vk::DescriptorImageInfo{.sampler = sampler,
+                              .imageView = apart,
+                              .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal},
+      vk::DescriptorImageInfo{.sampler = sampler,
+                              .imageView = depths,
+                              .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal},
+  };
+  std::tie(m_pool, m_set) =
+      create_pictures_set(device, clouds.apart_layout(), pictures,
+                          "making what laying the clouds over the picture reads");
 }
 
 Clouds::Clouds(const Device &device, const CloudsOptions &options)
     : m_noise{device, options.noise_code}, m_cover{device},
-      m_source_layout{create_cloud_source_layout(device)},
+      // The depths at binding 0, the noise at 1 and the map of clouds at 2.
+      m_source_layout{create_pictures_layout(device, 3, "describing what the clouds' pass reads")},
+      // The clouds drawn apart at binding 0 and the depths at 1.
+      m_apart_layout{create_pictures_layout(
+          device, 2, "describing what laying the clouds over the picture reads")},
       m_pass{device,
              {.code = options.code,
               .target_format = options.target_format,
               .source_layout = *m_source_layout,
               .constants_size = sizeof(CloudConstants),
               .frame_layout = options.frame_layout,
-              .blend = ScreenBlend::Veil}} {}
+              .blend = ScreenBlend::Veil}},
+      m_apart_pass{device,
+                   {.code = options.code,
+                    .target_format = options.target_format,
+                    .source_layout = *m_source_layout,
+                    .constants_size = sizeof(CloudConstants),
+                    .frame_layout = options.frame_layout,
+                    .blend = ScreenBlend::VeilOnVeil}},
+      m_lay_over{device,
+                 {.code = options.upsample_code,
+                  .target_format = options.target_format,
+                  .source_layout = *m_apart_layout,
+                  .blend = ScreenBlend::Veil}} {}
 
 void Clouds::draw(const vk::raii::CommandBuffer &commands, const FrameUniforms &frame,
-                  const CloudSource &source, const Cloud &cloud) const {
-  draw(commands, frame, source, CloudConstants::from(cloud));
+                  const CloudSource &source, const Cloud &cloud, CloudsOnto onto) const {
+  draw(commands, frame, source, CloudConstants::from(cloud), onto);
 }
 
 void Clouds::draw(const vk::raii::CommandBuffer &commands, const FrameUniforms &frame,
-                  const CloudSource &source, const CloudLayer &layer) const {
-  draw(commands, frame, source, CloudConstants::from(layer));
+                  const CloudSource &source, const CloudLayer &layer, CloudsOnto onto) const {
+  draw(commands, frame, source, CloudConstants::from(layer), onto);
 }
 
 void Clouds::draw(const vk::raii::CommandBuffer &commands, const FrameUniforms &frame,
-                  const CloudSource &source, const CloudConstants &constants) const {
-  frame.bind(commands, m_pass.layout());
-  m_pass.draw(commands, source.set(), std::as_bytes(std::span{&constants, 1}));
+                  const CloudSource &source, const CloudConstants &constants,
+                  CloudsOnto onto) const {
+  const ScreenPass &pass = onto == CloudsOnto::Apart ? m_apart_pass : m_pass;
+  frame.bind(commands, pass.layout());
+  pass.draw(commands, source.set(), std::as_bytes(std::span{&constants, 1}));
+}
+
+void Clouds::lay_over(const vk::raii::CommandBuffer &commands,
+                      const CloudsApartSource &source) const {
+  m_lay_over.draw(commands, source.set());
 }
 
 } // namespace airship::gfx

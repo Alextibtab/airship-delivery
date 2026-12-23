@@ -57,7 +57,8 @@ demo::Note full_note() {
                  gfx::PointLight{.colour = {4.0F, 5.0F, 6.0F}, .size = 0.3F}};
   note.cycle = gfx::DayCycle{.hours = 19.4F, .running = false, .moon_age = 3.0F};
   note.display = {.tone_map = gfx::ToneMap::Neutral,
-                  .smoothing = gfx::Smoothing{.cycle = 16, .fresh_share = 0.07F, .spread = 1.25F}};
+                  .smoothing = gfx::Smoothing{.cycle = 16, .fresh_share = 0.07F, .spread = 1.25F},
+                  .cloud_detail = gfx::CloudDetail::Full};
   note.bump_strength = 0.6F;
   note.colour_stretches = true;
   // As the game does every frame, and so as every note it writes has them:
@@ -117,6 +118,7 @@ TEST_CASE("A note is written as lines that can be read by eye", "[demo][note]") 
   CHECK(has_line("cycle.running = no"));
   CHECK(has_line("light.1.colour = 4 5 6"));
   CHECK(has_line("display.tone_map = neutral"));
+  CHECK(has_line("display.cloud_detail = full"));
   CHECK(has_line("display.smooth_edges = yes"));
   CHECK(has_line("smoothing.cycle = 16"));
   CHECK(has_line("shadows.colour_stretches = yes"));
@@ -142,6 +144,7 @@ TEST_CASE("A note read back is the note that was written", "[demo][note]") {
   CHECK(held(read.cycle).hours == 19.4F);
   CHECK_FALSE(held(read.cycle).running);
   CHECK(read.display.tone_map == gfx::ToneMap::Neutral);
+  CHECK(read.display.cloud_detail == gfx::CloudDetail::Full);
   CHECK(held(read.display.smoothing).cycle == 16);
 }
 
@@ -181,6 +184,7 @@ TEST_CASE("What a note cannot apply is said, and the rest is applied", "[demo][n
   const std::vector<std::string> problems = demo::read_over("scene = airship\n"
                                                             "camera.position = 1 2\n"
                                                             "display.tone_map = filmic\n"
+                                                            "display.cloud_detail = quarter\n"
                                                             "display.exposure_stops = 2\n"
                                                             "moon.phase = 0.5\n"
                                                             "light.1.reach = 3\n"
@@ -190,8 +194,11 @@ TEST_CASE("What a note cannot apply is said, and the rest is applied", "[demo][n
   CHECK(note.display.exposure_stops == 2.0F);
   CHECK(note.camera_position == glm::vec3{0.0F});
   CHECK(note.display.tone_map == gfx::Display{}.tone_map);
-  CHECK(problems.size() == 6);
-  CHECK(has(problems, "line 8 is not 'name = value': not a line"));
+  CHECK(note.display.cloud_detail == gfx::Display{}.cloud_detail);
+  CHECK(problems.size() == 7);
+  CHECK(has(problems, "line 9 is not 'name = value': not a line"));
+  CHECK(has(problems, "'display.cloud_detail' is 'quarter', which is not a size the clouds are "
+                      "drawn at"));
   CHECK(has(problems, "'camera.position' has 2 number(s) where 3 belong: 1 2"));
   CHECK(has(problems, "'display.tone_map' is 'filmic', which is not a tone-mapping curve"));
   CHECK(has(problems, "there is no setting called 'moon.phase' here"));

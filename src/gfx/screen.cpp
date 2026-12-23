@@ -168,14 +168,16 @@ ScreenPass::ScreenPass(const Device &device, const ScreenPassOptions &options)
     // out. Every pixel of the triangle is written.
     // Laid over like a veil: the colour as it is, plus what was there times
     // the colour's alpha. The image's own alpha is left as it was.
-    const bool veil = options.blend == ScreenBlend::Veil;
+    const bool veil = options.blend != ScreenBlend::Replace;
+    // Onto a veil, the alpha there is multiplied by the colour's as well.
+    const bool onto_veil = options.blend == ScreenBlend::VeilOnVeil;
     const vk::PipelineColorBlendAttachmentState blend_attachment{
         .blendEnable = veil ? vk::True : vk::False,
         .srcColorBlendFactor = vk::BlendFactor::eOne,
         .dstColorBlendFactor = vk::BlendFactor::eSrcAlpha,
         .colorBlendOp = vk::BlendOp::eAdd,
         .srcAlphaBlendFactor = vk::BlendFactor::eZero,
-        .dstAlphaBlendFactor = vk::BlendFactor::eOne,
+        .dstAlphaBlendFactor = onto_veil ? vk::BlendFactor::eSrcAlpha : vk::BlendFactor::eOne,
         .alphaBlendOp = vk::BlendOp::eAdd,
         .colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
                           vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA,

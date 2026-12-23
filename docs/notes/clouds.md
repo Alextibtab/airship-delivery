@@ -50,7 +50,7 @@ The first cloud is a full-screen pass drawn over the scene's picture. For each p
 
 ### What it costs, and what is missing
 
-This is the plain way of doing it, and it is not yet fast enough for a slow card. Every step works the shape out again from the blobs and the noise, and every step inside the cloud takes six more towards the sun. At 2560 by 1440 on an RTX 4090 the cloud in the `cloud` scene, about a fourteenth of the picture, takes 0.2 ms, and 1.3 to 1.9 ms when the camera is close enough for it to fill the picture. A card a tenth as fast would spend a whole frame on that. The steps that follow are what make clouds affordable (issue #323): the shape and its light worked out once into 3D pictures, the pass drawn at half size, and many clouds with the empty sky skipped.
+This is the plain way of doing it, and it is not yet fast enough for a slow card. Every step works the shape out again from the blobs and the noise, and every step inside the cloud takes six more towards the sun. At 2560 by 1440 on an RTX 4090 the cloud in the `cloud` scene, about a fourteenth of the picture, takes 0.2 ms, and 1.3 to 1.9 ms when the camera is close enough for it to fill the picture. A card a tenth as fast would spend a whole frame on that. Drawing the pass at half size ("At half size", below) is the first of the steps that make clouds affordable (issue #323). Still to come are the shape and its light worked out once into 3D pictures, and filling in from the frame before.
 
 Also still to come: clouds' shadows on the ground; fine detail close up, where a cloud is now soft and blank; and clouds lighting the scene, since the sky's light is gathered without them.
 
@@ -82,7 +82,33 @@ One cloud in a box is for looking at a cloud. A sky has hundreds, out to the hor
 
 **The wind.** The clouds drift by reading the map, and the noise, from where the air over a place was when the scene began. They move as a whole and do not change shape.
 
-**Its cost** at 2560 by 1440 on an RTX 4090, in the `all-together` scene: 0.5 ms at a cover of 0.15, 0.8 ms at the default 0.4, 1.3 ms at dusk when more steps reach the sun through cloud, and 1.5 ms at 0.8. A card a tenth as fast would spend most of a frame on it, so the next step is the one every engine takes: draw the clouds at a half or a quarter of the picture's size and fill in from the frame before (issue #323). Until then this is affordable on a fast card only.
+**Its cost** at 2560 by 1440 on an RTX 4090, in the `all-together` scene: 0.5 ms at a cover of 0.15, 0.8 ms at the default 0.4, 1.3 ms at dusk when more steps reach the sun through cloud, and 1.5 ms at 0.8. Those are the figures at the picture's full size. A card a tenth as fast would spend most of a frame on that, so the clouds are ordinarily drawn at half size, which is the next section, and costs 0.3 ms where full size costs 0.8.
+
+## At half size (`gfx::CloudDetail`, `shaders/cloud-upsample.slang`)
+
+Nearly all of the clouds' cost is the walk, and every pixel walks. A cloud is soft, so it does not need every pixel: drawn with half as many each way, a quarter of the walks, it looks nearly the same. That is how the clouds are drawn unless `Display::cloud_detail` says `Full` ("Drawn at" on the Clouds page of the debug panel; `display.cloud_detail = full` or `half` in a note).
+
+![The airship against a heavy sky, with the clouds drawn at full size, at half size and laid over with care, and at half size simply stretched](../images/clouds-half-size.png)
+
+*A piece of a 2560 by 1440 picture, shown at twice its size. Left: the clouds at full size. Middle: at half size, as the game draws them. Right: at half size and stretched with no regard for depth, which is what the care is for.*
+
+**Drawn apart.** At half size the clouds cannot be drawn straight over the picture, which is full size. They go into a picture of their own, in the scene's format and half its size each way (rounded up), that starts each frame as "no cloud": no light, and an alpha of 1, meaning all of what is behind gets through. The layer and the single cloud are both laid onto it. Laying one veil onto another needs a different blend from laying a veil onto a picture (`ScreenBlend::VeilOnVeil`): the light adds up the same way, and the alpha there is multiplied by the new alpha too, so that what gets through both is the one share of the other.
+
+**Which depth a small pixel is walked to.** A small pixel stands for four of the picture's, and its walk has to stop at one depth. It takes the upper left of its four (`depth_pixel` in `shaders/cloud-depths.slang`). Which one matters less than that the pass laying the clouds over knows which it was, so both passes use that one function.
+
+**Laid over with care** (`Clouds::lay_over`). Simply stretching the small picture over the large one would be wrong wherever a cloud meets something solid. A small pixel whose depth was sky holds a whole sky's worth of cloud; stretched over a rope of the airship's rigging in front of that cloud, it would paint cloud over the rope, and every solid edge would wear a blocky fringe. So each of the picture's pixels looks at the four small pixels round it and weighs each twice: by how near it is, as stretching would, and by how close the depth it was walked to is to the pixel's own. A small pixel walked to somewhere quite different counts for next to nothing. This is called a depth-aware, or bilateral, upsample. Where none of the four matches (a rope thinner than a small pixel, with sky all round) the result falls back to their plain blend, which is the most that can be known.
+
+**What it costs and saves**, at 2560 by 1440 on an RTX 4090 in the `all-together` scene:
+
+| View | Full size | Half size |
+| --- | --- | --- |
+| The scene as it opens, cover 0.4 | 0.84 ms | 0.32 ms |
+| The same at dusk | 1.26 ms | 0.47 ms |
+| Looking up at the airship under a cover of 0.85 | 1.73 ms | 0.67 ms |
+
+It is not a quarter because laying the clouds over is itself a pass over every pixel, about 0.1 ms. The small picture takes 7 MB at that size. The two pictures differ by 0.4 of 255 on average, and by more than 16 in 0.03% of pixels, all of them on thin things in front of cloud.
+
+**What it loses.** A cloud's edge against the sky is a little softer. Things thinner than two pixels in front of a cloud are where it can be wrong, as above. The speckle that hides the walk's steps is twice as coarse; it changes every frame while frames are being mixed (`Display::smoothing`), as before, and in the pictures taken that way none of it shows.
 
 **Not yet.** The clouds cast no shadow on the ground or the sea, and do not dim the sky's light under them; the game cannot ask whether a place is in cloud, though the map is made on the CPU so that it will be able to; and close up a cloud is soft and blank.
 

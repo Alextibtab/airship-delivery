@@ -153,11 +153,13 @@ Renderer::Renderer(const Device &device, core::Extent size,
           device,
           m_atmosphere.tables(),
           {.code = load_spirv(shader_directory / "air-in-front.spv"), .slots = frames_in_flight}},
-      m_no_air{device}, m_clouds{device,
-                                 {.code = load_spirv(shader_directory / "clouds.spv"),
-                                  .noise_code = load_spirv(shader_directory / "cloud-noise.spv"),
-                                  .target_format = scene_colour_format,
-                                  .frame_layout = *m_frame_layout}},
+      m_no_air{device},
+      m_clouds{device,
+               {.code = load_spirv(shader_directory / "clouds.spv"),
+                .noise_code = load_spirv(shader_directory / "cloud-noise.spv"),
+                .upsample_code = load_spirv(shader_directory / "cloud-upsample.spv"),
+                .target_format = scene_colour_format,
+                .frame_layout = *m_frame_layout}},
       m_sea{device,
             {.code = load_spirv(shader_directory / "sea.spv"),
              .target_format = scene_colour_format,
@@ -460,8 +462,22 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
                              }};
       ScreenSource source{*m_device, *m_screen_source_layout, colour.view(), *m_screen_sampler};
       CloudSource cloud_source{*m_device, m_clouds, depth.view(), *m_screen_sampler};
+      Image clouds_apart{
+          *m_device,
+          ImageOptions{
+              // Half the size each way, rounded up so that an
+              // odd size still has a pixel for its last row.
+              .extent = {.width = (extent.width + 1) / 2, .height = (extent.height + 1) / 2},
+              .format = scene_colour_format,
+              // Drawn to by the clouds' pass and read by the
+              // pass that lays them over the scene.
+              .usage = vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled,
+          }};
+      CloudsApartSource clouds_apart_source{*m_device, m_clouds, clouds_apart.view(), depth.view(),
+                                            *m_screen_sampler};
       m_target.emplace(std::move(colour), std::move(depth), std::move(source),
-                       std::move(cloud_source));
+                       std::move(cloud_source), std::move(clouds_apart),
+                       std::move(clouds_apart_source));
     }
     // The history is made when smooth edges are first asked for, and goes
     // when the target does. Switched off, it is kept (and was told to forget,
@@ -882,6 +898,61 @@ void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window, Sce
   // before it is the one the sky has after it: this pass reads the picture as
   // it loads it, and again as it blends into it, so what the scene wrote must
   // be finished and visible first. Nothing in between draws to the picture.
+  //
+  // At half size they are first drawn apart, into a picture of their own
+  // that begins each frame as "no cloud": no light, and all of what is
+  // behind getting through. Nothing of last frame's is kept, so it is taken
+  // from whatever layout it was in ("undefined") and cleared.
+  const bool clouds_apart = clouded && display.cloud_detail == CloudDetail::Half;
+  if (clouds_apart) {
+    const vk::Extent2D small = target.clouds_apart.extent();
+    change_layout(commands, target.clouds_apart.handle(),
+                  {.from = vk::ImageLayout::eUndefined,
+                   .to = vk::ImageLayout::eColorAttachmentOptimal,
+                   // Last read by the pass that laid it over the frame
+                   // before.
+                   .access_before = vk::AccessFlagBits2::eShaderSampledRead,
+                   .access_after = vk::AccessFlagBits2::eColorAttachmentRead |
+                                   vk::AccessFlagBits2::eColorAttachmentWrite,
+                   .stage_before = vk::PipelineStageFlagBits2::eFragmentShader});
+    const vk::RenderingAttachmentInfo no_cloud{
+        .imageView = target.clouds_apart.view(),
+        .imageLayout = vk::ImageLayout::eColorAttachmentOptimal,
+        .loadOp = vk::AttachmentLoadOp::eClear,
+        .storeOp = vk::AttachmentStoreOp::eStore,
+        .clearValue = vk::ClearValue{vk::ClearColorValue{0.0F, 0.0F, 0.0F, 1.0F}},
+    };
+    commands.beginRendering(vk::RenderingInfo{
+        .renderArea = {.extent = small},
+        .layerCount = 1,
+        .colorAttachmentCount = 1,
+        .pColorAttachments = &no_cloud,
+    });
+    commands.setViewport(0, vk::Viewport{.width = static_cast<float>(small.width),
+                                         .height = static_cast<float>(small.height),
+                                         .minDepth = 0.0F,
+                                         .maxDepth = 1.0F});
+    commands.setScissor(0, vk::Rect2D{.extent = small});
+    if (sun.clouds) {
+      m_clouds.draw(commands, slot.uniforms, target.cloud_source, *sun.clouds, CloudsOnto::Apart);
+    }
+    if (sun.cloud) {
+      m_clouds.draw(commands, slot.uniforms, target.cloud_source, *sun.cloud, CloudsOnto::Apart);
+    }
+    commands.endRendering();
+    // Back to the whole picture for the passes that follow.
+    commands.setViewport(0, vk::Viewport{.width = static_cast<float>(extent.width),
+                                         .height = static_cast<float>(extent.height),
+                                         .minDepth = 0.0F,
+                                         .maxDepth = 1.0F});
+    commands.setScissor(0, vk::Rect2D{.extent = extent});
+    change_layout(commands, target.clouds_apart.handle(),
+                  {.from = vk::ImageLayout::eColorAttachmentOptimal,
+                   .to = vk::ImageLayout::eShaderReadOnlyOptimal,
+                   .access_before = vk::AccessFlagBits2::eColorAttachmentWrite,
+                   .access_after = vk::AccessFlagBits2::eShaderSampledRead,
+                   .stage_after = vk::PipelineStageFlagBits2::eFragmentShader});
+  }
   if (clouded) {
     change_layout(commands, target.colour.handle(),
                   {.from = vk::ImageLayout::eColorAttachmentOptimal,
@@ -904,11 +975,15 @@ void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window, Sce
     // A layer first and one cloud over it: each is a veil over what is
     // there already, and neither knows of the other, so where the two
     // overlap the single cloud is simply drawn in front.
-    if (sun.clouds) {
-      m_clouds.draw(commands, slot.uniforms, target.cloud_source, *sun.clouds);
-    }
-    if (sun.cloud) {
-      m_clouds.draw(commands, slot.uniforms, target.cloud_source, *sun.cloud);
+    if (clouds_apart) {
+      m_clouds.lay_over(commands, target.clouds_apart_source);
+    } else {
+      if (sun.clouds) {
+        m_clouds.draw(commands, slot.uniforms, target.cloud_source, *sun.clouds);
+      }
+      if (sun.cloud) {
+        m_clouds.draw(commands, slot.uniforms, target.cloud_source, *sun.cloud);
+      }
     }
     commands.endRendering();
   }
