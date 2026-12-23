@@ -195,8 +195,24 @@ void AirInFront::fill(const vk::raii::CommandBuffer &commands, std::size_t slot,
                  .newLayout = vk::ImageLayout::eShaderReadOnlyOptimal});
 }
 
+namespace {
+
+// How far in a distance is, counted in slices: 1 at the first slice's far
+// end, and `slices` at the reach and beyond.
+float slices_in(float distance, float reach) {
+  return static_cast<float>(AirInFront::slices) *
+         std::sqrt(std::clamp(distance / std::max(reach, 1.0F), 0.0F, 1.0F));
+}
+
+} // namespace
+
 float AirInFront::depth_of(float distance, float reach) {
-  return std::sqrt(std::clamp(distance / std::max(reach, 1.0F), 0.0F, 1.0F));
+  return (std::max(slices_in(distance, reach), 1.0F) - 0.5F) / static_cast<float>(slices);
+}
+
+float AirInFront::share_of_first(float distance, float reach) {
+  const float in = std::min(slices_in(distance, reach), 1.0F);
+  return in * in;
 }
 
 std::vector<glm::vec4> AirInFront::read_back() const {

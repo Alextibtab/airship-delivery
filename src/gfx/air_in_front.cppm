@@ -86,11 +86,20 @@ public:
   void fill(const vk::raii::CommandBuffer &commands, std::size_t slot, const Atmosphere &air,
             const AirInFrontView &view, const Sun &sun);
 
-  // How far in, from 0 at the camera to 1 at the reach, a distance is read
-  // at: the slices are thin near the camera and thick far off, each one's
-  // far end at the square of its share of the way. The shader that reads the
-  // table works this out the same way.
+  // Where in the table, from 0 at its front to 1 at its back, the air in
+  // front of something `distance` away is read. The slices are thin near the
+  // camera and thick far off, each one's far end at the square of its share
+  // of the way to the reach, and a slice holds what is true at its far end:
+  // so that distance is read at the slice's middle, and one between two far
+  // ends is a blend of the two slices. The shader that reads the table works
+  // this out the same way.
   [[nodiscard]] static float depth_of(float distance, float reach);
+  // Nearer than the first slice's far end there is no slice in front to
+  // blend with. The first slice is read there, and this is how much of it
+  // to take: the distance's share of the way to that far end, 1 from there
+  // on. The light is multiplied by it, and what gets through is that much
+  // of the way from everything to what the table says.
+  [[nodiscard]] static float share_of_first(float distance, float reach);
 
   // The table: red, green and blue the air's light, alpha what gets through.
   [[nodiscard]] const Image &table() const { return m_table; }

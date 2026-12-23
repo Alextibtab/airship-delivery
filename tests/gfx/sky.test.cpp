@@ -1001,7 +1001,8 @@ TEST_CASE("There is more air in front of what is further away, and none past the
     const glm::vec3 through = glm::exp(-extinction(earth, 0.1F) * 10.0F);
     CHECK_THAT(air.middle(15).w,
                WithinAbs(double{(through.x + through.y + through.z) / 3.0F}, 0.01));
-    CHECK_THAT(AirInFront::depth_of(10'000.0F, reach), WithinAbs(0.5, 1e-6));
+    // Which is read at the middle of that slice.
+    CHECK_THAT(AirInFront::depth_of(10'000.0F, reach), WithinAbs(15.5 / 32.0, 1e-6));
   }
 
   SECTION("looking down, the air stops at the ground") {
@@ -1082,8 +1083,18 @@ TEST_CASE("The air in front has values for each frame in flight, and needs a sun
     CHECK_THROWS_WITH(table.fill(commands, 0, Atmosphere{}, {}, Sun{.towards = glm::vec3{0.0F}}),
                       ContainsSubstring("needs a direction"));
   });
-  // Nearer than nothing is at the camera, further than the reach is at it.
-  CHECK(AirInFront::depth_of(-5.0F, 100.0F) == 0.0F);
-  CHECK(AirInFront::depth_of(500.0F, 100.0F) == 1.0F);
+  // Nearer than the first slice's far end, the first slice is read, and
+  // less of it the nearer: none at the camera, half at half the way there.
+  // Further than the reach is read as at the reach, the last slice's middle.
+  const float reach = 1024.0F;
+  CHECK_THAT(AirInFront::depth_of(-5.0F, reach), WithinAbs(0.5 / 32.0, 1e-6));
+  CHECK_THAT(AirInFront::depth_of(0.5F, reach), WithinAbs(0.5 / 32.0, 1e-6));
+  CHECK_THAT(AirInFront::depth_of(1.0F, reach), WithinAbs(0.5 / 32.0, 1e-6));
+  CHECK_THAT(AirInFront::depth_of(4.0F, reach), WithinAbs(1.5 / 32.0, 1e-6));
+  CHECK_THAT(AirInFront::depth_of(5000.0F, reach), WithinAbs(31.5 / 32.0, 1e-6));
+  CHECK(AirInFront::share_of_first(-5.0F, reach) == 0.0F);
+  CHECK_THAT(AirInFront::share_of_first(0.5F, reach), WithinAbs(0.5, 1e-6));
+  CHECK(AirInFront::share_of_first(1.0F, reach) == 1.0F);
+  CHECK(AirInFront::share_of_first(4.0F, reach) == 1.0F);
   CHECK(device->validation_message_count() == 0);
 }
