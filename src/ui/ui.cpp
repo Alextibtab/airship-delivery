@@ -1038,6 +1038,14 @@ void surfaces_page(const Look &look, float &bump_strength) {
 // The form for a note of a view (docs/notes/view-notes.md): a few words on
 // what looks wrong, kept with everything needed to see it again.
 void note_page(const Look &look, NoteForm &form) {
+  if (form.playing_frames > 0) {
+    // Said first: it is why the camera and the dials do not answer.
+    readout("Playing", std::format("frame {} of {}", form.playing_frame, form.playing_frames),
+            look.normal);
+    note(look, "A recording is being played, round and round. It sets the camera and every "
+               "setting each frame, so they cannot be changed until another scene is picked.");
+    ImGui::Spacing();
+  }
   note(look, "Keeps this view for later: the scene, where the camera is and every setting on "
              "these pages, with your words on what looks wrong.");
   row("Title");
@@ -1048,9 +1056,37 @@ void note_page(const Look &look, NoteForm &form) {
   // of the text's own.
   ImGui::InputTextMultiline("##description", form.description.data(), form.description.size(),
                             ImVec2{0.0F, 6.0F * em()}, ImGuiInputTextFlags_WordWrap);
-  if (action("Save note")) {
+  const bool held = form.recorded_frames > 0;
+  if (action(held ? "Save recording" : "Save note")) {
     form.save_pressed = true;
   }
+
+  heading(look, "In motion");
+  const std::string length =
+      std::format("{} frames, {:.1f} s", form.recorded_frames, form.recorded_seconds);
+  if (form.recording) {
+    readout("Recording", length, look.caution);
+    if (action("Stop")) {
+      form.stop_pressed = true;
+    }
+    note(look, "Every frame is being kept. Stop, or save, when what goes wrong has been seen.");
+  } else if (held) {
+    readout("Recorded", length, look.normal);
+    if (action("Discard")) {
+      form.discard_pressed = true;
+    }
+    note(look, form.recording_full
+                   ? "It stopped by itself: that is as long as a recording gets. Save it with "
+                     "the button above, or discard it."
+                   : "Save it with the button above, or discard it.");
+  } else {
+    if (action("Record")) {
+      form.record_pressed = true;
+    }
+    note(look, "For what only shows while things move. Keeps every frame from now until Stop: "
+               "the camera, the clock and every setting, to be played back frame for frame.");
+  }
+
   if (!form.outcome.empty()) {
     ImGui::Spacing();
     readout(form.failed ? "Not saved" : "Saved as", form.outcome,

@@ -59,6 +59,50 @@ Saving a note keeps the frame it is of and writes it beside the note as a PNG wi
 
 `--save-frames <folder>` writes every frame drawn as `frame-00000.png`, `frame-00001.png` and so on. It is for looking at a run of frames one by one: with `--note <file> --still --frames 8`, say, it gives eight frames of the noted moment as the renderer drew them, which is how the shimmer of smooth edges or a shadow's edge crawling can be measured. Every frame then waits for the GPU, and its picture is packed as a PNG on another thread, a few at a time, so the game runs slower while it is on: about 40 ms more a frame at 1920 by 1080 in a debug build.
 
+## A view in motion
+
+Some things only show while the picture moves: a shadow's edge that crawls as the sun goes down, a shimmer as the camera turns. A note holds one moment and cannot show them. A recording holds every frame.
+
+![The Note page while recording, with a recording held, and while one is played](../images/debug-panel-recording.png)
+
+On the Note page, under "In motion":
+
+1. Set the view up first. Pausing the time of day (Time of day page) helps to frame it.
+2. Press "Record". From the next frame on, a note of every frame is kept in memory, and the page counts them.
+3. Let it move: start the time of day again, fly the camera, turn a dial.
+4. Press "Stop", type a title and a description, and press "Save recording". Saving while it is still recording stops it too. "Discard" throws the frames away.
+
+A recording stops by itself at 7200 frames, two minutes at sixty a second. Picking another scene drops it: a recording is of one scene.
+
+### What is in the file
+
+It is a note's file with more after it, and has the same ending. The first frame is written whole, as a note. Each later frame is a line of dashes with its number and then only the settings that differ from the frame before:
+
+```
+--- frame 2
+camera.position = -2.0961015 2.2 -8.914301
+camera.orientation = 0.012740605 0.0007434108 -0.9982207 0.058245905
+time.seconds = 19.108932
+cycle.hours = 23.143518
+sun.towards = -0.21791972 -0.46198425 -0.85969853
+```
+
+From one frame to the next that is the camera, the clock and what follows the time of day: about 300 bytes a frame, so a minute is around a megabyte. Because a frame is a note, anything a note can hold can change in a recording, a dial dragged half way through included.
+
+What is not in it: the pictures (only the one saved beside it, of the frame it was saved on), and how long each frame took.
+
+### Playing one
+
+`--note <file>` plays a recording as it starts a note: the file says which it is. Each frame drawn is the next frame of the recording, and after the last it starts again. While it plays:
+
+- The camera and every setting are put where the frame has them, each frame, so the keys, the mouse and the dials change nothing that lasts. The Note page says which frame is showing. Picking another scene ends it.
+- The scene's clock and the time of day are the frames', as with `--still`.
+- A frame is shown for as long as a frame takes to draw. At the frame rate it was recorded at it runs at its own speed; at another it runs faster or slower, but every frame is the same picture either way.
+
+`--still` with a recording holds its first frame, which is that frame's note. With `--save-frames` the frames come out as pictures, one a file, which is how a crawl is measured: `--note <file> --save-frames <folder> --frames 120` writes the first 120.
+
+How close is the playing to what was recorded? Everything is in the same place in every frame. What differs is the outline of things, by a pixel's width: smooth edges shift the picture by a part of a pixel each frame in a repeating pattern, and a playing does not start at the same point in that pattern as the recording did. Measured on 60 frames of a moving afternoon at 1920 by 1080: a frame played differs from the frame first drawn by 0.1 to 0.25 parts in 255 on average, where one frame differs from the next by 3.5 to 10. One playing and another of the same file are the same pictures exactly: all 60 frames matched byte for byte.
+
 ## Starting from a note
 
 ```sh

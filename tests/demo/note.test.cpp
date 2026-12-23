@@ -334,3 +334,196 @@ TEST_CASE("A note is saved as a file that reads back, and never over another", "
 
   std::filesystem::remove_all(folder.parent_path());
 }
+
+namespace {
+
+// Three frames of full_note's view in motion: the camera and the clock move
+// on in each, and smooth edges go off in the second and come back, changed,
+// in the third.
+std::vector<demo::Note> three_frames() {
+  std::vector<demo::Note> frames(3, full_note());
+  for (demo::Note &frame : frames) {
+    frame.title.clear();
+    frame.description.clear();
+  }
+  frames[1].camera_position.x += 0.5F;
+  frames[1].seconds += 0.016F;
+  frames[1].display.smoothing.reset();
+  frames[2].camera_position = frames[1].camera_position + glm::vec3{0.5F, 0.0F, 0.0F};
+  frames[2].seconds = frames[1].seconds + 0.016F;
+  frames[2].display.smoothing = gfx::Smoothing{.cycle = 8, .fresh_share = 0.2F, .spread = 1.0F};
+  return frames;
+}
+
+demo::Recording recording_of(std::span<const demo::Note> frames) {
+  demo::Recording recording;
+  for (const demo::Note &frame : frames) {
+    REQUIRE(recording.add(frame));
+  }
+  return recording;
+}
+
+} // namespace
+
+TEST_CASE("A recording is its first frame whole, then what each frame changes",
+          "[demo][note][recording]") {
+  const std::vector<demo::Note> frames = three_frames();
+  const demo::Recording recording = recording_of(frames);
+  CHECK(recording.frames() == 3);
+  const std::vector<std::string> remarks{"Recorded by a test."};
+  const std::string text = recording.to_text("Crawl", "The edge moves in steps.", remarks);
+
+  // The first frame is a note like any other, under the recording's words.
+  demo::Note first = frames[0];
+  first.title = "Crawl";
+  first.description = "The edge moves in steps.";
+  CHECK(text.starts_with(demo::to_text(first, remarks)));
+
+  // The second frame: the camera, the clock and smooth edges going off, and
+  // none of the eighty-odd settings that stayed as they were.
+  const std::size_t second = text.find("--- frame 2\n");
+  const std::size_t third = text.find("--- frame 3\n");
+  REQUIRE(second != std::string::npos);
+  REQUIRE(third != std::string::npos);
+  const std::string_view changed = std::string_view{text}.substr(second, third - second);
+  CHECK(std::ranges::count(changed, '\n') == 4);
+  CHECK(changed.contains("\ncamera.position = 2 20.25 -3.125\n"));
+  CHECK(changed.contains("\ntime.seconds = "));
+  CHECK(changed.contains("\ndisplay.smooth_edges = no\n"));
+  // The third: smooth edges back on, and with them their own settings again.
+  CHECK(text.substr(third).contains("\nsmoothing.spread = 1\n"));
+}
+
+TEST_CASE("A recording read back is every frame that was recorded", "[demo][note][recording]") {
+  std::vector<demo::Note> frames = three_frames();
+  const std::string text = recording_of(frames).to_text("Crawl", "The edge moves in steps.");
+
+  const demo::Frames read = demo::read_frames(text, same_scene_as_started());
+  CHECK(read.problems.empty());
+  REQUIRE(read.frames.size() == 3);
+  for (std::size_t i = 0; i < frames.size(); ++i) {
+    CAPTURE(i);
+    // Every frame read carries the recording's words.
+    frames[i].title = "Crawl";
+    frames[i].description = "The edge moves in steps.";
+    CHECK(demo::to_text(read.frames[i]) == demo::to_text(frames[i]));
+  }
+  CHECK_FALSE(read.frames[1].display.smoothing.has_value());
+  CHECK(held(read.frames[2].display.smoothing).cycle == 8);
+}
+
+TEST_CASE("A recording of a day going by has nothing amiss in any frame",
+          "[demo][note][recording]") {
+  // Each frame as the game leaves it: the time of day has moved on, and what
+  // it decides has followed. Read back, none of that is told of as a setting
+  // the time of day decides otherwise.
+  std::vector<demo::Note> frames(4, full_note());
+  for (std::size_t i = 0; i < frames.size(); ++i) {
+    demo::Note &frame = frames[i];
+    gfx::DayCycle cycle = held(frame.cycle);
+    cycle.hours += 0.25F * static_cast<float>(i);
+    const gfx::DayLook look = gfx::day_look(cycle);
+    frame.cycle = cycle;
+    frame.sun.towards = look.towards_sun;
+    gfx::Moon moon = held(frame.sun.moon);
+    moon.towards = look.towards_moon;
+    frame.sun.moon = moon;
+    frame.sun.surroundings_tint = look.surroundings;
+    frame.display.exposure_stops = look.exposure_stops;
+  }
+  const std::string text = recording_of(frames).to_text("Dusk", {});
+  CHECK(demo::read_frames(text, same_scene_as_started()).problems.empty());
+
+  // A later frame's numbers have the same limits as a note's.
+  const demo::Frames read =
+      demo::read_frames(text + "--- frame 5\ncamera.vertical_fov = 0\n", same_scene_as_started());
+  REQUIRE(read.frames.size() == 5);
+  REQUIRE(read.problems.size() == 1);
+  CHECK(read.problems[0].starts_with("frame 5: 'camera.vertical_fov' cannot be 0"));
+  CHECK(read.frames[4].camera_vertical_fov == full_note().camera_vertical_fov);
+}
+
+TEST_CASE("What reads a note reads a recording's first frame", "[demo][note][recording]") {
+  std::vector<demo::Note> frames = three_frames();
+  // The scene is named in the later frames too, to see that only the first
+  // is asked: the text is not one a game would write.
+  frames[1].scene = "another";
+  const std::string text = recording_of(frames).to_text("Crawl", {});
+  REQUIRE(text.contains("\nscene = another\n"));
+
+  CHECK(demo::scene_named_in(text) == "airship");
+  demo::Note read = same_scene_as_started();
+  CHECK(demo::read_over(text, read).empty());
+  frames[0].title = "Crawl";
+  CHECK(demo::to_text(read) == demo::to_text(frames[0]));
+
+  // And a note is a recording of one frame.
+  const demo::Frames one = demo::read_frames(demo::to_text(full_note()), same_scene_as_started());
+  CHECK(one.problems.empty());
+  REQUIRE(one.frames.size() == 1);
+  CHECK(demo::to_text(one.frames[0]) == demo::to_text(full_note()));
+}
+
+TEST_CASE("What a later frame cannot apply is said with the frame's number",
+          "[demo][note][recording]") {
+  const std::string text =
+      demo::to_text(full_note()) + "--- frame 2\ntime.seconds = soon\n--- frame 3\nno.such = 1\n";
+  const demo::Frames read = demo::read_frames(text, same_scene_as_started());
+  REQUIRE(read.frames.size() == 3);
+  REQUIRE(read.problems.size() == 2);
+  CHECK(read.problems[0].starts_with("frame 2: "));
+  CHECK(read.problems[1] == "frame 3: there is no setting called 'no.such' here");
+  // A frame that could not be read is the frame before it.
+  CHECK(read.frames[1].seconds == full_note().seconds);
+}
+
+TEST_CASE("A recording holds so many frames and no more", "[demo][note][recording]") {
+  demo::Recording recording;
+  CHECK(recording.frames() == 0);
+  CHECK_THROWS_AS(recording.to_text("Nothing", {}), std::logic_error);
+
+  demo::Note frame = full_note();
+  for (std::size_t i = 0; i < demo::Recording::most_frames; ++i) {
+    frame.seconds += 0.016F;
+    REQUIRE(recording.add(frame));
+  }
+  CHECK(recording.full());
+  CHECK_FALSE(recording.add(frame));
+  CHECK(recording.frames() == demo::Recording::most_frames);
+  // And all of them come back.
+  const demo::Frames read =
+      demo::read_frames(recording.to_text("Long", {}), same_scene_as_started());
+  CHECK(read.problems.empty());
+  CHECK(read.frames.size() == demo::Recording::most_frames);
+  CHECK(read.frames.back().seconds == frame.seconds);
+
+  recording.clear();
+  CHECK(recording.frames() == 0);
+  CHECK_FALSE(recording.full());
+}
+
+TEST_CASE("A recording is saved as a note is", "[demo][note][recording]") {
+  using namespace std::chrono;
+  const system_clock::time_point saved = sys_days{2026y / December / 22} + 9h;
+  const std::filesystem::path folder = std::filesystem::temp_directory_path() /
+                                       std::format("airship-note-test-{}", std::random_device{}());
+  const std::vector<demo::Note> frames = three_frames();
+  const demo::Recording recording = recording_of(frames);
+  const std::vector<std::string> remarks{"Recorded by a test."};
+
+  const auto file = demo::save(recording, "Crawl", "Steps.", remarks, folder, saved);
+  REQUIRE(file.has_value());
+  CHECK(file->filename() == "2026-12-22-090000-crawl.note");
+  {
+    // Closed again before the folder is removed, as for a note's file.
+    std::ifstream in{*file, std::ios::binary};
+    const std::string text{std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{}};
+    CHECK(text == recording.to_text("Crawl", "Steps.", remarks));
+  }
+
+  const auto nothing = demo::save(demo::Recording{}, "Empty", {}, {}, folder, saved);
+  REQUIRE_FALSE(nothing.has_value());
+  CHECK(nothing.error().contains("no frames"));
+
+  std::filesystem::remove_all(folder);
+}

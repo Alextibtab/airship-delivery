@@ -289,6 +289,12 @@ int run(const Options &options) {
   // For a scene in which things move: when it was shown, and where each of
   // its items is now.
   auto scene_shown = std::chrono::steady_clock::now();
+  // A recording being played (--note): its frames, each a whole note, and
+  // which of them the next frame drawn is. Empty when none is being played.
+  // While one is, the scene's clock and the time of day are the frames' and
+  // do not move by themselves, as with --still.
+  std::vector<demo::Note> playing;
+  std::size_t playing_at = 0;
   // Where the scene's clock stands when time stands still (--still).
   float held_seconds = 0.0F;
   // What the scene's clock said for the frame last drawn, which is what a
@@ -297,7 +303,7 @@ int run(const Options &options) {
   // How long the scene has been shown, in seconds. A note can put this
   // forward: the scene then counts as shown that much earlier.
   const auto scene_time = [&] {
-    return options.still
+    return options.still || !playing.empty()
                ? held_seconds
                : std::chrono::duration<float>{std::chrono::steady_clock::now() - scene_shown}
                      .count();
@@ -336,6 +342,11 @@ int run(const Options &options) {
   // Whether a note is waiting to be saved. It is saved with a picture of the
   // frame, so it waits for the next frame to be drawn and kept.
   bool note_wanted = false;
+  // A recording being made from the panel: a note of every frame while
+  // `recording_on`, and how long it has run, by the real clock.
+  demo::Recording recording;
+  bool recording_on = false;
+  float recorded_seconds = 0.0F;
   // For --save-frames: how many have been handed over to be written, which
   // numbers their files, and how many are in their files. The second is
   // counted by the threads that write them, so it is atomic; and it is made
@@ -449,13 +460,26 @@ int run(const Options &options) {
   if (note_text) {
     // Read over what the scene starts with, so that a setting the note does
     // not name is as the scene has it.
-    demo::Note note = noted();
-    const std::vector<std::string> problems = demo::read_over(*note_text, note);
+    demo::Frames read = demo::read_frames(*note_text, noted());
+    const demo::Note &note = read.frames.front();
     take_up(note);
     std::println("Note: {}{}", note.title.empty() ? "(no title)" : note.title,
-                 problems.empty() ? "." : ", but not all of it could be applied:");
-    for (const std::string &problem : problems) {
+                 read.problems.empty() ? "." : ", but not all of it could be applied:");
+    // A recording can have the same thing wrong in every frame.
+    constexpr std::size_t most_said = 12;
+    for (const std::string &problem : read.problems | std::views::take(most_said)) {
       std::println("  {}", problem);
+    }
+    if (read.problems.size() > most_said) {
+      std::println("  and {} more.", read.problems.size() - most_said);
+    }
+    if (read.frames.size() > 1) {
+      // With --still, a recording is the note of its first frame.
+      std::println("A recording of {} frames{}.", read.frames.size(),
+                   options.still ? ", held at the first" : ", played round and round");
+      if (!options.still) {
+        playing = std::move(read.frames);
+      }
     }
   }
 
@@ -471,17 +495,26 @@ int run(const Options &options) {
     const auto saved = std::chrono::system_clock::now();
     const glm::vec3 facing = camera.forward();
     // For whoever reads the file: none of these is a setting.
-    const std::vector<std::string> remarks{
-        "A note of a view (docs/notes/view-notes.md). Start the game from it with --note.",
+    const bool moving = recording.frames() > 0;
+    std::vector<std::string> remarks{
+        moving ? std::format("A recording of a view in motion: {} frames over {:.1f} seconds "
+                             "(docs/notes/view-notes.md). Play it with --note.",
+                             recording.frames(), recorded_seconds)
+               : "A note of a view (docs/notes/view-notes.md). Start the game from it with --note.",
         std::format("Saved {:%Y-%m-%d %H:%M:%S} UTC.",
                     std::chrono::floor<std::chrono::seconds>(saved)),
         std::format("Window: {} by {} pixels.", window_size.width, window_size.height),
         std::format("GPU: {}.", gpu),
-        std::format("The camera faces {:.3f} {:.3f} {:.3f}.", facing.x, facing.y, facing.z),
     };
+    if (!moving) {
+      remarks.push_back(
+          std::format("The camera faces {:.3f} {:.3f} {:.3f}.", facing.x, facing.y, facing.z));
+    }
     std::expected<std::filesystem::path, std::string> file = std::unexpected(std::string{});
     try {
-      file = demo::save(note, remarks, platform::user_directory() / "notes", saved);
+      const std::filesystem::path folder = platform::user_directory() / "notes";
+      file = moving ? demo::save(recording, note.title, note.description, remarks, folder, saved)
+                    : demo::save(note, remarks, folder, saved);
     } catch (const platform::Error &error) {
       file = std::unexpected(std::string{error.what()});
     }
@@ -506,7 +539,10 @@ int run(const Options &options) {
       // The words are in the file now. The boxes are emptied for the next.
       note_form.title = {};
       note_form.description = {};
-      std::println("Saved a note: {}", file->string());
+      std::println("Saved a {}: {}", moving ? "recording" : "note", file->string());
+      // And so are the frames. One that could not be saved is kept, to be
+      // tried again.
+      recording.clear();
     } else {
       std::println(std::cerr, "A note could not be saved: {}", file.error());
     }
@@ -520,6 +556,11 @@ int run(const Options &options) {
   const auto show = [&](std::size_t index) {
     say_drawn();
     drawn_frames = 0;
+    // A recording is of one scene: one being played ends here, and one being
+    // made is dropped.
+    playing.clear();
+    recording_on = false;
+    recording.clear();
     scene.reset();
     setup = entries[index].build(resources);
     if (renderer) {
@@ -685,6 +726,15 @@ int run(const Options &options) {
       seconds = 1.0F / 60.0F;
     }
     fly.update(camera, flying, seconds);
+    // A recording being played says where the camera and everything else is
+    // for this frame, whatever the keys and the mouse just did. Before the
+    // panel, so that its pages show the frame's settings.
+    if (!playing.empty()) {
+      take_up(playing[playing_at]);
+    }
+    // And which frame that is, for the Note page to say.
+    note_form.playing_frame = playing.empty() ? 0 : playing_at + 1;
+    note_form.playing_frames = playing.size();
 
     // The device is asked for as well as the overlay, though one is never made
     // without the other: the panel reads from the device.
@@ -717,6 +767,19 @@ int run(const Options &options) {
       // would save a second, empty note once the first is saved.
       const bool save_pressed = std::exchange(note_form.save_pressed, false);
       note_wanted = note_wanted || save_pressed;
+      if (std::exchange(note_form.record_pressed, false)) {
+        recording.clear();
+        recorded_seconds = 0.0F;
+        recording_on = true;
+      }
+      if (std::exchange(note_form.discard_pressed, false)) {
+        recording_on = false;
+        recording.clear();
+      }
+      // Saving ends a recording as "Stop" does.
+      if (std::exchange(note_form.stop_pressed, false) || note_wanted) {
+        recording_on = false;
+      }
     }
     if (options.next_scene_every && frames > 0 && frames % *options.next_scene_every == 0) {
       wanted = (shown + 1) % entries.size();
@@ -747,7 +810,7 @@ int run(const Options &options) {
     // frame's time, and places the sun and the moon, and the light from the
     // surroundings and the exposure follow the sun.
     if (cycle) {
-      if (cycle->running && !options.still) {
+      if (cycle->running && !options.still && playing.empty()) {
         cycle->hours = gfx::hours_after(*cycle, cycle->hours,
                                         std::chrono::duration<float>{frame_time}.count());
       }
@@ -765,6 +828,19 @@ int run(const Options &options) {
         scene->place(i, placements[i]);
       }
     }
+
+    // The frame about to be drawn is settled now, and a recording takes a
+    // note of it. A recording that is full stops by itself.
+    if (recording_on) {
+      recording.add(noted());
+      recorded_seconds += std::chrono::duration<float>{frame_time}.count();
+      recording_on = !recording.full();
+    }
+    // What the Note page says about recording from the next frame on.
+    note_form.recording = recording_on;
+    note_form.recorded_frames = recording.frames();
+    note_form.recorded_seconds = recorded_seconds;
+    note_form.recording_full = recording.full();
 
     // Drawing waits for the display's refresh, which paces the loop. When nothing
     // is drawn, wait roughly one frame instead to avoid spinning a processor core.
@@ -830,6 +906,11 @@ int run(const Options &options) {
                       std::move(*picture), &frames_written);
         ++frames_kept;
       }
+    }
+    if (drawn && !playing.empty()) {
+      // One frame of the recording for each frame drawn, however long either
+      // took, and from the start again after the last.
+      playing_at = (playing_at + 1) % playing.size();
     }
     if (drawn) {
       ++drawn_frames;

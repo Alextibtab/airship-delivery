@@ -77,6 +77,63 @@ save(const Note &note, std::span<const std::string> remarks, const std::filesyst
 // (a dial that was since renamed, or a moon in a scene that has none), and
 // settings the scene's time of day decides otherwise. None means the note was
 // applied whole. Whatever the text says, what `note` then holds can be drawn.
+//
+// Of a recording's text, this reads the first frame.
 [[nodiscard]] std::vector<std::string> read_over(std::string_view text, Note &note);
+
+// A view in motion: a note of every frame from "Record" to "Stop", so that
+// what only shows while things move (a shadow's edge crawling, a shimmer) can
+// be played back frame for frame.
+//
+// It is kept, and written, as the first frame whole and then, for each frame
+// after it, only the settings that differ from the frame before. From one
+// frame to the next that is the camera, the clock and what follows the time
+// of day, a handful of lines and not the ninety a note has.
+class Recording {
+public:
+  // The most frames one holds: two minutes at sixty a second. Its file is
+  // then some megabytes, which is about as much as is wanted in a text file.
+  static constexpr std::size_t most_frames = 7200;
+
+  // Adds the frame after the last. The note's title and description are not
+  // looked at: a recording is given its words when it is saved. Returns
+  // whether there was room for it.
+  bool add(const Note &note);
+  [[nodiscard]] std::size_t frames() const { return m_frames; }
+  [[nodiscard]] bool full() const { return m_frames == most_frames; }
+  // Forgets every frame.
+  void clear();
+
+  // The recording as the text of a file: `remarks` as comments, then the
+  // first frame as a note under this title and description, then the later
+  // frames. It must hold a frame.
+  [[nodiscard]] std::string to_text(std::string_view title, std::string_view description,
+                                    std::span<const std::string> remarks = {}) const;
+
+private:
+  std::optional<Note> m_first;
+  // The last frame's settings as text, to tell what the next one changes.
+  std::string m_last;
+  // The part of the file after the first frame.
+  std::string m_later;
+  std::size_t m_frames = 0;
+};
+
+// Writes a recording as a file, named and placed as a note's is (save, above),
+// and with the same ending: --note plays either.
+[[nodiscard]] std::expected<std::filesystem::path, std::string>
+save(const Recording &recording, std::string_view title, std::string_view description,
+     std::span<const std::string> remarks, const std::filesystem::path &folder,
+     std::chrono::system_clock::time_point saved);
+
+// Every frame of a note's or a recording's text, each as a whole note, with
+// what could not be applied (as read_over reports it, and saying which frame).
+// `start` should hold the settings the scene starts with. A note's text gives
+// one frame.
+struct Frames {
+  std::vector<Note> frames;
+  std::vector<std::string> problems;
+};
+[[nodiscard]] Frames read_frames(std::string_view text, const Note &start);
 
 } // namespace airship::demo

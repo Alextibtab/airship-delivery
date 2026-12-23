@@ -299,6 +299,69 @@ private:
   }
 };
 
+// What the line that begins each later frame of a recording begins with. It
+// is neither a setting nor a comment, so a file that is only a note cannot
+// have one by accident.
+constexpr std::string_view frame_mark = "--- frame ";
+
+// Where the first frame's part of a recording's text ends: at the first line
+// that begins a later frame, or at the end if it is only a note.
+std::size_t end_of_first_frame(std::string_view text) {
+  if (text.starts_with(frame_mark)) {
+    return 0;
+  }
+  const std::string marked_line = std::format("\n{}", frame_mark);
+  const std::size_t found = text.find(marked_line);
+  return found == std::string_view::npos ? text.size() : found + 1;
+}
+
+// The lines of `now` that `before` does not have. Both are the settings of a
+// frame, one to a line and each named once, so these are the settings that
+// changed and the ones that are new.
+std::string lines_changed(std::string_view before, std::string_view now) {
+  std::unordered_set<std::string_view> had;
+  for (const auto line : std::views::split(before, '\n')) {
+    had.emplace(line);
+  }
+  std::string changed;
+  for (const auto line : std::views::split(now, '\n')) {
+    const std::string_view words{line};
+    if (!words.empty() && !had.contains(words)) {
+      changed += words;
+      changed += '\n';
+    }
+  }
+  return changed;
+}
+
+// Writes `text` as a new file in `folder` under `name`, or under that name
+// with a number if it is taken.
+std::expected<std::filesystem::path, std::string>
+write_new_file(std::string_view text, const std::string &name,
+               const std::filesystem::path &folder) {
+  // The forms of these that take an error_code report through it and do not
+  // throw: a full disk or a folder that may not be written is no reason to
+  // end the game.
+  std::error_code error;
+  std::filesystem::create_directories(folder, error);
+  if (error) {
+    return std::unexpected(
+        std::format("the folder {} could not be made: {}", folder.string(), error.message()));
+  }
+  const std::string_view before_ending = std::string_view{name}.substr(0, name.rfind('.'));
+  std::filesystem::path file = folder / name;
+  for (int copy = 2; std::filesystem::exists(file, error); ++copy) {
+    file = folder / std::format("{}-{}.note", before_ending, copy);
+  }
+  std::ofstream out{file, std::ios::binary};
+  out << text;
+  out.close();
+  if (!out) {
+    return std::unexpected(std::format("{} could not be written", file.string()));
+  }
+  return file;
+}
+
 // Whether two settings differ by more than the last digits, in which the same
 // sum may come out differently on two machines.
 bool differ(glm::vec3 a, glm::vec3 b) {
@@ -374,32 +437,11 @@ std::string file_name(const Note &note, std::chrono::system_clock::time_point sa
 std::expected<std::filesystem::path, std::string>
 save(const Note &note, std::span<const std::string> remarks, const std::filesystem::path &folder,
      std::chrono::system_clock::time_point saved) {
-  // The forms of these that take an error_code report through it and do not
-  // throw: a full disk or a folder that may not be written is no reason to
-  // end the game.
-  std::error_code error;
-  std::filesystem::create_directories(folder, error);
-  if (error) {
-    return std::unexpected(
-        std::format("the folder {} could not be made: {}", folder.string(), error.message()));
-  }
-  const std::string name = file_name(note, saved);
-  const std::string_view before_ending = std::string_view{name}.substr(0, name.rfind('.'));
-  std::filesystem::path file = folder / name;
-  for (int copy = 2; std::filesystem::exists(file, error); ++copy) {
-    file = folder / std::format("{}-{}.note", before_ending, copy);
-  }
-  std::ofstream out{file, std::ios::binary};
-  out << to_text(note, remarks);
-  out.close();
-  if (!out) {
-    return std::unexpected(std::format("{} could not be written", file.string()));
-  }
-  return file;
+  return write_new_file(to_text(note, remarks), file_name(note, saved), folder);
 }
 
 std::optional<std::string> scene_named_in(std::string_view text) {
-  core::Values values = core::Values::from_text(text);
+  core::Values values = core::Values::from_text(text.substr(0, end_of_first_frame(text)));
   std::string scene;
   if (!values.text("scene", scene) || scene.empty()) {
     return std::nullopt;
@@ -408,7 +450,7 @@ std::optional<std::string> scene_named_in(std::string_view text) {
 }
 
 std::vector<std::string> read_over(std::string_view text, Note &note) {
-  core::Values values = core::Values::from_text(text);
+  core::Values values = core::Values::from_text(text.substr(0, end_of_first_frame(text)));
   std::vector<std::string> problems;
   Reader reader{.values = &values, .problems = &problems};
   const std::optional<gfx::Atmosphere> air_before = note.sun.air;
@@ -426,6 +468,92 @@ std::vector<std::string> read_over(std::string_view text, Note &note) {
     problems.push_back(std::format("there is no setting called '{}' here", name));
   }
   return problems;
+}
+
+bool Recording::add(const Note &note) {
+  if (full()) {
+    return false;
+  }
+  // Without its words, so that the same frame is the same text whatever is
+  // in the panel's boxes at the time.
+  Note frame = note;
+  frame.title.clear();
+  frame.description.clear();
+  std::string now = demo::to_text(frame);
+  if (m_first) {
+    // Frames are numbered from one, and this is the one after those held.
+    m_later += std::format("{}{}\n", frame_mark, m_frames + 1);
+    m_later += lines_changed(m_last, now);
+  } else {
+    m_first = std::move(frame);
+  }
+  m_last = std::move(now);
+  ++m_frames;
+  return true;
+}
+
+void Recording::clear() {
+  *this = {};
+}
+
+std::string Recording::to_text(std::string_view title, std::string_view description,
+                               std::span<const std::string> remarks) const {
+  if (!m_first) {
+    throw std::logic_error{"A recording with no frames has no text."};
+  }
+  Note first = *m_first;
+  first.title = title;
+  first.description = description;
+  std::string text = demo::to_text(first, remarks);
+  if (m_frames > 1) {
+    text += std::format("\n# The {} frames after the first. Under each line of dashes are the "
+                        "settings that differ from the frame before.\n",
+                        m_frames - 1);
+    text += m_later;
+  }
+  return text;
+}
+
+std::expected<std::filesystem::path, std::string>
+save(const Recording &recording, std::string_view title, std::string_view description,
+     std::span<const std::string> remarks, const std::filesystem::path &folder,
+     std::chrono::system_clock::time_point saved) {
+  if (recording.frames() == 0) {
+    return std::unexpected(std::string{"the recording has no frames"});
+  }
+  // Only the title is looked at for the file's name.
+  Note named;
+  named.title = title;
+  return write_new_file(recording.to_text(title, description, remarks), file_name(named, saved),
+                        folder);
+}
+
+Frames read_frames(std::string_view text, const Note &start) {
+  Frames read;
+  Note note = start;
+  read.problems = read_over(text, note);
+  read.frames.push_back(note);
+
+  // Each later frame is read over the one before it, which is how it was
+  // written: it names only what changed.
+  std::string_view rest = text.substr(end_of_first_frame(text));
+  while (!rest.empty() && read.frames.size() < Recording::most_frames) {
+    // The line that begins the frame, which says nothing that is needed
+    // (frames are counted here), then the frame's settings up to the next.
+    const std::size_t line_end = rest.find('\n');
+    rest.remove_prefix(line_end == std::string_view::npos ? rest.size() : line_end + 1);
+    const std::size_t frame_end = end_of_first_frame(rest);
+    for (std::string &problem : read_over(rest.substr(0, frame_end), note)) {
+      read.problems.push_back(std::format("frame {}: {}", read.frames.size() + 1, problem));
+    }
+    read.frames.push_back(note);
+    rest.remove_prefix(frame_end);
+  }
+  if (!rest.empty()) {
+    read.problems.push_back(
+        std::format("only the first {} frames were read; there are more", Recording::most_frames));
+  }
+  return read;
 }
 
 } // namespace airship::demo
