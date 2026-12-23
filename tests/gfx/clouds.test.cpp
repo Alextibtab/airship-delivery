@@ -121,7 +121,8 @@ struct Over {
         copy{gpu, std::size_t{4} * Picture::side * Picture::side,
              vk::BufferUsageFlagBits::eTransferDst} {}
 
-  [[nodiscard]] Picture draw(const Cloud &cloud, const Lit &lit) {
+  // `under` is what the picture is before the cloud, the same everywhere.
+  [[nodiscard]] Picture draw(const Cloud &cloud, const Lit &lit, glm::vec4 under = behind) {
     const SkyLight sky{*device, Surroundings{.overhead = glm::vec3{lit.sky},
                                              .horizon = glm::vec3{lit.sky},
                                              .below = glm::vec3{0.0F}}};
@@ -165,7 +166,7 @@ struct Over {
           .imageLayout = vk::ImageLayout::eColorAttachmentOptimal,
           .loadOp = vk::AttachmentLoadOp::eClear,
           .storeOp = vk::AttachmentStoreOp::eStore,
-          .clearValue = vk::ClearValue{vk::ClearColorValue{behind.r, behind.g, behind.b, behind.a}},
+          .clearValue = vk::ClearValue{vk::ClearColorValue{under.r, under.g, under.b, under.a}},
       };
       commands.beginRendering(vk::RenderingInfo{
           .renderArea = {.extent = extent},
@@ -230,6 +231,20 @@ TEST_CASE("A cloud's numbers are held to what can be drawn", "[gfx][clouds]") {
   CHECK(held.shape.z == 0.0F);
 }
 
+TEST_CASE("A cloud with a number that is not one is refused", "[gfx][clouds]") {
+  constexpr float nan = std::numeric_limits<float>::quiet_NaN();
+  constexpr float infinity = std::numeric_limits<float>::infinity();
+  CHECK_THROWS_AS(CloudConstants::from({.centre = {0.0F, nan, 0.0F}}), Error);
+  CHECK_THROWS_AS(CloudConstants::from({.size = {100.0F, 100.0F, infinity}}), Error);
+  CHECK_THROWS_AS(CloudConstants::from({.seed = nan}), Error);
+  CHECK_THROWS_AS(CloudConstants::from({.thickness = infinity}), Error);
+  CHECK_THROWS_AS(CloudConstants::from({.wisps = nan}), Error);
+  CHECK_THROWS_AS(CloudConstants::from({.glow = -infinity}), Error);
+  // One that is a number, but further than the cloud can go, is held to what
+  // can be drawn.
+  CHECK_NOTHROW(CloudConstants::from({.seed = 1e9F, .wisps = -7.0F}));
+}
+
 TEST_CASE("A cloud is laid over the picture where it is, and nowhere else", "[gfx][clouds][gpu]") {
   const auto device = open_device({.validation = Validation::Required});
   {
@@ -248,8 +263,16 @@ TEST_CASE("A cloud is laid over the picture where it is, and nowhere else", "[gf
     // hiding the blue behind it.
     CHECK(seen.middle().r > 0.1F);
     CHECK(seen.middle().b < 0.05F);
-    // The picture's own alpha is left as it was.
-    CHECK(seen.middle().a == 1.0F);
+    // The picture's own alpha is left as it was. It is a half here, because
+    // an alpha of 1 cannot go any higher and so would hide a cloud that adds
+    // to it. Looked at where the cloud lets nothing through and where it lets
+    // everything through, the two ends of what the pass's own alpha can be. A
+    // byte cannot hold a half exactly, so it may read back one step off.
+    const Picture half = over.draw(ahead(), {.sun = glm::vec3{0.5F, 0.5F, 0.0F}},
+                                   glm::vec4{glm::vec3{behind}, 0.5F});
+    CHECK(half.middle().b < 0.05F);
+    CHECK(std::abs(half.middle().a - 0.5F) < 1.0F / 255.0F);
+    CHECK(std::abs(half.at(0, 0).a - 0.5F) < 1.0F / 255.0F);
   }
   CHECK(memory_usage(*device).allocations == 0);
   CHECK(device->validation_message_count() == 0);
@@ -279,6 +302,25 @@ TEST_CASE("A cloud stops at what the scene drew in front of it", "[gfx][clouds][
     CHECK(all < 0.9F);
     CHECK(part > all + 0.05F);
     CHECK(part < 1.0F);
+  }
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("The walk reaches a cloud far back in a wide, shallow box", "[gfx][clouds][gpu]") {
+  const auto device = open_device({.validation = Validation::Required});
+  {
+    Over over{*device};
+    // 20 km each way and only 200 m high, so the steps are short and there
+    // are kilometres of clear air to cross before the heap in the middle. The
+    // middle pixel looks a 64th to the right of straight ahead and a 64th
+    // down, which 12 km off is 187.5 m each: the box is moved by that, and up
+    // by 50 m more, so that the pixel looks at the heap, which is low in it.
+    const Cloud shallow{.centre = {187.5F, -137.5F, -12000.0F},
+                        .size = {20000.0F, 200.0F, 20000.0F},
+                        .wisps = 0.0F};
+    const float seen = through(over.draw(shallow, {}).middle());
+    CAPTURE(seen);
+    CHECK(seen < 0.5F);
   }
   CHECK(device->validation_message_count() == 0);
 }
