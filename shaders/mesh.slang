@@ -140,26 +140,6 @@ float2 glow_reflected(float roughness, float facing_eye) {
     return float2(-1.04, 1.04) * a004 + r.zw;
 }
 
-// The light a white matt surface gathers from the surroundings when it faces
-// along `n`, one unit long: nine colours worked out in advance (spherical
-// harmonics, gfx::matt_light), each multiplied by a simple shape in x, y and z
-// and added up. The numbers are those shapes' constants, the same as in
-// src/gfx/environment.cpp.
-float3 matt_light_on(float3 n) {
-    const float3 light = frame.matt_light[0].rgb * 0.282095 +
-                         frame.matt_light[1].rgb * (0.488603 * n.y) +
-                         frame.matt_light[2].rgb * (0.488603 * n.z) +
-                         frame.matt_light[3].rgb * (0.488603 * n.x) +
-                         frame.matt_light[4].rgb * (1.092548 * n.x * n.y) +
-                         frame.matt_light[5].rgb * (1.092548 * n.y * n.z) +
-                         frame.matt_light[6].rgb * (0.315392 * (3.0 * n.z * n.z - 1.0)) +
-                         frame.matt_light[7].rgb * (1.092548 * n.x * n.z) +
-                         frame.matt_light[8].rgb * (0.546274 * (n.x * n.x - n.y * n.y));
-    // Nine numbers are an approximation, which can dip below nothing where
-    // the surroundings are very dark on one side.
-    return max(light, float3(0.0));
-}
-
 // The surface as it lay before its bumps, for the two rules below: the way
 // it faced, `smooth`, unless the eye is behind that.
 //

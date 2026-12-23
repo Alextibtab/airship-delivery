@@ -351,6 +351,10 @@ struct FrameConstants {
   // it, whether or not the scene has air. In y, what each thing's distance
   // is multiplied by before the table is read (SkyStyle::air_distance).
   glm::vec4 air_in_front{1.0F, 1.0F, 0.0F, 0.0F};
+  // The camera's matrix turned round: takes a place on the screen, across
+  // and down from -1 to 1 with a depth, back to the world. For passes that
+  // draw the whole screen and need to know where each pixel looks.
+  glm::mat4 from_screen{1.0F};
 
   // The constants for a view and a sun, and for the light from the
   // surroundings as a SkyLight made from them gives it. The surroundings are

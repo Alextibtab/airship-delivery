@@ -70,6 +70,9 @@ struct FrameConstants {
     // metres. In y, what each thing's distance is multiplied by before the
     // table is read (gfx::SkyStyle::air_distance).
     float4 air_in_front;
+    // The camera's matrix turned round: takes a place on the screen, across
+    // and down from -1 to 1 with a depth, back to the world.
+    float4x4 from_screen;
 };
 [[vk::binding(0, 0)]] ConstantBuffer<FrameConstants> frame;
 // The picture of the surroundings, read by direction (a cube map). Its mip
@@ -112,4 +115,24 @@ float3 through_air(float3 colour, float3 world) {
     // (gfx::AirInFront::share_of_first).
     const float share = pow(min(slices_in, 1.0), 2.0);
     return colour * lerp(1.0, air.a, share) + air.rgb * share;
+}
+
+// The light a white matt surface gathers from the surroundings when it faces
+// along `n`, one unit long: nine colours worked out in advance (spherical
+// harmonics, gfx::matt_light), each multiplied by a simple shape in x, y and z
+// and added up. The numbers are those shapes' constants, the same as in
+// src/gfx/environment.cpp.
+float3 matt_light_on(float3 n) {
+    const float3 light = frame.matt_light[0].rgb * 0.282095 +
+                         frame.matt_light[1].rgb * (0.488603 * n.y) +
+                         frame.matt_light[2].rgb * (0.488603 * n.z) +
+                         frame.matt_light[3].rgb * (0.488603 * n.x) +
+                         frame.matt_light[4].rgb * (1.092548 * n.x * n.y) +
+                         frame.matt_light[5].rgb * (1.092548 * n.y * n.z) +
+                         frame.matt_light[6].rgb * (0.315392 * (3.0 * n.z * n.z - 1.0)) +
+                         frame.matt_light[7].rgb * (1.092548 * n.x * n.z) +
+                         frame.matt_light[8].rgb * (0.546274 * (n.x * n.x - n.y * n.y));
+    // Nine numbers are an approximation, which can dip below nothing where
+    // the surroundings are very dark on one side.
+    return max(light, float3(0.0));
 }
