@@ -300,6 +300,36 @@ float3 from_lamp(float3 place, float3 towards_lamp, float3 arriving, float3 towa
     return arriving * (once + many);
 }
 
+// How long the step of the walk is that begins `gone` metres along the line
+// of sight, when `left` steps are still allowed and the way ends at `leaves`.
+// `plain` is the length a step has where nothing calls for a longer one.
+//
+// Only so many steps are allowed, and they could all be spent before the walk
+// comes to the far clouds, which would then be missing from the picture. So a
+// step is never shorter than it must be for the steps that are left to cover
+// what is left of the way: the last one always arrives.
+float step_at(float gone, float leaves, int left, float plain) {
+    if (!layered()) {
+        // One cloud is all about as far away, so its steps are all one
+        // length, and what is left of the way is shared out evenly.
+        return max(plain, (leaves - gone) / float(left));
+    }
+    // A layer runs from overhead to tens of kilometres off, and its steps
+    // lengthen as they go: each is the same share of how far off it is, as a
+    // pixel covers more of a cloud the further off the cloud is. Near the eye
+    // that share would be nothing, so the steps there are as far off as
+    // `begins`, where the share comes to a plain step.
+    const float begins = plain / LAYER_STEP;
+    const float at = max(gone, begins);
+    // Steps that each go on by the same share multiply how far off the walk
+    // is by the same number each time, so to be `leaves` off after `left` of
+    // them that number is the `left`th root of how many times further that
+    // is. Shared out evenly instead, sixty kilometres would make the steps
+    // through the nearest clouds hundreds of metres long.
+    const float needed = pow(max(leaves / at, 1.0), 1.0 / float(left)) - 1.0;
+    return at * max(LAYER_STEP, needed);
+}
+
 [shader("fragment")]
 float4 fragment_main(VertexOutput input) : SV_Target {
     // Where this pixel looks: a point on the line of sight, brought back from
@@ -364,16 +394,15 @@ float4 fragment_main(VertexOutput input) : SV_Target {
     const float2 pixel = input.position.xy + 5.588238 * frame.time.y * frame.time.z;
     const float start = frac(52.9829189 * frac(dot(pixel, float2(0.06711056, 0.00583715))));
     // A step is a fiftieth of the cloud's height, and longer far away, where
-    // a pixel covers more of the cloud than that. One cloud is all about as
-    // far away, so its steps are all one length; a layer runs from overhead
-    // to tens of kilometres off, and its steps lengthen as they go.
+    // a pixel covers more of the cloud than that (step_at).
     // The first step is the length the steps have where the walk begins:
     // it is what the walk's start is moved by from pixel to pixel, and a
     // start moved by less than a whole step leaves the steps showing as
     // ripples on the cloud.
+    const int steps = int(cloud.shape.y);
     const float shortest = cloud.half_size.y / 25.0;
-    const float first = max(shortest, (layered() ? LAYER_STEP : 0.003) * enters);
-    float step = first;
+    const float plain = layered() ? shortest : max(shortest, 0.003 * enters);
+    float step = step_at(enters, leaves, steps, plain);
     // How many metres of clear air one "how far inside" below nothing is
     // worth at least. Outside the heap, the smallest blob's radius. In a
     // layer, the map's ranks rise by at most 3.5 in the width of a small
@@ -407,22 +436,11 @@ float4 fragment_main(VertexOutput input) : SV_Target {
     // and the last count only for the part of them that is inside: cut
     // short like that, a cloud meets a hillside without a ragged edge.
     float gone = enters - (1.0 - start) * step;
-    const int steps = int(cloud.shape.y);
     for (int i = 0; i < steps && gone < leaves && through > 0.01; ++i) {
-        if (layered()) {
-            step = max(shortest, LAYER_STEP * gone);
-        } else {
-            // Only so many steps are allowed, and in a wide, shallow box they
-            // could all be spent on clear air before the walk comes to the
-            // cloud. So a step is never shorter than what is left of the way
-            // shared out among the steps that are left: the last one always
-            // arrives at the far side. While there are steps enough this
-            // changes nothing. When there are not, the walk is coarser, which
-            // is better than a cloud that is missing. Not for a layer, whose
-            // way can be tens of kilometres: shared out evenly, that would
-            // make the steps through the nearest clouds far too long.
-            step = max(first, (leaves - gone) / float(steps - i));
-        }
+        // While plain steps would cover what is left of the way, this is a
+        // plain step. When they would not, the walk is coarser, which is
+        // better than a cloud that is missing.
+        step = step_at(gone, leaves, steps - i, plain);
         const float from = max(gone, enters);
         const float length = min(gone + step, leaves) - from;
         const float middle = from + 0.5 * length;
