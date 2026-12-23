@@ -347,7 +347,7 @@ Everything else here draws: triangles go in, and the GPU works out a colour for 
 - **Not while drawing.** A compute pass is recorded between one `endRendering` and the next `beginRendering`.
 - **3D pictures.** An `Image` can now be a block of slices (`ImageOptions::depth`), read by a place across, down and in. Unlike a stack of pictures, a read between two slices blends them.
 
-Compute needs no feature switched on: every Vulkan GPU has it, and can write to a picture of four 16-bit floats.
+Compute needs no feature switched on, and every Vulkan GPU can write to a picture of four 16-bit floats. What does have to be checked is the queue. Commands are submitted to a queue, queues come in families that can each do some kinds of work and not others, and Vulkan does not promise that a family that draws also runs compute shaders. It only promises that, where anything draws, some family on some GPU does both. We submit everything to one queue, so `Device` takes a family that draws, runs compute shaders and can show images in the window, and turns down a GPU that has none.
 
 ## GPU memory (`src/gfx/memory.cpp`)
 
