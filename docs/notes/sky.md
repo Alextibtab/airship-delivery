@@ -116,6 +116,21 @@ With air, `Sun::colour` is the sun's light above it, and what lights the scene i
 
 Two things are not done yet, and show. The light on the scene comes from the sun as the air leaves it, but not from this sky: its surroundings are still the grey stand-in, which is several times brighter than this sky would make them, so the `sky` scene sets them by hand to about what the sky gives and raises the exposure by three stops, as a camera's would be outdoors (piece 6 does it properly). And nothing in the scene fades into the haze with distance (piece 7, aerial perspective), so the `sky` scene's field of grass is as green at the horizon as at the camera's feet.
 
+## The sky lights the scene
+
+A surface is lit by the sun and by everything else round it, and under the open sky everything else is the sky. [materials.md](materials.md) ("Light from the surroundings") says how a picture of the surroundings becomes light on a surface: the picture is a cube map, blurred by roughness for what shiny surfaces reflect and boiled down to nine numbers for matt ones. This is where that picture comes from.
+
+### A picture of the sky all round (`gfx::SkyPicture`)
+
+The sky pass draws the sky the camera looks at. `SkyPicture` draws all of it: six square pictures, the faces of a cube round the camera, each pixel's direction looked up in the same sky-view tables (`shaders/sky-cube.slang`). It is drawn again every frame, since the sky changes with the sun, and it is small, 64 pixels a side, since nothing lit by it can tell finer detail than that.
+
+It is not quite the sky as drawn:
+
+- **No discs.** The sun and the moon already light the scene as lights of their own, with shadows. A picture that held their discs too would light everything twice.
+- **No stars.** They are too faint to light anything.
+- **No style.** `sky_brightness` and `sky_tint` are for how the sky looks, and so is the moon's `sky_glow`. The light the sky gives is the air's own.
+- **The ground is in it.** Below the horizon the tables hold the planet's ground, lit by the sun, and so does the picture: light comes up from below as well as down from above.
+
 ## Dials
 
 The sky is worked out from physics, but every part of it can be turned. There are two kinds of dial, and the debug panel's "Sky" page has both for any scene whose sun has air.
