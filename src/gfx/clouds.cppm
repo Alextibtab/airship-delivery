@@ -70,13 +70,6 @@ struct CloudsOptions {
   vk::DescriptorSetLayout frame_layout{};
 };
 
-// Draws a cloud over the scene's picture (docs/notes/clouds.md): a
-// full-screen pass that walks through the cloud along each pixel's line of
-// sight, and lays what it finds over the picture like a veil
-// (ScreenBlend::Veil).
-//
-// Constructing it fills the noise, which waits for the GPU. The device must
-// outlive it.
 // What laying clouds drawn apart over the scene's picture reads: the picture
 // they were drawn into, and the scene's depths. One is made for each pair, so
 // again when the window changes size.
@@ -111,6 +104,13 @@ enum class CloudsOnto : std::uint8_t {
   Apart,
 };
 
+// Draws a cloud over the scene's picture (docs/notes/clouds.md): a
+// full-screen pass that walks through the cloud along each pixel's line of
+// sight, and lays what it finds over the picture like a veil
+// (ScreenBlend::Veil).
+//
+// Constructing it fills the noise, which waits for the GPU. The device must
+// outlive it.
 class Clouds {
 public:
   // How many steps the walk through the cloud takes at most.
