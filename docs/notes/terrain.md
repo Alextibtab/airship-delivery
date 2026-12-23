@@ -11,3 +11,46 @@ Noise here means a number for every place that changes gently from place to plac
 - **`layered_noise`** adds several of those up, each finer and weaker than the last, so that big shapes carry smaller ones as ground does. **`ridged_noise`** folds each layer at its middle first, which turns the places where the noise crosses nothing into sharp crests with smooth hollows between: lines of ridges.
 
 A seed gives the same noise in every run. The whole numbers are exact, but the blending is floating-point arithmetic, which two compilers may round differently in the last digit, so nothing should rely on two machines agreeing to the last bit.
+
+## An island
+
+`make_island(settings)` gives a `HeightField`: a square grid of heights in metres, above the sea or below it, centred on the origin with north at its first row. Eight islands from the settings as they begin, seeds 1 to 8:
+
+![Eight islands seen from above, each in a square of sea 2.4 km across](../images/islands-from-noise.png)
+
+Each square is 2.4 km of sea seen from straight above, 513 points a side, shown here at about two thirds of a pixel a point. The picture was shaded by a throwaway script to show the shapes; the game does not draw islands yet.
+
+An island is made in four steps (`src/terrain/island.cpp`).
+
+**1. The outline.** A number for every point, more than nothing on land. It is a mix of two things: layered noise, which gives bays and headlands, and a shape that is high in the middle of the square and falls to nothing towards its edge, which keeps the island clear of the edge. The shape is `(1 - x²)(1 - y²)`, a rounded square, which fills a square better than a circle does (from Amit Patel's notes on island shapes at Red Blob Games). Before the noise is read, each place is pushed sideways by a second, slower noise, which bends bays into hooks. `island_outline` returns it.
+
+**2. How far each point is from the coast.** The coast is where the outline crosses nothing, which is between points, not at them. In each square of four neighbouring points that the coast passes through it is drawn as one short straight piece, from where it crosses one side of the square to where it crosses another ("marching squares"). Every point then learns its nearest piece from its neighbours, in two sweeps across the grid and back (after Danielsson's distance mapping, 1980), which costs the same however large the island is. `coast_distances` returns the distances: beside the coast they are as good as exact, and far from it a few points are out by a part of a spacing in dozens.
+
+**3. The height from that distance.** One curve, `height_from_coast`: nothing at the coast, flat at first (the beach), then steeper, then levelling off towards the peak; out to sea the same curve upside down, to the sea floor. Two things are done to the distance first. A slow noise makes it count for more on some sides of the island than on others, so that one coast climbs steeply and another slopes for a long way. And inland it is blurred a little, because height that goes only by the nearest coast folds like paper along the middle of every headland; close to the coast it is left alone, so the shore stays exactly where the outline put it.
+
+**4. Ridges.** Ridged noise adds or takes away a share of each land point's height. A share, and not so many metres, so that it comes to nothing at the shore, the land never dips under the sea, and the coast does not move.
+
+### What the settings do
+
+`IslandSettings` holds every number, with a comment on each. The ones that change an island most:
+
+| Setting | What it does |
+|---|---|
+| `seed` | Which island. Everything else the same, another seed is another island of the same kind. |
+| `size`, `side` | The square of sea in metres, and how many points along each side. |
+| `ragged` | How much of the outline is noise: 0 is the same rounded square for every seed, 1 is all noise. |
+| `lump` | How big the bays and headlands are. |
+| `land` | How much of the square is land. |
+| `peak`, `rise` | How high the middle of a big island gets, and how far inland it is two thirds of the way there. |
+| `beach` | How flat the shore is. |
+| `relief`, `ridge` | How strong the ridges are, and how big the largest is. |
+
+The numbers they begin with are for trying islands with. They are not a decided look.
+
+### What is missing
+
+- **Nothing draws an island or reads one from a file yet.** Both come next (issue #325): a small file holding the settings and the heights, with what was generated kept apart from what is changed by hand later, and a test scene with an island in the sea.
+- **Water inside an island is the sea.** Where the outline dips below nothing inland there is a pool at sea level with a sea floor under it. Some read as lagoons; the small ones are just noise. Nothing fills them in or picks out the largest piece of land.
+- **No rivers, no wearing away by water, no cliffs.** The slopes come from one curve and ridged noise, which is enough to tell an island from a cone and no more.
+- **Two machines are not promised the same island to the last digit** (see "Noise"). An island is meant to be made once and kept as a file.
+- A 513-point island takes about a second in a debug build. Nothing has been done to make that quicker.

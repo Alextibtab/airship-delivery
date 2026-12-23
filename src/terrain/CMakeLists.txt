@@ -3,8 +3,8 @@ add_library(airship::terrain ALIAS airship_terrain)
 
 target_sources(
   airship_terrain
-  PUBLIC FILE_SET CXX_MODULES FILES noise.cppm terrain.cppm
-  PRIVATE noise.cpp
+  PUBLIC FILE_SET CXX_MODULES FILES height_field.cppm island.cppm noise.cppm terrain.cppm
+  PRIVATE island.cpp noise.cpp
 )
 # Public because the module's interface imports `glm`, so anything importing
 # airship.terrain needs the compiled GLM module too.
