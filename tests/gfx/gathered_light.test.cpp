@@ -149,6 +149,37 @@ TEST_CASE("No pixel's light is skipped, however sharp the picture", "[gfx][gathe
   CHECK(device->validation_message_count() == 0);
 }
 
+TEST_CASE("No pixel is left out of a picture whose side is not a multiple of 16",
+          "[gfx][gathered_light]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const Code code;
+  const GatheredLight light{*device, code.gather, code.sum};
+  // One pixel lit and the rest black, the pixel in several places: near a
+  // corner, in the middle, at an edge. Reading at a whole number of places
+  // rounded down would leave some of these between two reads and find no
+  // light at all.
+  for (const std::uint32_t size : {40U, 47U, 100U}) {
+    for (const auto [across, down] :
+         {std::pair{2U, 5U}, std::pair{17U, 30U}, std::pair{size - 1, 0U}, std::pair{22U, 23U}}) {
+      CubeImage picture{.size = size,
+                        .pixels = std::vector<glm::vec3>(std::size_t{6} * size * size)};
+      picture.pixels[std::size_t{down} * size + across] = glm::vec3{1000.0F};
+      const float on_gpu = gathered_on_gpu(*device, light, picture)[0].x;
+      const float on_cpu = matt_light(picture)[0].x;
+      CAPTURE(size, across, down, on_gpu, on_cpu);
+      // The first of the nine numbers is the light from every side, added
+      // up. The pixel is in it, but not at the weight the CPU gives it: the
+      // reads do not fall evenly on such a picture's pixels, and a pixel
+      // midway between two counts for little (a seventh, at the least
+      // here). Only a side that is a multiple of 16 is counted evenly.
+      REQUIRE(on_cpu > 0.0F);
+      CHECK(on_gpu > 0.05F * on_cpu);
+      CHECK(on_gpu < 4.0F * on_cpu);
+    }
+  }
+  CHECK(device->validation_message_count() == 0);
+}
+
 TEST_CASE("Light that is the same from everywhere lights a matt surface the same on the GPU",
           "[gfx][gathered_light]") {
   const auto device = open_device({.validation = Validation::Required});
