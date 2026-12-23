@@ -288,7 +288,7 @@ Some values are the same for everything drawn in a frame: the camera's matrix, w
 Such values go in a **uniform buffer**: an ordinary `gfx::Buffer`, created with the `eUniformBuffer` usage, that a shader reads as a struct. It reaches the shader the same way a texture does, through a descriptor set, so the four pieces in the table above appear again:
 
 - `gfx::FrameConstants` is the struct, and `shaders/mesh.slang` declares the same one as a `ConstantBuffer<FrameConstants>`.
-- `create_frame_layout` describes a set with the uniform buffer at binding 0, the picture of the surroundings at binding 1, and the sun's map at binding 2 (both below).
+- `create_frame_layout` describes a set with the uniform buffer at binding 0, the picture of the surroundings at binding 1, and the sun's map at binding 2 (both below). Binding 3 is the table of the air in front of the scene, a 3D picture ([sky.md](sky.md), "The air in front of the scene"), pointed at like the surroundings.
 - `gfx::FrameUniforms` owns the buffer and the set that points at it. The set is filled in once. After that, each frame only copies new values into the buffer.
 
 A pipeline can have several sets bound at once, each with a number. Ours has two: **set 0 is the frame's, set 1 the material's.** The order is deliberate. Binding a set leaves the lower-numbered ones in place, so what changes least often takes the lowest number: the frame's set is bound once, and the materials change after it without disturbing it.

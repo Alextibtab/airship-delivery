@@ -19,10 +19,12 @@ TEST_CASE("The frame constants are laid out as the shader declares them", "[gfx]
   STATIC_CHECK(most_cascades == 4);
   // Then the point lights' count, the second light (two groups of four),
   // and two groups of four for each point light.
-  // And last, the surroundings' tint.
+  // And last, the surroundings' tint and the reach of the air in front.
   STATIC_CHECK(sizeof(FrameConstants) ==
-               (16 + 15 * 4 + 4 * 16 + 5 * 4 + 16 + 4 + 8 + most_point_lights * 8 + 4) *
+               (16 + 15 * 4 + 4 * 16 + 5 * 4 + 16 + 4 + 8 + most_point_lights * 8 + 4 + 4) *
                    sizeof(float));
+  STATIC_CHECK(offsetof(FrameConstants, air_in_front) ==
+               (192 + most_point_lights * 8) * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, surroundings_tint) ==
                (188 + most_point_lights * 8) * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, light_count) == 176 * sizeof(float));
@@ -232,10 +234,11 @@ TEST_CASE("The frame's values live in one small buffer", "[gfx][frame]") {
        .pixels = 16,
        .frame_layout = *layout,
        .material_layout = *material_layout}};
+  const PlainAir no_air{*device};
   const auto before = memory_usage(*device).allocations;
 
   {
-    FrameUniforms frame{*device, *layout, sky, shadows.source()};
+    FrameUniforms frame{*device, *layout, sky, shadows.source(), no_air.source()};
     CHECK(memory_usage(*device).allocations == before + 1);
     // Pointed at another sky, with nothing made or freed.
     frame.show(another_sky);

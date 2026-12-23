@@ -18,7 +18,7 @@ namespace {
 template <typename Settings>
 constexpr std::size_t floats_in = sizeof(Settings) / sizeof(float);
 static_assert(floats_in<gfx::Atmosphere> == 16);
-static_assert(floats_in<gfx::SkyStyle> == 8);
+static_assert(floats_in<gfx::SkyStyle> == 9);
 static_assert(floats_in<gfx::Moon> == 15);
 static_assert(floats_in<gfx::Stars> == 9);
 static_assert(floats_in<gfx::PointLight> == 8);
@@ -106,6 +106,7 @@ void each_setting(Io &io, Note &note) {
   io("sky.disc_brightness", note.sun.style.disc_brightness);
   io("sky.sky_brightness", note.sun.style.sky_brightness);
   io("sky.sky_tint", note.sun.style.sky_tint);
+  io("sky.air_distance", note.sun.style.air_distance, not_below_nothing);
   if (note.sun.air) {
     // What gfx::Atmosphere may be. That its top is above its ground takes two
     // settings to say, and is looked at in read_over.

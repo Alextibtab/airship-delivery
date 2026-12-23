@@ -874,6 +874,104 @@ Setup sky(const Resources &resources) {
   return setup;
 }
 
+// A hill as a plain cone: a metre high over a base two metres across, its
+// sides flat. Each side is three points of its own, so that it can face its
+// own way.
+gfx::ModelSource::Mesh cone(std::uint32_t sides) {
+  gfx::ModelSource::Mesh mesh;
+  const glm::vec3 top{0.0F, 1.0F, 0.0F};
+  const auto foot = [&](std::uint32_t step) {
+    const float turn = glm::two_pi<float>() * static_cast<float>(step) / static_cast<float>(sides);
+    return glm::vec3{std::cos(turn), 0.0F, std::sin(turn)};
+  };
+  for (std::uint32_t side = 0; side < sides; ++side) {
+    const glm::vec3 here = foot(side);
+    const glm::vec3 next = foot(side + 1);
+    const glm::vec3 out = glm::normalize(glm::cross(top - here, next - here));
+    const auto first = static_cast<std::uint32_t>(mesh.vertices.size());
+    // Anticlockwise seen from outside, like every other shape here.
+    for (const glm::vec3 corner : {here, top, next}) {
+      mesh.vertices.push_back({.position = {corner.x, corner.y, corner.z},
+                               .colour = {1.0F, 1.0F, 1.0F},
+                               .normal = {out.x, out.y, out.z}});
+    }
+    mesh.indices.insert(mesh.indices.end(), {first, first + 1, first + 2});
+  }
+  return mesh;
+}
+
+// A row of hills running east to west, so far north of the origin.
+struct Range {
+  // How far north its hills stand, and how high they are, in metres.
+  float away;
+  float height;
+};
+
+// The ranges of the far hills scene: each two and a half times further off
+// than the last, out to 50 km, and each a little taller for its distance, so
+// that it shows over the ones in front.
+constexpr std::array far_ranges{
+    Range{.away = 600.0F, .height = 28.0F},      Range{.away = 1500.0F, .height = 85.0F},
+    Range{.away = 4000.0F, .height = 270.0F},    Range{.away = 10'000.0F, .height = 780.0F},
+    Range{.away = 25'000.0F, .height = 2200.0F}, Range{.away = 50'000.0F, .height = 5200.0F},
+};
+// Every hill is this one dark green, so that whatever tells one range from
+// the next in the picture is the air in front of it and nothing else.
+constexpr glm::vec3 hill_colour{0.10F, 0.15F, 0.08F};
+
+// The air in front of far things (docs/notes/sky.md, "The air in front of the
+// scene"): the sky scene with ranges of hills behind it, from 600 m to 50 km
+// off, all of one colour. The further a range, the paler it is and the more
+// it takes the sky's colour. Like the shadows scene, it is a set of cases
+// and not a look for the game.
+Setup far_hills(const Resources &resources) {
+  Setup setup = sky(resources);
+  gfx::ModelSource hills;
+  gfx::ModelSource::Mesh &hill = hills.meshes.emplace_back(cone(10));
+  hill.colour = {hill_colour, 1.0F};
+  // The sky scene's field stops 20 km out, short of the far ranges: a wider
+  // one lies just under it, the same grass.
+  constexpr float half = 70'000.0F;
+  gfx::ModelSource::Mesh &grass = hills.meshes.emplace_back();
+  for (const glm::vec2 corner :
+       {glm::vec2{-1, -1}, glm::vec2{-1, 1}, glm::vec2{1, 1}, glm::vec2{1, -1}}) {
+    grass.vertices.push_back({.position = {half * corner.x, -0.04F, half * corner.y},
+                              .colour = {1.0F, 1.0F, 1.0F},
+                              .normal = {0.0F, 1.0F, 0.0F}});
+  }
+  grass.indices = {0, 1, 2, 0, 2, 3};
+  grass.colour = {0.33F, 0.42F, 0.24F, 1.0F};
+  hills.parts.push_back({.mesh = 1});
+  std::uint32_t number = 0;
+  for (const Range &range : far_ranges) {
+    // Hills side by side for further to each side than the range is away,
+    // which is more than the camera sees of it. Each is a little taller or shorter
+    // and wider or narrower than the last, by numbers that are always the
+    // same: the picture does not change from run to run.
+    const float width = 1.7F * range.height;
+    const float spacing = 1.5F * width;
+    const auto to_each_side = static_cast<int>(1.6F * range.away / spacing);
+    for (int place = -to_each_side; place <= to_each_side; ++place) {
+      const auto count = static_cast<float>(++number);
+      const float tall = 0.75F + 0.5F * glm::fract(0.618F * count);
+      const float wide = 0.85F + 0.4F * glm::fract(0.414F * count);
+      const float north = range.away * (1.0F + 0.12F * glm::fract(0.732F * count));
+      const glm::vec3 foot{spacing * static_cast<float>(place), -0.04F, -north};
+      hills.parts.push_back(
+          {.mesh = 0,
+           .transform = glm::scale(glm::translate(glm::mat4{1.0F}, foot),
+                                   glm::vec3{wide * width, tall * range.height, wide * width})});
+    }
+  }
+  setup.content.items.push_back({.model = std::move(hills)});
+  // The sky scene's camera, turned a little to the right and up, away from
+  // the sun's glare, so that the ranges fill the middle of the picture.
+  setup.camera_position = {-2.8F, 1.7F, 14.0F};
+  setup.camera_target = {0.0F, 2.6F, 0.0F};
+  setup.camera_view = glm::radians(60.0F);
+  return setup;
+}
+
 // One model alone, standing on the world's origin with its nose to the north
 // (-Z), seen from ahead of it and to its left. `middle` is the height of the
 // point looked at, and the camera is 34 m from it: right for something about
@@ -1075,6 +1173,11 @@ constexpr std::array entries{
           .about = "The sky worked out from the air, behind the shadows scene. Lower the sun "
                    "for a sunset.",
           .build = sky},
+    Entry{.name = "far-hills",
+          .title = "Far hills",
+          .about = "Ranges of hills of one colour, from 600 m to 50 km off, each paler and "
+                   "nearer the sky's colour than the last: the air in front of them.",
+          .build = far_hills},
     Entry{.name = "lights",
           .title = "Lights",
           .about = "Coloured orbs at dusk, each lighting what is near it. Change them under "

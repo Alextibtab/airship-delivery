@@ -45,6 +45,11 @@ struct SkyStyle {
   // a colour. Neither changes the light on the scene.
   float sky_brightness = 1.0F;
   glm::vec3 sky_tint{1.0F};
+  // How many times further away than it is each thing is taken to be, for
+  // the air in front of it (docs/notes/sky.md, "The air in front of the
+  // scene"). 0 draws everything with no air in front; more than 1 gives a
+  // small world the haze of a large one. It changes no light on the scene.
+  float air_distance = 1.0F;
 };
 
 // The moon: a second light in the sky, and a disc lit by the sun
@@ -341,6 +346,11 @@ struct FrameConstants {
   std::array<glm::vec4, most_point_lights> light_colours{};
   // What the light from the surroundings is multiplied by (Sun::surroundings_tint).
   glm::vec4 surroundings_tint{1.0F};
+  // In x, how far the table of the air in front of the scene reaches, in
+  // metres (AirInFrontView::reach). Never nothing: distances are divided by
+  // it, whether or not the scene has air. In y, what each thing's distance
+  // is multiplied by before the table is read (SkyStyle::air_distance).
+  glm::vec4 air_in_front{1.0F, 1.0F, 0.0F, 0.0F};
 
   // The constants for a view and a sun, and for the light from the
   // surroundings as a SkyLight made from them gives it. The surroundings are
@@ -363,6 +373,14 @@ struct ShadowSource {
   vk::Sampler sampler;
 };
 
+// The air in front of the scene as a shader reads it (AirInFront::source, or
+// PlainAir::source where there is no air): the 3D table, and a sampler that
+// blends between its places and holds to its edges.
+struct AirSource {
+  vk::ImageView table;
+  vk::Sampler sampler;
+};
+
 [[nodiscard]] vk::raii::DescriptorSetLayout create_frame_layout(const Device &device);
 
 // The buffer that holds a frame's FrameConstants, and the descriptor set that
@@ -376,9 +394,10 @@ public:
   // `layout` comes from create_frame_layout. `sky` is the light from the
   // surroundings that the shaders are pointed at, and must outlive this or be
   // replaced with `show` before it goes. `shadows` is the sun's map, which
-  // must outlive this.
+  // must outlive this. `air` is the air in front of the scene, which must
+  // outlive this or be replaced with `show_air` before it goes.
   FrameUniforms(const Device &device, vk::DescriptorSetLayout layout, const SkyLight &sky,
-                ShadowSource shadows);
+                ShadowSource shadows, AirSource air);
 
   // Replaces the values. The copy happens at once, so the GPU must have
   // finished every frame that read the old ones.
@@ -398,6 +417,10 @@ public:
   // blurred copies as its levels, shown whole by `surroundings`, which must
   // be in the layout for being read by a shader whenever a draw reads it.
   void show(vk::ImageView surroundings, vk::Sampler sampler);
+  // Points the shaders at another table of the air in front of the scene,
+  // which must be in the layout for being read by a shader whenever a draw
+  // reads it. When it may be called is as for `show`.
+  void show_air(AirSource air);
 
   // The buffer the values are in, which the GPU may copy into
   // (GatheredLight::copy_into): the matt light is `matt_light_offset` bytes

@@ -66,6 +66,10 @@ struct FrameConstants {
     // What the light from the surroundings is multiplied by
     // (gfx::Sun::surroundings_tint).
     float4 surroundings_tint;
+    // In x, how far the table of the air in front of the scene reaches, in
+    // metres. In y, what each thing's distance is multiplied by before the
+    // table is read (gfx::SkyStyle::air_distance).
+    float4 air_in_front;
 };
 [[vk::binding(0, 0)]] ConstantBuffer<FrameConstants> frame;
 // The picture of the surroundings, read by direction (a cube map). Its mip
@@ -78,3 +82,34 @@ struct FrameConstants {
 // There may be several, each covering more ground than the last with the
 // same pixels: they are one stack of pictures, read by a place and a number.
 [[vk::binding(2, 0)]] Sampler2DArrayShadow sun_map;
+// The air in front of the scene (gfx::AirInFront, docs/notes/sky.md): a 3D
+// picture read by a place on the screen and a distance. In red, green and
+// blue, the light the air between the camera and there sends to the camera;
+// in alpha, how much of what is behind it gets through. Where there is no
+// air it is a table of no light and everything through (gfx::PlainAir).
+[[vk::binding(3, 0)]] Sampler3D air_in_front;
+
+// How many slices deep the table is: gfx::AirInFront::slices.
+static const float AIR_SLICES = 32.0;
+
+// A colour at a place in the world as it is seen from the camera through the
+// air in between: dimmed by the air, with the air's own light added.
+float3 through_air(float3 colour, float3 world) {
+    // Where on the screen the place is, from 0 to 1 across and down: the
+    // table was filled for squares of the screen by this same matrix.
+    const float4 on_screen = mul(frame.view_projection, float4(world, 1.0));
+    const float2 across = on_screen.xy / on_screen.w * 0.5 + 0.5;
+    // How far in, counted in slices. Each slice's far end is at the square
+    // of its share of the way to the reach, so the count is a square root,
+    // and a slice holds what is true at its far end, so that is read half a
+    // slice nearer, at the slice's middle (gfx::AirInFront::depth_of).
+    const float away = frame.air_in_front.y * distance(world, frame.eye.xyz);
+    const float slices_in = AIR_SLICES * sqrt(saturate(away / frame.air_in_front.x));
+    const float4 air = air_in_front.SampleLevel(
+        float3(across, (max(slices_in, 1.0) - 0.5) / AIR_SLICES), 0.0);
+    // Nearer than the first slice's far end there is no slice in front to
+    // blend with: a share of the first one is taken, by the distance
+    // (gfx::AirInFront::share_of_first).
+    const float share = pow(min(slices_in, 1.0), 2.0);
+    return colour * lerp(1.0, air.a, share) + air.rgb * share;
+}

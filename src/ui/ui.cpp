@@ -929,6 +929,7 @@ void sky_page(const Look &look, gfx::SkyStyle &style, gfx::Atmosphere &air) {
   number_slider(look, "Sun's brightness", style.disc_brightness, 0.0F, 4.0F, "%.2f times");
   number_slider(look, "Sky's brightness", style.sky_brightness, 0.0F, 4.0F, "%.2f times");
   light_colour(look, "Sky's tint", style.sky_tint);
+  number_slider(look, "Air in front, as if", style.air_distance, 0.0F, 20.0F, "%.2f times as far");
   if (action("Style as the air has it")) {
     style = gfx::SkyStyle{};
   }

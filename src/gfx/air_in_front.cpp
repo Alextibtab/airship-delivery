@@ -254,4 +254,54 @@ std::vector<glm::vec4> AirInFront::read_back() const {
   return places;
 }
 
+namespace {
+
+// No light, and all of what is behind.
+constexpr glm::vec4 no_air{0.0F, 0.0F, 0.0F, 1.0F};
+
+} // namespace
+
+PlainAir::PlainAir(const Device &device, std::span<const glm::vec4> slices)
+    : m_table{device,
+              {.extent = {.width = 1, .height = 1},
+               .format = vk::Format::eR16G16B16A16Sfloat,
+               .usage = vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eTransferDst,
+               .depth = static_cast<std::uint32_t>(std::max(slices.size(), std::size_t{1}))}},
+      m_sampler{create_cube_sampler(device)} {
+  // The numbers as the table holds them, four 16-bit floats to a place, are
+  // written to a buffer and copied from there into the picture.
+  const std::span<const glm::vec4> held = slices.empty() ? std::span{&no_air, 1} : slices;
+  std::vector<std::uint16_t> halves;
+  halves.reserve(held.size() * half_floats_per_pixel);
+  for (const glm::vec4 &slice : held) {
+    for (int part = 0; part < 4; ++part) {
+      halves.push_back(half_float(slice[part]));
+    }
+  }
+  Buffer buffer{device, halves.size() * sizeof(std::uint16_t),
+                vk::BufferUsageFlagBits::eTransferSrc};
+  buffer.write(std::as_bytes(std::span{halves}));
+  const vk::Image image = m_table.handle();
+  run_commands(device, [&](const vk::raii::CommandBuffer &commands) {
+    change_layout(commands, image,
+                  {.dstStageMask = vk::PipelineStageFlagBits2::eCopy,
+                   .dstAccessMask = vk::AccessFlagBits2::eTransferWrite,
+                   .oldLayout = vk::ImageLayout::eUndefined,
+                   .newLayout = vk::ImageLayout::eTransferDstOptimal});
+    commands.copyBufferToImage(
+        buffer.handle(), image, vk::ImageLayout::eTransferDstOptimal,
+        vk::BufferImageCopy{
+            .imageSubresource = {.aspectMask = vk::ImageAspectFlagBits::eColor, .layerCount = 1},
+            .imageExtent = {.width = 1, .height = 1, .depth = m_table.depth()},
+        });
+    change_layout(commands, image,
+                  {.srcStageMask = vk::PipelineStageFlagBits2::eCopy,
+                   .srcAccessMask = vk::AccessFlagBits2::eTransferWrite,
+                   .dstStageMask = vk::PipelineStageFlagBits2::eFragmentShader,
+                   .dstAccessMask = vk::AccessFlagBits2::eShaderSampledRead,
+                   .oldLayout = vk::ImageLayout::eTransferDstOptimal,
+                   .newLayout = vk::ImageLayout::eShaderReadOnlyOptimal});
+  });
+}
+
 } // namespace airship::gfx
