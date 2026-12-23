@@ -48,8 +48,14 @@ struct AirInFrontValues {
 // The table's size: gfx::AirInFront::side and ::slices.
 static const uint SIDE = 32;
 static const uint SLICES = 32;
-// The steps the air of each slice is added up in.
+// The steps the air of each slice is added up in, and the longest a step may
+// be, in km. Most of the haze is in the lowest kilometre or two, and a longer
+// step starting there would take its middle above it and miss it. Every slice
+// of a table that reaches 60 km is thin enough for its two steps: the last is
+// the thickest, at 3.7 km. The thicker slices of a table that reaches further
+// are cut into parts of two steps each.
 static const int STEPS = 2;
+static const float LONGEST_STEP = 2.0;
 
 // The light the air at `here` sends along a view that makes `cos_angle` with
 // the light's direction, for one unit of light arriving above the air: once
@@ -96,6 +102,10 @@ void compute_main(uint3 thread : SV_DispatchThreadID) {
     const float to_ground = to_sphere(place, direction, air.ground_radius);
     const float out = to_ground >= 0.0 ? to_ground : to_top(place, direction, air.top_radius);
     const float reach = values.towards_sun.w;
+    // The longest part of a slice added up at once. The second number only
+    // matters for a planet far larger than the Earth: it keeps the parts to a
+    // few thousand, where they would otherwise take the GPU too long.
+    const float longest_part = max(float(STEPS) * LONGEST_STEP, out / 2048.0);
 
     float3 from_sun = float3(0.0);
     float3 from_moon = float3(0.0);
@@ -107,8 +117,9 @@ void compute_main(uint3 thread : SV_DispatchThreadID) {
         // close is where a small step in distance changes the most.
         const float share = float(slice + 1) / float(SLICES);
         const float end = min(reach * share * share, max(out, 0.0));
-        const float step = (end - before) / float(STEPS);
-        if (step > 0.0) {
+        while (before < end) {
+            const float part_end = min(end, before + longest_part);
+            const float step = (part_end - before) / float(STEPS);
             for (int index = 0; index < STEPS; ++index) {
                 const float3 here = place + direction * (before + (float(index) + 0.5) * step);
                 const float3 taken = extinction(air, length(here) - air.ground_radius);
@@ -122,7 +133,7 @@ void compute_main(uint3 thread : SV_DispatchThreadID) {
                 }
                 left *= through;
             }
-            before = end;
+            before = part_end;
         }
         // The moon's part with as much of the air's colouring as asked, as
         // the sky has it (shaders/sky.slang).
