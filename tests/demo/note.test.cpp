@@ -36,6 +36,16 @@ demo::Note full_note() {
                               .thickness = 0.012F,
                               .wisps = 0.35F,
                               .glow = 1.4F};
+  note.sun.clouds = gfx::CloudLayer{.base = 750.0F,
+                                    .height = 1100.0F,
+                                    .cover = 0.55F,
+                                    .size = 1800.0F,
+                                    .towards = 2.5F,
+                                    .speed = 14.0F,
+                                    .seed = 3.0F,
+                                    .thickness = 0.021F,
+                                    .wisps = 0.45F,
+                                    .glow = 0.8F};
   note.sun.sea = gfx::Sea{.level = -3.5F,
                           .colour = {0.02F, 0.05F, 0.11F},
                           .roughness = 0.35F,
@@ -68,6 +78,7 @@ demo::Note same_scene_as_started() {
   note.sun.moon.emplace();
   note.sun.stars.emplace();
   note.sun.cloud.emplace();
+  note.sun.clouds.emplace();
   note.sun.sea.emplace();
   note.lights.resize(2);
   note.cycle.emplace();
