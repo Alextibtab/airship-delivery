@@ -15,9 +15,13 @@ using Catch::Matchers::ContainsSubstring;
 
 namespace {
 
-std::vector<std::uint32_t> gather_code() {
-  return load_spirv(std::filesystem::path{AIRSHIP_SHADER_DIRECTORY} / "gather-light.spv");
-}
+// The compiled shaders of the two passes.
+struct Code {
+  std::vector<std::uint32_t> gather =
+      load_spirv(std::filesystem::path{AIRSHIP_SHADER_DIRECTORY} / "gather-light.spv");
+  std::vector<std::uint32_t> sum =
+      load_spirv(std::filesystem::path{AIRSHIP_SHADER_DIRECTORY} / "sum-light.spv");
+};
 
 // A sky that is not the same all the way round: three colours by height, and
 // a warm glow low on one side, as a sky has round a low sun.
@@ -48,7 +52,7 @@ MattLight gathered_on_gpu(const Device &device, const GatheredLight &light,
   const Buffer buffer{device, offset + GatheredLight::byte_count,
                       vk::BufferUsageFlagBits::eTransferDst};
   run_commands(device, [&](const vk::raii::CommandBuffer &commands) {
-    light.gather(commands, source, picture.size);
+    light.gather(commands, source);
     light.copy_into(commands, buffer.handle(), offset);
   });
   return matt_light_from(buffer.bytes().subspan(offset));
@@ -66,11 +70,13 @@ void check_close(glm::vec3 actual, glm::vec3 expected, float margin) {
 TEST_CASE("The GPU gathers the matt light of the surroundings as the CPU does",
           "[gfx][gathered_light]") {
   const auto device = open_device({.validation = Validation::Required});
-  const std::vector<std::uint32_t> code = gather_code();
-  const CubeImage picture = as_held(make_cube(32, lopsided_sky));
+  const Code code;
+  // As many pixels a side as the GPU gathers directions, so that the two
+  // sums are over the same pixels.
+  const CubeImage picture = as_held(make_cube(GatheredLight::side, lopsided_sky));
 
   {
-    const GatheredLight light{*device, code};
+    const GatheredLight light{*device, code.gather, code.sum};
     const MattLight on_gpu = gathered_on_gpu(*device, light, picture);
     const MattLight on_cpu = matt_light(picture);
 
@@ -91,15 +97,39 @@ TEST_CASE("The GPU gathers the matt light of the surroundings as the CPU does",
   CHECK(device->validation_message_count() == 0);
 }
 
+TEST_CASE("A bigger picture's matt light is gathered from as many directions, and is as good",
+          "[gfx][gathered_light]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const Code code;
+  // Four times as many pixels a side as directions are gathered from: the
+  // GPU reads one place in every four by four pixels, the CPU every pixel.
+  const CubeImage picture = as_held(make_cube(4 * GatheredLight::side, lopsided_sky));
+
+  {
+    const GatheredLight light{*device, code.gather, code.sum};
+    const MattLight on_gpu = gathered_on_gpu(*device, light, picture);
+    const MattLight on_cpu = matt_light(picture);
+    // Within a two-hundredth, in light that runs from 0.1 to 2, whichever way
+    // a surface faces (0.0015 at most, when this was written): a sky has no
+    // detail the fewer directions miss.
+    for (const glm::vec3 normal : {glm::vec3{0.0F, 1.0F, 0.0F}, glm::vec3{0.0F, -1.0F, 0.0F},
+                                   glm::normalize(glm::vec3{1.0F, 0.2F, 0.3F}),
+                                   glm::normalize(glm::vec3{-1.0F, 0.5F, -2.0F})}) {
+      check_close(matt_light_on(on_gpu, normal), matt_light_on(on_cpu, normal), 0.005F);
+    }
+  }
+  CHECK(device->validation_message_count() == 0);
+}
+
 TEST_CASE("Light that is the same from everywhere lights a matt surface the same on the GPU",
           "[gfx][gathered_light]") {
   const auto device = open_device({.validation = Validation::Required});
-  const std::vector<std::uint32_t> code = gather_code();
+  const Code code;
   // Each a number a half-float holds exactly.
   const glm::vec3 colour{0.25F, 0.5F, 0.75F};
 
   {
-    const GatheredLight light{*device, code};
+    const GatheredLight light{*device, code.gather, code.sum};
     const MattLight gathered =
         gathered_on_gpu(*device, light, make_cube(8, [&](glm::vec3) { return colour; }));
     check_close(matt_light_on(gathered, {0.0F, 1.0F, 0.0F}), colour, 0.002F);
@@ -112,13 +142,13 @@ TEST_CASE("Light that is the same from everywhere lights a matt surface the same
 TEST_CASE("The gathered light can be worked out again and copied part-way into a buffer",
           "[gfx][gathered_light]") {
   const auto device = open_device({.validation = Validation::Required});
-  const std::vector<std::uint32_t> code = gather_code();
-  const CubeImage first = as_held(make_cube(16, lopsided_sky));
-  const CubeImage second =
-      as_held(make_cube(8, [](glm::vec3 direction) { return lopsided_sky(-direction); }));
+  const Code code;
+  const CubeImage first = as_held(make_cube(GatheredLight::side, lopsided_sky));
+  const CubeImage second = as_held(
+      make_cube(GatheredLight::side, [](glm::vec3 direction) { return lopsided_sky(-direction); }));
 
   {
-    const GatheredLight light{*device, code};
+    const GatheredLight light{*device, code.gather, code.sum};
     // A frame's numbers sit part-way into the buffer its shaders read.
     constexpr std::size_t offset = 64;
     const MattLight one = gathered_on_gpu(*device, light, first, offset);
@@ -134,23 +164,9 @@ TEST_CASE("The gathered light can be worked out again and copied part-way into a
   CHECK(device->validation_message_count() == 0);
 }
 
-TEST_CASE("Gathering light needs a picture with pixels, and bytes enough to read it from",
-          "[gfx][gathered_light]") {
-  const auto device = open_device({.validation = Validation::Required});
-  const std::vector<std::uint32_t> code = gather_code();
-  const CubeImage picture = make_cube(4, [](glm::vec3) { return glm::vec3{1.0F}; });
-
-  {
-    const GatheredLight light{*device, code};
-    const CubeTexture given{*device, std::span{&picture, 1}};
-    const ScreenSource source = light.source_from(given.view());
-    CHECK_THROWS_WITH(run_commands(*device,
-                                   [&](const vk::raii::CommandBuffer &commands) {
-                                     light.gather(commands, source, 0);
-                                   }),
-                      ContainsSubstring("no light to gather"));
-    const std::array<std::byte, GatheredLight::byte_count - 1> too_few{};
-    CHECK_THROWS_WITH(matt_light_from(too_few), ContainsSubstring("take 144 bytes"));
-  }
-  CHECK(device->validation_message_count() == 0);
+TEST_CASE("The nine numbers are read from bytes enough to hold them", "[gfx][gathered_light]") {
+  const std::array<std::byte, GatheredLight::byte_count - 1> too_few{};
+  CHECK_THROWS_WITH(matt_light_from(too_few), ContainsSubstring("take 144 bytes"));
+  const std::array<std::byte, GatheredLight::byte_count> nothing{};
+  CHECK(matt_light_from(nothing) == MattLight{});
 }

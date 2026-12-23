@@ -19,5 +19,6 @@ airship_compile_shaders(
     sky-cube.slang
     sky-view.slang
     sky.slang
+    sum-light.slang
     transmittance.slang
 )
