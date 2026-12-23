@@ -10,6 +10,7 @@ target_sources(
         atmosphere.cppm
         capture.cppm
         cloud_noise.cppm
+        clouds.cppm
         commands.cppm
         compute.cppm
         day.cppm
@@ -45,6 +46,7 @@ target_sources(
     atmosphere.cpp
     capture.cpp
     cloud_noise.cpp
+    clouds.cpp
     commands.cpp
     compute.cpp
     day.cpp

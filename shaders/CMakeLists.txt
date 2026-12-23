@@ -10,6 +10,7 @@ airship_compile_shaders(
     air-in-front.slang
     blur-cube.slang
     cloud-noise.slang
+    clouds.slang
     display.slang
     effects.slang
     gather-light.slang

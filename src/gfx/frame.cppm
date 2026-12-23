@@ -91,6 +91,28 @@ struct Moon {
   float phase = 1.0F;
 };
 
+// A cloud, drawn over the scene (docs/notes/clouds.md): a heap of soft blobs
+// on a flat base, with its edges eaten away by noise. One cloud is where the
+// clouds begin, and this is a description for trying it with, not the one a
+// sky full of clouds will have.
+struct Cloud {
+  // The middle of the box it sits in, and the box's size, in metres. The
+  // base is the box's bottom.
+  glm::vec3 centre{0.0F, 1700.0F, 0.0F};
+  glm::vec3 size{3200.0F, 1200.0F, 3200.0F};
+  // Which cloud: each whole number is another heap.
+  float seed = 1.0F;
+  // The share of light lost in each metre of the thickest cloud. Real
+  // clouds are about 0.03 to 0.1; less makes a softer, hazier cloud.
+  float thickness = 0.03F;
+  // How much the edges are eaten away, from 0 (smooth blobs) to 1.
+  float wisps = 0.6F;
+  // What the light that has been turned many times inside the cloud is
+  // multiplied by: the soft brightness of its body. 1 is the sum as it is;
+  // 0 leaves only the light turned once.
+  float glow = 1.0F;
+};
+
 // The stars, drawn in the sky behind everything (docs/notes/night.md). They
 // need air, as the sky does.
 struct Stars {
