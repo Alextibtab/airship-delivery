@@ -806,7 +806,7 @@ Setup night(const Resources &resources) {
   // night sky the tone curve takes the whole disc to white, its dark side
   // and all, and its phase does not show.
   moon.disc_size = 5.0F;
-  moon.disc_brightness = 0.001F;
+  moon.disc_brightness = 0.00032F;
   setup.sun.moon = moon;
   setup.sun.stars = gfx::Stars{};
   // The light from the surroundings at night, by hand until the sky lights
@@ -872,14 +872,12 @@ Setup sky(const Resources &resources) {
   setup.camera_position = {-2.8F, 1.7F, 14.0F};
   setup.camera_target = {-2.8F, 3.0F, 0.0F};
   setup.camera_view = glm::radians(70.0F);
-  // The sky is about a sixth as bright as a white surface in the sun, as it
-  // is outdoors, and the exposure is raised to suit, as a camera's would
-  // be. Until the sky lights the scene itself (docs/notes/sky.md, piece 6),
-  // the light from the surroundings is set by hand to about what this sky
-  // gives: the grey stand-in of the other scenes is several times brighter,
-  // and would make the ground glow beside it.
-  setup.sun.surroundings = gfx::Surroundings::even({0.025F, 0.035F, 0.055F});
-  setup.display.exposure_stops = 3.0F;
+  // The sky is far dimmer than a white surface in the sun, as it is
+  // outdoors, and the exposure is raised to suit, as a camera's would be.
+  // Until the sky lights the scene itself (docs/notes/sky.md, piece 6), the
+  // light from the surroundings is set by hand to about what this sky gives.
+  setup.sun.surroundings = gfx::Surroundings::even({0.08F, 0.11F, 0.17F});
+  setup.display.exposure_stops = 2.0F;
   return setup;
 }
 
