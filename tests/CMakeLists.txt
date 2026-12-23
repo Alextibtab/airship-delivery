@@ -46,6 +46,7 @@ airship_add_test(
   SOURCES scene/camera.test.cpp scene/fly_camera.test.cpp
   LIBRARIES airship::scene
 )
+airship_add_test(terrain_tests SOURCES terrain/noise.test.cpp LIBRARIES airship::terrain)
 airship_add_test(
   platform_tests
   SOURCES platform/window.test.cpp
