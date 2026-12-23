@@ -43,7 +43,7 @@ VertexOutput vertex_main(uint corner : SV_VertexID) {
 
 // One of the nine shapes the light is measured against, each a simple
 // expression in the direction's x, y and z: gfx's `harmonics`, and the shapes
-// matt_light_on in shaders/mesh.slang multiplies the numbers by again.
+// matt_light_on in shaders/frame-inputs.slang multiplies the numbers by again.
 float shape(uint which, float3 d) {
     switch (which) {
     case 0:
