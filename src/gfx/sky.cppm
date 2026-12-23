@@ -194,6 +194,13 @@ struct SkyOptions {
   std::size_t slots = 2;
 };
 
+// The light the sun's sky-view table is multiplied by to give the sky's own
+// light, and the moon's: the light of each above the air, and for the moon
+// how strongly it shows in the air (Moon::sky_glow). The sky's style is not
+// in them. No light for a moon there is not.
+[[nodiscard]] glm::vec3 sky_light_of(const Sun &sun);
+[[nodiscard]] glm::vec3 moon_sky_light_of(const Sun &sun);
+
 // The sky drawn from an atmosphere: the tables, and the pass that draws it
 // behind a scene (docs/notes/sky.md, "Drawing the sky").
 //

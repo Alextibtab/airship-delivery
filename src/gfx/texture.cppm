@@ -125,4 +125,12 @@ private:
   Image m_image;
 };
 
+// A view of each face of each level of a cube on its own, to draw to: level
+// after level, and within a level face after face. A shader reads a cube map
+// through one view of all of it; drawing is to one flat picture at a time, so
+// each face of each level needs a view that shows it as that. The cube must
+// outlive them. Throws Error if one cannot be made.
+[[nodiscard]] std::vector<vk::raii::ImageView> cube_face_views(const Device &device,
+                                                               const CubeTexture &cube);
+
 } // namespace airship::gfx

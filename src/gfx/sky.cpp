@@ -209,6 +209,17 @@ vk::raii::DescriptorSetLayout create_sky_layout(const Device &device) {
   }
 }
 
+glm::vec3 sky_light_of(const Sun &sun) {
+  return glm::max(sun.colour, glm::vec3{0.0F});
+}
+
+glm::vec3 moon_sky_light_of(const Sun &sun) {
+  if (!sun.moon) {
+    return glm::vec3{0.0F};
+  }
+  return glm::max(sun.moon->colour, glm::vec3{0.0F}) * std::max(sun.moon->sky_glow, 0.0F);
+}
+
 Sky::Sky(const Device &device, const SkyOptions &options)
     : m_tables{device,
                {.transmittance_code = options.transmittance_code,
@@ -339,7 +350,8 @@ void Sky::draw(const vk::raii::CommandBuffer &commands, std::size_t slot,
       .eye = {eye, air.ground_radius + (std::max(eye.y, 0.0F) / 1000.0F)},
       .towards_sun = {one_unit_long(sun.towards).value_or(glm::vec3{0.0F, 1.0F, 0.0F}),
                       std::cos(sun_angular_radius * std::clamp(sun.style.disc_size, 0.0F, 100.0F))},
-      .sky_light = {sun.colour * sun.style.sky_tint * sun.style.sky_brightness, air.ground_radius},
+      .sky_light = {sky_light_of(sun) * sun.style.sky_tint * sun.style.sky_brightness,
+                    air.ground_radius},
       // The real sun's light spread over the patch of sky the real sun
       // covers, 2 pi (1 - cos radius) steradians: drawn bigger, it is as
       // bright, not dimmer.
@@ -355,8 +367,7 @@ void Sky::draw(const vk::raii::CommandBuffer &commands, std::size_t slot,
     values.moon_towards = {
         one_unit_long(moon.towards).value_or(glm::vec3{0.0F, -1.0F, 0.0F}),
         std::cos(moon_angular_radius * std::clamp(moon.disc_size, 0.0F, 100.0F))};
-    values.moon_sky = {moon.colour * sun.style.sky_tint * sun.style.sky_brightness *
-                           std::max(moon.sky_glow, 0.0F),
+    values.moon_sky = {moon_sky_light_of(sun) * sun.style.sky_tint * sun.style.sky_brightness,
                        1.0F};
     values.moon_air = {std::clamp(moon.air_colour, 0.0F, 1.0F), 0.0F, 0.0F, 0.0F};
     // As the sun's: the real moon's light over the real moon's patch of sky.

@@ -326,6 +326,30 @@ Table sky_drawn(const Device &device, const Atmosphere &air, glm::vec3 eye, glm:
   return result;
 }
 
+// Draws the sky all round `eye` into a cube and copies it back.
+CubeImage sky_all_round(const Device &device, const Atmosphere &air, glm::vec3 eye,
+                        const Sun &sun) {
+  const std::filesystem::path shaders{AIRSHIP_SHADER_DIRECTORY};
+  const std::vector<std::uint32_t> transmittance = load_spirv(shaders / "transmittance.spv");
+  const std::vector<std::uint32_t> multiple = load_spirv(shaders / "multiple-scattering.spv");
+  const std::vector<std::uint32_t> sky_view = load_spirv(shaders / "sky-view.spv");
+  const std::vector<std::uint32_t> sky_code = load_spirv(shaders / "sky.spv");
+  const std::vector<std::uint32_t> cube_code = load_spirv(shaders / "sky-cube.spv");
+  Sky sky{device,
+          {.transmittance_code = transmittance,
+           .multiple_scattering_code = multiple,
+           .sky_view_code = sky_view,
+           .sky_code = sky_code,
+           .target_format = sky_table_format}};
+  SkyPicture picture{device, sky.tables(), {.code = cube_code}};
+  run_commands(device, [&](const vk::raii::CommandBuffer &commands) {
+    sky.prepare(commands, air, eye, sun.towards,
+                sun.moon ? std::optional{sun.moon->towards} : std::nullopt);
+    picture.draw(commands, 0, air, eye, sun);
+  });
+  return picture.picture().read_back(0);
+}
+
 } // namespace
 
 TEST_CASE("The atmosphere is sent to the shaders as it is", "[gfx][sky]") {
@@ -785,4 +809,102 @@ TEST_CASE("By moonlight the air's colours show only as much as asked", "[gfx][sk
   night.moon->sky_glow = 0.5F;
   const glm::vec3 dimmer = sky_drawn(*device, earth, eye, forward, night).at(8, 8);
   CHECK_THAT(dimmer.g, WithinAbs(double{seen.g} / 2.0, 0.02 * double{seen.g}));
+}
+
+TEST_CASE("The sky all round is the sky as it is drawn, without the sun's disc",
+          "[gfx][sky][gpu][sky_picture]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const Atmosphere earth{};
+  const glm::vec3 eye{0.0F, 100.0F, 0.0F};
+  const Sun sun{.towards = glm::normalize(glm::vec3{0.3F, 0.5F, -1.0F}),
+                .colour = {2.0F, 1.0F, 0.5F}};
+  const CubeImage all_round = sky_all_round(*device, earth, eye, sun);
+  CHECK(all_round.size == 64);
+
+  // Overhead, towards the horizon away from the sun, a third of the way up
+  // beside it, and down at the planet's ground.
+  for (const glm::vec3 direction :
+       {glm::vec3{0.0F, 1.0F, 0.0F}, glm::normalize(glm::vec3{-0.4F, 0.15F, 1.0F}),
+        glm::normalize(glm::vec3{1.0F, 0.6F, -0.2F}),
+        glm::normalize(glm::vec3{0.5F, -0.5F, 0.7F})}) {
+    CAPTURE(direction.x, direction.y, direction.z);
+    const glm::vec3 drawn = sky_drawn(*device, earth, eye, direction, sun).at(8, 8);
+    const glm::vec3 held = all_round.towards(direction);
+    for (int part = 0; part < 3; ++part) {
+      CHECK_THAT(held[part], WithinAbs(static_cast<double>(drawn[part]),
+                                       0.03 * static_cast<double>(drawn[part])));
+    }
+  }
+  // Straight at the sun the sky as drawn has its disc, thousands of times as
+  // bright as the air round it. The picture has only the air.
+  const glm::vec3 at_sun = all_round.towards(sun.towards);
+  const glm::vec3 disc = sky_drawn(*device, earth, eye, sun.towards, sun, 0.0F, 0.001F).at(8, 8);
+  CHECK(at_sun.x < disc.x / 100.0F);
+  CHECK(at_sun.x > 0.0F);
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("The sky all round leaves out the sky's style, and has the moon's light at night",
+          "[gfx][sky][gpu][sky_picture][night]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const Atmosphere earth{};
+  const glm::vec3 eye{0.0F, 2.0F, 0.0F};
+  const glm::vec3 up{0.0F, 1.0F, 0.0F};
+
+  // A sky made three times as bright and tinted lights the scene no more.
+  const Sun plain{.towards = glm::normalize(glm::vec3{0.0F, 1.0F, -1.0F})};
+  Sun styled = plain;
+  styled.style.sky_brightness = 3.0F;
+  styled.style.sky_tint = {1.0F, 0.5F, 0.5F};
+  const glm::vec3 as_it_is = sky_all_round(*device, earth, eye, plain).towards(up);
+  const glm::vec3 with_style = sky_all_round(*device, earth, eye, styled).towards(up);
+  CHECK(as_it_is.z > 0.0F);
+  CHECK(with_style == as_it_is);
+
+  // With the sun well down, the sky overhead is next to nothing; a moon
+  // gives it light, and twice the glow gives twice as much.
+  Sun night{.towards = glm::normalize(glm::vec3{0.0F, -1.0F, 0.2F})};
+  const glm::vec3 dark = sky_all_round(*device, earth, eye, night).towards(up);
+  night.moon = Moon{.towards = glm::normalize(glm::vec3{0.2F, 1.0F, 0.3F})};
+  const glm::vec3 moonlit = sky_all_round(*device, earth, eye, night).towards(up);
+  night.moon->sky_glow = 2.0F;
+  const glm::vec3 brighter = sky_all_round(*device, earth, eye, night).towards(up);
+  CHECK(moonlit.z > 10.0F * dark.z);
+  CHECK_THAT(brighter.z, WithinAbs(static_cast<double>(2.0F * moonlit.z),
+                                   0.02 * static_cast<double>(moonlit.z)));
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("The sky's picture has values for each frame in flight, and needs a sun with a direction",
+          "[gfx][sky][gpu][sky_picture]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const std::filesystem::path shaders{AIRSHIP_SHADER_DIRECTORY};
+  const std::vector<std::uint32_t> transmittance = load_spirv(shaders / "transmittance.spv");
+  const std::vector<std::uint32_t> multiple = load_spirv(shaders / "multiple-scattering.spv");
+  const std::vector<std::uint32_t> sky_view = load_spirv(shaders / "sky-view.spv");
+  const std::vector<std::uint32_t> cube_code = load_spirv(shaders / "sky-cube.spv");
+  {
+    const SkyTables tables{*device,
+                           {.transmittance_code = transmittance,
+                            .multiple_scattering_code = multiple,
+                            .sky_view_code = sky_view}};
+    CHECK_THROWS_WITH((SkyPicture{*device, tables, {.code = cube_code, .slots = 0}}),
+                      ContainsSubstring("at least one frame in flight"));
+    CHECK_THROWS_WITH((SkyPicture{*device, tables, {.code = cube_code, .size = 0}}),
+                      ContainsSubstring("cannot be given"));
+    SkyPicture picture{*device, tables, {.code = cube_code, .size = 16, .slots = 2}};
+    const Atmosphere earth{};
+    CHECK_THROWS_WITH(run_commands(*device,
+                                   [&](const vk::raii::CommandBuffer &commands) {
+                                     picture.draw(commands, 2, earth, {}, Sun{});
+                                   }),
+                      ContainsSubstring("asked for slot 2"));
+    CHECK_THROWS_WITH(run_commands(*device,
+                                   [&](const vk::raii::CommandBuffer &commands) {
+                                     picture.draw(commands, 0, earth, {}, Sun{.towards = {}});
+                                   }),
+                      ContainsSubstring("has no length"));
+  }
+  CHECK(memory_usage(*device).allocations == 0);
+  CHECK(device->validation_message_count() == 0);
 }

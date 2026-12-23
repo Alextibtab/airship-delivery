@@ -9,35 +9,6 @@ namespace {
 
 constexpr std::uint32_t cube_faces = 6;
 
-// A shader reads a cube map through one view of all of it. Drawing is to one
-// flat picture at a time, so each face of each level needs a view of its own
-// that shows it as that: an ordinary 2D picture, which happens to be one
-// layer of one mip level of the cube's image.
-std::vector<vk::raii::ImageView> each_face(const Device &device, const CubeTexture &cube) {
-  try {
-    std::vector<vk::raii::ImageView> views;
-    views.reserve(std::size_t{cube.mip_levels()} * cube_faces);
-    for (std::uint32_t level = 0; level < cube.mip_levels(); ++level) {
-      for (std::uint32_t face = 0; face < cube_faces; ++face) {
-        views.emplace_back(device.handle(),
-                           vk::ImageViewCreateInfo{
-                               .image = cube.handle(),
-                               .viewType = vk::ImageViewType::e2D,
-                               .format = cube.format(),
-                               .subresourceRange = {.aspectMask = vk::ImageAspectFlagBits::eColor,
-                                                    .baseMipLevel = level,
-                                                    .levelCount = 1,
-                                                    .baseArrayLayer = face,
-                                                    .layerCount = 1},
-                           });
-      }
-    }
-    return views;
-  } catch (...) {
-    rethrow_as_gfx_error("creating a view of one face of a cube map");
-  }
-}
-
 // Changes the layout of all six faces of one level. An image's layout is kept
 // for each face of each level separately, which is what lets one level be
 // drawn to while the others are left as they are.
@@ -66,7 +37,7 @@ std::uint32_t at_least_one(std::uint32_t samples) {
 
 LightCube::LightCube(const Device &device, const LightCubeOptions &options)
     : m_device{&device}, m_cube{device, options.size, options.levels},
-      m_faces{each_face(device, m_cube)}, m_sampler{create_cube_sampler(device)},
+      m_faces{cube_face_views(device, m_cube)}, m_sampler{create_cube_sampler(device)},
       m_source_layout{create_screen_source_layout(device, 1)},
       m_pass{device,
              {.code = options.blur_code,
