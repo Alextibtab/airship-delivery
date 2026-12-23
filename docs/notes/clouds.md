@@ -92,5 +92,5 @@ One cloud in a box is for looking at a cloud. A sky has hundreds, out to the hor
 | `cover` | 0.4 | The share of the sky that is cloud, 0 to 1. More of it also makes the clouds taller. |
 | `size` | 2500 m | How far across a small cloud is. Large ones are two or three times that, and the pattern repeats after 64 of them (160 km). |
 | `towards`, `speed` | 1.2 radians from north; 8 m/s | The way the clouds drift, as a bearing, and how fast. |
-| `seed` | 1 | Which sky: each whole number starts from another part of the map. |
+| `seed` | 1 | Which sky: each whole number from 0 to 1000 starts from another part of the map. A fraction is dropped, and a number outside that is taken as the nearer end. |
 | `thickness`, `wisps`, `glow` | 0.03; 0.6; 1 | As a single cloud's. |
