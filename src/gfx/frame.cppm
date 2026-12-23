@@ -69,8 +69,10 @@ struct Moon {
   float air_colour = 0.15F;
   // How bright the moon's light in the air is, beside its disc, as a
   // multiple of what its light makes it. It does not change the light on the
-  // scene.
-  float sky_glow = 1.0F;
+  // scene. A third, not 1: the moon here is thousands of times as bright as
+  // the real one, so that the night can be seen by, and all of its glow would
+  // wash the stars out of the sky.
+  float sky_glow = 0.32F;
   // How big its disc looks, as a multiple of the real moon's, about half a
   // degree across. Bigger, it is as bright, only bigger. Held to at most 100
   // times, as the sun's is.

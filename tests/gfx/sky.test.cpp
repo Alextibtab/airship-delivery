@@ -597,7 +597,10 @@ TEST_CASE("The sky pass shows the sky-view table, times the sun's light", "[gfx]
   // round from the sun.
   const Table view =
       table_drawn(*device, earth, Which::SkyView, {.height = 0.1F, .cos_sun = sun.y});
-  const glm::vec3 overhead = view.at(view.extent.width / 2, 0) * sun_light;
+  // The light arriving is pi times the sun's colour, which is its light on a
+  // white surface.
+  const glm::vec3 overhead =
+      view.at(view.extent.width / 2, 0) * sun_light * std::numbers::pi_v<float>;
   const glm::vec3 middle = drawn.at(8, 8);
   for (int part = 0; part < 3; ++part) {
     CHECK_THAT(middle[part], WithinAbs(static_cast<double>(overhead[part]),
@@ -614,14 +617,15 @@ TEST_CASE("The sun's disc is its light spread over the sky it covers", "[gfx][sk
   // Looking straight at the sun, which covers far more than the middle
   // pixels: its radius is 0.0047 radians, and a pixel a hundredth of one.
   const Table drawn = sky_drawn(*device, earth, eye, sun, {.towards = sun, .colour = sun_light});
-  // Its light, after the air between it and the camera, spread over the
-  // patch of sky it covers: 2 pi (1 - cos radius) steradians. The sky
-  // behind it adds a few hundredths, nothing beside some ten thousand.
+  // Its light arriving, which is pi times its colour, after the air between
+  // it and the camera, spread over the patch of sky it covers:
+  // 2 pi (1 - cos radius) steradians. The sky behind it adds a few tenths,
+  // nothing beside some forty thousand.
   const double patch = 2.0 * std::numbers::pi * (1.0 - std::cos(double{sun_angular_radius}));
   const glm::vec3 through = transmittance_to_top(earth, 0.1F, sun.y);
   const glm::vec3 middle = drawn.at(8, 8);
   for (int part = 0; part < 3; ++part) {
-    const double expected = static_cast<double>(through[part]) / patch;
+    const double expected = std::numbers::pi * static_cast<double>(through[part]) / patch;
     CHECK_THAT(middle[part], WithinAbs(expected, 0.01 * expected));
   }
   // Away from the sun, the corners are only sky.
@@ -715,12 +719,13 @@ TEST_CASE("A full moon's disc is its light spread over the sky it covers",
   moon.colour = glm::vec3{0.05F};
   sun.moon = moon;
   const Table full = sky_drawn(*device, earth, eye, moon_towards, sun);
-  // As the sun's disc: its light over the real moon's patch of sky, after
-  // the air. The moon's own sky behind it adds next to nothing.
+  // As the sun's disc: its light arriving, pi times its colour, over the
+  // real moon's patch of sky, after the air. The moon's own sky behind it
+  // adds next to nothing.
   const double patch = 2.0 * std::numbers::pi * (1.0 - std::cos(double{moon_angular_radius}));
   const glm::vec3 through = transmittance_to_top(earth, 0.1F, moon_towards.y);
   for (int part = 0; part < 3; ++part) {
-    const double expected = 0.05 * static_cast<double>(through[part]) / patch;
+    const double expected = 0.05 * std::numbers::pi * static_cast<double>(through[part]) / patch;
     CHECK_THAT(full.at(8, 8)[part], WithinAbs(expected, 0.02 * expected));
   }
   // With the sun straight behind it, a new moon: only the faint light on
@@ -806,7 +811,7 @@ TEST_CASE("By moonlight the air's colours show only as much as asked", "[gfx][sk
     CHECK_THAT(seen[part], WithinAbs(bright, 0.02 * bright));
   }
   // Half the glow is half the light.
-  night.moon->sky_glow = 0.5F;
+  night.moon->sky_glow *= 0.5F;
   const glm::vec3 dimmer = sky_drawn(*device, earth, eye, forward, night).at(8, 8);
   CHECK_THAT(dimmer.g, WithinAbs(double{seen.g} / 2.0, 0.02 * double{seen.g}));
 }
@@ -867,7 +872,7 @@ TEST_CASE("The sky all round leaves out the sky's style, and has the moon's ligh
   const glm::vec3 dark = sky_all_round(*device, earth, eye, night).towards(up);
   night.moon = Moon{.towards = glm::normalize(glm::vec3{0.2F, 1.0F, 0.3F})};
   const glm::vec3 moonlit = sky_all_round(*device, earth, eye, night).towards(up);
-  night.moon->sky_glow = 2.0F;
+  night.moon->sky_glow *= 2.0F;
   const glm::vec3 brighter = sky_all_round(*device, earth, eye, night).towards(up);
   CHECK(moonlit.z > 10.0F * dark.z);
   CHECK_THAT(brighter.z, WithinAbs(static_cast<double>(2.0F * moonlit.z),
