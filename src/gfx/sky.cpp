@@ -221,8 +221,7 @@ glm::vec3 moon_sky_light_of(const Sun &sun) {
   if (!sun.moon) {
     return glm::vec3{0.0F};
   }
-  return glm::max(sun.moon->colour, glm::vec3{0.0F}) * std::numbers::pi_v<float> *
-         std::max(sun.moon->sky_glow, 0.0F);
+  return glm::max(sun.moon->colour, glm::vec3{0.0F}) * std::numbers::pi_v<float>;
 }
 
 Sky::Sky(const Device &device, const SkyOptions &options)

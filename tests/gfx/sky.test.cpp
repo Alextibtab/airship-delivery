@@ -873,8 +873,8 @@ TEST_CASE("The sky all round leaves out the sky's style and the moon's glow, and
   const glm::vec3 dark = sky_all_round(*device, earth, eye, night).towards(up);
   night.moon = Moon{.towards = glm::normalize(glm::vec3{0.2F, 1.0F, 0.3F})};
   const glm::vec3 moonlit = sky_all_round(*device, earth, eye, night).towards(up);
-  night.moon->sky_glow *= 2.0F;
-  const glm::vec3 brighter = sky_all_round(*device, earth, eye, night).towards(up);
+  night.moon->sky_glow = 5.0F;
+  const glm::vec3 glowing = sky_all_round(*device, earth, eye, night).towards(up);
   CHECK(moonlit.z > 10.0F * dark.z);
   CHECK(glowing == moonlit);
   CHECK(device->validation_message_count() == 0);
