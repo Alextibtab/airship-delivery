@@ -110,7 +110,7 @@ It is not a quarter because laying the clouds over is itself a pass over every p
 
 **What it loses.** A cloud's edge against the sky is a little softer. Things thinner than two pixels in front of a cloud are where it can be wrong, as above. The speckle that hides the walk's steps is twice as coarse; it changes every frame while frames are being mixed (`Display::smoothing`), as before, and in the pictures taken that way none of it shows.
 
-**Not yet.** The clouds cast no shadow on the ground or the sea, and do not dim the sky's light under them; the game cannot ask whether a place is in cloud, though the map is made on the CPU so that it will be able to; and close up a cloud is soft and blank.
+**Not yet.** The clouds cast no shadow on the ground or the sea, and do not dim the sky's light under them; the game cannot ask whether a place is in cloud, though the map is made on the CPU so that it will be able to (the pattern's code is in `airship.gfx`, which the simulation may not import, so it moves to a module that runs headless first); and close up a cloud is soft and blank.
 
 | `CloudLayer` | Default | What it does |
 | --- | --- | --- |
