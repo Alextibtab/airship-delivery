@@ -59,6 +59,7 @@ include(CopyAssets)
 include(CTest)
 
 add_subdirectory(src/core)
+add_subdirectory(src/sim)
 add_subdirectory(src/assets)
 add_subdirectory(src/scene)
 add_subdirectory(src/platform)

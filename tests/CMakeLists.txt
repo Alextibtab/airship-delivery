@@ -21,6 +21,7 @@ airship_add_test(
   SOURCES core/language_mode.test.cpp core/recent.test.cpp core/time.test.cpp core/values.test.cpp
   LIBRARIES airship::core
 )
+airship_add_test(sim_tests SOURCES sim/waves.test.cpp LIBRARIES airship::sim)
 airship_add_test(
   assets_tests
   SOURCES assets/airship.test.cpp assets/image.test.cpp assets/model.test.cpp
