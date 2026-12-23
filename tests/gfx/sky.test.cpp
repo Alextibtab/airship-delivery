@@ -1027,9 +1027,36 @@ TEST_CASE("The air in front of something beyond the air is the sky itself",
     for (int part = 0; part < 3; ++part) {
       CHECK_THAT(beyond[part], WithinAbs(double{sky[part]}, 0.05 * double{sky[part]}));
     }
-    // And what gets through all of the air is what the CPU says does.
+    // And what gets through all of the air is what the CPU says does, to about
+    // what a half float can hold: its steps here are up to 0.0005.
     const glm::vec3 through = transmittance_to_top(earth, 0.1F, towards.y);
-    CHECK_THAT(beyond.w, WithinAbs(double{(through.x + through.y + through.z) / 3.0F}, 0.02));
+    CHECK_THAT(beyond.w, WithinAbs(double{(through.x + through.y + through.z) / 3.0F}, 0.001));
+  }
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("However far the table reaches, the low air next to the camera is counted",
+          "[gfx][sky][gpu][air_in_front]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const Atmosphere earth{};
+  const glm::vec3 eye{0.0F, 100.0F, 0.0F};
+  const Sun sun{.towards = glm::normalize(glm::vec3{0.3F, 1.0F, -0.8F})};
+  // With a reach of 100,000 km the first slice alone is 98 km thick: straight
+  // up, nearly all the way to the top of the air, most of which is in its
+  // first few kilometres. Added up in two steps, the air would be taken 24
+  // and 73 km up, where there is next to none, and 0.92 of the light would
+  // get through where 0.86 does.
+  const glm::vec3 up{0.0F, 1.0F, 0.0F};
+  const AirSeen air = air_in_front(*device, earth, eye, up, sun, 100'000'000.0F);
+  const glm::vec3 through = transmittance_to_top(earth, 0.1F, up.y);
+  const glm::vec3 sky = sky_all_round(*device, earth, eye, sun).towards(up);
+  for (const std::uint32_t in : {0U, AirInFront::slices - 1}) {
+    const glm::vec4 beyond = air.middle(in);
+    CAPTURE(in, beyond.x, beyond.y, beyond.z, sky.x, sky.y, sky.z);
+    CHECK_THAT(beyond.w, WithinAbs(double{(through.x + through.y + through.z) / 3.0F}, 0.001));
+    for (int part = 0; part < 3; ++part) {
+      CHECK_THAT(beyond[part], WithinAbs(double{sky[part]}, 0.05 * double{sky[part]}));
+    }
   }
   CHECK(device->validation_message_count() == 0);
 }
