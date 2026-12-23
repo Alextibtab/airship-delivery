@@ -30,6 +30,10 @@ The first cloud is a full-screen pass drawn over the scene's picture. For each p
 
 **The walk.** Steps a fiftieth of the cloud's height, longer far away. Evenly spaced steps would show as bands, so each pixel starts a different part of a step in, and with smooth edges on a different part each frame, which the mixing of frames then averages away. A stride over empty air is a whole number of steps for the same reason: a stride of any length lands every pixel the same way short of the cloud, whatever its start was, and the steps then show on the cloud as evenly spaced ripples. The first and last stretches count only for the part of them inside the cloud, so a cloud meets a hillside cleanly. The sum over each step is the exact one (Hillaire's "energy-conserving integration"), which gives the same answer for long steps as for short.
 
+![Distant clouds with the walk's steps showing as ripples, and without](../images/cloud-ripples.png)
+
+*Left, strides of any length and a start moved by less than a whole step: ripples. Right, as it is now. Cut at full size from pictures 2560 pixels wide.*
+
 **Its light**, at each step:
 
 - *From the sun (or the moon), turned once.* Six more steps towards the lamp add up the cloud in the way, and what gets through falls off by Beer's law. Droplets send most light nearly straight on, which is the bright rim of a cloud in front of the sun.
