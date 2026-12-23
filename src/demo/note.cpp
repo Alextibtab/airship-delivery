@@ -21,6 +21,7 @@ static_assert(floats_in<gfx::Atmosphere> == 16);
 static_assert(floats_in<gfx::SkyStyle> == 9);
 static_assert(floats_in<gfx::Moon> == 15);
 static_assert(floats_in<gfx::Stars> == 9);
+static_assert(floats_in<gfx::Cloud> == 10);
 static_assert(floats_in<gfx::PointLight> == 8);
 static_assert(floats_in<gfx::DayCycle> == 18);
 static_assert(floats_in<gfx::Smoothing> == 3);
@@ -34,7 +35,7 @@ static_assert(floats_in<gfx::Surroundings> == 9);
 static_assert(sizeof(gfx::Sun) == sizeof(gfx::Sun::towards) + sizeof(gfx::Sun::colour) +
                                       sizeof(gfx::Sun::surroundings) + sizeof(gfx::Sun::air) +
                                       sizeof(gfx::Sun::style) + sizeof(gfx::Sun::moon) +
-                                      sizeof(gfx::Sun::stars) +
+                                      sizeof(gfx::Sun::stars) + sizeof(gfx::Sun::cloud) +
                                       sizeof(gfx::Sun::surroundings_tint));
 static_assert(sizeof(gfx::Display) == sizeof(gfx::Display::exposure_stops) +
                                           sizeof(gfx::Display::tone_map) +
@@ -143,6 +144,14 @@ void each_setting(Io &io, Note &note) {
     io("stars.tint", note.sun.stars->tint);
     io("stars.gone_above", note.sun.stars->gone_above);
     io("stars.full_below", note.sun.stars->full_below);
+  }
+  if (note.sun.cloud) {
+    io("cloud.centre", note.sun.cloud->centre);
+    io("cloud.size", note.sun.cloud->size, not_below_nothing);
+    io("cloud.seed", note.sun.cloud->seed, not_below_nothing);
+    io("cloud.thickness", note.sun.cloud->thickness, not_below_nothing);
+    io("cloud.wisps", note.sun.cloud->wisps, Limits{.least = 0.0F, .most = 1.0F});
+    io("cloud.glow", note.sun.cloud->glow, not_below_nothing);
   }
 
   for (std::size_t i = 0; i < note.lights.size(); ++i) {

@@ -38,6 +38,12 @@ The first cloud is a full-screen pass drawn over the scene's picture. For each p
 
 **Where it meets the scene.** The pass reads the scene's depths, and the walk stops at whatever was drawn in front: a peak standing in a cloud hides the cloud behind it and is hidden by the cloud in front. The cloud is itself seen through the air in front of it ([sky.md](sky.md), "The air in front of the scene"), looked up once at the cloud's average distance.
 
+![One cloud with the sun high, behind it and in front of it](../images/cloud.png)
+
+*The `cloud` scene on a GeForce RTX 4090: strips cut at full size from pictures 2560 pixels wide, with the sun put in three places under Sun. The peak stands in the cloud.*
+
+**In a frame.** A scene with a cloud (`Sun::cloud`) has it drawn straight after the scene and the things that moved, over the same picture and before frames are mixed for smooth edges, which is what cleans up the walk's uneven starts. "Clouds" is its row in the debug panel's times. The scene's depths are kept and put in the layout a shader reads them in for it.
+
 ### What it costs, and what is missing
 
 This is the plain way of doing it, and it is not yet fast enough to fill a sky. Every step works the shape out again from the blobs and the noise, and every step inside the cloud takes six more towards the sun. At 2560 by 1440 on an RTX 4090 the cloud in the `cloud` scene, about a fourteenth of the picture, takes 0.2 ms, and 1.3 to 1.9 ms when the camera is close enough for it to fill the picture. A card a tenth as fast would spend a whole frame on that. The steps that follow are what make clouds affordable (issue #323): the shape and its light worked out once into 3D pictures, the pass drawn at half size, and many clouds with the empty sky skipped.

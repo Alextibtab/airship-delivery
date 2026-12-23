@@ -64,6 +64,10 @@ What matches: metal reflects its surroundings and takes its colour from the surf
 
 `far-hills` is the `sky` scene with ranges of plain cones behind it, each range two and a half times further off than the last, from 600 m to 50 km. They are all one dark green, so that what tells one range from the next is the air in front of it and nothing else ([sky.md](sky.md), "The air in front of the scene", has the picture). Like the shadows scene it is a set of cases, not a look for the game. Under Sky, "Air in front, as if" runs from none to twenty times as far.
 
+## A cloud
+
+`cloud` is the far hills with one cloud over them, 4 km off, and a peak standing up into it ([clouds.md](clouds.md) has the pictures). The cloud in front of the peak hides it and the peak hides the cloud behind, and the airship from the sky scene crosses in front of both. The Clouds page of the debug panel has its dials, and the Sun page moves the light round it: behind the cloud for its bright rim, overhead for a white top and a grey base.
+
 ## Scenes that are files
 
 A scene can be a `.glb` file instead of a function (`demo::file_scene`): its meshes are drawn as one model, from the first camera the file places and under its first directional light as the sun, with the neutral tone curve, since a file's sun may be brighter than a screen's white. Without a camera or a sun, it is seen as a model alone is. Of a file's camera the game takes where it is, the way it looks and its field of view from top to bottom; not its roll, since the game's camera turns and tilts but never leans, nor its shape, since the picture is the window's shape. So Blender can serve as the editor for a test scene. Its sun's strength, written by Blender in lux, is divided by 683 (`demo::lux_per_unit`), so a Blender sun of strength 1 is the game's 1.

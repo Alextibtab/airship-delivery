@@ -972,6 +972,24 @@ Setup far_hills(const Resources &resources) {
   return setup;
 }
 
+// The far hills with one cloud over them, 4 km off, for looking at how a
+// cloud is drawn: its shape, its light from each side, and how it meets what
+// the scene drew. A peak stands up into it: the cloud in front of the peak
+// hides it, and the peak hides the cloud behind.
+Setup cloud(const Resources &resources) {
+  Setup setup = far_hills(resources);
+  setup.sun.cloud = gfx::Cloud{.centre = {300.0F, 1500.0F, -4200.0F}};
+  // The hills are the last thing the far hills put in, and their first mesh
+  // is the hill.
+  setup.content.items.back().model.parts.push_back(
+      {.mesh = 0,
+       .transform = glm::scale(glm::translate(glm::mat4{1.0F}, {1300.0F, -0.04F, -4300.0F}),
+                               glm::vec3{800.0F, 1800.0F, 800.0F})});
+  // Looking up a little more, at the cloud.
+  setup.camera_target = {0.0F, 6.4F, 0.0F};
+  return setup;
+}
+
 // One model alone, standing on the world's origin with its nose to the north
 // (-Z), seen from ahead of it and to its left. `middle` is the height of the
 // point looked at, and the camera is 34 m from it: right for something about
@@ -1178,6 +1196,11 @@ constexpr std::array entries{
           .about = "Ranges of hills of one colour, from 600 m to 50 km off, each paler and "
                    "nearer the sky's colour than the last: the air in front of them.",
           .build = far_hills},
+    Entry{.name = "cloud",
+          .title = "A cloud",
+          .about = "One cloud over the far hills, with a peak standing in it, lit by the sun and "
+                   "the sky. Change it under Clouds.",
+          .build = cloud},
     Entry{.name = "lights",
           .title = "Lights",
           .about = "Coloured orbs at dusk, each lighting what is near it. Change them under "

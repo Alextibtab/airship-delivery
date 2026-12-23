@@ -648,6 +648,7 @@ enum class Page : std::uint8_t {
   Sky,
   Moon,
   Stars,
+  Clouds,
   Lights,
   Surfaces,
   Shadows,
@@ -673,6 +674,7 @@ constexpr std::array page_list{
     PageEntry{.page = Page::Sky, .title = "Sky", .starts_group = false},
     PageEntry{.page = Page::Moon, .title = "Moon", .starts_group = false},
     PageEntry{.page = Page::Stars, .title = "Stars", .starts_group = false},
+    PageEntry{.page = Page::Clouds, .title = "Clouds", .starts_group = false},
     PageEntry{.page = Page::Lights, .title = "Lights", .starts_group = true},
     PageEntry{.page = Page::Surfaces, .title = "Surfaces", .starts_group = false},
     PageEntry{.page = Page::Shadows, .title = "Shadow maps", .starts_group = true},
@@ -969,6 +971,31 @@ void moon_page(const Look &look, gfx::Moon &moon, bool placed_by_day) {
   number_slider(look, "Brightness", moon.disc_brightness, 0.0F, 20.0F, "%.2f times");
   light_colour(look, "Tint", moon.disc_tint);
   number_slider(look, "Phase shown", moon.phase, 0.0F, 1.0F, "%.2f");
+}
+
+// The cloud's dials (gfx::Cloud, docs/notes/clouds.md).
+void clouds_page(const Look &look, gfx::Cloud &cloud) {
+  number_slider(look, "Thickness", cloud.thickness, 0.0F, 0.1F, "%.4f lost a metre");
+  number_slider(look, "Wisps", cloud.wisps, 0.0F, 1.0F, "%.2f");
+  number_slider(look, "Glow", cloud.glow, 0.0F, 3.0F, "%.2f times");
+  number_slider(look, "Which cloud", cloud.seed, 0.0F, 60.0F, "%.0f");
+  note(look, "Thickness is the share of light lost in each metre of the thickest cloud. Glow is "
+             "the light that has been turned many times inside it.");
+
+  heading(look, "Where it is");
+  number_slider(look, "East", cloud.centre.x, -20'000.0F, 20'000.0F, "%.0f m");
+  number_slider(look, "Up", cloud.centre.y, 0.0F, 8'000.0F, "%.0f m");
+  number_slider(look, "South", cloud.centre.z, -20'000.0F, 20'000.0F, "%.0f m");
+
+  heading(look, "The box it sits in");
+  number_slider(look, "East to west", cloud.size.x, 100.0F, 12'000.0F, "%.0f m");
+  number_slider(look, "Height", cloud.size.y, 100.0F, 5'000.0F, "%.0f m");
+  number_slider(look, "North to south", cloud.size.z, 100.0F, 12'000.0F, "%.0f m");
+  if (action("Cloud as it began")) {
+    const glm::vec3 centre = cloud.centre;
+    cloud = gfx::Cloud{};
+    cloud.centre = centre;
+  }
 }
 
 // The stars' dials (gfx::Stars, docs/notes/night.md).
@@ -1341,6 +1368,8 @@ void Overlay::debug_panel(const DebugStats &stats, float &vertical_fov, gfx::Sun
         return sun.moon.has_value();
       case Page::Stars:
         return sun.stars.has_value();
+      case Page::Clouds:
+        return sun.cloud.has_value();
       case Page::Lights:
         return !lights.empty();
       default:
@@ -1422,6 +1451,13 @@ void Overlay::debug_panel(const DebugStats &stats, float &vertical_fov, gfx::Sun
           stars_page(look, *sun.stars);
         } else {
           note(look, "This scene has no stars.");
+        }
+        break;
+      case Page::Clouds:
+        if (sun.cloud) {
+          clouds_page(look, *sun.cloud);
+        } else {
+          note(look, "This scene has no cloud.");
         }
         break;
       case Page::Lights:

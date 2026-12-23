@@ -153,7 +153,12 @@ Renderer::Renderer(const Device &device, core::Extent size,
           device,
           m_atmosphere.tables(),
           {.code = load_spirv(shader_directory / "air-in-front.spv"), .slots = frames_in_flight}},
-      m_no_air{device}, m_display_code{load_spirv(shader_directory / "display.spv")},
+      m_no_air{device}, m_clouds{device,
+                                 {.code = load_spirv(shader_directory / "clouds.spv"),
+                                  .noise_code = load_spirv(shader_directory / "cloud-noise.spv"),
+                                  .target_format = scene_colour_format,
+                                  .frame_layout = *m_frame_layout}},
+      m_display_code{load_spirv(shader_directory / "display.spv")},
       m_history_code{load_spirv(shader_directory / "history.spv")},
       m_moved_code{load_spirv(shader_directory / "moved.spv")},
       m_screen_sampler{create_screen_sampler(device)},
@@ -442,14 +447,16 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
                                  .extent = extent,
                                  .format = depth_format,
                                  // Drawn against by the scene, and read
-                                 // by the history pass when edges are
-                                 // smoothed.
+                                 // by the clouds' pass, and by the
+                                 // history pass when edges are smoothed.
                                  .usage = vk::ImageUsageFlagBits::eDepthStencilAttachment |
                                           vk::ImageUsageFlagBits::eSampled,
                                  .aspect = vk::ImageAspectFlagBits::eDepth,
                              }};
       ScreenSource source{*m_device, *m_screen_source_layout, colour.view(), *m_screen_sampler};
-      m_target.emplace(std::move(colour), std::move(depth), std::move(source));
+      CloudSource cloud_source{*m_device, m_clouds, depth.view(), *m_screen_sampler};
+      m_target.emplace(std::move(colour), std::move(depth), std::move(source),
+                       std::move(cloud_source));
     }
     // The history is made when smooth edges are first asked for, and goes
     // when the target does. Switched off, it is kept (and was told to forget,
@@ -802,15 +809,17 @@ void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window, Sce
   };
   // Depth starts at 0, which with reversed depth means "infinitely far away":
   // anything drawn is nearer. The depths are only needed while the scene is
-  // being drawn, so they are not kept afterwards, unless edges are smoothed:
-  // then the history pass reads them, to find where each pixel was a frame
-  // ago.
+  // being drawn, so they are not kept afterwards, unless something reads
+  // them: the clouds' pass, to stop at what was drawn in front, and with
+  // smooth edges the history pass, to find where each pixel was a frame ago.
   const bool smoothed = display.smoothing.has_value() && target.smoothed.has_value();
+  const bool clouded = sun.cloud.has_value();
   const vk::RenderingAttachmentInfo depth_attachment{
       .imageView = target.depth.view(),
       .imageLayout = vk::ImageLayout::eDepthAttachmentOptimal,
       .loadOp = vk::AttachmentLoadOp::eClear,
-      .storeOp = smoothed ? vk::AttachmentStoreOp::eStore : vk::AttachmentStoreOp::eDontCare,
+      .storeOp =
+          smoothed || clouded ? vk::AttachmentStoreOp::eStore : vk::AttachmentStoreOp::eDontCare,
       .clearValue = vk::ClearValue{vk::ClearDepthStencilValue{.depth = 0.0F}},
   };
   commands.beginRendering(vk::RenderingInfo{
@@ -840,6 +849,41 @@ void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window, Sce
   }
   m_timer.end(commands, row, Pass::Movement);
 
+  // The depths are put in the layout a shader reads them in: they were last
+  // tested by the pass that drew how far things moved, and written by the
+  // scene's. The clouds' pass reads them, and so does the history pass.
+  if (smoothed || clouded) {
+    change_layout(commands, target.depth.handle(),
+                  {.from = vk::ImageLayout::eDepthAttachmentOptimal,
+                   .to = vk::ImageLayout::eShaderReadOnlyOptimal,
+                   .access_before = vk::AccessFlagBits2::eDepthStencilAttachmentWrite |
+                                    vk::AccessFlagBits2::eDepthStencilAttachmentRead,
+                   .access_after = vk::AccessFlagBits2::eShaderSampledRead,
+                   .stage_before = depth_stages,
+                   .stage_after = vk::PipelineStageFlagBits2::eFragmentShader,
+                   .aspect = vk::ImageAspectFlagBits::eDepth});
+  }
+  // The clouds are drawn over the scene's picture: to the same image, kept
+  // as it is ("load") and with no depth image, since the pass reads the
+  // depths as a picture and an image cannot be both at once.
+  if (clouded) {
+    const vk::RenderingAttachmentInfo under_clouds{
+        .imageView = target.colour.view(),
+        .imageLayout = vk::ImageLayout::eColorAttachmentOptimal,
+        .loadOp = vk::AttachmentLoadOp::eLoad,
+        .storeOp = vk::AttachmentStoreOp::eStore,
+    };
+    commands.beginRendering(vk::RenderingInfo{
+        .renderArea = {.extent = extent},
+        .layerCount = 1,
+        .colorAttachmentCount = 1,
+        .pColorAttachments = &under_clouds,
+    });
+    m_clouds.draw(commands, slot.uniforms, target.cloud_source, *sun.cloud);
+    commands.endRendering();
+  }
+  m_timer.end(commands, row, Pass::Clouds);
+
   // The second pass: the scene's picture, to the window's image.
   //
   // An image cannot be drawn to and read by a shader in the same layout, so
@@ -854,21 +898,11 @@ void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window, Sce
                  .stage_after = vk::PipelineStageFlagBits2::eFragmentShader});
   // Between the two, for smooth edges, a pass of its own mixes the scene's
   // picture into the frames before it, and the result is what goes to the
-  // window. The scene's picture is in the layout that pass reads it in, as is
-  // the picture of how far things moved, and its depths are put in it here:
-  // they were last tested by the pass that drew that picture, and written by
-  // the scene's.
+  // window. The scene's picture is in the layout that pass reads it in, as
+  // are the picture of how far things moved and, since before the clouds,
+  // the depths.
   const ScreenSource *shown = &target.source;
   if (smoothed) {
-    change_layout(commands, target.depth.handle(),
-                  {.from = vk::ImageLayout::eDepthAttachmentOptimal,
-                   .to = vk::ImageLayout::eShaderReadOnlyOptimal,
-                   .access_before = vk::AccessFlagBits2::eDepthStencilAttachmentWrite |
-                                    vk::AccessFlagBits2::eDepthStencilAttachmentRead,
-                   .access_after = vk::AccessFlagBits2::eShaderSampledRead,
-                   .stage_before = depth_stages,
-                   .stage_after = vk::PipelineStageFlagBits2::eFragmentShader,
-                   .aspect = vk::ImageAspectFlagBits::eDepth});
     const std::size_t mixed = target.smoothed->history.mix(commands, display.smoothing->fresh_share,
                                                            display.smoothing->spread, back);
     shown = &target.smoothed->shown.at(mixed);

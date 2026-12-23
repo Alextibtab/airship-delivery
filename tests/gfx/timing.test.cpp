@@ -10,8 +10,9 @@ using airship::tests::open_device;
 
 namespace {
 
-constexpr std::array all_passes{Pass::Shadows, Pass::Sky,      Pass::SkyLight, Pass::AirInFront,
-                                Pass::Scene,   Pass::Movement, Pass::History,  Pass::Window};
+constexpr std::array all_passes{Pass::Shadows,    Pass::Sky,     Pass::SkyLight,
+                                Pass::AirInFront, Pass::Scene,   Pass::Movement,
+                                Pass::Clouds,     Pass::History, Pass::Window};
 
 // Some work for the GPU, so that a pass takes some time: an image cleared
 // over and over.

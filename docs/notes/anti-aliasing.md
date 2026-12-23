@@ -105,8 +105,9 @@ A frame is then drawn like this:
 1. The sun's maps, as before, fitted to the view as it is.
 2. The scene, with its matrix moved by this frame's spot in the pixel (`gfx::jittered`). Eight spots, then round again (`Smoothing::cycle`).
 3. The things that moved by themselves, drawn again over the scene's depths with how far each moved (`gfx::Movement`).
-4. The history pass: the scene's picture mixed into the frames before, each place into where it was a frame ago by the camera's two views and its own moving.
-5. The pass to the window, which reads the mix and not the scene's picture. The debug panel is drawn on top afterwards and is not moved or mixed.
+4. The clouds, where a scene has them, laid over the scene's picture ([clouds.md](clouds.md)). They are in no picture of how far things moved, so a cloud is mixed as if it were as far off as what is behind it.
+5. The history pass: the scene's picture mixed into the frames before, each place into where it was a frame ago by the camera's two views and its own moving.
+6. The pass to the window, which reads the mix and not the scene's picture. The debug panel is drawn on top afterwards and is not moved or mixed.
 
 ![Part of the shadows scene with smooth edges off and on](../images/smooth-edges-off-on.png)
 

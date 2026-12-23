@@ -23,17 +23,19 @@ enum class Pass : std::uint8_t {
   Scene,
   // How far each moving thing moved, for smooth edges (Movement).
   Movement,
+  // The clouds, drawn over the scene (Clouds).
+  Clouds,
   // Each frame mixed into the ones before it, for smooth edges (History).
   History,
   // The picture brought to the window, with the debug panel on top.
   Window,
 };
-inline constexpr std::size_t pass_count = 8;
+inline constexpr std::size_t pass_count = 9;
 
 // Each pass's name, for showing: in Pass's order.
 inline constexpr std::array<std::string_view, pass_count> pass_names{
-    "Shadows",  "Sky",     "Light from the sky", "Air in front", "Scene",
-    "Movement", "History", "To the window"};
+    "Shadows", "Sky",     "Light from the sky", "Air in front", "Scene", "Movement",
+    "Clouds",  "History", "To the window"};
 
 // How long one frame took on the GPU, in milliseconds: each pass, in Pass's
 // order, and the whole. Each pass's time runs from the end of the one before,

@@ -159,6 +159,8 @@ struct Sun {
   // The moon and the stars, for a sun with air.
   std::optional<Moon> moon{};
   std::optional<Stars> stars{};
+  // A cloud, with or without air.
+  std::optional<Cloud> cloud{};
   // What the light from the surroundings is multiplied by, on the scene.
   // Changing the surroundings themselves works their light out again, which
   // waits for the GPU; this changes nothing but a number sent with each
