@@ -114,7 +114,7 @@ With air, `Sun::colour` is the sun's light above it, and what lights the scene i
 
 `SkyStyle::air_on_sunlight` is the first of the dials (see "Dials" below): 1 as the air has it, 0 the sun's light as given whatever its height, and anything between a mix. A style that wants a warm but never dark evening turns it down.
 
-One thing is not done yet, and shows: nothing in the scene fades into the haze with distance (piece 7, aerial perspective), so the `sky` scene's field of grass is as green at the horizon as at the camera's feet. The `sky` scene's exposure is two stops up, as a camera's would be outdoors, where the sky is far dimmer than what the sun lights.
+What is far off also fades into the haze with distance: "The air in front of the scene", below. The `sky` scene's exposure is two stops up, as a camera's would be outdoors, where the sky is far dimmer than what the sun lights.
 
 ## The sky lights the scene
 
