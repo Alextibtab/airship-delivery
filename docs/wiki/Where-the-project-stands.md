@@ -8,6 +8,7 @@ The order of work is: first what any game needs and what makes any game look goo
 | M1, Renderer basics | Shaders, a triangle, depth, a camera, textures, models from glTF files, sunlight | Done |
 | M2, Renderer groundwork | Several frames in flight, drawing in passes, bright light and tone mapping, physically based materials, shadows, smooth edges, GPU timings | Done |
 | M3, Sky and atmosphere | A physically based sky with the time of day, a moon and stars, which lights the scene; then fog and clouds | Under way |
+| M3b, Sea and islands | The sea, then islands made from noise | Begun |
 | M4, General systems | Input, a scene of objects, an asset pipeline, sound, saving, physics, large ground | Begun, with tools for looking into faults |
 | M5, The game | Flight, the world, deliveries | A draft; nothing scheduled |
 | M6, Release 0.1 | Settings, key rebinding, packaging, a public build | Later |
