@@ -100,7 +100,8 @@ struct Cloud {
   // base is the box's bottom.
   glm::vec3 centre{0.0F, 1700.0F, 0.0F};
   glm::vec3 size{3200.0F, 1200.0F, 3200.0F};
-  // Which cloud: each whole number is another heap.
+  // Which cloud: each whole number from 0 to 1000 is another heap. A fraction
+  // is dropped, and a number outside that is taken as the nearer end.
   float seed = 1.0F;
   // The share of light lost in each metre of the thickest cloud. Real
   // clouds are about 0.03 to 0.1; less makes a softer, hazier cloud.
