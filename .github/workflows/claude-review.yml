@@ -228,9 +228,12 @@ jobs:
       # above). What the reviewer wrote reaches the shell only as the value of
       # a variable and then as a file, never as part of a command. If the
       # review ended without a summary, the comment says so, so that a pull
-      # request never looks reviewed when it was not.
+      # request never looks reviewed when it was not. It runs after a review
+      # that failed, but not after one that was cancelled: a run is cancelled
+      # when a newer one starts for the same pull request (the concurrency
+      # group above), and that one posts its own summary.
       - name: Post the summary
-        if: always() && steps.token.outputs.present == 'true'
+        if: ${{ !cancelled() && steps.token.outputs.present == 'true' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ANSWER: ${{ steps.review.outputs.structured_output }}
