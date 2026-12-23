@@ -15,12 +15,14 @@ export namespace airship::gfx {
 // nine pixels wide (docs/notes/materials.md, "Light from the surroundings").
 // It is for surroundings that change every frame, as a sky does.
 //
-// The light is gathered from 16 by 16 directions to each face of the cube,
-// however many pixels the cube has: a matt surface cannot tell finer detail
-// than that, so a bigger picture is read at those directions and not pixel
-// by pixel. It is done in two passes, because a GPU is quick at many small
-// sums at once and slow at one long one: the first draws the sum in 24 parts,
-// and the second adds the parts up.
+// Every pixel of a cube up to 128 pixels a side is counted, four at a time:
+// the picture is read where four pixels meet, and a read is blended from
+// those four. So nothing bright and small is missed, as it would be by
+// reading only here and there, and the light does not flicker as such a
+// thing moves. A bigger cube is read at 64 by 64 places a face, between
+// which pixels are missed again. It is done in two passes, because a GPU is
+// quick at many small sums at once and slow at one long one: the first draws
+// the sum in 384 parts, and the second adds the parts up.
 //
 // The numbers never come back to the CPU, which would mean waiting for the
 // GPU. They are copied, on the GPU, into the buffer the shader reads them
@@ -35,8 +37,11 @@ public:
   // FrameConstants::matt_light holds them.
   static constexpr std::size_t byte_count = 9 * sizeof(glm::vec4);
 
-  // How many directions a side each face of the cube is gathered from.
+  // The fewest places a side each face of the cube is read at: a cube of
+  // this many pixels a side is read pixel by pixel.
   static constexpr std::uint32_t side = 16;
+  // The biggest cube, in pixels a side, of which every pixel is counted.
+  static constexpr std::uint32_t whole_up_to = 128;
 
   // `gather_code` and `sum_code` are compiled shaders/gather-light.slang and
   // shaders/sum-light.slang (see load_spirv). Throws Error if the pictures or
@@ -56,7 +61,9 @@ public:
 
   // Records a copy of the numbers `gather` last worked out into `buffer`,
   // `offset` bytes in: `byte_count` bytes, which must fit, in a buffer made to
-  // be copied into (vk::BufferUsageFlagBits::eTransferDst). Shaders drawn
+  // be copied into (vk::BufferUsageFlagBits::eTransferDst). Throws Error,
+  // before anything is recorded, if `offset` is not a multiple of 16: a copy
+  // out of a picture starts a whole number of its pixels in. Shaders drawn
   // after it in the same commands read the new numbers, if the buffer is one
   // they read.
   void copy_into(const vk::raii::CommandBuffer &commands, vk::Buffer buffer,
@@ -64,7 +71,7 @@ public:
 
 private:
   const Device *m_device;
-  // The sum in parts: nine pixels wide, a number to a column, and 24 high, a
+  // The sum in parts: nine pixels wide, a number to a column, and 384 high, a
   // part to a row. And the nine numbers: nine pixels in a row. Both as 32-bit
   // floats.
   Image m_parts;

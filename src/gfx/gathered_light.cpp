@@ -9,9 +9,9 @@ namespace airship::gfx {
 namespace {
 
 constexpr std::uint32_t number_count = 9;
-// The parts the sum is drawn in: four to each of the cube's six faces, as
+// The parts the sum is drawn in: 64 to each of the cube's six faces, as
 // shaders/gather-light.slang cuts it up.
-constexpr std::uint32_t part_count = 24;
+constexpr std::uint32_t part_count = 6 * 64;
 constexpr vk::Extent2D parts_extent{.width = number_count, .height = part_count};
 constexpr vk::Extent2D numbers_extent{.width = number_count, .height = 1};
 // Four 32-bit floats to a pixel: the nine numbers go to the shader as they
@@ -145,6 +145,13 @@ void GatheredLight::gather(const vk::raii::CommandBuffer &commands,
 
 void GatheredLight::copy_into(const vk::raii::CommandBuffer &commands, vk::Buffer buffer,
                               vk::DeviceSize offset) const {
+  // A copy out of a picture may only start at a whole number of the
+  // picture's pixels into the buffer, and these are four floats each.
+  if (offset % sizeof(glm::vec4) != 0) {
+    throw Error{std::format("The gathered light is copied to a place a multiple of {} bytes into "
+                            "a buffer; {} is not one.",
+                            sizeof(glm::vec4), offset)};
+  }
   // Nine pixels of four floats are, byte for byte, the nine vec4s a shader's
   // uniform block holds, so the GPU can put them where the shader reads them
   // with a plain copy.
