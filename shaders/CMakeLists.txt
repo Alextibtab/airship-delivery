@@ -10,6 +10,7 @@ airship_compile_shaders(
     blur-cube.slang
     display.slang
     effects.slang
+    gather-light.slang
     history.slang
     mesh.slang
     moved.slang
@@ -17,5 +18,6 @@ airship_compile_shaders(
     shadow.slang
     sky-view.slang
     sky.slang
+    sum-light.slang
     transmittance.slang
 )

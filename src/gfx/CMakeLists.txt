@@ -13,6 +13,7 @@ target_sources(
         device.cppm
         environment.cppm
         frame.cppm
+        gathered_light.cppm
         gfx.cppm
         history.cppm
         jitter.cppm
@@ -43,6 +44,7 @@ target_sources(
     device.cpp
     environment.cpp
     frame.cpp
+    gathered_light.cpp
     history.cpp
     jitter.cpp
     light_cube.cpp

@@ -9,6 +9,7 @@ export import :day;
 export import :device;
 export import :environment;
 export import :frame;
+export import :gathered_light;
 export import :history;
 export import :jitter;
 export import :light_cube;
