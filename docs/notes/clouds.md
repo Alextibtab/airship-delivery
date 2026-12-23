@@ -57,3 +57,15 @@ Also still to come: more than one cloud; clouds' shadows on the ground; fine det
 | `thickness` | 0.03 | The share of light lost in each metre of the thickest cloud. Real clouds are about 0.03 to 0.1; much less makes a hazy one that shows what is behind it. |
 | `wisps` | 0.6 | How much the edges are eaten away, from smooth blobs at 0 to ragged at 1. |
 | `glow` | 1 | What the light turned many times is multiplied by. 0 leaves only the light turned once: a dark cloud with a bright rim. |
+
+## A sky of clouds
+
+One cloud in a box is for looking at a cloud. A sky has hundreds, out to the horizon, and nobody places them. So far there is the map of where they are; nothing draws from it yet.
+
+**Where the clouds are** comes from a map (`gfx::CloudCover`), a picture 1024 pixels each way laid end to end over the whole sky, made once on the CPU. Its pattern is round lumps: small ones clustered on large ones, and all of them gathered into patches with clear sky between by a soft noise, which is what a field of cumulus looks like from above. What the map holds is not the pattern but each place's *rank* in it, from 0 for the place least given to cloud to 1 for the most. A sky that is `cover` cloud has cloud wherever the rank is over 1 - `cover`. So `cover` is the share of the sky covered, whatever the pattern is like, and turning it up grows every cloud outwards from where it already was.
+
+![The map of clouds at three covers](../images/cloud-cover.png)
+
+*The map seen from above at a cover of 0.15, 0.4 and 0.75: a stretch 24 small clouds wide, about what is in sight at once.*
+
+It is made on the CPU and not by a shader so that the game can one day ask it whether a place is in cloud. The pattern's code is in `airship.gfx` for now; the simulation may not import that module, so the pattern moves to one that runs headless when the simulation first asks.
