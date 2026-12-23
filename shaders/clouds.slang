@@ -372,7 +372,8 @@ float4 fragment_main(VertexOutput input) : SV_Target {
     // start moved by less than a whole step leaves the steps showing as
     // ripples on the cloud.
     const float shortest = cloud.half_size.y / 25.0;
-    float step = max(shortest, (layered() ? LAYER_STEP : 0.003) * enters);
+    const float first = max(shortest, (layered() ? LAYER_STEP : 0.003) * enters);
+    float step = first;
     // How many metres of clear air one "how far inside" below nothing is
     // worth at least. Outside the heap, the smallest blob's radius. In a
     // layer, the map's ranks rise by at most 3.5 in the width of a small
@@ -406,9 +407,21 @@ float4 fragment_main(VertexOutput input) : SV_Target {
     // and the last count only for the part of them that is inside: cut
     // short like that, a cloud meets a hillside without a ragged edge.
     float gone = enters - (1.0 - start) * step;
-    for (int i = 0; i < int(cloud.shape.y) && gone < leaves && through > 0.01; ++i) {
+    const int steps = int(cloud.shape.y);
+    for (int i = 0; i < steps && gone < leaves && through > 0.01; ++i) {
         if (layered()) {
             step = max(shortest, LAYER_STEP * gone);
+        } else {
+            // Only so many steps are allowed, and in a wide, shallow box they
+            // could all be spent on clear air before the walk comes to the
+            // cloud. So a step is never shorter than what is left of the way
+            // shared out among the steps that are left: the last one always
+            // arrives at the far side. While there are steps enough this
+            // changes nothing. When there are not, the walk is coarser, which
+            // is better than a cloud that is missing. Not for a layer, whose
+            // way can be tens of kilometres: shared out evenly, that would
+            // make the steps through the nearest clouds far too long.
+            step = max(first, (leaves - gone) / float(steps - i));
         }
         const float from = max(gone, enters);
         const float length = min(gone + step, leaves) - from;

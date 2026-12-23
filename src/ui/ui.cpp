@@ -1033,9 +1033,10 @@ void clouds_page(const Look &look, gfx::Cloud &cloud) {
   number_slider(look, "North to south", cloud.size.z, 100.0F, 12'000.0F, "%.0f m");
   // Its look only: where the scene put it and the box the scene gave it are
   // the scene's, not gfx::Cloud's own, and stay.
-  if (action("Cloud as it began")) {
+  if (action("Look as it began")) {
     cloud = gfx::Cloud{.centre = cloud.centre, .size = cloud.size};
   }
+  note(look, "The cloud's place and size are kept.");
 }
 
 // The dials of a sky of clouds (gfx::CloudLayer, docs/notes/clouds.md).

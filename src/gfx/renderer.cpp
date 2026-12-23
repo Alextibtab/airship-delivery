@@ -381,6 +381,17 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     // moved: as the caller gave it, like `back` below. Before the first frame
     // it is where it is.
     constants.view_before = m_view_before.value_or(view.view_projection);
+    // With smooth edges, two things change from frame to frame for the mixing
+    // of frames to average: the disc the shadow filter reads round each place
+    // turns (shaders/lighting.slang, lit_share_turning), and the walk through a
+    // cloud starts a different part of a step in (shaders/clouds.slang). The
+    // cloud's does whether or not there are shadows. The count goes round
+    // every 64, which the noise both take it through cannot tell from
+    // counting on, and keeps the float exact.
+    if (display.smoothing.has_value()) {
+      constants.time.y = static_cast<float>(m_frames_drawn % 64);
+      constants.time.z = 1.0F;
+    }
     // The sun's map is fitted to the part of the view that shadows cover,
     // and drawn with the same values but for the matrix, which is the sun's.
     // The scene's own values are told where the map is, to read it by.
@@ -397,12 +408,6 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
       // is drawn and read with the same moved matrix, so nothing is put out
       // of place: only which part of the world each of its pixels holds.
       if (display.smoothing.has_value()) {
-        // The disc the shadow filter reads round each place turns with the
-        // frame (shaders/lighting.slang, lit_share_turning). The count goes
-        // round every 64, which the filter's noise cannot tell from
-        // counting on, and keeps the float exact.
-        constants.time.y = static_cast<float>(m_frames_drawn % 64);
-        constants.time.z = 1.0F;
         const glm::vec2 spot = jitter_offset(m_frames_drawn, display.smoothing->cycle);
         for (Cascade &cascade : maps) {
           cascade.sun.world_to_map = jittered(cascade.sun.world_to_map, {spot.y, spot.x},
