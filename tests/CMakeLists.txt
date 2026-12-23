@@ -47,6 +47,11 @@ airship_add_test(
   LIBRARIES airship::scene
 )
 airship_add_test(
+  terrain_tests
+  SOURCES terrain/island.test.cpp terrain/noise.test.cpp
+  LIBRARIES airship::terrain
+)
+airship_add_test(
   platform_tests
   SOURCES platform/window.test.cpp
   LIBRARIES airship::core airship::platform
