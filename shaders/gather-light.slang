@@ -1,23 +1,28 @@
 // Works out what a matt surface needs to know of its surroundings, on the GPU
 // (docs/notes/materials.md, "Light from the surroundings"): nine numbers for
 // each of red, green and blue, from which the light on a surface facing any
-// way comes out of one short sum. Drawn by gfx::GatheredLight to a picture
-// nine pixels wide and one high, a number to a pixel.
+// way comes out of one short sum. Drawn by gfx::GatheredLight.
 //
 // It is gfx::matt_light, which does the same sum on the CPU, moved here so
 // that it can be done again every frame. The two are held together by a test.
+//
+// The sum is over directions all round, 16 by 16 to each face of a cube. A
+// pixel's shader runs its steps one after another, and the GPU is quick only
+// because it runs a great many pixels at once, so the sum is cut into 24
+// parts, four to a face, each 64 directions, and this pass draws the parts:
+// a picture nine pixels wide, a number to a column, and 24 high, a part to a
+// row. shaders/sum-light.slang adds each column up.
 
 #include "cube.slang"
 
 // The picture of the surroundings, read by direction.
 [[vk::binding(0, 0)]] SamplerCube source;
 
-// As gfx::GatherConstants.
-struct GatherConstants {
-    // How many pixels a side each face of the picture has.
-    uint size;
-};
-[[vk::push_constant]] GatherConstants gather;
+// How many directions a side each face is gathered from, and how many of them
+// a side one part takes: as gfx::GatheredLight has them. A matt surface
+// cannot tell finer detail in its surroundings than this.
+static const uint SIDE = 16u;
+static const uint PART = 8u;
 
 struct VertexOutput {
     float4 position : SV_Position;
@@ -78,21 +83,23 @@ float solid_angle(uint x, uint y, uint size) {
 
 [shader("fragment")]
 float4 fragment_main(VertexOutput input) : SV_Target {
-    // Which of the nine numbers this pixel is: SV_Position is the pixel's
-    // middle, 0.5 for the first.
+    // Which of the nine numbers this pixel is part of, and which part:
+    // SV_Position is the pixel's middle, 0.5 for the first.
     const uint which = min(uint(input.position.x), 8u);
+    const uint part = min(uint(input.position.y), 23u);
+    const uint face = part / 4u;
+    // The corner of the face the part is in: two parts across, two down.
+    const uint2 corner = uint2((part % 4u) % 2u, (part % 4u) / 2u) * PART;
 
-    // Every pixel of the picture, weighed by the shape and by how much of the
-    // sphere the pixel takes up.
+    // Each direction of the part, weighed by the shape and by how much of the
+    // sphere it stands for.
     float3 total = float3(0.0);
-    for (uint face = 0u; face < 6u; ++face) {
-        for (uint y = 0u; y < gather.size; ++y) {
-            for (uint x = 0u; x < gather.size; ++x) {
-                const float2 place = (float2(float(x), float(y)) + 0.5) / float(gather.size);
-                const float3 direction = cube_direction(face, place);
-                total += source.SampleLevel(direction, 0.0).rgb *
-                         (shape(which, direction) * solid_angle(x, y, gather.size));
-            }
+    for (uint down = 0u; down < PART; ++down) {
+        for (uint across = 0u; across < PART; ++across) {
+            const uint2 cell = corner + uint2(across, down);
+            const float3 direction = cube_direction(face, (float2(cell) + 0.5) / float(SIDE));
+            total += source.SampleLevel(direction, 0.0).rgb *
+                     (shape(which, direction) * solid_angle(cell.x, cell.y, SIDE));
         }
     }
     // A matt surface answers to each of the three orders of shape by a fixed

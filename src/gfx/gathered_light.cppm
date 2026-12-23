@@ -10,17 +10,17 @@ import :screen;
 
 export namespace airship::gfx {
 
-// What the pass that gathers the matt light is sent: push constants, which
-// must match GatherConstants in shaders/gather-light.slang.
-struct GatherConstants {
-  // How many pixels a side each face of the picture has.
-  std::uint32_t size = 0;
-};
-
 // What a matt surface needs to know of its surroundings, worked out on the
 // GPU: the nine numbers of gfx::matt_light, from any cube map, in a picture
 // nine pixels wide (docs/notes/materials.md, "Light from the surroundings").
 // It is for surroundings that change every frame, as a sky does.
+//
+// The light is gathered from 16 by 16 directions to each face of the cube,
+// however many pixels the cube has: a matt surface cannot tell finer detail
+// than that, so a bigger picture is read at those directions and not pixel
+// by pixel. It is done in two passes, because a GPU is quick at many small
+// sums at once and slow at one long one: the first draws the sum in 24 parts,
+// and the second adds the parts up.
 //
 // The numbers never come back to the CPU, which would mean waiting for the
 // GPU. They are copied, on the GPU, into the buffer the shader reads them
@@ -35,21 +35,23 @@ public:
   // FrameConstants::matt_light holds them.
   static constexpr std::size_t byte_count = 9 * sizeof(glm::vec4);
 
-  // `gather_code` is compiled shaders/gather-light.slang (see load_spirv).
-  // Throws Error if the picture or the pass cannot be made.
-  GatheredLight(const Device &device, std::span<const std::uint32_t> gather_code);
+  // How many directions a side each face of the cube is gathered from.
+  static constexpr std::uint32_t side = 16;
+
+  // `gather_code` and `sum_code` are compiled shaders/gather-light.slang and
+  // shaders/sum-light.slang (see load_spirv). Throws Error if the pictures or
+  // the passes cannot be made.
+  GatheredLight(const Device &device, std::span<const std::uint32_t> gather_code,
+                std::span<const std::uint32_t> sum_code);
 
   // What `gather` reads: a cube map, shown whole by `picture`, which must be
   // in the layout for being read by a shader whenever `gather` runs on it.
   // The picture must outlive what is returned.
   [[nodiscard]] ScreenSource source_from(vk::ImageView picture) const;
 
-  // Records the pass that works the nine numbers out from every pixel of
-  // `source`, whose faces are `size` pixels a side. No rendering may be going
-  // on. The pass sets the viewport and the scissor. Throws Error if the size
-  // is zero.
-  void gather(const vk::raii::CommandBuffer &commands, const ScreenSource &source,
-              std::uint32_t size) const;
+  // Records the two passes that work the nine numbers out from `source`. No
+  // rendering may be going on. The passes set the viewport and the scissor.
+  void gather(const vk::raii::CommandBuffer &commands, const ScreenSource &source) const;
 
   // Records a copy of the numbers `gather` last worked out into `buffer`,
   // `offset` bytes in: `byte_count` bytes, which must fit, in a buffer made to
@@ -61,11 +63,19 @@ public:
 
 private:
   const Device *m_device;
-  // Nine pixels in a row, a number to a pixel, as 32-bit floats.
+  // The sum in parts: nine pixels wide, a number to a column, and 24 high, a
+  // part to a row. And the nine numbers: nine pixels in a row. Both as 32-bit
+  // floats.
+  Image m_parts;
   Image m_numbers;
+  // The surroundings are read with blending, the parts pixel by pixel.
   vk::raii::Sampler m_sampler;
+  vk::raii::Sampler m_exact;
   vk::raii::DescriptorSetLayout m_source_layout;
-  ScreenPass m_pass;
+  ScreenPass m_gather;
+  ScreenPass m_sum;
+  // The parts, as the second pass reads them.
+  ScreenSource m_parts_source;
 };
 
 // The nine numbers as `GatheredLight::copy_into` leaves them in a buffer's
