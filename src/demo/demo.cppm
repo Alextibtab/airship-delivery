@@ -8,6 +8,7 @@ import std;
 import glm;
 import airship.assets;
 import airship.gfx;
+export import :ground;
 export import :note;
 export import :surfaces;
 

@@ -1,6 +1,6 @@
 # Terrain notes
 
-`airship.terrain` makes ground: heights worked out from noise. It draws nothing and imports no graphics, window or panel module, so it runs wherever the tests do. Nothing in the game uses it yet.
+`airship.terrain` makes ground: heights worked out from noise. It draws nothing and imports no graphics, window or panel module, so it runs wherever the tests do. The `island` test scene shows what it makes.
 
 ## Noise
 
@@ -18,7 +18,7 @@ A seed gives the same noise in every run. The whole numbers are exact, but the b
 
 ![Eight islands seen from above, each in a square of sea 2.4 km across](../images/islands-from-noise.png)
 
-Each square is 2.4 km of sea seen from straight above, 513 points a side, shown here at about two thirds of a pixel a point. The picture was shaded by a throwaway script to show the shapes; the game does not draw islands yet.
+Each square is 2.4 km of sea seen from straight above, 513 points a side, shown here at about two thirds of a pixel a point. The picture was shaded by a throwaway script to show the shapes. "In a scene", below, has the game's own drawing of one.
 
 An island is made in four steps (`src/terrain/island.cpp`).
 
@@ -47,9 +47,33 @@ An island is made in four steps (`src/terrain/island.cpp`).
 
 The numbers they begin with are for trying islands with. They are not a decided look.
 
+## In a scene
+
+The `island` scene ([scenes.md](scenes.md), "An island") stands one in the sea: seed 11 with the settings as they begin.
+
+![An island in the sea: from the air, from the shore and from above](../images/island-in-the-sea.png)
+
+Three views from the game at 2560 by 1440 on an RTX 4090, each cut out of the frame at full size, nothing enlarged or shrunk.
+
+`demo::ground_mesh` (`src/demo/ground.cppm`) is what turns the heights into something to draw. It lives with the test scenes and not in the renderer, because it is a way of looking at an island and not yet how the game will draw ground.
+
+- Each point of the grid is a vertex, a metre of ground to a metre of the scene, facing the way the ground slopes there.
+- Each square of four points is two triangles, cut along whichever diagonal has its ends nearer in height. That is the diagonal lying along a ridge or a valley; cut the other way, a ridge running across the squares comes out as a row of teeth.
+- Each vertex has a colour: sand up to a few metres above the sea, rock where the ground is steep, grass between (`GroundLook`). They are there to tell the parts of an island apart and are not a look for the game.
+- Squares deep under the sea are left out, since the sea is drawn as a surface nothing is seen through. This island comes to 112,210 vertices and 221,886 triangles, of the 263,169 points and 524,288 triangles of its whole square.
+
+What the pictures show that is wrong or missing:
+
+- **Close up there is nothing to see.** The points are 4.7 m apart and the colour is blended between them, so from the shore the ground is a smooth smear. Detail smaller than the grid needs pictures on the ground, which nothing here has.
+- **The beach is a band of one width** all round, because sand is simply "below 2.5 m" and the shore climbs by the same curve everywhere.
+- **The island throws no shadow on itself or the sea.** The sun's shadow maps reach 150 m from the camera and the island is two kilometres off; from close by, only the ground within that 150 m is shadowed. The dark slopes are only those facing away from the sun.
+- **The sea meets the land in a hard line.** There are no shallows, no foam and no wet sand: those belong to the sea's later steps ([sea.md](sea.md), "What is missing").
+- **One mesh at one fineness.** Every triangle is drawn however far off it is. The scene's pass takes 0.14 ms from the air and 0.42 ms at the shore on the RTX 4090 at 1440p, and the shadows 0.27 ms, which is no guide to a weaker GPU.
+- The island is made when the scene is first shown, which takes about a second in a debug build, and is kept after that.
+
 ### What is missing
 
-- **Nothing draws an island or reads one from a file yet.** Both come next (issue #325): a small file holding the settings and the heights, with what was generated kept apart from what is changed by hand later, and a test scene with an island in the sea.
+- **Nothing reads an island from a file or writes one yet.** That comes next (issue #325): a small file holding the settings and the heights, with what was generated kept apart from what is changed by hand later.
 - **Water inside an island is the sea.** Where the outline dips below nothing inland there is a pool at sea level with a sea floor under it. Some read as lagoons; the small ones are just noise. Nothing fills them in or picks out the largest piece of land.
 - **No rivers, no wearing away by water, no cliffs.** The slopes come from one curve and ridged noise, which is enough to tell an island from a cone and no more.
 - **Two machines are not promised the same island to the last digit** (see "Noise"). An island is meant to be made once and kept as a file.
