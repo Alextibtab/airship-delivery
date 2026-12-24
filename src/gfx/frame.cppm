@@ -112,6 +112,8 @@ struct Cloud {
   // multiplied by: the soft brightness of its body. 1 is the sum as it is;
   // 0 leaves only the light turned once.
   float glow = 1.0F;
+
+  friend bool operator==(const Cloud &, const Cloud &) = default;
 };
 
 // A layer of clouds over the whole sky (docs/notes/clouds.md, "A sky of
@@ -163,6 +165,8 @@ struct CloudLayer {
   // The clouds shrink away over the last quarter of it. From `least_reach`
   // to `most_reach`.
   float reach = most_reach;
+
+  friend bool operator==(const CloudLayer &, const CloudLayer &) = default;
 };
 
 // The sea (docs/notes/sea.md): a flat surface at one height that reaches the
@@ -563,9 +567,9 @@ struct ShadePlace {
 // places. So it is drawn a strip at a time, cloud_shade_parts frames to go
 // all the way round. That only works while the picture as it stands is
 // nearly right. It is drawn whole instead the first time, when clouds come
-// or go, when the camera has jumped, and while the sun moves so fast that
-// one strip's shadows would lie visibly aside from the next's (the debug
-// panel's clock at speed, near sunrise).
+// or go or are made different, when the camera has jumped, and while the sun
+// moves so fast that one strip's shadows would lie visibly aside from the
+// next's (the debug panel's clock at speed, near sunrise).
 class ShadeWatch {
 public:
   // What to draw for this frame's sun and camera: a strip's number, from 0,
@@ -576,8 +580,9 @@ public:
 
 private:
   bool m_begun = false;
-  bool m_layer = false;
-  bool m_cloud = false;
+  // The clouds the picture was last drawn for.
+  std::optional<CloudLayer> m_layer;
+  std::optional<Cloud> m_cloud;
   glm::vec2 m_lean{0.0F};
   glm::vec2 m_middle{0.0F};
   std::uint32_t m_part = 0;

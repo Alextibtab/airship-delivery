@@ -223,7 +223,8 @@ TEST_CASE("Under a leaning sun a cloud's shade is where the line through it meet
     const glm::vec2 under{cloud.centre.x, cloud.centre.z};
     // The sun to the east, two metres along for each one up, then to the
     // south: the shade lies as far the other way as the lean times the
-    // cloud's height, 3400 m, and the cloud's box is 1600 m to a side.
+    // cloud's height, 3400 m, and the cloud's box reaches 1600 m from its
+    // middle.
     for (const glm::vec2 lean : {glm::vec2{2.0F, 0.0F}, glm::vec2{0.0F, 2.0F}}) {
       const Shaded made = shade.draw({.towards = {lean.x, 1.0F, lean.y}, .cloud = cloud});
       CAPTURE(lean.x, lean.y);
