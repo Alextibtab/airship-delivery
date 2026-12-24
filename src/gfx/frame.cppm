@@ -493,13 +493,14 @@ struct FrameConstants {
   // The clouds' shade (CloudShade): the place on the ground, east and south,
   // that the middle of its picture is over; one over how many metres the
   // picture is across; and the share of the sun taken to get through beyond
-  // its edges. As it stands, a picture a thousand kilometres across.
+  // its edges. As it stands, a picture a thousand kilometres across, with
+  // the pixels that makes of it below.
   glm::vec4 cloud_shade{0.0F, 0.0F, 1e-6F, 1.0F};
   // How high the lowest of the clouds' bases and the highest of their tops
   // are, in metres; how many metres of ground a pixel of the clouds' shade
   // is across; and a number of padding. Where there are no clouds, higher
   // than anything.
-  glm::vec4 cloud_heights{1e8F, 2e8F, 1.0F, 0.0F};
+  glm::vec4 cloud_heights{1e8F, 2e8F, 1953.125F, 0.0F};
 
   // The constants for a view and a sun, and for the light from the
   // surroundings as a SkyLight made from them gives it. The surroundings are

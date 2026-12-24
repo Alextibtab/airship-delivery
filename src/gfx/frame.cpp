@@ -116,9 +116,9 @@ ShadePlace shade_place(const Sun &sun, glm::vec3 eye) {
   const float pixel = cloud_shade_across / static_cast<float>(cloud_shade_size);
   const glm::vec2 over{eye.x, eye.z};
   const glm::vec2 middle = std::isfinite(over.x) && std::isfinite(over.y) ? over : glm::vec2{0.0F};
-  // Beyond the picture's edges the sun is dimmed by the share of the sky
-  // that is not cloud: a thick cloud lets next to none of the sun through,
-  // so that is about what the whole picture comes to.
+  // Beyond the picture's edges the share of the sun that gets through is the
+  // share of the sky that is not cloud: a thick cloud lets next to none of
+  // the sun through, so that is about what the whole picture comes to.
   float beyond = 1.0F;
   float base = std::numeric_limits<float>::max();
   float top = std::numeric_limits<float>::lowest();
