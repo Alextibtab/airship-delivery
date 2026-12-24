@@ -610,6 +610,36 @@ TEST_CASE("Ripples break up what the sea mirrors, and a sea with none is flat",
   CHECK(device->validation_message_count() == 0);
 }
 
+TEST_CASE("A ripple is not drawn where a pixel is longer than it, however narrow the pixel is",
+          "[gfx][sea][ripples]") {
+  const auto device = open_device({.validation = Validation::Required});
+  Water water{*device};
+  // From 10 m up, looking level, the second row under the horizon shows the
+  // sea about 210 m ahead. Looked along like that, the patch of sea a pixel
+  // covers is long and thin: 7 m from side to side and 140 m from near to
+  // far. The largest of these ripples is 250 m long, so it is 37 pixels long
+  // from side to side and under two from one row to the next, which is too
+  // few to draw it: drawn all the same, it comes and goes as the camera
+  // moves up or down.
+  Sea long_ripples = rippled;
+  long_ripples.ripple_size = 250.0F;
+  // What is left is a calm sea, as rough as ripples too small to see make
+  // it: the square of the roughness, squared again, is the mean of the
+  // slope squared.
+  Sea rough = long_ripples;
+  rough.roughness = std::sqrt(long_ripples.ripples);
+  const Picture seen = water.draw_rippled(long_ripples, {}, under_a_white_sky);
+  const Picture smooth = water.draw(rough, {}, under_a_white_sky);
+  REQUIRE(seen.all_numbers());
+  for (std::uint32_t across = 0; across < Picture::side; ++across) {
+    CAPTURE(across);
+    CHECK(seen.colour(across, 33).r == Approx(smooth.colour(across, 33).r).epsilon(0.01));
+  }
+  // Nearer the camera, where a pixel is a few metres long, they are drawn.
+  CHECK(unevenness(seen, smooth, 60) > 0.05F);
+  CHECK(device->validation_message_count() == 0);
+}
+
 TEST_CASE("Ripples move with time, and are the same at the same time", "[gfx][sea][ripples]") {
   const auto device = open_device({.validation = Validation::Required});
   Water water{*device};
@@ -757,17 +787,17 @@ TEST_CASE("Far off, ripples become roughness and not sparkle", "[gfx][sea][rippl
   const float up = tangent_of(36);
   const Lit sunny{.sun = glm::vec3{1.0F},
                   .towards_sun = glm::normalize(glm::vec3{0.0F, up, -1.0F})};
+  // How broad a highlight is: how many rows as bright as its brightest
+  // would hold as much light as all of it does.
   const auto breadth = [&](const Picture &picture) {
     float brightest = 0.0F;
+    float all = 0.0F;
     for (std::uint32_t row = 33; row < Picture::side; ++row) {
       brightest = std::max(brightest, picture.colour(32, row).r);
+      all += picture.colour(32, row).r;
     }
     REQUIRE(brightest > 0.0F);
-    int rows = 0;
-    for (std::uint32_t row = 33; row < Picture::side; ++row) {
-      rows += picture.colour(32, row).r >= 0.25F * brightest ? 1 : 0;
-    }
-    return std::pair{rows, brightest};
+    return std::pair{all / brightest, brightest};
   };
   Sea glossy = rippled;
   glossy.roughness = 0.15F;

@@ -111,7 +111,7 @@ static const float NOISE_SLOPE_SQUARED = 0.374;
 //
 // A ripple shorter than a pixel cannot be drawn: tried, it comes out as
 // sparkle that changes with every frame. `pixel` is how many metres of sea
-// a pixel covers, and a size is faded out as it nears that. What is faded
+// a pixel covers the long way, and a size is faded out as it nears that. What is faded
 // is not lost: `unseen` is given the square of the slope that was left out,
 // and the surface is drawn that much rougher instead, which is what ripples
 // too small to see do to water.
@@ -173,9 +173,21 @@ float4 fragment_main(Corner input) : SV_Target {
     // Ripples tilt the way it faces. How much sea a pixel covers is found
     // from how far `place` moves between this pixel and its neighbours to
     // the right and below (ddx and ddy, which the GPU works out for any
-    // number in a fragment shader): the two moves span a patch of sea, and
-    // the side of a square of the same area is the size used. Looked along,
-    // a pixel covers a long thin patch, and this is between its two sides.
+    // number in a fragment shader): the two moves span a patch of sea.
+    // Looked along, that patch is long and thin: from 60 m up and 1 km out
+    // it is under a metre from side to side and 12 m from near to far. The
+    // size used is its length the long way. A ripple shorter than that is
+    // crossed in under a pixel from one row to the next, and drawn all the
+    // same it comes out as thin streaks that jump about as the camera moves
+    // up or down, or tilts (the side of a square of the patch's area, which
+    // this used first, is far smaller than the long side and let those
+    // through).
+    //
+    // The long way is found as for any patch made by two moves: with a, b
+    // and c the first move squared, the second squared and the two
+    // multiplied together, the square of the longest reach is
+    // (a + b) / 2 + sqrt((a - b)^2 / 4 + c^2). (It is the larger of the two
+    // "singular values" of the pair of moves, if the name is wanted.)
     float3 normal = lies;
     float3 shiny = lies;
     float kept = 1.0;
@@ -183,7 +195,11 @@ float4 fragment_main(Corner input) : SV_Target {
     if (draw.material.z > 0.0) {
         const float2 right = ddx(place.xz);
         const float2 below = ddy(place.xz);
-        const float pixel = sqrt(abs(right.x * below.y - right.y * below.x));
+        const float across = dot(right, right);
+        const float down = dot(below, below);
+        const float both = dot(right, below);
+        const float pixel =
+            sqrt(0.5 * (across + down) + sqrt(0.25 * (across - down) * (across - down) + both * both));
         float unseen;
         const float2 slope = ripple_slope(place.xz, draw.material.z, max(draw.material.w, 1e-3),
                                           draw.emissive.xy, pixel, unseen);
