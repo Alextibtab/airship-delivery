@@ -1003,6 +1003,14 @@ constexpr float deck_height = 3.0F;
 // How far north of the deck the middle of the island scene's island is, in
 // metres.
 constexpr float island_north = 1900.0F;
+// How deep under the sea the island scene still keeps its ground, in metres
+// of the island's own heights. The "Level" slider on the debug panel's Sea
+// page (sea_page in src/ui/ui.cpp) lets the water down to -50 m, and ground
+// it uncovers has to be there. The scene stands the ground `deck_height`
+// lower than its heights say, so water at -50 m lies at -47 m of them. If
+// the slider's lowest level changes, so must this.
+constexpr float lowest_sea_level = -50.0F;
+constexpr float island_deepest_kept = -lowest_sea_level - deck_height;
 
 // The sea (docs/notes/sea.md): the sky scene with its field taken away and
 // the sea in its place, three metres under the ground the things stand on,
@@ -1064,7 +1072,8 @@ Setup island(const Resources &resources) {
   setup.content.items.pop_back();
   static const terrain::HeightField made = terrain::make_island({.seed = 11});
   gfx::ModelSource ground;
-  gfx::ModelSource::Mesh &mesh = ground.meshes.emplace_back(ground_mesh(made));
+  gfx::ModelSource::Mesh &mesh =
+      ground.meshes.emplace_back(ground_mesh(made, {.deepest_kept = island_deepest_kept}));
   mesh.double_sided = false;
   // Its heights are counted from the sea, so it stands at the sea's level.
   ground.parts.push_back(

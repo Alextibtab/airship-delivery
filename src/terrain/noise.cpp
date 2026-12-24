@@ -49,6 +49,17 @@ std::uint32_t seed_of_layer(std::uint32_t seed, int layer) {
   return seed + 0x9E3779B9U * static_cast<std::uint32_t>(layer + 1);
 }
 
+// The number of a cell, from its corner's coordinate, which must be finite.
+// A float can hold numbers far too large for 32 bits, and converting one of
+// those straight to a whole number is undefined: the compiler may do
+// anything. So it is first brought between -2^32 and 2^32 by taking away
+// whole times 2^32, which std::fmod does without any rounding. Going to an
+// unsigned number then wraps round, and leaves every number that fits in 32
+// bits as it was.
+std::uint32_t cell_number(float corner) {
+  return static_cast<std::uint32_t>(static_cast<std::int64_t>(std::fmod(corner, 4294967296.0F)));
+}
+
 } // namespace
 
 std::uint32_t scrambled(std::int32_t x, std::int32_t y, std::uint32_t seed) {
@@ -69,13 +80,19 @@ std::uint32_t scrambled(std::int32_t x, std::int32_t y, std::uint32_t seed) {
 }
 
 float noise_at(glm::vec2 place, std::uint32_t seed) {
+  if (!std::isfinite(place.x) || !std::isfinite(place.y)) {
+    return 0.0F;
+  }
   const glm::vec2 corner = glm::floor(place);
   const glm::vec2 within = place - corner;
-  const auto x = static_cast<std::int32_t>(corner.x);
-  const auto y = static_cast<std::int32_t>(corner.y);
-  // How far along a corner's direction the place lies from that corner.
-  const auto along = [&](std::int32_t across, std::int32_t down) {
-    const glm::vec2 direction = directions[scrambled(x + across, y + down, seed) >> 28U];
+  const std::uint32_t x = cell_number(corner.x);
+  const std::uint32_t y = cell_number(corner.y);
+  // How far along a corner's direction the place lies from that corner. The
+  // sums are unsigned, so the last cell's neighbour is the first.
+  const auto along = [&](std::uint32_t across, std::uint32_t down) {
+    const std::uint32_t mixed =
+        scrambled(static_cast<std::int32_t>(x + across), static_cast<std::int32_t>(y + down), seed);
+    const glm::vec2 direction = directions[mixed >> 28U];
     return glm::dot(direction,
                     within - glm::vec2{static_cast<float>(across), static_cast<float>(down)});
   };
