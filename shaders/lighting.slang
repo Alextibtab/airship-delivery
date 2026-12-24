@@ -18,6 +18,13 @@
 
 static const float pi = 3.14159265;
 
+// How much of the light that meets it head-on a surface that is not metal
+// bounces off its top: about 4% for nearly everything, whatever its colour
+// (glTF's rule for every material). Water is the one thing drawn that the
+// rule does not fit: it bounces 2%.
+static const float ordinary_head_on = 0.04;
+static const float water_head_on = 0.02;
+
 // How far a place is moved off its surface, along the way the surface faces,
 // before it is looked up on the sun's map (sun_reaching, below): this many
 // widths of a map pixel for a surface edge-on to the sun, and less the more
@@ -383,7 +390,7 @@ float sun_reaching(float3 place, float3 faces, float2 screen, out float3 stretch
 // squarely, and `towards_light` the way to it, one unit long. The sun and
 // every point light are added up with this. The rest is as light_from,
 // below, explains.
-float3 lit_by(float3 base, float metallic, float alpha, float3 normal, float3 shiny,
+float3 lit_by(float3 base, float metallic, float head_on, float alpha, float3 normal, float3 shiny,
               float3 towards_eye, float facing_eye, float3 towards_light, float3 light) {
     // The cosine of the angle between two unit vectors is their dot product:
     // 1 when they agree, 0 at a right angle, negative when opposed. A surface
@@ -403,9 +410,9 @@ float3 lit_by(float3 base, float metallic, float alpha, float3 normal, float3 sh
     // edge-on (Schlick's approximation of Fresnel's equations).
     const float glancing = pow(1.0 - saturate(dot(towards_eye, halfway)), 5.0);
     // Head-on, things that are not metal reflect about 4% of the light
-    // whatever colour they are; a metal reflects most of it, in its own
-    // colour.
-    const float plain_top = lerp(0.04, 1.0, glancing);
+    // whatever colour they are (`head_on`); a metal reflects most of it, in
+    // its own colour.
+    const float plain_top = lerp(head_on, 1.0, glancing);
     const float3 metal_top = lerp(base, float3(1.0), glancing);
 
     // `light` is the light on a white surface facing the source, so the light
@@ -425,8 +432,8 @@ float3 lit_by(float3 base, float metallic, float alpha, float3 normal, float3 sh
 // it does not grow without end close to it, and is brought smoothly to
 // nothing at its reach by the window (1 - (d / reach)^4)^2, the one Frostbite
 // and Unreal use, so that it ends without an edge.
-float3 point_lights_on(float3 world, float3 base, float metallic, float alpha, float3 normal,
-                       float3 shiny, float3 towards_eye, float facing_eye) {
+float3 point_lights_on(float3 world, float3 base, float metallic, float head_on, float alpha,
+                       float3 normal, float3 shiny, float3 towards_eye, float facing_eye) {
     float3 total = float3(0.0);
     const uint count = uint(frame.light_count.x);
     for (uint index = 0; index < count; ++index) {
@@ -445,8 +452,8 @@ float3 point_lights_on(float3 world, float3 base, float metallic, float alpha, f
         // in front.
         const float3 towards_light =
             distance_squared > 1e-12 ? to_light * rsqrt(distance_squared) : normal;
-        total += lit_by(base, metallic, alpha, normal, shiny, towards_eye, facing_eye, towards_light,
-                        frame.light_colours[index].rgb * strength);
+        total += lit_by(base, metallic, head_on, alpha, normal, shiny, towards_eye, facing_eye,
+                        towards_light, frame.light_colours[index].rgb * strength);
     }
     return total;
 }
@@ -457,9 +464,11 @@ float3 point_lights_on(float3 world, float3 base, float metallic, float alpha, f
 // there (sun_reaching). `shiny` is the way it faces for what it mirrors
 // (turned_back, above) and `kept` how much of the surroundings' reflection
 // gets through (reflection_kept): `normal` itself and all of it, for a
-// surface with no bumps.
-float3 light_from(float3 world, float3 base, float metallic, float roughness, float3 normal, float3 shiny,
-                  float3 towards_eye, float kept, float sunlit) {
+// surface with no bumps. `head_on` is how much of the light that meets it
+// head-on a surface that is not metal bounces off its top: ordinary_head_on,
+// or water_head_on for the sea.
+float3 light_from(float3 world, float3 base, float metallic, float roughness, float head_on,
+                  float3 normal, float3 shiny, float3 towards_eye, float kept, float sunlit) {
     // Which of the surroundings' blurred copies a surface this rough
     // reflects: the first for a mirror, the last for the roughest.
     const float blurred_copy = saturate(roughness) * frame.roughest_level.x;
@@ -476,12 +485,12 @@ float3 light_from(float3 world, float3 base, float metallic, float roughness, fl
     // zero there.
     const float facing_eye = max(abs(dot(shiny, towards_eye)), 1e-4);
 
-    const float3 sun = lit_by(base, metallic, alpha, normal, shiny, towards_eye, facing_eye,
+    const float3 sun = lit_by(base, metallic, head_on, alpha, normal, shiny, towards_eye, facing_eye,
                               frame.towards_sun.xyz, frame.sun_colour.rgb * sunlit);
-    const float3 lamps =
-        point_lights_on(world, base, metallic, alpha, normal, shiny, towards_eye, facing_eye) +
-        lit_by(base, metallic, alpha, normal, shiny, towards_eye, facing_eye,
-               frame.towards_second.xyz, frame.second_colour.rgb);
+    const float3 lamps = point_lights_on(world, base, metallic, head_on, alpha, normal, shiny,
+                                         towards_eye, facing_eye) +
+                         lit_by(base, metallic, head_on, alpha, normal, shiny, towards_eye,
+                                facing_eye, frame.towards_second.xyz, frame.second_colour.rgb);
 
     // The sky and everything else round the scene. The same split as for the
     // sun. The matt part is the light gathered from the whole half of the
@@ -496,7 +505,7 @@ float3 light_from(float3 world, float3 base, float metallic, float roughness, fl
     const float3 seen_in_it =
         surroundings.SampleLevel(mirrored, blurred_copy).rgb * kept * frame.surroundings_tint.rgb;
     const float2 glow = glow_reflected(roughness, facing_eye);
-    const float plain_glow = 0.04 * glow.x + glow.y;
+    const float plain_glow = head_on * glow.x + glow.y;
     const float3 not_metal = base * (1.0 - plain_glow) * matt + plain_glow * seen_in_it;
     const float3 metal = (base * glow.x + glow.y) * seen_in_it;
     const float3 from_surroundings = lerp(not_metal, metal, metallic);
