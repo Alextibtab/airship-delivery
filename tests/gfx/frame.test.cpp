@@ -554,3 +554,78 @@ TEST_CASE("The frame's values say where the clouds' shade lies", "[gfx][frame][c
   CHECK(constants.cloud_shade == one.shade);
   CHECK(constants.cloud_heights == one.heights);
 }
+
+TEST_CASE("The clouds' shade is drawn whole and then a strip a frame", "[gfx][cloud-shade]") {
+  const Sun cloudy{.towards = {1.0F, 1.0F, 0.0F}, .clouds = CloudLayer{}};
+  const glm::vec3 eye{100.0F, 200.0F, 300.0F};
+  ShadeWatch watch;
+  CHECK(watch.next(cloudy, eye) == std::nullopt);
+  // Twice round, and on into a third time.
+  for (std::uint32_t frame = 0; frame < 2 * cloud_shade_parts + 3; ++frame) {
+    CAPTURE(frame);
+    CHECK(watch.next(cloudy, eye) == frame % cloud_shade_parts);
+  }
+}
+
+TEST_CASE("The clouds' shade is drawn whole when what is there is no longer right",
+          "[gfx][cloud-shade]") {
+  Sun sun{.towards = {1.0F, 1.0F, 0.0F}, .clouds = CloudLayer{}};
+  glm::vec3 eye{0.0F, 200.0F, 0.0F};
+  ShadeWatch watch;
+  static_cast<void>(watch.next(sun, eye));
+  // Part of the way round, so that starting again from strip 0 can be told
+  // from going on.
+  for (std::uint32_t part = 0; part < 3; ++part) {
+    REQUIRE(watch.next(sun, eye) == part);
+  }
+
+  SECTION("when clouds come or go") {
+    sun.clouds.reset();
+    CHECK(watch.next(sun, eye) == std::nullopt);
+    CHECK(watch.next(sun, eye) == 0);
+    sun.cloud = Cloud{};
+    CHECK(watch.next(sun, eye) == std::nullopt);
+    CHECK(watch.next(sun, eye) == 0);
+    sun.clouds = CloudLayer{};
+    CHECK(watch.next(sun, eye) == std::nullopt);
+    CHECK(watch.next(sun, eye) == 0);
+    sun.cloud.reset();
+    CHECK(watch.next(sun, eye) == std::nullopt);
+    CHECK(watch.next(sun, eye) == 0);
+  }
+  SECTION("when the camera jumps, and not when it flies") {
+    // Quicker than anything flies, and up, which moves no shade.
+    eye += glm::vec3{50.0F, 9000.0F, -50.0F};
+    CHECK(watch.next(sun, eye) == 3);
+    eye.z += 5100.0F;
+    CHECK(watch.next(sun, eye) == std::nullopt);
+    CHECK(watch.next(sun, eye) == 0);
+    eye.x -= 4900.0F;
+    CHECK(watch.next(sun, eye) == 1);
+  }
+  SECTION("while the sun races, and not while it creeps") {
+    // The tallest cloud's shade moves by a metre or so, a small part of a
+    // pixel.
+    sun.towards.x += 0.0005F;
+    CHECK(watch.next(sun, eye) == 3);
+    // By 24 m, frame after frame: whole every time.
+    for (int frame = 0; frame < 3; ++frame) {
+      sun.towards.x += 0.01F;
+      CHECK(watch.next(sun, eye) == std::nullopt);
+    }
+    // Standing still again, or only given as a longer line the same way, it
+    // is back to strips.
+    CHECK(watch.next(sun, eye) == 0);
+    sun.towards *= 3.0F;
+    CHECK(watch.next(sun, eye) == 1);
+    // The moon taking over from the sun is a jump like any other.
+    sun.towards = {-1.0F, 0.5F, 0.0F};
+    CHECK(watch.next(sun, eye) == std::nullopt);
+  }
+  SECTION("but with no clouds a racing sun changes nothing") {
+    sun.clouds.reset();
+    static_cast<void>(watch.next(sun, eye));
+    sun.towards = {-1.0F, 0.5F, 0.0F};
+    CHECK(watch.next(sun, eye) == 0);
+  }
+}

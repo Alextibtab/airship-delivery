@@ -7,6 +7,7 @@ import :cloud_cover;
 import :cloud_noise;
 import :device;
 import :frame;
+import :memory;
 import :screen;
 import :texture;
 
@@ -134,8 +135,7 @@ public:
   // What a CloudSource is made against.
   [[nodiscard]] vk::DescriptorSetLayout source_layout() const { return *m_source_layout; }
   // The noise and the map of clouds alone, which say what shape the clouds
-  // are: for a pass that reads those (shaders/cloud-shape.slang) and no
-  // depths, as one that draws the clouds' shadow will.
+  // are: what the pass that draws their shade reads (CloudShade).
   [[nodiscard]] vk::DescriptorSetLayout shape_layout() const { return *m_shape_layout; }
   // What a CloudsApartSource is made against.
   [[nodiscard]] vk::DescriptorSetLayout apart_layout() const { return *m_apart_layout; }
@@ -200,6 +200,65 @@ public:
 private:
   Texture m_picture;
   vk::raii::Sampler m_sampler;
+};
+
+struct CloudShadeOptions {
+  // Compiled shaders/cloud-shade.slang (see load_spirv).
+  std::span<const std::uint32_t> code;
+  // From create_frame_layout. Must outlive the shade.
+  vk::DescriptorSetLayout frame_layout{};
+};
+
+// The clouds' shade (docs/notes/clouds.md, "Their shadows"): a picture, seen
+// from straight above, of how much of the sun's light gets through the
+// clouds to what is below, from 0 to 1. Some or all of it is drawn afresh
+// each frame, and the shaders that light the scene read it (`cloud_shade` in
+// shaders/frame-inputs.slang).
+//
+// A pixel is a place on the ground, at a height of nothing, and holds what
+// gets through along the line from there to the sun. Everything else on
+// that line, below the clouds, is shaded the same, so the one picture
+// serves the sea, the hills and an airship above them. Where the picture
+// lies and how much ground it covers is in the frame's values
+// (shade_place): cloud_shade_across metres around the camera, each pixel
+// a fixed piece of ground.
+//
+// The clouds and the device must outlive it, and the GPU must have finished
+// any work that uses it before it is destroyed.
+class CloudShade {
+public:
+  // One number a pixel, from 0 to 1 in 255 steps.
+  static constexpr vk::Format format = vk::Format::eR8Unorm;
+
+  CloudShade(const Device &device, const Clouds &clouds, const CloudShadeOptions &options);
+
+  [[nodiscard]] ShadeSource source() const {
+    return {.picture = m_picture.view(), .sampler = *m_sampler};
+  }
+  [[nodiscard]] const Image &picture() const { return m_picture; }
+
+  // Draws the shade of `layer` and of `cloud`, whichever there are, as
+  // rendering of its own: what is drawn starts at 1 everywhere and each
+  // multiplies what is there, so with neither it is the shade of a clear
+  // sky. It sets the viewport and the scissor for itself, and leaves the
+  // picture in the layout for being read by a shader. `frame` must have been
+  // written with this frame's values, which say where the sun is and where
+  // the picture lies. Throws Error as CloudConstants::from does.
+  //
+  // With `part`, only that one of cloud_shade_parts level strips is drawn
+  // afresh and the rest of the picture is kept as it was, which it must
+  // have been drawn whole at least once to be (ShadeWatch says which to ask
+  // for). Throws Error if there is no such strip.
+  void draw(const vk::raii::CommandBuffer &commands, const FrameUniforms &frame,
+            const std::optional<CloudLayer> &layer, const std::optional<Cloud> &cloud,
+            std::optional<std::uint32_t> part = std::nullopt) const;
+
+private:
+  Image m_picture;
+  vk::raii::Sampler m_sampler;
+  vk::raii::DescriptorPool m_pool{nullptr};
+  vk::raii::DescriptorSet m_set{nullptr};
+  ScreenPass m_pass;
 };
 
 } // namespace airship::gfx

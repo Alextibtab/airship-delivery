@@ -103,10 +103,11 @@ struct FrameConstants {
 // air it is a table of no light and everything through (gfx::PlainAir).
 [[vk::binding(3, 0)]] Sampler3D air_in_front;
 
-// The clouds' shade: how much of the sun's light gets through the clouds,
-// from 0 to 1, as a picture seen from straight above. It is read by where a
-// place's line to the sun meets the ground (shade_place, below), so one
-// picture serves a low sun as well as a high one. Where there are no clouds it is
+// The clouds' shade (gfx::CloudShade, docs/notes/clouds.md, "Their
+// shadows"): how much of the sun's light gets through the clouds, from 0 to
+// 1, as a picture seen from straight above. It is read by where a place's
+// line to the sun meets the ground (shade_place, below), so one picture
+// serves a low sun as well as a high one. Where there are no clouds it is
 // 1 everywhere (gfx::PlainShade is such a picture).
 [[vk::binding(4, 0)]] Sampler2D cloud_shade;
 
@@ -133,8 +134,9 @@ float2 shade_ground(float3 world) {
 // (its sampler repeats), and a place is always kept in the same pixel
 // wherever the camera is: a pixel is a fixed piece of ground. Only the
 // stretch of ground around the camera is ever read, one picture's width of
-// it, so no two places that are read share a pixel, and when the camera
-// moves nothing already drawn has to move with it.
+// it, so no two places that are read share a pixel. That is what lets the
+// picture be drawn afresh a part at a time (gfx::ShadeWatch): when the
+// camera moves, nothing already drawn has to move with it.
 float2 shade_place(float2 on_ground) {
     return on_ground * frame.cloud_shade.z;
 }
