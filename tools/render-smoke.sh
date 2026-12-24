@@ -172,8 +172,12 @@ expected_panel="28,34,38"
 # the sanitizer build with smooth edges on CI's software GPU needs four to
 # seven seconds a scene, more since the scenes with a sea, an island and a
 # sky of clouds in them (150 to 185 seconds for 25 scenes, measured over
-# several runs, where eight seconds each allowed 200). Eleven each is still
-# under the step's five minutes, so a stuck game fails here first.
+# several runs, where eight seconds each allowed 200). Eleven each comes to
+# 275 seconds for 25 scenes, and with the waits for the game to start and to
+# quit (the two limits below) to 320. That must stay under the limit of the
+# CI steps that run this (.github/workflows/ci.yml, seven minutes), so that a
+# stuck game fails here, where the scenes not drawn are named, and is not cut
+# off by the step.
 every_scene_rounds=2
 every_scene_seconds_each=11
 time_limit_seconds=30

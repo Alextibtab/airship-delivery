@@ -410,6 +410,13 @@ int run(const Options &options) {
   // For looking around while developing: hold the right mouse button to turn,
   // and move with W, A, S, D, with Q and E for down and up.
   scene::FlyCamera fly{camera};
+  // What the panel's Camera page changes. The flying numbers begin as the
+  // free camera's own and are kept here, not in `fly`, which is made again
+  // with each scene and each note: a speed that was set stays set.
+  ui::CameraDials camera_dials{.vertical_fov = camera.vertical_fov,
+                               .speed = fly.speed,
+                               .fast_multiplier = fly.fast_multiplier,
+                               .sensitivity = fly.sensitivity};
   FlyControls controls;
   const auto stop_looking = [&] {
     if (controls.looking) {
@@ -725,6 +732,9 @@ int run(const Options &options) {
       flying.mouse_x += 2.0F * way;
       seconds = 1.0F / 60.0F;
     }
+    fly.speed = camera_dials.speed;
+    fly.fast_multiplier = camera_dials.fast_multiplier;
+    fly.sensitivity = camera_dials.sensitivity;
     fly.update(camera, flying, seconds);
     // A recording being played says where the camera and everything else is
     // for this frame, whatever the keys and the mouse just did. Before the
@@ -743,6 +753,11 @@ int run(const Options &options) {
     std::size_t wanted = shown;
     if (overlay && device) {
       ui::SceneMenu menu{.titles = titles, .about = entries[shown].about, .current = shown};
+      // The field of view goes in as the camera has it now, since a scene, a
+      // note or a recording may just have set it, and comes back out below
+      // with whatever the panel changed. The flying numbers are the dials'
+      // own.
+      camera_dials.vertical_fov = camera.vertical_fov;
       overlay->debug_panel(
           {
               .gpu_name = device->info().name,
@@ -759,8 +774,8 @@ int run(const Options &options) {
               .sun_maps = renderer ? renderer->sun_map_pictures()
                                    : decltype(renderer->sun_map_pictures()){},
           },
-          camera.vertical_fov, sun, lights, cycle, bump_strength, display, shadow_views, menu,
-          note_form);
+          camera_dials, sun, lights, cycle, bump_strength, display, shadow_views, menu, note_form);
+      camera.vertical_fov = camera_dials.vertical_fov;
       overlay->end_frame();
       wanted = menu.current;
       // Taken whether or not a note is waiting already: a press left standing
