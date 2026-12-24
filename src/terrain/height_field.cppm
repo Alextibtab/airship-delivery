@@ -41,13 +41,27 @@ struct HeightField {
   }
 
   // The height at any place, blended from the four points round it. A place
-  // off the grid has the height of the nearest place on its edge. Throws
-  // std::invalid_argument if there are not four points to blend: fewer than
-  // two a side, or not a height for each.
+  // off the grid has the height of the nearest place on its edge, however
+  // far off. Throws std::invalid_argument if there are not four points to
+  // blend (fewer than two a side, or not a height for each), if the points
+  // are no way apart or too far apart for the field's width to be a number,
+  // or if the place is not two numbers.
   [[nodiscard]] float height_at(glm::vec2 place) const {
-    if (side < 2 || heights.size() != std::size_t{side} * side) {
+    // "Not more than nothing" also catches a spacing that is not a number,
+    // which is neither more nor less than anything.
+    // The whole width has to be a number as well: points so far apart that
+    // it is not could not be told from places off the edge.
+    if (side < 2 || heights.size() != std::size_t{side} * side || !(spacing > 0.0F) ||
+        !std::isfinite(size())) {
       throw std::invalid_argument{
-          "A height field needs at least two points a side and a height for each point."};
+          "A height field needs at least two points a side, a height for each point, and its "
+          "points more than nothing apart and not too far apart to measure."};
+    }
+    // A place endlessly far off is still off one edge or another. One that
+    // is not a number is nowhere, and turning it into a point's number
+    // would be undefined.
+    if (std::isnan(place.x) || std::isnan(place.y)) {
+      throw std::invalid_argument{"A place on a height field is two numbers."};
     }
     const float half = 0.5F * size();
     const auto last = static_cast<float>(side - 1);
