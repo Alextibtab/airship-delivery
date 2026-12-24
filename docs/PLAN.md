@@ -215,7 +215,7 @@ Proven in M0 PR 5: the `windows-2025-vs2026` runner (Visual Studio 2026, MSVC 19
 
 ### Reviews
 
-Two reviewers read a pull request before you do.
+Two reviewers read a pull request before you do. A third is on trial and reads only the pull requests it is asked to ("A third reviewer, on trial", below).
 
 | | Claude | CodeRabbit |
 |---|---|---|
@@ -239,6 +239,14 @@ The rest, small fixes and documentation among them, go ahead on Claude's review.
 2. `gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo Alextibtab/airship-delivery` asks for it; paste it there.
 
 Until the secret is set the workflow passes with a note saying so, and reviews nothing. To stop the reviews, delete the secret.
+
+**A third reviewer, on trial: open-code-review.** CodeRabbit's hour is short, and its paid plan is $30 a month. [open-code-review](https://github.com/alibaba/open-code-review) is a free tool from Alibaba that reviews a pull request with whatever model it is given, so it can be an unrelated reviewer too, on models far cheaper than Claude's. It is run here on [OpenCode Go](https://opencode.ai/go), a plan with a fixed price of $10 a month that covers a set of such models up to a monthly allowance and then stops, so there is no bill to run up. `.github/workflows/ocr-review.yml` is the workflow, and its comments say what each setting is for.
+
+- It reviews a pull request only when the pull request is given the label `ocr-review`, and the label comes off again when the review ends. `ocr-review:<model>` reviews with another of the plan's models, for example `ocr-review:deepseek-v4.1-flash`; plain `ocr-review` uses the one the workflow names, `qwen3.8-flash`, which did best in the tool's own measurements. DeepSeek's models are refused until they are allowed in the plan's privacy settings.
+- What it reads and is told to look for is in `.opencodereview/rule.json`. Left alone it skips module files (`.cppm`), shaders (`.slang`) and tests, which is most of this repository, so that file adds them. A change to a Markdown file is not reviewed, though the tool can open the notes, and does, to hold the code against what they say.
+- It leaves comments on lines and one summary, under the name `github-actions`. Every one is answered or fixed, like any other reviewer's.
+- The key is yours to set, in a terminal of your own: make an API key in OpenCode's console, copy it, and run `wl-paste -n | gh secret set OPENCODE_API_KEY --repo Alextibtab/airship-delivery`, which takes it from the clipboard without showing it. Until the secret is set the workflow passes with a note saying so. To stop the reviews, delete the secret.
+- By its makers' own measurements (151 pull requests, the model and the setting used here), it makes about seven comments a pull request, a third of them about a problem that was known to be there, and finds four in ten of the known problems, using about 1.3 million tokens a review. The noise is the reason it runs only when asked. Its first review here, of the pull request that added it, took under two minutes and 840,000 tokens, nine tenths of them read again from the plan's cache: about three cents at the model's listed prices, against the $30 of that model's use the plan covers in a month. What the trial is for: whether, on this repository's C++, Vulkan and shaders, it finds what CodeRabbit finds and Claude does not, without more noise than that is worth.
 
 **What Claude's review does and does not do.**
 
