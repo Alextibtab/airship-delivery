@@ -197,8 +197,10 @@ jobs:
       # The same again, going round every test scene while the window changes
       # size: each scene must be put on the GPU, drawn and taken off, and the
       # window's images replaced, without a word from the validation layers.
+      # Seven minutes: the script allows itself eleven seconds a scene and
+      # 45 more to start and quit, which for 25 scenes is 320 seconds.
       - name: Render smoke test, every scene
-        timeout-minutes: 5
+        timeout-minutes: 7
         env:
           PRESET: ${{ matrix.preset }}
         run: >-
@@ -211,7 +213,7 @@ jobs:
       # that does not know the option. Like the clang-tidy step below.
       - name: Render smoke test, every scene with smooth edges
         if: ${{ !inputs.ref }}
-        timeout-minutes: 5
+        timeout-minutes: 7
         env:
           PRESET: ${{ matrix.preset }}
         run: >-
@@ -246,30 +248,60 @@ jobs:
           archive: false
           if-no-files-found: error
           retention-days: 14
-      # clang-tidy reads the code the way the compiler does, so it runs after
-      # the build, which leaves behind the compiled module interfaces it needs.
-      # One build is enough, and it comes last so that it holds nothing else up.
-      # Each finding is marked on the line it is about and listed in the run's
-      # summary, and fails the run (--strict). A test build asks for them as
-      # advice only (advisory_tidy): it is for trying a branch on another
-      # machine before it is finished, and a lint finding should not stop that.
-      # In a pull request there are no inputs, so it is strict.
-      #
-      # Not when another workflow names the commit to build, which is how a
-      # release is built. That commit was checked as a pull request and again
-      # on main. It can also be older than this file, with no tools/tidy.sh in
-      # it, and a release must not be held up by that.
+
+  # clang-tidy reads the code the way the compiler does, so it needs a build
+  # first, which leaves behind the compiled module interfaces it reads. It has
+  # a job of its own, with a build of its own, so that it runs beside the other
+  # jobs and not after one of them: as the last step of the asan job it made
+  # that job, and so every run, five minutes longer. Its build is the plain
+  # debug one (the "dev" preset), the quickest, and nothing is tested here: the
+  # other jobs do that.
+  #
+  # Each finding is marked on the line it is about and listed in the run's
+  # summary, and fails the run (--strict). A test build asks for them as
+  # advice only (advisory_tidy): it is for trying a branch on another
+  # machine before it is finished, and a lint finding should not stop that.
+  # In a pull request there are no inputs, so it is strict.
+  #
+  # Not when another workflow names the commit to build, which is how a
+  # release is built. That commit was checked as a pull request and again
+  # on main. It can also be older than this file, with no tools/tidy.sh in
+  # it, and a release must not be held up by that.
+  tidy:
+    name: clang-tidy
+    if: ${{ !inputs.ref }}
+    needs: image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ${{ needs.image.outputs.ref }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          lfs: true
+      - name: Restore vcpkg packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /var/cache/vcpkg-archives
+          key: vcpkg-${{ needs.image.outputs.tag }}-${{ hashFiles('vcpkg.json') }}
+          restore-keys: vcpkg-${{ needs.image.outputs.tag }}-
+      - name: Configure and build
+        run: cmake --preset dev && cmake --build --preset dev
       - name: clang-tidy
-        if: ${{ matrix.preset == 'asan' && !inputs.ref }}
         timeout-minutes: 15
         env:
-          PRESET: ${{ matrix.preset }}
           ADVISORY: ${{ inputs.advisory_tidy && 'yes' || 'no' }}
         run: |
           if [[ "$ADVISORY" == yes ]]; then
-            tools/tidy.sh "build/$PRESET"
+            tools/tidy.sh build/dev
           else
-            tools/tidy.sh "build/$PRESET" --strict
+            tools/tidy.sh build/dev --strict
           fi
 
   # Windows builds with MSVC and Ninja, the only combination CMake supports for
