@@ -66,8 +66,9 @@ struct IslandSettings {
 // row as HeightField's are, more than nothing on land and less in the sea.
 // It is nothing along the coast, and has no other meaning. Throws
 // std::invalid_argument if the settings cannot make an island: fewer than
-// two points a side, a size or a lump that is not more than nothing, or a
-// number that is not one.
+// two points a side, a size or a lump that is not more than nothing, a size
+// so small that the points' spacing rounds to nothing, or a number that is
+// not one.
 [[nodiscard]] std::vector<float> island_outline(const IslandSettings &settings);
 
 // How far each point of a grid is from the coast, in metres: more than
