@@ -545,12 +545,15 @@ TEST_CASE("A layer is drawn as far as its reach and no further", "[gfx][clouds][
     // comes out of the layer's base, and that much hides everything. Drawn
     // out to 10 km and no further, with the last quarter of that thinning
     // away, there is about a third as much haze in the way, and a fifth to
-    // a third of what is behind shows (measured: 0.22 to 0.33).
+    // a little over half of what is behind shows (measured: 0.22 to 0.54).
+    // That is with the fewest steps the walk may be given, a step rate of 1,
+    // so the test asks for those.
     CloudLayer layer = overhead();
     layer.base = -400.0F;
     layer.cover = 1.0F;
     layer.wisps = 0.0F;
     layer.thickness = 0.0002F;
+    layer.step_rate = 1.0F;
     const Picture all_the_way = over.draw(layer, {});
     layer.reach = CloudLayer::least_reach;
     const Picture cut_short = over.draw(layer, {});

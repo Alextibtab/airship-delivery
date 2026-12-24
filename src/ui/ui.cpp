@@ -1072,7 +1072,8 @@ void cloud_layer_page(const Look &look, gfx::CloudLayer &clouds) {
     clouds.reach = reach * 1000.0F;
   }
   note(look, "Step rate is how many times the usual steps the walk through the clouds may take, "
-             "each as many times shorter far away. At 1 far clouds are striped; 4 cures it. "
+             "each as many times shorter far away. At 1 far clouds are striped; 4 cures it "
+             "from below and inside the layer, and halves it from above. "
              "The Frame page's Clouds row shows what it costs.");
   if (action("Sky as it began")) {
     clouds = gfx::CloudLayer{};
