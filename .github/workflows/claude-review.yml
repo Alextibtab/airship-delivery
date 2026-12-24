@@ -241,7 +241,7 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           summary="$RUNNER_TEMP/claude-review-summary.md"
-          if ! printf '%s' "$ANSWER" | jq -er '.summary | select(type == "string" and length > 0)' > "$summary"; then
+          if ! printf '%s' "$ANSWER" | jq -er '.summary | select(type == "string" and test("\\S"))' > "$summary"; then
             printf '## Claude review\n\nThe review ended without a summary, so this pull request has not been reviewed by Claude. [The run](%s) has what happened.\n' "$RUN_URL" > "$summary"
             echo "::warning::Claude's review ended without a summary."
           fi
