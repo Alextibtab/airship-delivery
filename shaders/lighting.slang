@@ -385,6 +385,61 @@ float sun_reaching(float3 place, float3 faces, float2 screen, out float3 stretch
     return lerp(share, 1.0, smoothstep(frame.shadow.z, frame.shadow.w, away));
 }
 
+// The clouds' shade at a place across its picture, blended smoothly between
+// its pixels. The sampler's own blend (between the four nearest pixels, each
+// by how near it is) is smooth along a row or a column and has a crease at
+// every pixel's edge, so the slanting edge of a shadow came out as a row of
+// stairs, one to a pixel, and a pixel of this picture is tens of metres of
+// sea. This blends the sixteen nearest by a curve with no crease (a "cubic
+// B-spline"), and does it with four reads: each read is put between two
+// pixels at just the place where the sampler's own blend of the two gives
+// them the weights the curve asks for.
+float shade_at(float2 across) {
+    uint width;
+    uint height;
+    cloud_shade.GetDimensions(width, height);
+    const float2 size = float2(float(width), float(height));
+    // Counted in pixels from the middle of the first, and split into the
+    // pixel it is in and how far through it.
+    const float2 in_pixels = across * size - 0.5;
+    const float2 whole = floor(in_pixels);
+    const float2 part = in_pixels - whole;
+    // The curve's weights for the four pixels along each way, the two nearer
+    // ones and the two further ones each taken as a pair.
+    const float2 before = (1.0 - part) * (1.0 - part) * (1.0 - part) / 6.0;
+    const float2 nearer = (3.0 * part * part * part - 6.0 * part * part + 4.0) / 6.0;
+    const float2 after = part * part * part / 6.0;
+    const float2 first_pair = before + nearer;
+    const float2 second_pair = 1.0 - first_pair;
+    // Where between the two pixels of each pair to read.
+    const float2 first = (whole - 0.5 + nearer / first_pair) / size;
+    const float2 second = (whole + 1.5 + after / second_pair) / size;
+    const float near_row = lerp(cloud_shade.SampleLevel(float2(second.x, first.y), 0.0).r,
+                                cloud_shade.SampleLevel(float2(first.x, first.y), 0.0).r, first_pair.x);
+    const float far_row = lerp(cloud_shade.SampleLevel(float2(second.x, second.y), 0.0).r,
+                               cloud_shade.SampleLevel(float2(first.x, second.y), 0.0).r, first_pair.x);
+    return lerp(far_row, near_row, first_pair.y);
+}
+
+// How much of the sun's light gets through the clouds to a place in the
+// world: 1 under a clear sky, 0 under a thick cloud. Read from the picture
+// of the clouds' shade (frame-inputs.slang).
+float sun_through_clouds(float3 place) {
+    const float2 on_ground = shade_ground(place);
+    // The picture covers so much ground around the camera and no more. Over
+    // the outer fifth of that what it holds gives way to the share that gets
+    // through the sky as a whole, so that there is no line where it stops.
+    const float2 from_middle = abs(on_ground - frame.cloud_shade.xy) * frame.cloud_shade.z * 2.0;
+    const float beyond = smoothstep(0.8, 1.0, max(from_middle.x, from_middle.y));
+    const float through =
+        lerp(shade_at(shade_place(on_ground)), frame.cloud_shade.w, beyond);
+    // The picture is right for whatever is below the clouds. Above them
+    // nothing is in the way, and on the way up through them less and less
+    // is, which is taken as an even change from their bases to their tops.
+    const float clear_of = smoothstep(frame.cloud_heights.x, frame.cloud_heights.y, place.y);
+    return lerp(through, 1.0, clear_of);
+}
+
 // The light that one source, from one direction, sends off a surface towards
 // the eye: `light` is the source's light on a white surface facing it
 // squarely, and `towards_light` the way to it, one unit long. The sun and
@@ -486,7 +541,8 @@ float3 light_from(float3 world, float3 base, float metallic, float roughness, fl
     const float facing_eye = max(abs(dot(shiny, towards_eye)), 1e-4);
 
     const float3 sun = lit_by(base, metallic, head_on, alpha, normal, shiny, towards_eye, facing_eye,
-                              frame.towards_sun.xyz, frame.sun_colour.rgb * sunlit);
+                              frame.towards_sun.xyz,
+                              frame.sun_colour.rgb * sunlit * sun_through_clouds(world));
     const float3 lamps = point_lights_on(world, base, metallic, head_on, alpha, normal, shiny,
                                          towards_eye, facing_eye) +
                          lit_by(base, metallic, head_on, alpha, normal, shiny, towards_eye,

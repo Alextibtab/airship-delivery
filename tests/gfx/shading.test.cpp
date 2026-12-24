@@ -221,6 +221,8 @@ struct Lit {
   // No air in front of what is drawn, unless a test points the values at a
   // table of its own.
   PlainAir no_air;
+  // All of the sun gets through the clouds, unless a test hands the
+  // constructor a shade of its own.
   PlainShade no_shade;
   FrameUniforms uniforms;
   // The frame values of the pass that draws the sun's map.
@@ -233,7 +235,7 @@ struct Lit {
   Image depth;
   Buffer copy;
 
-  explicit Lit(const Device &gpu)
+  explicit Lit(const Device &gpu, std::optional<ShadeSource> shade = std::nullopt)
       : device{&gpu}, frame_layout{create_frame_layout(gpu)},
         material_layout{create_material_layout(gpu)}, sampler{create_sampler(gpu)},
         pixel{gpu, white, {.extent = {.width = 1, .height = 1}, .mipmaps = false}},
@@ -252,8 +254,12 @@ struct Lit {
                  .pixels = shadow_pixels,
                  .frame_layout = *frame_layout,
                  .material_layout = *material_layout}},
-        no_air{gpu}, no_shade{gpu},
-        uniforms{gpu, *frame_layout, sky, shadows.source(), no_air.source(), no_shade.source()},
+        no_air{gpu}, no_shade{gpu}, uniforms{gpu,
+                                             *frame_layout,
+                                             sky,
+                                             shadows.source(),
+                                             no_air.source(),
+                                             shade.value_or(no_shade.source())},
         from_the_sun{gpu, *frame_layout, sky, shadows.source(), no_air.source(), no_shade.source()},
         map_copy{gpu, std::size_t{shadow_pixels} * shadow_pixels * sizeof(float),
                  vk::BufferUsageFlagBits::eTransferDst},
@@ -2206,5 +2212,116 @@ TEST_CASE("A surface is seen through the air in front of it", "[gfx][shading][ai
     // Which is where AirInFront says the distance is read.
     CHECK_THAT(AirInFront::depth_of(away, 4.0F * away), WithinAbs(15.5 / 32.0, 1e-6));
   }
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("The clouds' shade dims the sun's light on a surface and no other",
+          "[gfx][shading][cloud-shade]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const PlainShade quarter{*device, 0.25F};
+  // As near a quarter as a byte holds.
+  constexpr float through = 64.0F / 255.0F;
+  Lit open{*device};
+  Lit shaded{*device, quarter.source()};
+  // Rough and matt, and polished metal, seen from where the sun's highlight
+  // is not at its brightest.
+  for (const float metallic : {0.0F, 1.0F}) {
+    CAPTURE(metallic);
+    Surface surface{.metallic = metallic, .roughness = 0.5F, .eye = {1.0F, 0.0F, 4.0F}};
+    // The sun alone.
+    const glm::vec3 sunlit = open.draw(surface);
+    CHECK(sunlit.r > 0.05F);
+    CHECK(close(shaded.draw(surface), through * sunlit));
+
+    // With light from all round and a lamp as well, only the sun's part of
+    // it goes.
+    surface.sun.surroundings = Surroundings::even({0.1F, 0.2F, 0.3F});
+    const PointLight lamp{.place = {0.0F, 1.0F, 2.0F}, .colour = glm::vec3{0.5F}, .reach = 50.0F};
+    const With with{.lights = std::span{&lamp, 1}};
+    const glm::vec3 all = open.draw(surface, with);
+    CHECK(close(all - shaded.draw(surface, with), (1.0F - through) * sunlit));
+  }
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("What is above the clouds is not in their shade", "[gfx][shading][cloud-shade]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const PlainShade none_through{*device, 0.0F};
+  Lit open{*device};
+  Lit shaded{*device, none_through.source()};
+  // The place looked at is at a height of nothing.
+  Surface surface{};
+  const glm::vec3 sunlit = open.draw(surface);
+  const auto under = [&](float base, float height) {
+    surface.sun.clouds = CloudLayer{.base = base, .height = height};
+    return shaded.draw(surface);
+  };
+  CHECK(under(900.0F, 1500.0F) == glm::vec3{0.0F});
+  CHECK(close(under(-3000.0F, 1500.0F), sunlit));
+  // Half way up through them, half of it.
+  CHECK(close(under(-500.0F, 1000.0F), 0.5F * sunlit));
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("Past the edge of the clouds' shade the sun is dimmed by the share of sky that is cloud",
+          "[gfx][shading][cloud-shade]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const PlainShade none_through{*device, 0.0F};
+  Lit open{*device};
+  Lit shaded{*device, none_through.source()};
+  // The picture reaches 20 km from the camera, and gives way over the last
+  // fifth of that.
+  Surface surface{};
+  surface.eye.z = 25'000.0F;
+  // Under a clear sky, which has nothing to dim it past the edge either.
+  const glm::vec3 sunlit = open.draw(surface);
+  CHECK(sunlit.r > 0.05F);
+  surface.sun.clouds = CloudLayer{.cover = 0.6F};
+  CHECK(close(shaded.draw(surface), 0.4F * sunlit));
+  surface.eye.z = 15'000.0F;
+  CHECK(shaded.draw(surface) == glm::vec3{0.0F});
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("The clouds' shade is read where a place's line to the sun meets the ground",
+          "[gfx][shading][cloud-shade]") {
+  const auto device = open_device({.validation = Validation::Required});
+  // A shade eight pixels each way, so 5 km to a pixel, with no sun in the
+  // fifth column from the west: from 20 to 25 km east.
+  constexpr std::uint32_t side = 8;
+  std::vector<std::byte> pixels(std::size_t{4} * side * side, std::byte{255});
+  for (std::size_t down = 0; down < side; ++down) {
+    pixels[(down * side + 4) * 4] = std::byte{0};
+  }
+  const Texture columns{*device,
+                        pixels,
+                        {.extent = {.width = side, .height = side},
+                         .colour_space = ColourSpace::Linear,
+                         .mipmaps = false}};
+  // For its sampler, which repeats past the edges as CloudShade's does.
+  const PlainShade plain{*device};
+  Lit open{*device};
+  Lit shaded{*device, ShadeSource{.picture = columns.view(), .sampler = plain.source().sampler}};
+
+  // The sun is to the east, as far along as it is up. A place 5 km up is
+  // shaded as the ground 5 km west of it.
+  const auto share_at = [&](glm::vec3 place) {
+    Surface surface{.turned = glm::translate(glm::mat4{1.0F}, place)};
+    surface.sun.towards = {1.0F, 1.0F, 1.0F};
+    surface.eye = surface.seen() + glm::vec3{0.0F, 0.0F, 5.0F};
+    return shaded.draw(surface).r / open.draw(surface).r;
+  };
+  // Read in the middle of a pixel, the smooth blend is two thirds that pixel
+  // and a sixth each of those to its left and right.
+  CHECK_THAT(share_at({22'500.0F, 0.0F, 0.0F}), WithinAbs(1.0 / 3.0, 0.01));
+  CHECK_THAT(share_at({27'500.0F, 0.0F, 0.0F}), WithinAbs(5.0 / 6.0, 0.01));
+  CHECK_THAT(share_at({27'500.0F, 5000.0F, 0.0F}), WithinAbs(1.0 / 3.0, 0.01));
+  CHECK_THAT(share_at({32'500.0F, 5000.0F, 0.0F}), WithinAbs(5.0 / 6.0, 0.01));
+  CHECK_THAT(share_at({37'500.0F, 5000.0F, 0.0F}), WithinAbs(1.0, 0.01));
+  // Between two pixels' middles the shade goes evenly from one to the other:
+  // half way, at their edge, each has 23 of 48 and the two beyond them 1.
+  CHECK_THAT(share_at({25'000.0F, 0.0F, 0.0F}), WithinAbs(25.0 / 48.0, 0.01));
+  // And the picture repeats: the ground a whole picture's width to the west.
+  CHECK_THAT(share_at({-17'500.0F, 0.0F, 0.0F}), WithinAbs(1.0 / 3.0, 0.01));
   CHECK(device->validation_message_count() == 0);
 }

@@ -26,7 +26,7 @@ A cloud's shape is a few soft blobs with their edges eaten away by noise: big lu
 
 The first cloud is a full-screen pass drawn over the scene's picture. For each pixel it finds the line of sight, walks along it through the box the cloud sits in, and at each step asks how thick the cloud is there and how much light reaches that place. What comes out is two things: the light the cloud sends towards the eye, and the share of the picture behind that still gets through. The pass is laid over the picture with exactly those two ([vulkan.md](vulkan.md), "Passes": a veil).
 
-**Its shape.** A heap of eight soft blobs standing on a flat base, big ones in the middle and smaller ones round them, placed by the cloud's number (`Cloud::seed`). From each blob's surface inwards the noise eats the cloud away wherever its billows are low, which leaves the round bumps of a cumulus; the finer noise then frays the edge. The noise only ever takes cloud away. Outside the blobs there is none, whatever the noise says, and that is what lets the walk stride over the empty air round the heap instead of creeping through it.
+**Its shape** (`shaders/cloud-shape.slang`). A heap of eight soft blobs standing on a flat base, big ones in the middle and smaller ones round them, placed by the cloud's number (`Cloud::seed`). From each blob's surface inwards the noise eats the cloud away wherever its billows are low, which leaves the round bumps of a cumulus; the finer noise then frays the edge. The noise only ever takes cloud away. Outside the blobs there is none, whatever the noise says, and that is what lets the walk stride over the empty air round the heap instead of creeping through it.
 
 **The walk.** Steps a fiftieth of the cloud's height, longer far away. Evenly spaced steps would show as bands, so each pixel starts a different part of a step in, and with smooth edges on a different part each frame, which the mixing of frames then averages away. A stride over empty air is a whole number of steps for the same reason: a stride of any length lands every pixel the same way short of the cloud, whatever its start was, and the steps then show on the cloud as evenly spaced ripples. The walk may take only so many steps (`Clouds::steps`), and in a wide, shallow box they could run out in clear air before it came to the cloud, so a step is never shorter than what is left of the way shared out among the steps left: the far part is then coarser, but never missing. The first step is worked out the same way, since it is what the start is moved by. The first and last stretches count only for the part of them inside the cloud, so a cloud meets a hillside cleanly. The sum over each step is the exact one (Hillaire's "energy-conserving integration"), which gives the same answer for long steps as for short.
 
@@ -52,7 +52,7 @@ The first cloud is a full-screen pass drawn over the scene's picture. For each p
 
 This is the plain way of doing it, and it is not yet fast enough for a slow card. Every step works the shape out again from the blobs and the noise, and every step inside the cloud takes six more towards the sun. At 2560 by 1440 on an RTX 4090 the cloud in the `cloud` scene, about a fourteenth of the picture, takes 0.2 ms, and 1.3 to 1.9 ms when the camera is close enough for it to fill the picture. A card a tenth as fast would spend a whole frame on that. Drawing the pass at half size ("At half size", below) is the first of the steps that make clouds affordable (issue #323). Still to come are the shape and its light worked out once into 3D pictures, and filling in from the frame before.
 
-Also still to come: clouds' shadows on the ground; fine detail close up, where a cloud is now soft and blank; and clouds lighting the scene, since the sky's light is gathered without them.
+Also still to come: fine detail close up, where a cloud is now soft and blank; and clouds lighting the scene, since the sky's light is gathered without them.
 
 | `Cloud` | Default | What it does |
 | --- | --- | --- |
@@ -120,7 +120,45 @@ It is not a quarter because laying the clouds over is itself a pass over every p
 
 **What it loses.** A cloud's edge against the sky is a little softer. Things thinner than two pixels in front of a cloud are where it can be wrong, as above. The speckle that hides the walk's steps is twice as coarse; it changes every frame while frames are being mixed (`Display::smoothing`), as before, and in the pictures taken that way none of it shows.
 
-**Not yet.** The clouds cast no shadow on the ground or the sea, and do not dim the sky's light under them; the game cannot ask whether a place is in cloud, though the map is made on the CPU so that it will be able to (the pattern's code is in `airship.gfx`, which the simulation may not import, so it moves to a module that runs headless first); and close up a cloud is soft and blank.
+## Their shadows (`gfx::CloudShade`, `shaders/cloud-shade.slang`)
+
+A cloud keeps the sun off what is below it. How much gets through could be asked for each pixel of the ground and the sea, by walking from there up through the clouds to the sun, but that is the dearest part of drawing a cloud, over again for the whole screen. So it is worked out once for each piece of ground, into a picture, and the shaders that light the scene read that: the **clouds' shade**.
+
+![The sea and the island without the clouds' shadows and with them](../images/cloud-shadows.jpg)
+
+*The `all-together` scene on a GeForce RTX 4090, without the shadows on the left and with them on the right. From the top: looking down at noon, the same early in the morning, and far across the sea towards the early sun. Cut from pictures 2560 pixels wide and shown at half their size.*
+
+**What the picture is.** 512 pixels each way, seen from straight above, covering 40 km of ground round the camera, so a pixel is 78 m of ground. It holds one number from 0 to 1: the share of the sun's light that gets through the clouds along the line from that place on the ground, at a height of nothing, to the sun. Everything on one such line below the clouds has the same cloud between it and the sun. So a place that is not at height nothing, a hill or the airship, is followed back down its line to the ground, and reads the pixel there (`shade_ground` in `shaders/frame-inputs.slang`). One picture then does for the sea, the hills and whatever flies over them, and a shadow climbs a hillside as it should.
+
+**What draws it** is a pass that follows each pixel's line up through the clouds and adds up the cloud on the way. What shape the clouds are is in a file that this pass and the one that draws the clouds both read (`shaders/cloud-shape.slang`), so a shadow is always the shadow of the cloud that is seen. The layer is drawn first and then the single cloud, if there is one, each multiplying what is there: what gets through both is the one share of the other.
+
+**The lowest sun.** With the sun at the horizon a line to it never leaves the clouds. For the shade the sun is never taken to stand lower than a tenth of the way up a line one unit long, about six degrees (`LOWEST_SUN`). A shadow then lies at most ten times as far off as its cloud is high. Below that there is little sunlight left to shade.
+
+**Many thin slices, and a ribbon.** Looking at the cloud in a few places along the line is looking at a few level slices of it, and each slice's shadow is its own outline, moved along the ground by how far the line leans in climbing to it. Under a high sun those lie on top of one another. Under a low sun each falls well to the side of the last, and the shadow's edge is a staircase, one stair to a slice, which the sun's glitter on the sea shows up. So there are as many slices as put each within three quarters of a pixel of the one before: 12 at the fewest, and at most 256, which a low sun asks for. A low sun has a second trouble. It draws a shadow out to many times its width, so two pixels side by side look along two quite different lines through the billows, and the edge comes out as the teeth of a comb. So the places looked at are spread to either side of the line, over a ribbon as wide as the pixel, or as wide as the sun's own width blurs a shadow from that height if that is more. The pixel then holds what reaches its whole piece of ground.
+
+**Reading it smoothly.** A pixel is 78 m, which from low over the sea is a large part of the screen. The graphics card's own blend between a picture's pixels has a crease at each of them, and along a slanting edge the creases show as steps. `shade_at` in `shaders/lighting.slang` blends the sixteen nearest pixels by a curve that has none (a *cubic B-spline*), with four reads and not sixteen: a read put at the right place between two pixels gives both, each with the weight the curve asks for. It makes shadows' edges a little softer than the picture is.
+
+**Fixed to the ground.** The picture is round the camera but does not move with it. It is laid over the world like a tile, again and again, and a place on the ground is always kept in the same pixel; which of the tiles is meant is the one the camera is in the middle of. When the camera moves, nothing in the picture has to: the ground that comes into reach on one side takes over the pixels of the ground that went out of reach on the other. That does two things. A shadow's edge does not crawl as the camera flies, since the pixels it falls on stay where they are. And a picture drawn some frames ago is still right.
+
+**A strip a frame.** So it need not be drawn whole every frame. It is drawn in eight level strips, one a frame, and is all new every eight frames. In that time a wind of 8 m/s has moved the clouds about a metre, at 60 frames a second. `gfx::ShadeWatch` says which strip is next, and asks for the whole picture when the one there is no longer nearly right: the first time, when a layer or a cloud comes or goes or any of its numbers is changed, when the camera has moved more than 5 km since the last frame, and for as long as the sun moves so fast that the strips' shadows would not meet (more than an eighth of a pixel a frame). "Clouds' shade" is its row in the debug panel's times. Measured on an RTX 4090 in the `all-together` scene with the sun about six degrees up, which is the worst there is for it:
+
+| | Each frame |
+| --- | --- |
+| Drawn whole every frame | 1.05 ms |
+| A strip a frame, as it is | 0.25 ms |
+
+A strip is not an eighth of the whole's time, but near a quarter. A weaker card was not measured. The size of the window makes no difference to it, since the picture is the same whatever the window.
+
+**What it shades** is the light that has shadows ([night.md](night.md), "On the scene"): the sun by day, and the moon once it is the brighter of the two. The other of them is not shaded.
+
+What it does not do:
+
+- **The sky's own light is not dimmed** by the clouds above a place, only the sun's or the moon's. Under a sky that is all cloud the ground is lit by a clear blue sky and no sun.
+- **Past 20 km there are no shadows**, only their average. Over the last fifth of the way to the picture's edge the shade gives way to the share of the sky that is not cloud (1 - `cover`), so there is no line where it stops, and beyond it the sunlight is evenly that much dimmer. What counts is where a place's line to the sun meets the ground, so a place high up under a low sun runs out of picture sooner.
+- **Between the clouds' base and top it is not worked out.** Something flying there is taken out of the shade evenly on the way up, from all of it at the lowest base to none at the highest top, whichever clouds are really over it.
+- **The air is not shaded**: there are no shafts of light between the clouds.
+
+**Not yet.** The clouds do not dim the sky's light under them; the game cannot ask whether a place is in cloud, though the map is made on the CPU so that it will be able to (the pattern's code is in `airship.gfx`, which the simulation may not import, so it moves to a module that runs headless first); and close up a cloud is soft and blank.
 
 | `CloudLayer` | Default | What it does |
 | --- | --- | --- |
