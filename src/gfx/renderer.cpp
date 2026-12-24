@@ -55,6 +55,17 @@ void change_layout(const vk::raii::CommandBuffer &commands, vk::Image image,
       vk::DependencyInfo{.imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &barrier});
 }
 
+// How many pixels a side the picture of the sky that lights the scene is. A
+// mirror shows it, so it wants to be as sharp as the sky's own tables are
+// across the same angle, and no sharper: the tables have 192 pixels round
+// half the sky, which is a little over one to a degree, and a cube's face
+// covers 90 degrees.
+constexpr std::uint32_t sky_light_size = 128;
+// How far the table of the air in front of the scene reaches, in metres.
+// What is further away is drawn as if it were this far. Its slices are thin
+// near the camera whatever this is: the first ends at a thousandth of it.
+constexpr float air_reach = 60'000.0F;
+
 // One opaque white pixel: the texture of anything that has none.
 constexpr std::array white_pixel{std::byte{255}, std::byte{255}, std::byte{255}, std::byte{255}};
 
@@ -125,6 +136,33 @@ Renderer::Renderer(const Device &device, core::Extent size,
            .sky_code = load_spirv(shader_directory / "sky.spv"),
            .target_format = scene_colour_format,
            .slots = frames_in_flight}},
+      m_sky_picture{device,
+                    m_atmosphere.tables(),
+                    {.code = load_spirv(shader_directory / "sky-cube.spv"),
+                     .size = sky_light_size,
+                     .slots = frames_in_flight}},
+      m_sky_reflections{device,
+                        {.blur_code = load_spirv(shader_directory / "blur-cube.spv"),
+                         .size = sky_light_size,
+                         .levels = SkyLight::plain_levels}},
+      m_sky_to_blur{m_sky_reflections.source_from(m_sky_picture.picture().view())},
+      m_sky_matt{device, load_spirv(shader_directory / "gather-light.spv"),
+                 load_spirv(shader_directory / "sum-light.spv")},
+      m_sky_to_gather{m_sky_matt.source_from(m_sky_picture.picture().view())},
+      m_air_in_front{
+          device,
+          m_atmosphere.tables(),
+          {.code = load_spirv(shader_directory / "air-in-front.spv"), .slots = frames_in_flight}},
+      m_no_air{device}, m_clouds{device,
+                                 {.code = load_spirv(shader_directory / "clouds.spv"),
+                                  .noise_code = load_spirv(shader_directory / "cloud-noise.spv"),
+                                  .target_format = scene_colour_format,
+                                  .frame_layout = *m_frame_layout}},
+      m_sea{device,
+            {.code = load_spirv(shader_directory / "sea.spv"),
+             .target_format = scene_colour_format,
+             .frame_layout = *m_frame_layout,
+             .material_layout = *m_material_layout}},
       m_display_code{load_spirv(shader_directory / "display.spv")},
       m_history_code{load_spirv(shader_directory / "history.spv")},
       m_moved_code{load_spirv(shader_directory / "moved.spv")},
@@ -151,7 +189,8 @@ Renderer::Renderer(const Device &device, core::Extent size,
       std::vector<FrameUniforms> from_the_sun;
       from_the_sun.reserve(m_sun_map.maps());
       for (std::uint32_t map = 0; map < m_sun_map.maps(); ++map) {
-        from_the_sun.emplace_back(device, *m_frame_layout, m_sky, m_sun_map.source());
+        from_the_sun.emplace_back(device, *m_frame_layout, m_sky, m_sun_map.source(),
+                                  m_no_air.source());
       }
       m_slots.push_back(FrameSlot{
           .commands = std::move(buffer),
@@ -160,7 +199,8 @@ Renderer::Renderer(const Device &device, core::Extent size,
           // last" passes the first time, when there was none.
           .done = vk::raii::Fence{handle,
                                   vk::FenceCreateInfo{.flags = vk::FenceCreateFlagBits::eSignaled}},
-          .uniforms = FrameUniforms{device, *m_frame_layout, m_sky, m_sun_map.source()},
+          .uniforms =
+              FrameUniforms{device, *m_frame_layout, m_sky, m_sun_map.source(), m_no_air.source()},
           .from_the_sun = std::move(from_the_sun),
       });
     }
@@ -281,16 +321,36 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
       m_surroundings = sun.surroundings;
       ++m_sky_number;
     }
+    // Under a sky, the scene's own values point at the sky's light instead,
+    // which is one cube for as long as the renderer lives and is filled
+    // afresh by each frame. The passes that draw the sun's maps read no
+    // surroundings, and keep pointing at the stand-in, which is always there.
+    const bool by_sky = sun.air.has_value();
     if (slot.sky_shown != m_sky_number) {
-      slot.uniforms.show(m_sky);
       for (FrameUniforms &values : slot.from_the_sun) {
         values.show(m_sky);
       }
-      slot.sky_shown = m_sky_number;
     }
+    if (by_sky && !slot.lit_by_sky) {
+      slot.uniforms.show(m_sky_reflections.reflections().view(), m_sky_reflections.sampler());
+    } else if (!by_sky && (slot.lit_by_sky || slot.sky_shown != m_sky_number)) {
+      slot.uniforms.show(m_sky);
+    }
+    // The same for the air in front of the scene: the table this frame
+    // fills, or without air the table of none.
+    if (by_sky != slot.lit_by_sky) {
+      slot.uniforms.show_air(by_sky ? m_air_in_front.source() : m_no_air.source());
+    }
+    slot.lit_by_sky = by_sky;
+    slot.sky_shown = m_sky_number;
     // The sun as it lights the scene: through the air, if it has some. The
     // sky is drawn with the sun as given, above the air.
     Sun lit = sun_on_scene(sun, view.eye);
+    // The tint stands in for a sky by hand, dimming one colour of
+    // surroundings as the day goes. A sky's light is already what it is.
+    if (by_sky) {
+      lit.surroundings_tint = glm::vec3{1.0F};
+    }
     // The moon, if there is one, is a second light. Only one light has
     // shadows, and it is the brighter of the two on the scene: the sun by
     // day, the moon by night. The other is added without.
@@ -305,13 +365,31 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
       lit.towards = moon.towards;
       lit.colour = moon.colour;
     }
-    FrameConstants constants = FrameConstants::from(view, lit, m_sky.numbers());
+    // Under a sky the nine numbers of matt light are not known here: the GPU
+    // works them out and copies them over these noughts before the scene is
+    // drawn (draw_frame's commands, "Light from the sky").
+    FrameConstants constants = FrameConstants::from(
+        view, lit,
+        by_sky ? SkyNumbers{.matt = {}, .levels = m_sky_reflections.reflections().mip_levels()}
+               : m_sky.numbers());
     constants.towards_second = glm::vec4{second.towards, 0.0F};
     constants.second_colour = glm::vec4{second.colour, 0.0F};
+    constants.air_in_front.x = air_reach;
     // Where the camera was, for the pass that draws how far each moving thing
     // moved: as the caller gave it, like `back` below. Before the first frame
     // it is where it is.
     constants.view_before = m_view_before.value_or(view.view_projection);
+    // With smooth edges, two things change from frame to frame for the mixing
+    // of frames to average: the disc the shadow filter reads round each place
+    // turns (shaders/lighting.slang, lit_share_turning), and the walk through a
+    // cloud starts a different part of a step in (shaders/clouds.slang). The
+    // cloud's does whether or not there are shadows. The count goes round
+    // every 64, which the noise both take it through cannot tell from
+    // counting on, and keeps the float exact.
+    if (display.smoothing.has_value()) {
+      constants.time.y = static_cast<float>(m_frames_drawn % 64);
+      constants.time.z = 1.0F;
+    }
     // The sun's map is fitted to the part of the view that shadows cover,
     // and drawn with the same values but for the matrix, which is the sun's.
     // The scene's own values are told where the map is, to read it by.
@@ -328,12 +406,6 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
       // is drawn and read with the same moved matrix, so nothing is put out
       // of place: only which part of the world each of its pixels holds.
       if (display.smoothing.has_value()) {
-        // The disc the shadow filter reads round each place turns with the
-        // frame (shaders/mesh.slang, lit_share_turning). The count goes
-        // round every 64, which the filter's noise cannot tell from
-        // counting on, and keeps the float exact.
-        constants.time.y = static_cast<float>(m_frames_drawn % 64);
-        constants.time.z = 1.0F;
         const glm::vec2 spot = jitter_offset(m_frames_drawn, display.smoothing->cycle);
         for (Cascade &cascade : maps) {
           cascade.sun.world_to_map = jittered(cascade.sun.world_to_map, {spot.y, spot.x},
@@ -358,6 +430,10 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
                                            jitter_offset(m_frames_drawn, display.smoothing->cycle),
                                            {extent.width, extent.height});
     }
+    // The way back from the screen follows the matrix as it now is, moved
+    // aside or not: a pass that finds each pixel's line of sight with it, or
+    // the place a pixel's depth stands for, must agree with what was drawn.
+    constants.from_screen = glm::inverse(constants.view_projection);
     slot.uniforms.write(constants);
 
     // What the scene is drawn to has to be the size of the window's images. As
@@ -381,14 +457,16 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
                                  .extent = extent,
                                  .format = depth_format,
                                  // Drawn against by the scene, and read
-                                 // by the history pass when edges are
-                                 // smoothed.
+                                 // by the clouds' pass, and by the
+                                 // history pass when edges are smoothed.
                                  .usage = vk::ImageUsageFlagBits::eDepthStencilAttachment |
                                           vk::ImageUsageFlagBits::eSampled,
                                  .aspect = vk::ImageAspectFlagBits::eDepth,
                              }};
       ScreenSource source{*m_device, *m_screen_source_layout, colour.view(), *m_screen_sampler};
-      m_target.emplace(std::move(colour), std::move(depth), std::move(source));
+      CloudSource cloud_source{*m_device, m_clouds, depth.view(), *m_screen_sampler};
+      m_target.emplace(std::move(colour), std::move(depth), std::move(source),
+                       std::move(cloud_source));
     }
     // The history is made when smooth edges are first asked for, and goes
     // when the target does. Switched off, it is kept (and was told to forget,
@@ -699,6 +777,36 @@ void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window, Sce
   }
   m_timer.end(commands, row, Pass::Sky);
 
+  // Then the sky's light on the scene: the sky all round the camera, drawn
+  // into a cube; the cube blurred, level by level, for what shiny surfaces
+  // reflect; and the nine numbers matt surfaces are lit by, worked out from
+  // it and copied into this frame's values, where the scene's shader reads
+  // them. Each pass draws to a picture of its own size, so the window's
+  // viewport and scissor are set again after them.
+  if (sun.air) {
+    m_sky_picture.draw(commands, row, *sun.air, view.eye, sun);
+    m_sky_reflections.blur(commands, m_sky_to_blur);
+    m_sky_matt.gather(commands, m_sky_to_gather);
+    m_sky_matt.copy_into(commands, slot.uniforms.buffer(), FrameUniforms::matt_light_offset());
+    commands.setViewport(0, vk::Viewport{
+                                .width = static_cast<float>(extent.width),
+                                .height = static_cast<float>(extent.height),
+                                .minDepth = 0.0F,
+                                .maxDepth = 1.0F,
+                            });
+    commands.setScissor(0, vk::Rect2D{.extent = extent});
+  }
+  m_timer.end(commands, row, Pass::SkyLight);
+
+  // And the air in front of the scene, worked out by a compute pass into the
+  // table the scene's shader reads what it draws through.
+  if (sun.air) {
+    m_air_in_front.fill(
+        commands, row, *sun.air,
+        {.view_projection = view.view_projection, .eye = view.eye, .reach = air_reach}, sun);
+  }
+  m_timer.end(commands, row, Pass::AirInFront);
+
   // Clearing is not a command of its own: it is what happens to the image when
   // rendering to it begins (the "load operation").
   const vk::RenderingAttachmentInfo colour_attachment{
@@ -711,15 +819,17 @@ void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window, Sce
   };
   // Depth starts at 0, which with reversed depth means "infinitely far away":
   // anything drawn is nearer. The depths are only needed while the scene is
-  // being drawn, so they are not kept afterwards, unless edges are smoothed:
-  // then the history pass reads them, to find where each pixel was a frame
-  // ago.
+  // being drawn, so they are not kept afterwards, unless something reads
+  // them: the clouds' pass, to stop at what was drawn in front, and with
+  // smooth edges the history pass, to find where each pixel was a frame ago.
   const bool smoothed = display.smoothing.has_value() && target.smoothed.has_value();
+  const bool clouded = sun.cloud.has_value();
   const vk::RenderingAttachmentInfo depth_attachment{
       .imageView = target.depth.view(),
       .imageLayout = vk::ImageLayout::eDepthAttachmentOptimal,
       .loadOp = vk::AttachmentLoadOp::eClear,
-      .storeOp = smoothed ? vk::AttachmentStoreOp::eStore : vk::AttachmentStoreOp::eDontCare,
+      .storeOp =
+          smoothed || clouded ? vk::AttachmentStoreOp::eStore : vk::AttachmentStoreOp::eDontCare,
       .clearValue = vk::ClearValue{vk::ClearDepthStencilValue{.depth = 0.0F}},
   };
   commands.beginRendering(vk::RenderingInfo{
@@ -739,8 +849,16 @@ void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window, Sce
   // parts, and binds each part's material, and its pipeline if that is not
   // the one already bound.
   scene.draw(commands, m_pipelines);
-  commands.endRendering();
+  // The time is marked here, inside the pass, so that the sea's is its own.
   m_timer.end(commands, row, Pass::Scene);
+  // The sea last, so that it is worked out only where nothing was drawn in
+  // front of it. Its pipeline was built against the same layouts as the
+  // scene's, and it is tested against the same depths and written to them.
+  if (sun.sea) {
+    m_sea.draw(commands, slot.uniforms, *sun.sea);
+  }
+  commands.endRendering();
+  m_timer.end(commands, row, Pass::Sea);
   // For smooth edges, the things that moved by themselves are drawn again
   // over the depths, writing how far they moved (gfx::Movement). With the
   // same frame values, so that their depths agree with the scene's.
@@ -748,6 +866,50 @@ void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window, Sce
     target.smoothed->movement.draw(commands, slot.uniforms, scene);
   }
   m_timer.end(commands, row, Pass::Movement);
+
+  // The depths are put in the layout a shader reads them in: they were last
+  // tested by the pass that drew how far things moved, and written by the
+  // scene's. The clouds' pass reads them, and so does the history pass.
+  if (smoothed || clouded) {
+    change_layout(commands, target.depth.handle(),
+                  {.from = vk::ImageLayout::eDepthAttachmentOptimal,
+                   .to = vk::ImageLayout::eShaderReadOnlyOptimal,
+                   .access_before = vk::AccessFlagBits2::eDepthStencilAttachmentWrite |
+                                    vk::AccessFlagBits2::eDepthStencilAttachmentRead,
+                   .access_after = vk::AccessFlagBits2::eShaderSampledRead,
+                   .stage_before = depth_stages,
+                   .stage_after = vk::PipelineStageFlagBits2::eFragmentShader,
+                   .aspect = vk::ImageAspectFlagBits::eDepth});
+  }
+  // The clouds are drawn over the scene's picture: to the same image, kept
+  // as it is ("load") and with no depth image, since the pass reads the
+  // depths as a picture and an image cannot be both at once. The barrier
+  // before it is the one the sky has after it: this pass reads the picture as
+  // it loads it, and again as it blends into it, so what the scene wrote must
+  // be finished and visible first. Nothing in between draws to the picture.
+  if (clouded) {
+    change_layout(commands, target.colour.handle(),
+                  {.from = vk::ImageLayout::eColorAttachmentOptimal,
+                   .to = vk::ImageLayout::eColorAttachmentOptimal,
+                   .access_before = vk::AccessFlagBits2::eColorAttachmentWrite,
+                   .access_after = vk::AccessFlagBits2::eColorAttachmentRead |
+                                   vk::AccessFlagBits2::eColorAttachmentWrite});
+    const vk::RenderingAttachmentInfo under_clouds{
+        .imageView = target.colour.view(),
+        .imageLayout = vk::ImageLayout::eColorAttachmentOptimal,
+        .loadOp = vk::AttachmentLoadOp::eLoad,
+        .storeOp = vk::AttachmentStoreOp::eStore,
+    };
+    commands.beginRendering(vk::RenderingInfo{
+        .renderArea = {.extent = extent},
+        .layerCount = 1,
+        .colorAttachmentCount = 1,
+        .pColorAttachments = &under_clouds,
+    });
+    m_clouds.draw(commands, slot.uniforms, target.cloud_source, *sun.cloud);
+    commands.endRendering();
+  }
+  m_timer.end(commands, row, Pass::Clouds);
 
   // The second pass: the scene's picture, to the window's image.
   //
@@ -763,21 +925,11 @@ void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window, Sce
                  .stage_after = vk::PipelineStageFlagBits2::eFragmentShader});
   // Between the two, for smooth edges, a pass of its own mixes the scene's
   // picture into the frames before it, and the result is what goes to the
-  // window. The scene's picture is in the layout that pass reads it in, as is
-  // the picture of how far things moved, and its depths are put in it here:
-  // they were last tested by the pass that drew that picture, and written by
-  // the scene's.
+  // window. The scene's picture is in the layout that pass reads it in, as
+  // are the picture of how far things moved and, since before the clouds,
+  // the depths.
   const ScreenSource *shown = &target.source;
   if (smoothed) {
-    change_layout(commands, target.depth.handle(),
-                  {.from = vk::ImageLayout::eDepthAttachmentOptimal,
-                   .to = vk::ImageLayout::eShaderReadOnlyOptimal,
-                   .access_before = vk::AccessFlagBits2::eDepthStencilAttachmentWrite |
-                                    vk::AccessFlagBits2::eDepthStencilAttachmentRead,
-                   .access_after = vk::AccessFlagBits2::eShaderSampledRead,
-                   .stage_before = depth_stages,
-                   .stage_after = vk::PipelineStageFlagBits2::eFragmentShader,
-                   .aspect = vk::ImageAspectFlagBits::eDepth});
     const std::size_t mixed = target.smoothed->history.mix(commands, display.smoothing->fresh_share,
                                                            display.smoothing->spread, back);
     shown = &target.smoothed->shown.at(mixed);

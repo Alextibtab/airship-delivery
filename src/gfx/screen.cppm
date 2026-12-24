@@ -46,6 +46,17 @@ private:
   vk::raii::DescriptorSet m_set{nullptr};
 };
 
+// What a pass's colour does to what the image already holds.
+enum class ScreenBlend : std::uint8_t {
+  // It is written over it.
+  Replace,
+  // It is laid over it like a veil: what was there is multiplied by the
+  // colour's alpha, and the colour's red, green and blue are added. A pass
+  // that draws something part see-through in front of the picture, such as a
+  // cloud, gives the light the thing sends and how much gets through it.
+  Veil,
+};
+
 // What a ScreenPass is built from.
 struct ScreenPassOptions {
   // Compiled shader code holding both entry points (see load_spirv).
@@ -57,26 +68,36 @@ struct ScreenPassOptions {
   // From create_screen_source_layout. Must outlive the pass. Left out for a
   // pass that reads no picture, such as one that works out a table from its
   // settings alone: that pass is drawn without a ScreenSource.
-  vk::DescriptorSetLayout source_layout;
+  vk::DescriptorSetLayout source_layout{};
   // How many bytes of settings the fragment shader is sent with each draw, as
   // push constants (the struct it marks `[[vk::push_constant]]`). None for a
   // shader that has no settings.
   std::uint32_t constants_size = 0;
+  // For a pass that reads the frame's values as the shaders that draw meshes
+  // do (shaders/frame-inputs.slang): from create_frame_layout, and it must
+  // outlive the pass. The frame's values are then set 0 and the pictures
+  // set 1, and the frame's values must be bound before a draw
+  // (FrameUniforms::bind with layout()). Needs a source layout too.
+  vk::DescriptorSetLayout frame_layout{};
+  ScreenBlend blend = ScreenBlend::Replace;
 };
 
-// The pipeline of a full-screen pass. It has no vertex buffer, no depth test
-// and no blending: one triangle that covers the image, made up by the vertex
-// shader from the corners' numbers (shaders/display.slang explains how).
+// The pipeline of a full-screen pass. It has no vertex buffer and no depth
+// test: one triangle that covers the image, made up by the vertex shader from
+// the corners' numbers (shaders/display.slang explains how).
 //
 // It must be used while drawing to one colour image of target_format, with no
 // depth image.
 class ScreenPass {
 public:
   // The device must outlive the pass. The shader code is only needed during
-  // construction.
+  // construction. Throws Error if it is given a frame layout and no source
+  // layout, or if the pipeline cannot be made.
   ScreenPass(const Device &device, const ScreenPassOptions &options);
 
   [[nodiscard]] vk::Format target_format() const { return m_target_format; }
+  // What the frame's values are bound against, for a pass that reads them.
+  [[nodiscard]] vk::PipelineLayout layout() const { return *m_layout; }
 
   // Fills the image being drawn to, reading `source`. The viewport and the
   // scissor must have been set. `constants` are the shader's settings: as many
@@ -99,6 +120,8 @@ private:
   vk::Format m_target_format;
   std::uint32_t m_constants_size;
   bool m_reads_pictures;
+  // Which set the pictures are: 0, or 1 after the frame's values.
+  std::uint32_t m_source_set;
 };
 
 } // namespace airship::gfx

@@ -86,7 +86,7 @@ In what follows `<area>` is the module's short name, for example `sim`.
 
 ## Rules that are easy to break
 
-- `airship.sim` and `airship.game` must not import `airship.gfx`, `airship.platform` or `airship.ui`, directly or through another module. They have to run headless.
+- `airship.sim`, `airship.game` and `airship.terrain` must not import `airship.gfx`, `airship.platform` or `airship.ui`, directly or through another module. They have to run headless.
 - A third-party header is included in exactly one module's global module fragment (the part between `module;` and `export module ...;`), and that module re-exports what the rest of the code needs. If the new module wraps a library, add the library to `vcpkg.json`, `find_package` it in the top-level `CMakeLists.txt`, link it `PRIVATE`, and record it in `docs/PLAN.md` section 2.
 - The standard library is only ever `import std;`.
 - Vectors and matrices are GLM's, through `import glm;`. Link `glm::module`, and link it `PUBLIC` if a `.cppm` file imports it, as `src/scene/CMakeLists.txt` does.

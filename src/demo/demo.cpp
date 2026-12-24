@@ -761,9 +761,6 @@ Setup lights(const Resources &resources) {
   Setup setup = sky(resources);
   setup.sun.towards =
       gfx::direction_towards({.bearing = glm::radians(290.0F), .elevation = glm::radians(-4.0F)});
-  // Dim and blue, as the surroundings are at dusk; set by hand until the sky
-  // lights the scene itself.
-  setup.sun.surroundings = gfx::Surroundings::even({0.004F, 0.006F, 0.012F});
   setup.display.exposure_stops = 2.0F;
   gfx::ModelSource orbs;
   // Each orb glows at about a hundredth of what its light would make it: at
@@ -806,12 +803,9 @@ Setup night(const Resources &resources) {
   // night sky the tone curve takes the whole disc to white, its dark side
   // and all, and its phase does not show.
   moon.disc_size = 5.0F;
-  moon.disc_brightness = 0.001F;
+  moon.disc_brightness = 0.00032F;
   setup.sun.moon = moon;
   setup.sun.stars = gfx::Stars{};
-  // The light from the surroundings at night, by hand until the sky lights
-  // the scene: a little of the moonlit sky's blue.
-  setup.sun.surroundings = gfx::Surroundings::even({0.0012F, 0.0016F, 0.0028F});
   setup.display.exposure_stops = 4.5F;
   // Looking north, up towards the moon, over the orbs.
   setup.camera_position = {-1.0F, 2.2F, 10.0F};
@@ -872,14 +866,219 @@ Setup sky(const Resources &resources) {
   setup.camera_position = {-2.8F, 1.7F, 14.0F};
   setup.camera_target = {-2.8F, 3.0F, 0.0F};
   setup.camera_view = glm::radians(70.0F);
-  // The sky is about a sixth as bright as a white surface in the sun, as it
-  // is outdoors, and the exposure is raised to suit, as a camera's would
-  // be. Until the sky lights the scene itself (docs/notes/sky.md, piece 6),
-  // the light from the surroundings is set by hand to about what this sky
-  // gives: the grey stand-in of the other scenes is several times brighter,
-  // and would make the ground glow beside it.
-  setup.sun.surroundings = gfx::Surroundings::even({0.025F, 0.035F, 0.055F});
-  setup.display.exposure_stops = 3.0F;
+  // The sky is far dimmer than a white surface in the sun, as it is
+  // outdoors, and the exposure is raised to suit, as a camera's would be.
+  // The sky lights the scene too (docs/notes/sky.md, "The sky lights the
+  // scene"), so no light from the surroundings is set here.
+  setup.display.exposure_stops = 2.0F;
+  return setup;
+}
+
+// A hill as a plain cone: a metre high over a base two metres across, its
+// sides flat. Each side is three points of its own, so that it can face its
+// own way.
+gfx::ModelSource::Mesh cone(std::uint32_t sides) {
+  gfx::ModelSource::Mesh mesh;
+  const glm::vec3 top{0.0F, 1.0F, 0.0F};
+  const auto foot = [&](std::uint32_t step) {
+    const float turn = glm::two_pi<float>() * static_cast<float>(step) / static_cast<float>(sides);
+    return glm::vec3{std::cos(turn), 0.0F, std::sin(turn)};
+  };
+  for (std::uint32_t side = 0; side < sides; ++side) {
+    const glm::vec3 here = foot(side);
+    const glm::vec3 next = foot(side + 1);
+    const glm::vec3 out = glm::normalize(glm::cross(top - here, next - here));
+    const auto first = static_cast<std::uint32_t>(mesh.vertices.size());
+    // Anticlockwise seen from outside, like every other shape here.
+    for (const glm::vec3 corner : {here, top, next}) {
+      mesh.vertices.push_back({.position = {corner.x, corner.y, corner.z},
+                               .colour = {1.0F, 1.0F, 1.0F},
+                               .normal = {out.x, out.y, out.z}});
+    }
+    mesh.indices.insert(mesh.indices.end(), {first, first + 1, first + 2});
+  }
+  return mesh;
+}
+
+// A row of hills running east to west, so far north of the origin.
+struct Range {
+  // How far north its hills stand, and how high they are, in metres.
+  float away;
+  float height;
+};
+
+// The ranges of the far hills scene: each two and a half times further off
+// than the last, out to 50 km, and each a little taller for its distance, so
+// that it shows over the ones in front.
+constexpr std::array far_ranges{
+    Range{.away = 600.0F, .height = 28.0F},      Range{.away = 1500.0F, .height = 85.0F},
+    Range{.away = 4000.0F, .height = 270.0F},    Range{.away = 10'000.0F, .height = 780.0F},
+    Range{.away = 25'000.0F, .height = 2200.0F}, Range{.away = 50'000.0F, .height = 5200.0F},
+};
+// Every hill is this one dark green, so that whatever tells one range from
+// the next in the picture is the air in front of it and nothing else.
+constexpr glm::vec3 hill_colour{0.10F, 0.15F, 0.08F};
+
+// The air in front of far things (docs/notes/sky.md, "The air in front of the
+// scene"): the sky scene with ranges of hills behind it, from 600 m to 50 km
+// off, all of one colour. The further a range, the paler it is and the more
+// it takes the sky's colour. Like the shadows scene, it is a set of cases
+// and not a look for the game.
+Setup far_hills(const Resources &resources) {
+  Setup setup = sky(resources);
+  gfx::ModelSource hills;
+  gfx::ModelSource::Mesh &hill = hills.meshes.emplace_back(cone(10));
+  hill.colour = {hill_colour, 1.0F};
+  // The sky scene's field stops 20 km out, short of the far ranges: a wider
+  // one lies just under it, the same grass.
+  constexpr float half = 70'000.0F;
+  gfx::ModelSource::Mesh &grass = hills.meshes.emplace_back();
+  for (const glm::vec2 corner :
+       {glm::vec2{-1, -1}, glm::vec2{-1, 1}, glm::vec2{1, 1}, glm::vec2{1, -1}}) {
+    grass.vertices.push_back({.position = {half * corner.x, -0.04F, half * corner.y},
+                              .colour = {1.0F, 1.0F, 1.0F},
+                              .normal = {0.0F, 1.0F, 0.0F}});
+  }
+  grass.indices = {0, 1, 2, 0, 2, 3};
+  grass.colour = {0.33F, 0.42F, 0.24F, 1.0F};
+  hills.parts.push_back({.mesh = 1});
+  std::uint32_t number = 0;
+  for (const Range &range : far_ranges) {
+    // Hills side by side for further to each side than the range is away,
+    // which is more than the camera sees of it. Each is a little taller or shorter
+    // and wider or narrower than the last, by numbers that are always the
+    // same: the picture does not change from run to run.
+    const float width = 1.7F * range.height;
+    const float spacing = 1.5F * width;
+    const auto to_each_side = static_cast<int>(1.6F * range.away / spacing);
+    for (int place = -to_each_side; place <= to_each_side; ++place) {
+      const auto count = static_cast<float>(++number);
+      const float tall = 0.75F + 0.5F * glm::fract(0.618F * count);
+      const float wide = 0.85F + 0.4F * glm::fract(0.414F * count);
+      const float north = range.away * (1.0F + 0.12F * glm::fract(0.732F * count));
+      const glm::vec3 foot{spacing * static_cast<float>(place), -0.04F, -north};
+      hills.parts.push_back(
+          {.mesh = 0,
+           .transform = glm::scale(glm::translate(glm::mat4{1.0F}, foot),
+                                   glm::vec3{wide * width, tall * range.height, wide * width})});
+    }
+  }
+  setup.content.items.push_back({.model = std::move(hills)});
+  // The sky scene's camera, turned a little to the right and up, away from
+  // the sun's glare, so that the ranges fill the middle of the picture.
+  setup.camera_position = {-2.8F, 1.7F, 14.0F};
+  setup.camera_target = {0.0F, 2.6F, 0.0F};
+  setup.camera_view = glm::radians(60.0F);
+  return setup;
+}
+
+// The far hills with one cloud over them, 4 km off, for looking at how a
+// cloud is drawn: its shape, its light from each side, and how it meets what
+// the scene drew. A peak stands up into it: the cloud in front of the peak
+// hides it, and the peak hides the cloud behind.
+Setup cloud(const Resources &resources) {
+  Setup setup = far_hills(resources);
+  setup.sun.cloud = gfx::Cloud{.centre = {300.0F, 1500.0F, -4200.0F}};
+  // The hills are the last thing the far hills put in, and their first mesh
+  // is the hill.
+  setup.content.items.back().model.parts.push_back(
+      {.mesh = 0,
+       .transform = glm::scale(glm::translate(glm::mat4{1.0F}, {1300.0F, -0.04F, -4300.0F}),
+                               glm::vec3{800.0F, 1800.0F, 800.0F})});
+  // Looking up a little more, at the cloud.
+  setup.camera_target = {0.0F, 6.4F, 0.0F};
+  return setup;
+}
+
+// How far below the shadows scene's ground the sea of the sea scene lies, in
+// metres: the ground becomes a deck standing over the water.
+constexpr float deck_height = 3.0F;
+// How far north of the deck the middle of the island scene's island is, in
+// metres.
+constexpr float island_north = 1900.0F;
+// How deep under the sea the island scene still keeps its ground, in metres
+// of the island's own heights. The sea can be let down as far as
+// gfx::Sea::lowest_level, by the debug panel or by a note, and ground that
+// uncovers has to be there. The scene stands the ground `deck_height` lower
+// than its heights say, so water at that level lies `deck_height` higher on
+// them; a metre more is kept, so that the gap's edge is never at the
+// waterline itself.
+constexpr float island_deepest_kept = -gfx::Sea::lowest_level - deck_height + 1.0F;
+
+// The sea (docs/notes/sea.md): the sky scene with its field taken away and
+// the sea in its place, three metres under the ground the things stand on,
+// which is then a deck over the water with a shadow of its own. Islands as
+// plain cones stand in the sea from 400 m to 50 km off, to show the sea
+// meeting things, their shadows on it, and the air in front of it. Like the
+// shadows scene, it is a set of cases and not a look for the game.
+Setup sea(const Resources &resources) {
+  Setup setup = sky(resources);
+  // The field is the last thing the sky scene put in.
+  setup.content.items.pop_back();
+  setup.sun.sea = gfx::Sea{.level = -deck_height};
+  gfx::ModelSource islands;
+  gfx::ModelSource::Mesh &island = islands.meshes.emplace_back(cone(14));
+  island.colour = {hill_colour, 1.0F};
+  // A few islands at each of the far hills' distances, spread well apart,
+  // each standing a tenth of its height under the water so that the sea
+  // cuts across its side. The numbers are always the same, so the picture
+  // does not change from run to run.
+  std::uint32_t number = 0;
+  for (const Range &range : far_ranges) {
+    const float width = 2.4F * range.height;
+    const float spacing = 5.0F * width;
+    const auto to_each_side = static_cast<int>(1.2F * range.away / spacing);
+    for (int place = -to_each_side; place <= to_each_side; ++place) {
+      const auto count = static_cast<float>(++number);
+      const float tall = 0.6F + 0.8F * glm::fract(0.618F * count);
+      const float wide = 0.8F + 0.6F * glm::fract(0.414F * count);
+      const float north = range.away * (0.7F + 0.5F * glm::fract(0.732F * count));
+      const float east =
+          spacing * (static_cast<float>(place) + 0.6F * glm::fract(0.323F * count) - 0.3F);
+      const float height = tall * range.height;
+      const glm::vec3 foot{east, -deck_height - 0.1F * height, -north};
+      islands.parts.push_back(
+          {.mesh = 0,
+           .transform = glm::scale(glm::translate(glm::mat4{1.0F}, foot),
+                                   glm::vec3{wide * width, 1.1F * height, wide * width})});
+    }
+  }
+  setup.content.items.push_back({.model = std::move(islands)});
+  // From over the deck's north edge, looking out over the water a little to
+  // the sun's side and a little down: the sun's highlight on the sea, the
+  // islands, and a corner of the deck.
+  setup.camera_position = {-30.0F, 16.0F, -62.0F};
+  setup.camera_target = {-76.0F, 0.4F, -149.0F};
+  setup.camera_view = glm::radians(60.0F);
+  return setup;
+}
+
+// An island made from noise (docs/notes/terrain.md) standing in the sea
+// scene's sea in place of its cones, its middle 1.9 km north of the deck,
+// seen from the air to the south-west of it. It is made the first time the scene
+// is built and kept, since making one takes a moment. Like the shadows
+// scene, it is for looking at what the generator makes and not a look for
+// the game.
+Setup island(const Resources &resources) {
+  Setup setup = sea(resources);
+  // The cones are the last thing the sea scene put in.
+  setup.content.items.pop_back();
+  static const terrain::HeightField made = terrain::make_island({.seed = 11});
+  gfx::ModelSource ground;
+  gfx::ModelSource::Mesh &mesh =
+      ground.meshes.emplace_back(ground_mesh(made, {.deepest_kept = island_deepest_kept}));
+  mesh.double_sided = false;
+  // Its heights are counted from the sea, so it stands at the sea's level.
+  ground.parts.push_back(
+      {.mesh = 0,
+       .transform = glm::translate(glm::mat4{1.0F}, {0.0F, -deck_height, -island_north})});
+  setup.content.items.push_back({.model = std::move(ground)});
+  // From the air to the south-west of it, looking north-east, with the sun
+  // off to the left: its lit and its shaded slopes both in the picture, and
+  // the sun's glare on the water out of it.
+  setup.camera_position = {-1500.0F, 260.0F, -620.0F};
+  setup.camera_target = {0.0F, 40.0F, -island_north};
+  setup.camera_view = glm::radians(60.0F);
   return setup;
 }
 
@@ -969,7 +1168,12 @@ Setup model_alone(const assets::Model &model, float middle) {
 Setup metal_rough_spheres(const Resources &resources) {
   Setup setup;
   setup.content.items.push_back({.model = model_source(resources.metal_rough_spheres)});
-  setup.sky = clear_sky();
+  // Under a real sky, which is what the spheres reflect and are lit by: the
+  // polished ones show the horizon, the blue above it and the ground below.
+  // One stop up, which shows the sky without washing the highlights out of
+  // the pale spheres.
+  setup.sun.air = gfx::Atmosphere{};
+  setup.display.exposure_stops = 1.0F;
   // From in front, above and to the left, so that every sphere shows its
   // highlight, and none of them is in another's shadow.
   setup.sun.towards =
@@ -1079,6 +1283,26 @@ constexpr std::array entries{
           .about = "The sky worked out from the air, behind the shadows scene. Lower the sun "
                    "for a sunset.",
           .build = sky},
+    Entry{.name = "far-hills",
+          .title = "Far hills",
+          .about = "Ranges of hills of one colour, from 600 m to 50 km off, each paler and "
+                   "nearer the sky's colour than the last: the air in front of them.",
+          .build = far_hills},
+    Entry{.name = "cloud",
+          .title = "A cloud",
+          .about = "One cloud over the far hills, with a peak standing in it, lit by the sun and "
+                   "the sky. Change it under Clouds.",
+          .build = cloud},
+    Entry{.name = "sea",
+          .title = "The sea",
+          .about = "The sea to the horizon under the sky, with a deck over it and islands "
+                   "from 400 m to 50 km off. Change it under Sea.",
+          .build = sea},
+    Entry{.name = "island",
+          .title = "An island",
+          .about = "An island made from noise, standing in the sea 1.9 km north of the deck: "
+                   "what the generator in airship.terrain makes.",
+          .build = island},
     Entry{.name = "lights",
           .title = "Lights",
           .about = "Coloured orbs at dusk, each lighting what is near it. Change them under "

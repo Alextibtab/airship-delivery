@@ -105,8 +105,9 @@ A frame is then drawn like this:
 1. The sun's maps, as before, fitted to the view as it is.
 2. The scene, with its matrix moved by this frame's spot in the pixel (`gfx::jittered`). Eight spots, then round again (`Smoothing::cycle`).
 3. The things that moved by themselves, drawn again over the scene's depths with how far each moved (`gfx::Movement`).
-4. The history pass: the scene's picture mixed into the frames before, each place into where it was a frame ago by the camera's two views and its own moving.
-5. The pass to the window, which reads the mix and not the scene's picture. The debug panel is drawn on top afterwards and is not moved or mixed.
+4. The clouds, where a scene has them, laid over the scene's picture ([clouds.md](clouds.md)). They are in no picture of how far things moved, so a cloud is mixed as if it were as far off as what is behind it.
+5. The history pass: the scene's picture mixed into the frames before, each place into where it was a frame ago by the camera's two views and its own moving.
+6. The pass to the window, which reads the mix and not the scene's picture. The debug panel is drawn on top afterwards and is not moved or mixed.
 
 ![Part of the shadows scene with smooth edges off and on](../images/smooth-edges-off-on.png)
 
@@ -145,4 +146,4 @@ So temporal anti-aliasing alone does not straighten a shadow's edge: the steps a
 
 Each frame's neighbourhood is 3 by 3 pixels, and close up the steps are about a hundred pixels apart: round any one pixel the frame looks flat, the check finds little spread, and each frame's own steps come through. Held within 4 deviations the frames are averaged and the steps go. So 4 is what `Smoothing::spread` starts at. Bevy holds to 1; the looser hold is safe here because things that move are followed, and with the camera and the cubes of the `depth` scene both moving no trail showed. The debug panel's "Kept within" slider goes to 8 to try more or less.
 
-With smooth edges on, each of the sun's maps is moved by `jitter_offset`'s spot turned round, base 3 across and base 2 down so that it does not move in step with the picture, and the filter is `lit_share_turning` in `shaders/mesh.slang`: eight reads on a disc a pixel and a half across, turned by interleaved gradient noise. Off, both are as they were.
+With smooth edges on, each of the sun's maps is moved by `jitter_offset`'s spot turned round, base 3 across and base 2 down so that it does not move in step with the picture, and the filter is `lit_share_turning` in `shaders/lighting.slang`: eight reads on a disc a pixel and a half across, turned by interleaved gradient noise. Off, both are as they were.

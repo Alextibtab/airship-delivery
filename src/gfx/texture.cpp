@@ -437,4 +437,29 @@ std::vector<std::byte> Texture::read_back(std::uint32_t level) const {
   return {bytes.begin(), bytes.end()};
 }
 
+std::vector<vk::raii::ImageView> cube_face_views(const Device &device, const CubeTexture &cube) {
+  try {
+    std::vector<vk::raii::ImageView> views;
+    views.reserve(std::size_t{cube.mip_levels()} * cube_faces);
+    for (std::uint32_t level = 0; level < cube.mip_levels(); ++level) {
+      for (std::uint32_t face = 0; face < cube_faces; ++face) {
+        views.emplace_back(device.handle(),
+                           vk::ImageViewCreateInfo{
+                               .image = cube.handle(),
+                               .viewType = vk::ImageViewType::e2D,
+                               .format = cube.format(),
+                               .subresourceRange = {.aspectMask = vk::ImageAspectFlagBits::eColor,
+                                                    .baseMipLevel = level,
+                                                    .levelCount = 1,
+                                                    .baseArrayLayer = face,
+                                                    .layerCount = 1},
+                           });
+      }
+    }
+    return views;
+  } catch (...) {
+    rethrow_as_gfx_error("creating a view of one face of a cube map");
+  }
+}
+
 } // namespace airship::gfx
