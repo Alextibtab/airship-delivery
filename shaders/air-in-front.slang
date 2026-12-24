@@ -23,7 +23,7 @@
 // As gfx::AirInFrontValues.
 struct AirInFrontValues {
     // Takes a place on the screen, across and down from -1 to 1, and a depth,
-    // back to the world: the inverse of the camera's view and projection.
+    // to a place measured from the camera (gfx::from_screen_about).
     float4x4 from_screen;
     AtmosphereConstants air;
     // The camera, in the world (metres), and in w its distance from the
@@ -80,12 +80,11 @@ float3 scattered_at(AtmosphereConstants air, float3 here, float3 towards_light, 
 [numthreads(8, 8, 1)]
 void compute_main(uint3 thread : SV_DispatchThreadID) {
     const AtmosphereConstants air = values.air;
-    // Which way this row looks: from the camera to the place on the near
-    // plane (depth 1, as the renderer keeps depths) in the middle of its
-    // square of the screen, as shaders/sky.slang does for a pixel.
+    // Which way this row looks, from the middle of its square of the screen:
+    // what the way back from the screen gives for a depth of 0, as
+    // shaders/sky.slang does for a pixel.
     const float2 screen = (float2(thread.xy) + 0.5) / float(SIDE) * 2.0 - 1.0;
-    const float4 near = mul(values.from_screen, float4(screen, 1.0, 1.0));
-    const float3 direction = normalize(near.xyz / near.w - values.eye.xyz);
+    const float3 direction = normalize(mul(values.from_screen, float4(screen, 0.0, 1.0)).xyz);
 
     // With the planet's centre at the origin and the camera straight above
     // it: the world's +y is up, and its lengths from here on are km.

@@ -16,7 +16,8 @@ export namespace airship::gfx {
 // frame: a uniform buffer, laid out as AirInFrontValues in
 // shaders/air-in-front.slang.
 struct AirInFrontValues {
-  // The inverse of the camera's view and projection.
+  // The way back from the screen, measured from the camera
+  // (from_screen_about in frame.cppm).
   glm::mat4 from_screen{1.0F};
   AtmosphereConstants air{};
   // The camera, in the world (metres), and in w its distance from the

@@ -338,11 +338,15 @@ float step_at(float gone, float leaves, int left, float plain) {
 
 [shader("fragment")]
 float4 fragment_main(VertexOutput input) : SV_Target {
-    // Where this pixel looks: a point on the line of sight, brought back from
-    // the screen to the world, and the direction to it from the eye.
-    const float4 ahead = mul(frame.from_screen, float4(input.screen, 0.5, 1.0));
+    // Which way this pixel looks. The frame's way back from the screen gives
+    // places measured from the camera, and a depth of 0 is infinitely far
+    // off, so what it gives for one is the direction itself: its w is 0 and
+    // is not divided by. The direction was once found by bringing back a
+    // place 20 cm ahead in the world and taking the eye from it, and high up
+    // those two numbers were too alike for 32 bits to tell apart: the clouds
+    // shook (gfx::from_screen_about, issue #381).
+    const float3 along = normalize(mul(frame.from_screen, float4(input.screen, 0.0, 1.0)).xyz);
     const float3 eye = frame.eye.xyz;
-    const float3 along = normalize(ahead.xyz / ahead.w - eye);
 
     // Where the line of sight enters and leaves the cloud's box (the "slab
     // method": for each of the three pairs of faces, where it crosses the
@@ -380,8 +384,10 @@ float4 fragment_main(VertexOutput input) : SV_Target {
     const int2 depths_size = int2(int(depths_wide), int(depths_high));
     const float depth = depths.Load(int3(depth_pixel(input.screen * 0.5 + 0.5, depths_size), 0)).r;
     if (depth > 0.0) {
+        // Where the scene's surface is, from the camera: its length is how
+        // far off it is.
         const float4 surface = mul(frame.from_screen, float4(input.screen, depth, 1.0));
-        leaves = min(leaves, distance(surface.xyz / surface.w, eye));
+        leaves = min(leaves, length(surface.xyz / surface.w));
     }
     // No cloud on this line of sight: a veil that adds nothing and lets
     // everything through leaves the pixel as it was. A layer asked for no

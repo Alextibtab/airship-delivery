@@ -174,6 +174,81 @@ TEST_CASE("The frame constants hold the way back from the screen", "[gfx][frame]
   CHECK(glm::distance(back / back.w, place) < 1e-3F);
 }
 
+namespace {
+
+// A camera's matrix as the game makes one, in 32-bit numbers: a lens as
+// perspective_projection in airship.scene writes it (depth is the near
+// plane's distance, 10 cm, over the place's), a camera turned to look down
+// and aside, and the camera's place.
+glm::mat4 camera_at(glm::vec3 eye) {
+  glm::mat4 lens{0.0F};
+  lens[0][0] = 0.97F;
+  lens[1][1] = -1.73F;
+  lens[2][3] = -1.0F;
+  lens[3][2] = 0.1F;
+  const glm::mat4 turn =
+      glm::rotate(glm::rotate(glm::mat4{1.0F}, 0.3F, glm::vec3{1.0F, 0.0F, 0.0F}), -1.1F,
+                  glm::vec3{0.0F, 1.0F, 0.0F});
+  return lens * turn * glm::translate(glm::mat4{1.0F}, -eye);
+}
+
+// The way a place on the screen looks, a length of 1: what the way back from
+// the screen gives for a depth of 0, as the shaders take it.
+glm::vec3 line_of_sight(const glm::mat4 &from_screen, glm::vec2 screen) {
+  return glm::normalize(glm::vec3{from_screen * glm::vec4{screen, 0.0F, 1.0F}});
+}
+
+} // namespace
+
+TEST_CASE("The way back from the screen gives places as they are from the camera", "[gfx][frame]") {
+  const glm::vec3 eye{300.0F, 40.0F, -20.0F};
+  const glm::vec3 from_camera{3.0F, -2.0F, -40.0F};
+  const glm::mat4 camera = camera_at(eye);
+  const glm::mat4 back = from_screen_about(camera, eye);
+  const glm::vec4 place = back * (camera * glm::vec4{eye + from_camera, 1.0F});
+  CHECK(glm::distance(glm::vec3{place} / place.w, from_camera) < 1e-3F);
+  // The frame's constants hold the same matrix.
+  CHECK(FrameConstants::from({.view_projection = camera, .eye = eye}, Sun{}).from_screen == back);
+}
+
+TEST_CASE("A pixel's line of sight is the same wherever in the world the camera stands",
+          "[gfx][frame]") {
+  // What issue #381 was: 5 km up, the lines of sight were several pixels
+  // out, because they were found by taking the camera's place from a place
+  // 20 cm in front of it. A pixel of a picture 2160 high with this lens is
+  // 0.00054 of a radian; a hundredth of one is asked for here, from 5 km up
+  // and from 100 km out, at the picture's middle, its corners and between.
+  const float pixel = 2.0F / (1.73F * 2160.0F);
+  const glm::mat4 at_the_middle = from_screen_about(camera_at(glm::vec3{0.0F}), glm::vec3{0.0F});
+  for (const glm::vec3 eye : {glm::vec3{-267.23932F, 5378.4863F, -1684.3765F},
+                              glm::vec3{100'000.0F, 10'000.0F, -100'000.0F}}) {
+    const glm::mat4 far_out = from_screen_about(camera_at(eye), eye);
+    for (const glm::vec2 screen :
+         {glm::vec2{0.0F, 0.0F}, glm::vec2{-1.0F, -1.0F}, glm::vec2{1.0F, 1.0F},
+          glm::vec2{0.37F, -0.81F}, glm::vec2{-0.0003F, 0.0005F}}) {
+      CAPTURE(eye.y, screen.x, screen.y);
+      const float apart = glm::length(
+          glm::cross(line_of_sight(far_out, screen), line_of_sight(at_the_middle, screen)));
+      CHECK(apart < 0.01F * pixel);
+    }
+  }
+}
+
+TEST_CASE("Far from the world's middle, a place near the camera comes back to within centimetres",
+          "[gfx][frame]") {
+  // The matrix the game makes has the camera's place in it, rounded to what
+  // 32 bits hold: 100 km out, to the nearest 8 mm. That much is lost before
+  // the way back is made, and no more may be lost in making it. The place is
+  // taken to the screen in 64-bit numbers here, so that the test's own sums
+  // lose nothing.
+  const glm::vec3 eye{100'000.0F, 10'000.0F, -100'000.0F};
+  const glm::dvec3 from_camera{30.0, -12.0, 250.0};
+  const glm::mat4 camera = camera_at(eye);
+  const glm::dvec4 on_screen = glm::dmat4{camera} * glm::dvec4{glm::dvec3{eye} + from_camera, 1.0};
+  const glm::dvec4 place = glm::dmat4{from_screen_about(camera, eye)} * (on_screen / on_screen.w);
+  CHECK(glm::distance(glm::dvec3{place} / place.w, from_camera) < 0.05);
+}
+
 TEST_CASE("The frame constants say the camera has not moved unless told", "[gfx][frame]") {
   glm::mat4 looking{1.0F};
   looking[3] = {1.0F, 2.0F, 3.0F, 4.0F};

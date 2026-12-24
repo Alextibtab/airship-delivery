@@ -70,8 +70,10 @@ struct FrameConstants {
     // metres. In y, what each thing's distance is multiplied by before the
     // table is read (gfx::SkyStyle::air_distance).
     float4 air_in_front;
-    // The camera's matrix turned round: takes a place on the screen, across
-    // and down from -1 to 1 with a depth, back to the world.
+    // The way back from the screen: takes a place on the screen, across and
+    // down from -1 to 1 with a depth, to a place measured from the camera
+    // (gfx::from_screen_about). A depth of 0 is infinitely far off, and what
+    // comes back for it is the way the pixel looks.
     float4x4 from_screen;
 };
 [[vk::binding(0, 0)]] ConstantBuffer<FrameConstants> frame;

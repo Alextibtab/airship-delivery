@@ -16,7 +16,7 @@
 // As gfx::SkyValues.
 struct SkyValues {
     // Takes a place on the screen, across and down from -1 to 1, and a depth,
-    // back to the world: the inverse of the camera's view and projection.
+    // to a place measured from the camera (gfx::from_screen_about).
     float4x4 from_screen;
     // The camera, in the world (metres), and in w its distance from the
     // planet's centre in km.
@@ -186,10 +186,11 @@ float4 fragment_main(VertexOutput input) : SV_Target {
     air.ground_radius = sky.sky_light.w;
     air.top_radius = sky.disc_light.w;
 
-    // Which way this pixel looks: from the camera to the place on the near
-    // plane (depth 1, as the renderer keeps depths) that the pixel shows.
-    const float4 near = mul(sky.from_screen, float4(input.screen, 1.0, 1.0));
-    const float3 direction = normalize(near.xyz / near.w - sky.eye.xyz);
+    // Which way this pixel looks: what the way back from the screen gives for
+    // a depth of 0, which is infinitely far off (as the renderer keeps
+    // depths), and so a direction and not a place. Its w is 0 and is not
+    // divided by.
+    const float3 direction = normalize(mul(sky.from_screen, float4(input.screen, 0.0, 1.0)).xyz);
     const float3 sun = sky.towards_sun.xyz;
     const float radius = clamp(sky.eye.w, air.ground_radius + 0.001, air.top_radius - 0.001);
 

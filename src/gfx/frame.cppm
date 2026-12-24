@@ -389,6 +389,25 @@ struct View {
   std::span<const PointLight> lights{};
 };
 
+// The way back from the screen for a camera's matrix and the place the camera
+// stands at: takes a place on the screen, across and down from -1 to 1 with
+// a depth, to a place in the world measured from the camera, not from the
+// world's middle. A full-screen pass uses it in two ways. A depth of 0 is
+// infinitely far off (docs/notes/maths.md, "Depth is reversed"), so what it
+// gives for one is the way the pixel looks, to be made one long. Any other
+// depth gives where that place is from the camera, and the camera's place is
+// added only if the place in the world is wanted.
+//
+// It leaves the camera's place out because a 32-bit number holds about seven
+// digits. A camera 5 km up has spent four of them on the 5 km, and a place
+// 20 cm in front of it differs from it only in digits that are no longer
+// there: the plain inverse of the matrix gave lines of sight several pixels
+// wrong from that height, differently in every frame (docs/notes/maths.md,
+// "Far from the middle of the world"). So the camera's place is taken out of
+// the matrix before it is turned round, in 64-bit numbers, and nothing large
+// is left in what the shaders are handed.
+[[nodiscard]] glm::mat4 from_screen_about(const glm::mat4 &view_projection, glm::vec3 eye);
+
 // The values that every draw in a frame shares. They are written once per
 // frame into a small buffer that the shaders read (a "uniform buffer"), where
 // push constants are sent again with every draw. The shader declares the same
@@ -464,9 +483,9 @@ struct FrameConstants {
   // it, whether or not the scene has air. In y, what each thing's distance
   // is multiplied by before the table is read (SkyStyle::air_distance).
   glm::vec4 air_in_front{1.0F, 1.0F, 0.0F, 0.0F};
-  // The camera's matrix turned round: takes a place on the screen, across
-  // and down from -1 to 1 with a depth, back to the world. For passes that
-  // draw the whole screen and need to know where each pixel looks.
+  // The way back from the screen, measured from the camera
+  // (from_screen_about). For passes that draw the whole screen and need to
+  // know where each pixel looks, or how far off what it shows is.
   glm::mat4 from_screen{1.0F};
 
   // The constants for a view and a sun, and for the light from the

@@ -49,6 +49,21 @@ Three things in the renderer follow from this (`docs/notes/vulkan.md`, "Depth"):
 
 `perspective_projection` in `src/scene/camera.cpp` is the matrix. It is four numbers and is written out by hand, with a comment for each, because GLM has no ready-made function for this combination.
 
+## Far from the middle of the world
+
+A 32-bit float holds about seven digits, wherever the point goes. A place 5 km from the world's middle spends four of them on the kilometres and has three left for what comes after the metre: such numbers come in steps of half a millimetre. At 100 km the steps are 8 mm.
+
+That is fine for where a thing is. It is not fine for the difference between two things close together, because the difference is made only of the digits past the ones they share. The passes that draw the whole screen (the sky, the clouds, the air in front of the scene) need, for every pixel, the way it looks. They used to find it by taking a place 10 or 20 cm in front of the camera, brought back from the screen with the inverse of the camera's matrix, and subtracting the camera's place. From a camera 5,378 m up, half a millimetre of doubt in a place 20 cm away is four or five rows of a picture 2160 high, so whole runs of pixels looked the same way, far clouds were drawn in slabs, and the sun came out square. With smooth edges on, the matrix is moved a little each frame and the rounding fell differently each time, which made the clouds shake up and down by ten pixels. The measurements are in [the report](../reports/2026-12-24-cloud-shake.pdf) and issue #381.
+
+The cure is never to subtract the camera's place from a place beside it. `gfx::from_screen_about` (`src/gfx/frame.cpp`) makes the way back from the screen for places **measured from the camera**:
+
+- The camera's matrix takes a place in the world to the screen. Its last column is where the world's middle lands, and that is where the camera's place sits in it. The function replaces that column with where the camera itself lands, which for a camera is nothing but the near plane's distance. What is left is the camera's heading and its lens.
+- It does this, and the turning round that follows, in 64-bit floats (`glm::dmat4`, sixteen digits), and only then goes back to 32 bits. The matrix the shaders get has no large number in it.
+
+A shader then asks it one of two things. For **which way a pixel looks**, it asks about a depth of 0, which is infinitely far off ("Depth is reversed", above): the answer's `w` is 0, and its `x`, `y`, `z` are the direction, to be made one long. For **where the scene's surface is** at a pixel, it asks about the depth stored there and gets the place as it is from the camera; the length of that is how far off it is, and the camera's place is added only if the place in the world is wanted.
+
+Everything else is still drawn from places in the world, in 32-bit floats: meshes, the sea, the shadows. That holds up near the middle. Tens of kilometres out it will not, because 8 mm steps make a model's own corners tremble, and the cure for that is the same thought applied to everything: keep places in 64 bits on the processor, subtract the camera's place there, and hand the card what is left. Unity's high-definition pipeline draws that way and calls it camera-relative rendering. It is not done here yet, and is not needed until the world is that large.
+
 ## The fly camera keeps two angles
 
 `scene::FlyCamera` (`src/scene/fly_camera.cpp`) is the free-flying camera used while developing. A `Camera` stores its direction as a quaternion, but the fly camera does not turn that quaternion a little each frame. It keeps two angles and rebuilds the quaternion from them every time:

@@ -367,7 +367,7 @@ void Sky::draw(const vk::raii::CommandBuffer &commands, std::size_t slot,
   }
   const Atmosphere &air = *m_made_for;
   SkyValues values{
-      .from_screen = glm::inverse(view_projection),
+      .from_screen = from_screen_about(view_projection, eye),
       .eye = {eye, air.ground_radius + (std::max(eye.y, 0.0F) / 1000.0F)},
       .towards_sun = {one_unit_long(sun.towards).value_or(glm::vec3{0.0F, 1.0F, 0.0F}),
                       std::cos(sun_angular_radius * std::clamp(sun.style.disc_size, 0.0F, 100.0F))},
