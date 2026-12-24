@@ -59,6 +59,19 @@ TEST_CASE("A height field gives the height at any place", "[terrain][height_fiel
   CHECK(field.height_at({5.0F, 900.0F}) == Approx(21.5F));
 }
 
+TEST_CASE("A height field too small to blend from is refused", "[terrain][height_field]") {
+  const HeightField empty{};
+  CHECK(empty.size() == 0.0F);
+  CHECK_THROWS_AS(empty.height_at({0.0F, 0.0F}), std::invalid_argument);
+  // One point has no neighbours to blend with.
+  const HeightField one{.side = 1, .spacing = 10.0F, .heights = {5.0F}};
+  CHECK(one.size() == 0.0F);
+  CHECK_THROWS_AS(one.height_at({0.0F, 0.0F}), std::invalid_argument);
+  // Two points a side need four heights.
+  const HeightField short_of_one{.side = 2, .spacing = 10.0F, .heights = {1.0F, 2.0F, 3.0F}};
+  CHECK_THROWS_AS(short_of_one.height_at({0.0F, 0.0F}), std::invalid_argument);
+}
+
 TEST_CASE("Distances to a straight coast are exact, wherever between points it lies",
           "[terrain][island]") {
   // Land east of a line 10.3 points along; points 2 m apart.
@@ -140,6 +153,17 @@ TEST_CASE("Where two corners of land meet across a square, its middle says wheth
   CHECK(distances[3] == Approx(0.25F * std::numbers::sqrt2_v<float> / 2.0F));
   CHECK(distances[1] == Approx(-0.75F));
   CHECK(distances[2] == Approx(-0.75F));
+}
+
+TEST_CASE("A point the coast only touches is no way from it", "[terrain][island]") {
+  // The outline is nothing at the first point and sea at the other three, so
+  // no line between two points goes from land to sea.
+  const std::vector<float> touched{0.0F, -1.0F, -1.0F, -1.0F};
+  const std::vector<float> distances = coast_distances(touched, 2, 10.0F);
+  CHECK(distances[0] == 0.0F);
+  CHECK(distances[1] == Approx(-10.0F));
+  CHECK(distances[2] == Approx(-10.0F));
+  CHECK(distances[3] == Approx(-10.0F * std::numbers::sqrt2_v<float>));
 }
 
 TEST_CASE("With no coast every point is as far from one as the grid is wide", "[terrain][island]") {
@@ -261,7 +285,7 @@ TEST_CASE("With no noise in its outline an island is the same rounded square for
   CHECK(at(64, 64) > 0.0F);
 }
 
-TEST_CASE("The coast is where the outline put it, whatever is done to the heights",
+TEST_CASE("Every point is land or sea as the outline says, whatever is done to the heights",
           "[terrain][island]") {
   for (std::uint32_t seed = 1; seed <= 4; ++seed) {
     IslandSettings settings = small(seed);
@@ -286,6 +310,69 @@ TEST_CASE("The coast is where the outline put it, whatever is done to the height
     CHECK(above <= land);
     CHECK(above >= land - 2);
   }
+}
+
+TEST_CASE("Between points the shore is within a spacing of where the outline has it",
+          "[terrain][island]") {
+  const IslandSettings settings{};
+  const std::vector<float> outline = island_outline(settings);
+  const HeightField island = make_island(settings);
+  // At the points themselves land is above the sea and sea is not.
+  int wrong = 0;
+  for (std::size_t point = 0; point < outline.size(); ++point) {
+    wrong += (outline[point] > 0.0F) != (island.heights[point] > 0.0F) ? 1 : 0;
+  }
+  CHECK(wrong == 0);
+
+  // Between them height_at blends, which moves the shore a little. A few
+  // lines are walked right across the island, each along a row of points or
+  // down a column, and every place where land and sea meet is noted: once by
+  // the outline, taken to run straight between two points, and once by
+  // height_at, asked at many places between them. Both are in points from
+  // the line's start.
+  constexpr std::uint32_t steps = 64;
+  std::size_t shores = 0;
+  float furthest = 0.0F;
+  for (const bool eastwards : {true, false}) {
+    for (std::uint32_t line = 96; line < settings.side; line += 80) {
+      const auto point_on = [&](std::uint32_t along) {
+        return eastwards ? std::pair{along, line} : std::pair{line, along};
+      };
+      std::vector<float> by_outline;
+      std::vector<float> by_height;
+      for (std::uint32_t along = 0; along + 1 < settings.side; ++along) {
+        const auto [east, south] = point_on(along);
+        const auto [next_east, next_south] = point_on(along + 1);
+        const float here = outline[std::size_t{south} * settings.side + east];
+        const float there = outline[std::size_t{next_south} * settings.side + next_east];
+        if ((here > 0.0F) != (there > 0.0F)) {
+          by_outline.push_back(static_cast<float>(along) + here / (here - there));
+        }
+        const glm::vec2 from = island.place_of(east, south);
+        const glm::vec2 to = island.place_of(next_east, next_south);
+        const auto land_at = [&](std::uint32_t step) {
+          const float share = static_cast<float>(step) / static_cast<float>(steps);
+          return island.height_at(glm::mix(from, to, share)) > 0.0F;
+        };
+        for (std::uint32_t step = 0; step < steps; ++step) {
+          if (land_at(step) != land_at(step + 1)) {
+            by_height.push_back(static_cast<float>(along) +
+                                (static_cast<float>(step) + 0.5F) / static_cast<float>(steps));
+          }
+        }
+      }
+      CAPTURE(eastwards, line, by_outline, by_height);
+      REQUIRE(by_height.size() == by_outline.size());
+      for (const auto &[outlined, sampled] : std::views::zip(by_outline, by_height)) {
+        const float apart = std::abs(outlined - sampled);
+        CHECK(apart <= 1.0F);
+        furthest = std::max(furthest, apart);
+      }
+      shores += by_outline.size();
+    }
+  }
+  CAPTURE(shores, furthest);
+  CHECK(shores >= 10);
 }
 
 TEST_CASE("A plain island's height is the curve of its distance from the coast",
@@ -363,6 +450,22 @@ TEST_CASE("Softening rounds off the folds inland", "[terrain][island]") {
   const float rounded = sharpest(90.0F);
   CAPTURE(folded, rounded);
   CHECK(rounded < 0.5F * folded);
+}
+
+TEST_CASE("Softening far wider than the square still gives an island of real heights",
+          "[terrain][island]") {
+  const auto all_finite = [](const IslandSettings &settings) {
+    return std::ranges::all_of(make_island(settings).heights,
+                               [](float height) { return std::isfinite(height); });
+  };
+  // A thousandth of a millimetre across, softened over 90 m.
+  CHECK(all_finite({.size = 1e-6F}));
+  // So small that the spacing rounds to nothing, with softening and without.
+  IslandSettings least = small();
+  least.size = std::numeric_limits<float>::denorm_min();
+  CHECK(all_finite(least));
+  least.soften = 0.0F;
+  CHECK(all_finite(least));
 }
 
 TEST_CASE("Settings that cannot make an island are refused", "[terrain][island]") {
