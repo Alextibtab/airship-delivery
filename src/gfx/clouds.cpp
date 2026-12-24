@@ -131,14 +131,14 @@ CloudConstants CloudConstants::from(const CloudLayer &layer) {
 CloudSource::CloudSource(const Device &device, const Clouds &clouds, vk::ImageView depths,
                          vk::Sampler sampler) {
   const std::array pictures{
-      vk::DescriptorImageInfo{.sampler = sampler,
-                              .imageView = depths,
-                              .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal},
       vk::DescriptorImageInfo{.sampler = clouds.noise().sampler(),
                               .imageView = clouds.noise().picture().view(),
                               .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal},
       vk::DescriptorImageInfo{.sampler = clouds.cover().sampler(),
                               .imageView = clouds.cover().view(),
+                              .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal},
+      vk::DescriptorImageInfo{.sampler = sampler,
+                              .imageView = depths,
                               .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal},
   };
   std::tie(m_pool, m_set) = create_pictures_set(device, clouds.source_layout(), pictures,
@@ -163,11 +163,14 @@ CloudsApartSource::CloudsApartSource(const Device &device, const Clouds &clouds,
 
 Clouds::Clouds(const Device &device, const CloudsOptions &options)
     : m_noise{device, options.noise_code}, m_cover{device},
-      // The depths at binding 0, the noise at 1 and the map of clouds at 2.
+      // The noise at binding 0, the map of clouds at 1 and the depths at 2:
+      // the two that say what shape the clouds are come first, where a pass
+      // that reads nothing else finds them too (shape_layout).
       m_source_layout{create_pictures_layout(device, 3, "describing what the clouds' pass reads")},
       // The clouds drawn apart at binding 0 and the depths at 1.
       m_apart_layout{create_pictures_layout(
           device, 2, "describing what laying the clouds over the picture reads")},
+      m_shape_layout{create_pictures_layout(device, 2, "describing the clouds' shape")},
       m_pass{device,
              {.code = options.code,
               .target_format = options.target_format,
