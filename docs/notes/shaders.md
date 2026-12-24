@@ -49,7 +49,7 @@ In a folder called `shaders` next to the game's executable: `build/<preset>/app/
 
 ## Sharing between files, and more than one look
 
-`shaders/mesh-inputs.slang` is not a shader. It holds what every shader that draws meshes is given (the corners, the values sent with each draw, the values for the whole frame), and `mesh.slang`, `effects.slang` and `shadow.slang` each read it in with `#include "mesh-inputs.slang"`, which is the same as having its text written there. It is not in the `SOURCES` list, since nothing is compiled from it alone; a change to it recompiles all three, by the list of files the compiler writes.
+`shaders/mesh-inputs.slang` is not a shader. It holds what every shader that draws meshes is given (the corners, the values sent with each draw, the values for the whole frame), and `mesh.slang`, `effects.slang` and `shadow.slang` each read it in with `#include "mesh-inputs.slang"`, which is the same as having its text written there. It is not in the `SOURCES` list, since nothing is compiled from it alone; a change to it recompiles all three, by the list of files the compiler writes. `shaders/lighting.slang` is the same kind of file: how a surface is lit, read in by the shaders that light one, so that they cannot come to light things differently.
 
 The values for the whole frame are in a file of their own, `shaders/frame-inputs.slang`, which `mesh-inputs.slang` reads in the same way. One shader that draws meshes is sent other values with each draw (`moved.slang`, which is sent where a thing is and where it was: see anti-aliasing.md), and a shader can declare only one set of those. It reads in `frame-inputs.slang` alone.
 

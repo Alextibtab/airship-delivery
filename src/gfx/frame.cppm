@@ -45,6 +45,11 @@ struct SkyStyle {
   // a colour. Neither changes the light on the scene.
   float sky_brightness = 1.0F;
   glm::vec3 sky_tint{1.0F};
+  // How many times further away than it is each thing is taken to be, for
+  // the air in front of it (docs/notes/sky.md, "The air in front of the
+  // scene"). 0 draws everything with no air in front; more than 1 gives a
+  // small world the haze of a large one. It changes no light on the scene.
+  float air_distance = 1.0F;
 };
 
 // The moon: a second light in the sky, and a disc lit by the sun
@@ -69,8 +74,10 @@ struct Moon {
   float air_colour = 0.15F;
   // How bright the moon's light in the air is, beside its disc, as a
   // multiple of what its light makes it. It does not change the light on the
-  // scene.
-  float sky_glow = 1.0F;
+  // scene. A third, not 1: the moon here is thousands of times as bright as
+  // the real one, so that the night can be seen by, and all of its glow would
+  // wash the stars out of the sky.
+  float sky_glow = 0.32F;
   // How big its disc looks, as a multiple of the real moon's, about half a
   // degree across. Bigger, it is as bright, only bigger. Held to at most 100
   // times, as the sun's is.
@@ -82,6 +89,44 @@ struct Moon {
   // How much the disc shows its phase: 1 lit only where the sun lights it,
   // a crescent or a half as the sun and the moon stand; 0 always full.
   float phase = 1.0F;
+};
+
+// A cloud, drawn over the scene (docs/notes/clouds.md): a heap of soft blobs
+// on a flat base, with its edges eaten away by noise. One cloud is where the
+// clouds begin, and this is a description for trying it with, not the one a
+// sky full of clouds will have.
+struct Cloud {
+  // The middle of the box it sits in, and the box's size, in metres. The
+  // base is the box's bottom.
+  glm::vec3 centre{0.0F, 1700.0F, 0.0F};
+  glm::vec3 size{3200.0F, 1200.0F, 3200.0F};
+  // Which cloud: each whole number from 0 to 1000 is another heap. A fraction
+  // is dropped, and a number outside that is taken as the nearer end.
+  float seed = 1.0F;
+  // The share of light lost in each metre of the thickest cloud. Real
+  // clouds are about 0.03 to 0.1; less makes a softer, hazier cloud.
+  float thickness = 0.03F;
+  // How much the edges are eaten away, from 0 (smooth blobs) to 1.
+  float wisps = 0.6F;
+  // What the light that has been turned many times inside the cloud is
+  // multiplied by: the soft brightness of its body. 1 is the sum as it is;
+  // 0 leaves only the light turned once.
+  float glow = 1.0F;
+};
+
+// The sea (docs/notes/sea.md): a flat surface at one height that reaches the
+// horizon. Like the cloud's, this is a description for trying it with.
+struct Sea {
+  // How high it lies, in metres.
+  float level = 0.0F;
+  // The colour of the water itself: the share of the light going into it
+  // that comes back out, linear red, green and blue. Deep sea water gives
+  // back a few hundredths, most of that blue.
+  glm::vec3 colour{0.006F, 0.03F, 0.06F};
+  // How rough the surface is, from 0 (a mirror) to 1. It stands in for the
+  // waves there are none of yet: the rougher, the broader the sun's
+  // highlight and the more blurred the sky seen in it.
+  float roughness = 0.2F;
 };
 
 // The stars, drawn in the sky behind everything (docs/notes/night.md). They
@@ -117,6 +162,8 @@ struct Sun {
   // direction unless a scene says otherwise. The renderer works out what the
   // shader needs from these each time they change, which is quick while they
   // are one colour and takes a moment when they are not (gfx::SkyLight).
+  // A sun with air has a sky, which lights the scene itself: these are then
+  // not used (docs/notes/sky.md, "The sky lights the scene").
   Surroundings surroundings = Surroundings::even({0.25F, 0.28F, 0.35F});
   // The air the sun shines through. When there is one, the sky is drawn from
   // it behind the scene, in place of the clear colour, and `colour` is the
@@ -128,11 +175,15 @@ struct Sun {
   // The moon and the stars, for a sun with air.
   std::optional<Moon> moon{};
   std::optional<Stars> stars{};
+  // A cloud, with or without air.
+  std::optional<Cloud> cloud{};
+  // The sea, with or without air.
+  std::optional<Sea> sea{};
   // What the light from the surroundings is multiplied by, on the scene.
   // Changing the surroundings themselves works their light out again, which
   // waits for the GPU; this changes nothing but a number sent with each
   // frame, so it may change every frame, as the time of day does
-  // (DayCycle).
+  // (DayCycle). Not used by a sun with air, whose sky changes by itself.
   glm::vec3 surroundings_tint{1.0F};
 };
 
@@ -288,8 +339,8 @@ struct FrameConstants {
   glm::vec4 eye{0.0F};
   // The view's time in the first number. The renderer fills in the next two:
   // how many frames it has drawn, and 1 if smooth edges are on (the shadow
-  // filter changes from frame to frame then). In the last, 1 if the view
-  // asks for its stretches to be coloured (View::colour_stretches).
+  // filter and the walk through a cloud change from frame to frame then). In the last, 1 if the
+  // view asks for its stretches to be coloured (View::colour_stretches).
   glm::vec4 time{0.0F};
   // The light from the surroundings on a matt surface: nine colours, each
   // three numbers and one of padding (SkyNumbers::matt).
@@ -337,6 +388,15 @@ struct FrameConstants {
   std::array<glm::vec4, most_point_lights> light_colours{};
   // What the light from the surroundings is multiplied by (Sun::surroundings_tint).
   glm::vec4 surroundings_tint{1.0F};
+  // In x, how far the table of the air in front of the scene reaches, in
+  // metres (AirInFrontView::reach). Never nothing: distances are divided by
+  // it, whether or not the scene has air. In y, what each thing's distance
+  // is multiplied by before the table is read (SkyStyle::air_distance).
+  glm::vec4 air_in_front{1.0F, 1.0F, 0.0F, 0.0F};
+  // The camera's matrix turned round: takes a place on the screen, across
+  // and down from -1 to 1 with a depth, back to the world. For passes that
+  // draw the whole screen and need to know where each pixel looks.
+  glm::mat4 from_screen{1.0F};
 
   // The constants for a view and a sun, and for the light from the
   // surroundings as a SkyLight made from them gives it. The surroundings are
@@ -359,6 +419,14 @@ struct ShadowSource {
   vk::Sampler sampler;
 };
 
+// The air in front of the scene as a shader reads it (AirInFront::source, or
+// PlainAir::source where there is no air): the 3D table, and a sampler that
+// blends between its places and holds to its edges.
+struct AirSource {
+  vk::ImageView table;
+  vk::Sampler sampler;
+};
+
 [[nodiscard]] vk::raii::DescriptorSetLayout create_frame_layout(const Device &device);
 
 // The buffer that holds a frame's FrameConstants, and the descriptor set that
@@ -372,9 +440,10 @@ public:
   // `layout` comes from create_frame_layout. `sky` is the light from the
   // surroundings that the shaders are pointed at, and must outlive this or be
   // replaced with `show` before it goes. `shadows` is the sun's map, which
-  // must outlive this.
+  // must outlive this. `air` is the air in front of the scene, which must
+  // outlive this or be replaced with `show_air` before it goes.
   FrameUniforms(const Device &device, vk::DescriptorSetLayout layout, const SkyLight &sky,
-                ShadowSource shadows);
+                ShadowSource shadows, AirSource air);
 
   // Replaces the values. The copy happens at once, so the GPU must have
   // finished every frame that read the old ones.
@@ -390,6 +459,20 @@ public:
   // the frame, as the renderer does. The sky's numbers are not written here:
   // they are part of the FrameConstants.
   void show(const SkyLight &sky);
+  // The same for any picture of the surroundings: a cube map with its
+  // blurred copies as its levels, shown whole by `surroundings`, which must
+  // be in the layout for being read by a shader whenever a draw reads it.
+  void show(vk::ImageView surroundings, vk::Sampler sampler);
+  // Points the shaders at another table of the air in front of the scene,
+  // which must be in the layout for being read by a shader whenever a draw
+  // reads it. When it may be called is as for `show`.
+  void show_air(AirSource air);
+
+  // The buffer the values are in, which the GPU may copy into
+  // (GatheredLight::copy_into): the matt light is `matt_light_offset` bytes
+  // in. What the GPU writes there lasts until the next `write`.
+  [[nodiscard]] vk::Buffer buffer() const { return m_buffer.handle(); }
+  [[nodiscard]] static std::size_t matt_light_offset();
 
   // Makes these the frame values that the draw commands recorded after it
   // see. `pipeline_layout` is that of the pipeline they are drawn with.

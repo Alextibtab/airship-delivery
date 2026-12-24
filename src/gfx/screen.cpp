@@ -9,7 +9,6 @@ namespace {
 
 // `[[vk::binding(0, 0)]]` in shaders/display.slang: the binding, then the set.
 constexpr std::uint32_t source_binding = 0;
-constexpr std::uint32_t source_set = 0;
 
 constexpr auto source_type = vk::DescriptorType::eCombinedImageSampler;
 
@@ -111,7 +110,11 @@ ScreenSource::ScreenSource(const Device &device, vk::DescriptorSetLayout layout,
 
 ScreenPass::ScreenPass(const Device &device, const ScreenPassOptions &options)
     : m_target_format{options.target_format}, m_constants_size{options.constants_size},
-      m_reads_pictures{options.source_layout != vk::DescriptorSetLayout{}} {
+      m_reads_pictures{options.source_layout != vk::DescriptorSetLayout{}},
+      m_source_set{options.frame_layout != vk::DescriptorSetLayout{} ? 1U : 0U} {
+  if (m_source_set == 1 && !m_reads_pictures) {
+    throw Error{"A full-screen pass that reads the frame's values reads a picture as well."};
+  }
   try {
     const vk::raii::Device &handle = device.handle();
     const vk::raii::ShaderModule shader = create_shader_module(device, options.code);
@@ -121,10 +124,15 @@ ScreenPass::ScreenPass(const Device &device, const ScreenPassOptions &options)
         .offset = 0,
         .size = options.constants_size,
     };
+    // The pictures alone, or the frame's values and then the pictures.
+    const std::array both{options.frame_layout, options.source_layout};
+    const std::span<const vk::DescriptorSetLayout> sets =
+        m_source_set == 1 ? std::span<const vk::DescriptorSetLayout>{both}
+                          : std::span{&options.source_layout, m_reads_pictures ? 1U : 0U};
     m_layout = vk::raii::PipelineLayout{
         handle, vk::PipelineLayoutCreateInfo{
-                    .setLayoutCount = m_reads_pictures ? 1U : 0U,
-                    .pSetLayouts = &options.source_layout,
+                    .setLayoutCount = static_cast<std::uint32_t>(sets.size()),
+                    .pSetLayouts = sets.data(),
                     .pushConstantRangeCount = options.constants_size > 0 ? 1U : 0U,
                     .pPushConstantRanges = &constants,
                 }};
@@ -158,8 +166,17 @@ ScreenPass::ScreenPass(const Device &device, const ScreenPassOptions &options)
     };
     // No depth state at all: with no depth image named below, it may be left
     // out. Every pixel of the triangle is written.
+    // Laid over like a veil: the colour as it is, plus what was there times
+    // the colour's alpha. The image's own alpha is left as it was.
+    const bool veil = options.blend == ScreenBlend::Veil;
     const vk::PipelineColorBlendAttachmentState blend_attachment{
-        .blendEnable = vk::False,
+        .blendEnable = veil ? vk::True : vk::False,
+        .srcColorBlendFactor = vk::BlendFactor::eOne,
+        .dstColorBlendFactor = vk::BlendFactor::eSrcAlpha,
+        .colorBlendOp = vk::BlendOp::eAdd,
+        .srcAlphaBlendFactor = vk::BlendFactor::eZero,
+        .dstAlphaBlendFactor = vk::BlendFactor::eOne,
+        .alphaBlendOp = vk::BlendOp::eAdd,
         .colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
                           vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA,
     };
@@ -212,7 +229,7 @@ void ScreenPass::draw(const vk::raii::CommandBuffer &commands, vk::DescriptorSet
                             m_constants_size, constants.size())};
   }
   commands.bindPipeline(vk::PipelineBindPoint::eGraphics, *m_pipeline);
-  commands.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, *m_layout, source_set, set,
+  commands.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, *m_layout, m_source_set, set,
                               nullptr);
   if (!constants.empty()) {
     commands.pushConstants<std::byte>(*m_layout, vk::ShaderStageFlagBits::eFragment, 0, constants);

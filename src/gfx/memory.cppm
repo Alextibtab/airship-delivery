@@ -96,6 +96,11 @@ struct ImageOptions {
   // whole stack, and is a stack to a shader even when it holds one picture,
   // which a plain picture is not. 0 is one plain picture. Not with `cube`.
   std::uint32_t stack = 0;
+  // A block of this many slices, read by a place across, down and in (a "3D
+  // picture"), which a compute pass can fill (see :compute). Unlike a stack,
+  // a read between two slices blends them. 0 is a flat picture. Not with
+  // `cube` or `stack`, nor with more than one mip level.
+  std::uint32_t depth = 0;
 };
 
 // A 2D picture on the GPU, or the six of a cube map, with its memory, and a "view" of it, which is
@@ -123,6 +128,8 @@ public:
   [[nodiscard]] std::uint32_t mip_levels() const { return m_mip_levels; }
   // How many pictures it holds: six for a cube, and one unless it is a stack.
   [[nodiscard]] std::uint32_t layers() const { return m_layers; }
+  // How many slices deep it is: 1 unless it is a 3D picture.
+  [[nodiscard]] std::uint32_t depth() const { return m_depth; }
 
 private:
   void release() noexcept;
@@ -135,6 +142,7 @@ private:
   vk::Format m_format = vk::Format::eUndefined;
   std::uint32_t m_mip_levels = 1;
   std::uint32_t m_layers = 1;
+  std::uint32_t m_depth = 1;
 };
 
 } // namespace airship::gfx

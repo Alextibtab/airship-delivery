@@ -102,9 +102,9 @@ A scene has a sky when its sun has air (`Sun::air`). Then each frame, after the 
 3. the sky is drawn over the whole of the scene's picture, in a round of rendering of its own with no depths;
 4. the scene is drawn over it. Its rendering keeps what is there instead of clearing it, and every pixel the scene does not cover is left as sky.
 
-The sky pass turns each pixel back into a direction, through the inverse of the camera's view and projection, and looks it up in the sky-view table; the world's `+y` is up, since a world this size does not show the ground's curve. The camera's height comes from its `y`, in metres, and the air's lengths are kilometres. What the table holds is for a sun of 1, so it is multiplied by the sun's light, `Sun::colour`, which with air is the sun's light above it.
+The sky pass turns each pixel back into a direction, through the inverse of the camera's view and projection, and looks it up in the sky-view table; the world's `+y` is up, since a world this size does not show the ground's curve. The camera's height comes from its `y`, in metres, and the air's lengths are kilometres. What the table holds is for a sun that sends one unit of light onto a surface facing it, so it is multiplied by the sun's light arriving above the air (`sky_light_of`). That is π times `Sun::colour`: the colour is what a white matt surface facing the sun looks like, and such a surface spreads what arrives over every direction above it, which leaves one part in π towards any one of them. For a while the table was multiplied by the colour alone, and the sky was drawn π times too dim beside everything the sun lit; scenes made up for it with more exposure.
 
-Where a pixel looks at the sun, its disc is added: its light, after the air between it and the camera (the transmittance table), spread over the patch of sky it covers, `2π (1 − cos r)` steradians for a radius `r` of 0.0047 radians. That makes the disc some 15 000 times as bright as the sunlight it gives, which is about right, and is why it is never a colour on screen but white: the tone curve brings it down to white whatever its colour. Its edge is blurred over a fifth of its radius so that it is not a ragged ring of pixels. A direction that ends on the planet's ground shows it, lit by the sun through the air.
+Where a pixel looks at the sun, its disc is added: its light, after the air between it and the camera (the transmittance table), spread over the patch of sky it covers, `2π (1 − cos r)` steradians for a radius `r` of 0.0047 radians. That makes the disc some 45 000 times as bright as a white surface in its light, which is about what the real sun is, and is why it is never a colour on screen but white: the tone curve brings it down to white whatever its colour. Its edge is blurred over a fifth of its radius so that it is not a ragged ring of pixels. A direction that ends on the planet's ground shows it, lit by the sun through the air.
 
 The pass and the tables are timed together as "Sky" in the debug panel: about 0.03 ms on an RTX 4090 at 2560 × 1440.
 
@@ -114,7 +114,73 @@ With air, `Sun::colour` is the sun's light above it, and what lights the scene i
 
 `SkyStyle::air_on_sunlight` is the first of the dials (see "Dials" below): 1 as the air has it, 0 the sun's light as given whatever its height, and anything between a mix. A style that wants a warm but never dark evening turns it down.
 
-Two things are not done yet, and show. The light on the scene comes from the sun as the air leaves it, but not from this sky: its surroundings are still the grey stand-in, which is several times brighter than this sky would make them, so the `sky` scene sets them by hand to about what the sky gives and raises the exposure by three stops, as a camera's would be outdoors (piece 6 does it properly). And nothing in the scene fades into the haze with distance (piece 7, aerial perspective), so the `sky` scene's field of grass is as green at the horizon as at the camera's feet.
+What is far off also fades into the haze with distance: "The air in front of the scene", below. The `sky` scene's exposure is two stops up, as a camera's would be outdoors, where the sky is far dimmer than what the sun lights.
+
+## The sky lights the scene
+
+A surface is lit by the sun and by everything else round it, and under the open sky everything else is the sky. [materials.md](materials.md) ("Light from the surroundings") says how a picture of the surroundings becomes light on a surface: the picture is a cube map, blurred by roughness for what shiny surfaces reflect and boiled down to nine numbers for matt ones. This is where that picture comes from.
+
+### A picture of the sky all round (`gfx::SkyPicture`)
+
+The sky pass draws the sky the camera looks at. `SkyPicture` draws all of it: six square pictures, the faces of a cube round the camera, each pixel's direction looked up in the same sky-view tables (`shaders/sky-cube.slang`). It is drawn again every frame, since the sky changes with the sun, and it is small. The renderer asks for 128 pixels a side (`sky_light_size` in `src/gfx/renderer.cpp`), which is about as sharp as the sky's own tables; a `SkyPicture` made without saying has 64.
+
+It is not quite the sky as drawn:
+
+- **No discs.** The sun and the moon already light the scene as lights of their own, with shadows. A picture that held their discs too would light everything twice.
+- **No stars.** They are too faint to light anything.
+- **No style.** `sky_brightness` and `sky_tint` are for how the sky looks, and so is the moon's `sky_glow`. The light the sky gives is the air's own.
+- **The ground is in it.** Below the horizon the tables hold the planet's ground, lit by the sun, and so does the picture: light comes up from below as well as down from above.
+
+### Each frame, in the renderer
+
+A sun with air has a sky, and the renderer lights the scene from it. Each frame, after the sky's tables and before the scene is drawn, three things happen on the GPU:
+
+1. `SkyPicture` draws the sky all round the camera, 128 pixels a side.
+2. `LightCube` blurs it by roughness into five levels, which is what shiny surfaces reflect ([materials.md](materials.md), "Blurring on the GPU").
+3. `GatheredLight` boils it down to the nine numbers of matt light, and copies them straight into the values the scene's shader reads that frame. They never come back to the CPU, so the light is this frame's sky and not one from a few frames ago.
+
+Together they are "Light from the sky" in the debug panel: about 0.09 ms on an RTX 4090 at 2560 × 1440, and the same at any window size, since none of it depends on the window.
+
+A sun without air keeps the surroundings it was given (`Sun::surroundings`), worked out on the CPU as before. With air those are not used, and neither is `Sun::surroundings_tint`, which the time of day used to dim them by hand.
+
+What this does not do:
+
+- **Nothing in the scene shades the sky's light.** A surface under a roof is lit by the whole sky as if the roof were not there. Shade from the sun is right, since that is the shadow maps' doing; shade from the sky wants ambient occlusion, which is not built.
+- **Nothing in the scene is in the picture.** A polished sphere reflects the sky and the planet's ground, not the airship beside it.
+- **The picture is from where the camera is.** That is right for a sky, which looks the same from anywhere nearby.
+
+## The air in front of the scene
+
+Air is lit all the way from the camera to whatever it looks at, so a hill ten kilometres off is seen through ten kilometres of glowing air. Painters call the result aerial perspective: far things are paler, bluer by day and take on the sky's colour, until at the horizon they are the sky. The sky pass draws the air with nothing in front of it. This is the same air with the scene in it.
+
+### The table (`gfx::AirInFront`)
+
+It is worked out into a small 3D picture over what the camera sees, as Hillaire does it: 32 squares across the screen, 32 down, and 32 slices from the camera out to a reach, 60 km unless told otherwise. Each place holds two things about the air between there and the camera: the light it sends to the camera, and how much of what is behind it gets through. Something that far away is drawn as its own colour times what gets through, plus the light.
+
+- **Thin slices near, thick slices far.** Each slice's far end is at the square of its share of the way: the first ends at a thousandth of the reach, the sixteenth at a quarter. Close to the camera is where a little more distance changes the most. A slice holds what is true at its far end, so `AirInFront::depth_of` reads a distance half a slice nearer than its share of the way, and `share_of_first` fades the first slice in for what is nearer than its far end.
+- **The same sum as the sky.** Along each row the shader steps through the air and adds up the sunlight scattered once (the transmittance table) and more than once (the multiple-scattering table), exactly as the sky-view table's shader does along its directions. A test points a table that reaches past the top of the air at the sky and finds what the sky's own table holds, within two parts in a hundred.
+- **As the sky is drawn.** The light is the sun's and the moon's with the sky's style and the moon's glow, unlike the sky that lights the scene: a far hill has to fade into the sky that is on screen.
+- **One number for what gets through.** Air dims blue more than red, but there is room for one number beside the light's three, so it is the three colours' average, as in Hillaire's.
+- **It knows the planet's ground and nothing else.** Air in the shadow of a mountain or under a cloud is lit as if they were not there. Shafts of light through gaps need more than this.
+
+### A compute pass
+
+The table is filled by the project's first compute pass (`shaders/air-in-front.slang`, [vulkan.md](vulkan.md), "Compute passes"). A pass that draws fills one flat picture at a time, each pixel worked out alone. This wants each row filled from front to back with a running total, 32 slices from one walk through the air, which a compute shader can do: it is run once for each square of the screen and writes the whole row behind it.
+
+### Drawing the scene through it
+
+![The far hills scene with no air in front, with the air as it is, and as if four times as far](../images/air-in-front.png)
+
+*The `far-hills` scene on a GeForce RTX 4090: strips cut at full size from pictures 2560 pixels wide. Every hill is the same dark green; the ranges stand 600 m, 1.5, 4, 10, 25 and 50 km off.*
+
+Everything the scene's shaders draw ends with `through_air` (`shaders/frame-inputs.slang`): the colour worked out for the surface, times what gets through the air in front of it, plus that air's light. Where on the screen the surface is, and how far from the camera, say where in the table to read.
+
+- **The table travels with the frame.** It is binding 3 of the frame's set, beside the surroundings and the sun's map. Each frame the renderer fills it after the sky's light is worked out and before the scene is drawn ("Air in front" on the debug panel, about 0.02 to 0.04 ms on the GPU above).
+- **A scene with no air reads a table of no air.** `gfx::PlainAir` is one place that adds no light and lets everything through, so the shaders have one way of working and no test for whether there is air.
+- **32 squares across the screen are enough.** The table is blended between its places, and air changes slowly across a view. Nothing in the pictures above shows the squares.
+- **`air_distance` is for how it looks.** Each thing's distance is multiplied by it before the table is read: 0 draws the scene with no air in front, 1 is the air as it is, and more gives a small world the haze of a large one. Real air takes kilometres to show, and the game's world may not be that big.
+
+What it does not do: the sky itself and the sun's disc are drawn by the sky pass and already have all the air in front of them; and something the camera sees through glass or water, when there are such things, will need the air in front of what is behind it worked out again.
 
 ## Dials
 
@@ -131,6 +197,7 @@ The sky is worked out from physics, but every part of it can be turned. There ar
 | `disc_size` | 1 | How big the sun's disc is, as a multiple of the real sun's. Bigger, it is as bright, not dimmer, and lights the scene no more. |
 | `disc_brightness` | 1 | How bright the disc is. |
 | `sky_brightness`, `sky_tint` | 1, white | The sky's own light, multiplied. Neither changes the light on the scene. |
+| `air_distance` | 1 | How many times further away than it is each thing is taken to be, for the air in front of it. 0 draws everything with no air in front; more gives a small world the haze of a large one. |
 
 More dials can be added the same way: a field with a neutral default, read where its effect is made, and a slider. The stars and the moon (to come) are built like this from the start.
 

@@ -65,9 +65,12 @@ Pipeline::Pipeline(const Device &device, const PipelineOptions &options)
     // that reads less is offered that many from the front.
     const std::size_t offered = options.reads == Corners::Whole             ? attributes.size()
                                 : options.reads == Corners::WithoutTangents ? attributes.size() - 1
-                                                                            : 1;
+                                : options.reads == Corners::PlacesOnly      ? 1
+                                                                            : 0;
+    // A shader that reads nothing of a corner is drawn with no vertex buffer
+    // at all, and is told of none.
     const vk::PipelineVertexInputStateCreateInfo vertex_input{
-        .vertexBindingDescriptionCount = 1,
+        .vertexBindingDescriptionCount = offered == 0 ? 0U : 1U,
         .pVertexBindingDescriptions = &binding,
         .vertexAttributeDescriptionCount = static_cast<std::uint32_t>(offered),
         .pVertexAttributeDescriptions = attributes.data(),

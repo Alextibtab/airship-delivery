@@ -100,9 +100,17 @@ public:
   // caller's business. Throws Error if there are none, if one has the wrong
   // size or number of pixels, or if the memory cannot be had.
   CubeTexture(const Device &device, std::span<const CubeImage> levels);
+  // An empty one for the GPU to draw into (LightCube): `size` pixels a side,
+  // with `levels` levels, each half the size of the one before. What it holds
+  // means nothing until every level has been drawn, and it may be neither
+  // shown to a shader nor read back before then. Throws Error if the size is
+  // zero or cannot be halved into that many levels.
+  CubeTexture(const Device &device, std::uint32_t size, std::uint32_t levels);
 
   // Shows all six faces and every level, as one cube.
   [[nodiscard]] vk::ImageView view() const { return m_image.view(); }
+  // The image itself, for making other views of it and for drawing to it.
+  [[nodiscard]] vk::Image handle() const { return m_image.handle(); }
   // How many pixels a side each face of the first level is.
   [[nodiscard]] std::uint32_t size() const { return m_image.extent().width; }
   [[nodiscard]] vk::Format format() const { return m_image.format(); }
@@ -116,5 +124,13 @@ private:
   const Device *m_device;
   Image m_image;
 };
+
+// A view of each face of each level of a cube on its own, to draw to: level
+// after level, and within a level face after face. A shader reads a cube map
+// through one view of all of it; drawing is to one flat picture at a time, so
+// each face of each level needs a view that shows it as that. The cube must
+// outlive them. Throws Error if one cannot be made.
+[[nodiscard]] std::vector<vk::raii::ImageView> cube_face_views(const Device &device,
+                                                               const CubeTexture &cube);
 
 } // namespace airship::gfx

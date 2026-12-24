@@ -27,8 +27,6 @@ struct SkyViewConstants {
 
 // The table's size: gfx::sky_view_table_extent.
 static const float2 SIZE = float2(192.0, 108.0);
-// The multiple-scattering table's: gfx::multiple_scattering_table_extent.
-static const float2 MULTIPLE_SIZE = float2(32.0, 32.0);
 // The steps along each direction, as Hillaire's sample.
 static const int STEPS = 30;
 
@@ -42,14 +40,6 @@ VertexOutput vertex_main(uint corner : SV_VertexID) {
     const float2 uv = float2(float(corner & 1u), float((corner >> 1u) & 1u)) * 2.0;
     output.position = float4(uv * 2.0 - 1.0, 0.0, 1.0);
     return output;
-}
-
-// The light scattered more than once that reaches a place, per unit of
-// scattering there.
-float3 scattered_again(AtmosphereConstants air, float height, float cos_sun) {
-    const float2 spot = float2(cos_sun * 0.5 + 0.5, height / (air.top_radius - air.ground_radius));
-    return multiple_scattering_table.SampleLevel(texture_from_spot(saturate(spot), MULTIPLE_SIZE), 0.0)
-        .rgb;
 }
 
 [shader("fragment")]
@@ -93,7 +83,7 @@ float4 fragment_main(VertexOutput input) : SV_Target {
         // arrives alike from everywhere.
         const float3 once =
             sunlight_at(air, transmittance_table, here, sun) * (rayleigh_here * rayleigh + mie_here * mie);
-        const float3 again = scattered_again(air, height, dot(here / here_radius, sun)) * (rayleigh_here + mie_here);
+        const float3 again = scattered_again(air, multiple_scattering_table, height, dot(here / here_radius, sun)) * (rayleigh_here + mie_here);
         // What reaches the camera from this step, in Hillaire's
         // energy-conserving form: the light scattered over the step times
         // the integral of e^(-taken x) across it.

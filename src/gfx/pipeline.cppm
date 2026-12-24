@@ -35,6 +35,9 @@ enum class Corners : std::uint8_t {
   WithoutTangents,
   // Where the corner is, and nothing else: a shader that draws only depths.
   PlacesOnly,
+  // Nothing: a shader that works its corners out from their numbers alone
+  // (shaders/sea.slang), drawn with no mesh bound.
+  None,
 };
 
 struct PipelineOptions {
@@ -147,10 +150,10 @@ inline constexpr float moved_depth_allowance = 256.0F;
 // needs a second pipeline, with the exception of the few settings left
 // "dynamic", here the viewport and scissor, which are set while drawing.
 //
-// This one draws filled triangles from meshes of gfx::Vertex, with a depth
-// test and no blending. It must be used while drawing to a colour image of
-// target_format and a depth image of depth_format, or to the depth image
-// alone if it was built with depth_only. docs/notes/vulkan.md has the longer explanation.
+// This one draws filled triangles from meshes of gfx::Vertex (or from no
+// mesh at all, Corners::None), with a depth test and no blending. It must be used while drawing to
+// a colour image of target_format and a depth image of depth_format, or to the depth image alone if
+// it was built with depth_only. docs/notes/vulkan.md has the longer explanation.
 class Pipeline {
 public:
   // The device must outlive the pipeline. The shader code is only needed during

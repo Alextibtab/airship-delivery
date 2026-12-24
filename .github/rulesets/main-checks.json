@@ -1,0 +1,23 @@
+{
+  "name": "Checks before a merge to main",
+  "target": "branch",
+  "enforcement": "active",
+  "conditions": { "ref_name": { "include": ["~DEFAULT_BRANCH"], "exclude": [] } },
+  "rules": [
+    {
+      "type": "required_status_checks",
+      "parameters": {
+        "strict_required_status_checks_policy": false,
+        "required_status_checks": [
+          { "context": "Format" },
+          { "context": "Linux (asan)" },
+          { "context": "Linux (release)" },
+          { "context": "Windows (release)" },
+          { "context": "clang-tidy" },
+          { "context": "PR title" }
+        ]
+      }
+    }
+  ],
+  "bypass_actors": [{ "actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "pull_request" }]
+}
