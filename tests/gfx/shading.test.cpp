@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 import std;
 import glm;
@@ -8,6 +9,7 @@ import airship.tests.gpu;
 
 using namespace airship::gfx;
 using airship::tests::open_device;
+using Catch::Matchers::WithinAbs;
 
 namespace {
 
@@ -177,6 +179,10 @@ struct With {
   float bump_strength = 1.0F;
   // Point lights beside the sun.
   std::span<const PointLight> lights{};
+  // The air in front of the surface, in place of none, and how far that
+  // table reaches (AirInFrontView::reach).
+  const PlainAir *air = nullptr;
+  float air_reach = 1.0F;
   // For a frame with shadows: the sun's view the map was last drawn with
   // (Lit::cast), and how far from the eye shadows reach.
   const SunView *shadows = nullptr;
@@ -212,6 +218,9 @@ struct Lit {
   // The sun's map. Nothing is drawn to it unless a test does so, and a map
   // nothing was drawn to puts nothing in shadow.
   SunMap shadows;
+  // No air in front of what is drawn, unless a test points the values at a
+  // table of its own.
+  PlainAir no_air;
   FrameUniforms uniforms;
   // The frame values of the pass that draws the sun's map.
   FrameUniforms from_the_sun;
@@ -242,8 +251,8 @@ struct Lit {
                  .pixels = shadow_pixels,
                  .frame_layout = *frame_layout,
                  .material_layout = *material_layout}},
-        uniforms{gpu, *frame_layout, sky, shadows.source()},
-        from_the_sun{gpu, *frame_layout, sky, shadows.source()},
+        no_air{gpu}, uniforms{gpu, *frame_layout, sky, shadows.source(), no_air.source()},
+        from_the_sun{gpu, *frame_layout, sky, shadows.source(), no_air.source()},
         map_copy{gpu, std::size_t{shadow_pixels} * shadow_pixels * sizeof(float),
                  vk::BufferUsageFlagBits::eTransferDst},
         square{square_at(gpu, {0.0F, 0.0F})},
@@ -353,7 +362,8 @@ struct Lit {
   // `suns` sees them, into the second as the second does, and so on.
   void cast_each(const Scene &scene, std::span<const SunView> suns) {
     while (from_the_sun_each.size() < suns.size()) {
-      from_the_sun_each.emplace_back(*device, *frame_layout, sky, shadows.source());
+      from_the_sun_each.emplace_back(*device, *frame_layout, sky, shadows.source(),
+                                     no_air.source());
     }
     for (std::size_t map = 0; map < suns.size(); ++map) {
       from_the_sun_each[map].show(sky);
@@ -394,6 +404,8 @@ struct Lit {
       constants = shadowed(constants, with.ahead.value_or(surface.seen() - surface.eye),
                            std::span{&whole, 1}, shadow_pixels);
     }
+    uniforms.show_air((with.air != nullptr ? *with.air : no_air).source());
+    constants.air_in_front.x = with.air_reach;
     uniforms.write(constants);
     run_commands(*device, [&](const vk::raii::CommandBuffer &commands) {
       const auto change_layout =
@@ -2141,5 +2153,56 @@ TEST_CASE("The surroundings' tint multiplies their light on a surface", "[gfx][s
   surface.sun.surroundings_tint = {0.5F, 1.0F, 2.0F};
   const glm::vec3 tinted = drawing.draw(surface);
   CHECK(close(tinted, plain * glm::vec3{0.5F, 1.0F, 2.0F}));
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("A surface is seen through the air in front of it", "[gfx][shading][air_in_front]") {
+  const auto device = open_device({.validation = Validation::Required});
+  Lit drawing{*device};
+  // The eye is 4.5 from the place looked at.
+  const Surface surface{};
+  const float away = glm::distance(surface.eye, surface.seen());
+  const glm::vec3 plain = drawing.draw(surface);
+
+  SECTION("its colour is dimmed by the air, and the air's light is added") {
+    const std::array haze{glm::vec4{0.25F, 0.5F, 0.75F, 0.5F}};
+    const PlainAir air{*device, haze};
+    // A table that reaches 1024 has its first slice end 1 away: the surface
+    // is beyond that, and gets all of what the table says.
+    const glm::vec3 hazy = drawing.draw(surface, {.air = &air, .air_reach = 1024.0F});
+    CHECK(close(hazy, 0.5F * plain + glm::vec3{0.25F, 0.5F, 0.75F}));
+    // One whose first slice ends twice as far away as the surface is has
+    // only half that much air in front of it.
+    const glm::vec3 near = drawing.draw(surface, {.air = &air, .air_reach = 2.0F * away * 1024.0F});
+    CHECK(close(near, 0.75F * plain + 0.5F * glm::vec3{0.25F, 0.5F, 0.75F}));
+  }
+
+  SECTION("the slice is the one the distance says, or a blend of two") {
+    // Each slice adds its own number as light, and lets everything through.
+    std::array<glm::vec4, AirInFront::slices> numbered{};
+    for (std::size_t slice = 0; slice < numbered.size(); ++slice) {
+      numbered[slice] = {0.1F * static_cast<float>(slice), 0.0F, 0.0F, 1.0F};
+    }
+    const PlainAir air{*device, numbered};
+    // Slice 15 ends a quarter of the way to the reach, 15.5 would end at
+    // (16.5 / 32) squared of it, and anything past the reach is the last.
+    const auto light_at = [&](float reach) {
+      return drawing.draw(surface, {.air = &air, .air_reach = reach}).x - plain.x;
+    };
+    CHECK_THAT(light_at(4.0F * away), WithinAbs(1.5, 0.01));
+    CHECK_THAT(light_at(away / (16.5F / 32.0F) / (16.5F / 32.0F)), WithinAbs(1.55, 0.01));
+    CHECK_THAT(light_at(0.5F * away), WithinAbs(3.1, 0.01));
+    // A thing taken to be four times further off than it is reads the
+    // slice that is four times further off, and one taken to be no distance
+    // away has no air in front of it.
+    Surface further = surface;
+    further.sun.style.air_distance = 4.0F;
+    CHECK_THAT(drawing.draw(further, {.air = &air, .air_reach = 16.0F * away}).x - plain.x,
+               WithinAbs(1.5, 0.01));
+    further.sun.style.air_distance = 0.0F;
+    CHECK(close(drawing.draw(further, {.air = &air, .air_reach = 4.0F * away}), plain));
+    // Which is where AirInFront says the distance is read.
+    CHECK_THAT(AirInFront::depth_of(away, 4.0F * away), WithinAbs(15.5 / 32.0, 1e-6));
+  }
   CHECK(device->validation_message_count() == 0);
 }

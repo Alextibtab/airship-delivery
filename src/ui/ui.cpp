@@ -648,6 +648,8 @@ enum class Page : std::uint8_t {
   Sky,
   Moon,
   Stars,
+  Clouds,
+  Sea,
   Lights,
   Surfaces,
   Shadows,
@@ -673,6 +675,8 @@ constexpr std::array page_list{
     PageEntry{.page = Page::Sky, .title = "Sky", .starts_group = false},
     PageEntry{.page = Page::Moon, .title = "Moon", .starts_group = false},
     PageEntry{.page = Page::Stars, .title = "Stars", .starts_group = false},
+    PageEntry{.page = Page::Clouds, .title = "Clouds", .starts_group = false},
+    PageEntry{.page = Page::Sea, .title = "Sea", .starts_group = false},
     PageEntry{.page = Page::Lights, .title = "Lights", .starts_group = true},
     PageEntry{.page = Page::Surfaces, .title = "Surfaces", .starts_group = false},
     PageEntry{.page = Page::Shadows, .title = "Shadow maps", .starts_group = true},
@@ -883,6 +887,7 @@ void day_page(const Look &look, gfx::DayCycle &cycle) {
   light_colour(look, "At twilight", cycle.twilight_surroundings);
   light_colour(look, "At night", cycle.night_surroundings);
   ImGui::PopID();
+  note(look, "The sky lights the scene now, and these three do nothing. They are to be removed.");
 
   heading(look, "Exposure");
   ImGui::PushID("exposure");
@@ -908,6 +913,9 @@ void sun_page(const Look &look, gfx::Sun &sun, bool placed_by_day) {
   light_colour(look, "Sky overhead", sun.surroundings.overhead);
   light_colour(look, "Sky at horizon", sun.surroundings.horizon);
   light_colour(look, "From below", sun.surroundings.below);
+  if (sun.air) {
+    note(look, "This sun has a sky, which lights the scene: the three above do nothing here.");
+  }
   note(look, "1 is a screen's white. Light may be brighter.");
 }
 
@@ -925,6 +933,7 @@ void sky_page(const Look &look, gfx::SkyStyle &style, gfx::Atmosphere &air) {
   number_slider(look, "Sun's brightness", style.disc_brightness, 0.0F, 4.0F, "%.2f times");
   number_slider(look, "Sky's brightness", style.sky_brightness, 0.0F, 4.0F, "%.2f times");
   light_colour(look, "Sky's tint", style.sky_tint);
+  number_slider(look, "Air in front, as if", style.air_distance, 0.0F, 20.0F, "%.2f times as far");
   if (action("Style as the air has it")) {
     style = gfx::SkyStyle{};
   }
@@ -964,6 +973,47 @@ void moon_page(const Look &look, gfx::Moon &moon, bool placed_by_day) {
   number_slider(look, "Brightness", moon.disc_brightness, 0.0F, 20.0F, "%.2f times");
   light_colour(look, "Tint", moon.disc_tint);
   number_slider(look, "Phase shown", moon.phase, 0.0F, 1.0F, "%.2f");
+}
+
+// The cloud's dials (gfx::Cloud, docs/notes/clouds.md).
+void clouds_page(const Look &look, gfx::Cloud &cloud) {
+  number_slider(look, "Thickness", cloud.thickness, 0.0F, 0.1F, "%.4f lost a metre");
+  number_slider(look, "Wisps", cloud.wisps, 0.0F, 1.0F, "%.2f");
+  number_slider(look, "Glow", cloud.glow, 0.0F, 3.0F, "%.2f times");
+  number_slider(look, "Which cloud", cloud.seed, 0.0F, 60.0F, "%.0f");
+  note(look, "Thickness is the share of light lost in each metre of the thickest cloud. Glow is "
+             "the light that has been turned many times inside it.");
+
+  heading(look, "Where it is");
+  number_slider(look, "East", cloud.centre.x, -20'000.0F, 20'000.0F, "%.0f m");
+  number_slider(look, "Up", cloud.centre.y, 0.0F, 8'000.0F, "%.0f m");
+  number_slider(look, "South", cloud.centre.z, -20'000.0F, 20'000.0F, "%.0f m");
+
+  heading(look, "The box it sits in");
+  number_slider(look, "East to west", cloud.size.x, 100.0F, 12'000.0F, "%.0f m");
+  number_slider(look, "Height", cloud.size.y, 100.0F, 5'000.0F, "%.0f m");
+  number_slider(look, "North to south", cloud.size.z, 100.0F, 12'000.0F, "%.0f m");
+  if (action("Look as it began")) {
+    const glm::vec3 centre = cloud.centre;
+    cloud = gfx::Cloud{};
+    cloud.centre = centre;
+  }
+  note(look, "The cloud's place is kept.");
+}
+
+// The sea's dials (gfx::Sea, docs/notes/sea.md).
+void sea_page(const Look &look, gfx::Sea &sea) {
+  light_colour(look, "Water", sea.colour);
+  number_slider(look, "Roughness", sea.roughness, 0.0F, 1.0F, "%.2f");
+  number_slider(look, "Level", sea.level, -50.0F, 200.0F, "%.1f m");
+  note(look, "Water is the colour of the sea seen from straight above: the share of the light "
+             "going into it that comes back out. Roughness stands in for waves: more spreads "
+             "the sun's highlight and blurs the sky seen in the sea.");
+  if (action("Sea as it began")) {
+    const float level = sea.level;
+    sea = gfx::Sea{};
+    sea.level = level;
+  }
 }
 
 // The stars' dials (gfx::Stars, docs/notes/night.md).
@@ -1336,6 +1386,10 @@ void Overlay::debug_panel(const DebugStats &stats, float &vertical_fov, gfx::Sun
         return sun.moon.has_value();
       case Page::Stars:
         return sun.stars.has_value();
+      case Page::Clouds:
+        return sun.cloud.has_value();
+      case Page::Sea:
+        return sun.sea.has_value();
       case Page::Lights:
         return !lights.empty();
       default:
@@ -1417,6 +1471,20 @@ void Overlay::debug_panel(const DebugStats &stats, float &vertical_fov, gfx::Sun
           stars_page(look, *sun.stars);
         } else {
           note(look, "This scene has no stars.");
+        }
+        break;
+      case Page::Clouds:
+        if (sun.cloud) {
+          clouds_page(look, *sun.cloud);
+        } else {
+          note(look, "This scene has no cloud.");
+        }
+        break;
+      case Page::Sea:
+        if (sun.sea) {
+          sea_page(look, *sun.sea);
+        } else {
+          note(look, "This scene has no sea.");
         }
         break;
       case Page::Lights:

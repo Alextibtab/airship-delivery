@@ -52,13 +52,25 @@ scene.emplace(*device, setup.content, renderer->surroundings());
 
 ## Against a reference
 
-`metal-rough-spheres` shows Khronos' MetalRoughSpheres (`assets/khronos/`, kept with Git LFS, CC BY 4.0), a standard test of materials: metal at the top to not at the bottom, smooth on the left to rough on the right, each grey sphere with a yellow one behind it. Khronos publishes a picture of it, and the scene looks at it straight on to compare.
+`metal-rough-spheres` shows Khronos' MetalRoughSpheres (`assets/khronos/`, kept with Git LFS, CC BY 4.0), a standard test of materials: metal at the top to not at the bottom, smooth on the left to rough on the right, each grey sphere with a yellow one behind it. Khronos publishes a picture of it, and the scene looks at it straight on to compare. It stands under a sky, which lights it and is what the polished spheres reflect: the blue above, the bright horizon and the ground below.
 
 ![Khronos' reference picture beside this renderer's](../images/metal-rough-spheres.png)
 
 *Left, Khronos' reference (`screenshot/screenshot.png` in the sample's folder). Right, this renderer on a GeForce RTX 4090, cut to the spheres and reduced to the same height.*
 
-What matches: metal reflects its surroundings and takes its colour from the surface, not-metal shows its own colour under a white sheen; a highlight is a point on the smooth spheres and spreads into a dim glow across to the rough ones, in every row. What does not, and why: the reference is lit by a photograph of a forest, which its smooth metals mirror; this renderer's surroundings are a plain grey stand-in for a sky (`Sun::surroundings`), so its smooth metals mirror grey while the background is the clear colour, blue. A comparison like for like wants the same photograph as the surroundings, which belongs with the sky (M3).
+What matches: metal reflects its surroundings and takes its colour from the surface, not-metal shows its own colour under a white sheen; a highlight is a point on the smooth spheres and spreads into a dim glow across to the rough ones, in every row. What does not, and why: the reference is lit by a photograph of a forest, which its smooth metals mirror; this renderer's are lit by the sky it works out from the air, so its smooth metals mirror blue above and brown ground below, the same sky and ground that are drawn behind them. A comparison like for like would need the same photograph as the surroundings.
+
+## Far hills
+
+`far-hills` is the `sky` scene with ranges of plain cones behind it, each range two and a half times further off than the last, from 600 m to 50 km. They are all one dark green, so that what tells one range from the next is the air in front of it and nothing else ([sky.md](sky.md), "The air in front of the scene", has the picture). Like the shadows scene it is a set of cases, not a look for the game. Under Sky, "Air in front, as if" runs from none to twenty times as far.
+
+## A cloud
+
+`cloud` is the far hills with one cloud over them, 4 km off, and a peak standing up into it ([clouds.md](clouds.md) has the pictures). The cloud in front of the peak hides it and the peak hides the cloud behind, and the airship from the sky scene crosses in front of both. The Clouds page of the debug panel has its dials, and the Sun page moves the light round it: behind the cloud for its bright rim, overhead for a white top and a grey base.
+
+## The sea
+
+`sea` is the `sky` scene with its field taken away and the sea in its place ([sea.md](sea.md) has the pictures). The ground the things stand on is left three metres over the water as a deck, which throws its shadow on the sea, and islands as plain cones stand in the water from 400 m to 50 km off. Like the shadows scene it is a set of cases, not a look for the game: the sea meeting things, shadows on it, the sun's highlight, the air in front of the far water. The Sea page of the debug panel has its dials, and the Sun page moves the light: low and ahead for the long highlight, behind the camera for the plain colour of the water.
 
 ## Scenes that are files
 

@@ -72,13 +72,18 @@ airship_add_test(
     gfx/atmosphere.test.cpp
     gfx/capture.test.cpp
     gfx/colour.test.cpp
+    gfx/cloud_noise.test.cpp
+    gfx/clouds.test.cpp
     gfx/commands.test.cpp
+    gfx/compute.test.cpp
     gfx/day.test.cpp
     gfx/device.test.cpp
     gfx/environment.test.cpp
     gfx/frame.test.cpp
+    gfx/gathered_light.test.cpp
     gfx/history.test.cpp
     gfx/jitter.test.cpp
+    gfx/light_cube.test.cpp
     gfx/material.test.cpp
     gfx/memory.test.cpp
     gfx/mesh.test.cpp
@@ -88,6 +93,7 @@ airship_add_test(
     gfx/retire.test.cpp
     gfx/scene.test.cpp
     gfx/screen.test.cpp
+    gfx/sea.test.cpp
     gfx/shader.test.cpp
     gfx/shadow.test.cpp
     gfx/shading.test.cpp

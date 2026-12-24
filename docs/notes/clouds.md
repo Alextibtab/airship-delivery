@@ -1,0 +1,59 @@
+# Clouds
+
+Clouds here are volumes: for each pixel the renderer walks through the cloud along the line of sight, asking at each step how thick the cloud is there and how much light reaches it. That is what lets a cloud be flown round and through, and be lit from behind at sunset. It comes in steps, each a picture that can be judged before the next (issue #323, and `docs/PLAN.md`, M3).
+
+What it is built from:
+
+- the density and lighting of `cloud-lab` (github.com/lovisdotio/cloud-lab, MIT), which the owner pointed to;
+- where to put the steps, from Guerrilla's talks on Nubis, the clouds of Horizon (Schneider, SIGGRAPH 2015 to 2023);
+- the sums for the light, from Hillaire's notes on Frostbite's clouds (SIGGRAPH 2016).
+
+## The noise (`gfx::CloudNoise`)
+
+A cloud's shape is a few soft blobs with their edges eaten away by noise: big lumps first, then smaller and smaller ones. The noise is worked out once, into a 3D picture 96 pixels each way (3.5 MB), and read from there at every step, which is far cheaper than working it out on the spot.
+
+![The four numbers of the cloud noise](../images/cloud-noise.png)
+
+*One slice of the block at its own size, 96 pixels a side, each of its four numbers as grey, and each laid out twice across and down to show that it repeats without a seam.*
+
+- **Four kinds of lumpiness in one picture.** Red is *value noise*: a random number at each corner of a grid, smoothly blended between, four grids laid over each other. It is soft and shapeless, and bends the others. Green, blue and alpha are *Worley noise*: one random point in each cell of a grid, and each place given its closeness to the nearest point. That makes round billows, which is what the edge of a cumulus looks like, at three sizes. The layout is `cloud-lab`'s, and Schneider's before it.
+- **It repeats.** Each grid's last cell blends into its first, so the block can be laid end to end through the whole sky without a seam. The sampler it is read with goes on from the other side past an edge.
+- **A compute pass fills it** (`shaders/cloud-noise.slang`, [vulkan.md](vulkan.md), "Compute passes"), once, when the renderer starts. A pass that draws would have to fill the block a slice at a time.
+- **The CPU can do the same sums** (`gfx::cloud_noise_at`), and a test holds the two together to within the rounding of a byte. That works because the random numbers come from whole numbers scrambled by multiplying and shifting, which come out the same on any machine. The tests of what the noise is like, that it repeats and that each number is finer than the last, are then run on the CPU's, with no GPU.
+- **Nothing in it is random from run to run.** The same block every time, so pictures can be compared.
+
+## One cloud (`gfx::Clouds`, `shaders/clouds.slang`)
+
+The first cloud is a full-screen pass drawn over the scene's picture. For each pixel it finds the line of sight, walks along it through the box the cloud sits in, and at each step asks how thick the cloud is there and how much light reaches that place. What comes out is two things: the light the cloud sends towards the eye, and the share of the picture behind that still gets through. The pass is laid over the picture with exactly those two ([vulkan.md](vulkan.md), "Passes": a veil).
+
+**Its shape.** A heap of eight soft blobs standing on a flat base, big ones in the middle and smaller ones round them, placed by the cloud's number (`Cloud::seed`). From each blob's surface inwards the noise eats the cloud away wherever its billows are low, which leaves the round bumps of a cumulus; the finer noise then frays the edge. The noise only ever takes cloud away. Outside the blobs there is none, whatever the noise says, and that is what lets the walk stride over the empty air round the heap instead of creeping through it.
+
+**The walk.** Steps a fiftieth of the cloud's height, longer far away. Evenly spaced steps would show as bands, so each pixel starts a different part of a step in, and with smooth edges on a different part each frame, which the mixing of frames then averages away. The walk may take only so many steps (`Clouds::steps`), and in a wide, shallow box they could run out in clear air before it came to the cloud, so a step is never shorter than what is left of the way shared out among the steps left: the far part is then coarser, but never missing. The first and last stretches count only for the part of them inside the cloud, so a cloud meets a hillside cleanly. The sum over each step is the exact one (Hillaire's "energy-conserving integration"), which gives the same answer for long steps as for short.
+
+**Its light**, at each step:
+
+- *From the sun (or the moon), turned once.* Six more steps towards the lamp add up the cloud in the way, and what gets through falls off by Beer's law. Droplets send most light nearly straight on, which is the bright rim of a cloud in front of the sun.
+- *From the sun, turned many times.* Most of a cloud's brightness is this: a thick cloud swallows almost no light, so nearly all that falls on it comes out again somewhere. Following it properly is far too slow. It is stood in for by light that fades much more slowly with depth and leaves evenly every way, three fades of which the slowest still reaches a kilometre in (as `cloud-lab` does). Their shares are set so that the sunlit face of a thick cloud is about as bright as white paper in the same sun, which is what a real cloud is; `Cloud::glow` multiplies them.
+- *From the sky.* The light a white surface facing up gathers, more of it near the top and less, with some of what comes from below, near the base.
+
+**Where it meets the scene.** The pass reads the scene's depths, and the walk stops at whatever was drawn in front: a peak standing in a cloud hides the cloud behind it and is hidden by the cloud in front. The cloud is itself seen through the air in front of it ([sky.md](sky.md), "The air in front of the scene"), looked up once at the cloud's average distance.
+
+![One cloud with the sun high, behind it and in front of it](../images/cloud.png)
+
+*The `cloud` scene on a GeForce RTX 4090: strips cut at full size from pictures 2560 pixels wide, with the sun put in three places under Sun. The peak stands in the cloud.*
+
+**In a frame.** A scene with a cloud (`Sun::cloud`) has it drawn straight after the scene and the things that moved, over the same picture and before frames are mixed for smooth edges, which is what cleans up the walk's uneven starts. "Clouds" is its row in the debug panel's times. The scene's depths are kept and put in the layout a shader reads them in for it.
+
+### What it costs, and what is missing
+
+This is the plain way of doing it, and it is not yet fast enough to fill a sky. Every step works the shape out again from the blobs and the noise, and every step inside the cloud takes six more towards the sun. At 2560 by 1440 on an RTX 4090 the cloud in the `cloud` scene, about a fourteenth of the picture, takes 0.2 ms, and 1.3 to 1.9 ms when the camera is close enough for it to fill the picture. A card a tenth as fast would spend a whole frame on that. The steps that follow are what make clouds affordable (issue #323): the shape and its light worked out once into 3D pictures, the pass drawn at half size, and many clouds with the empty sky skipped.
+
+Also still to come: more than one cloud; clouds' shadows on the ground; fine detail close up, where a cloud is now soft and blank; and clouds lighting the scene, since the sky's light is gathered without them.
+
+| `Cloud` | Default | What it does |
+| --- | --- | --- |
+| `centre`, `size` | 1700 m up; 3200 by 1200 by 3200 m | The box the cloud sits in. Its base is the box's bottom, and the heap fills about two thirds of the box. |
+| `seed` | 1 | Which cloud: each whole number from 0 to 1000 is another heap. A fraction is dropped, and a number outside that is taken as the nearer end. |
+| `thickness` | 0.03 | The share of light lost in each metre of the thickest cloud. Real clouds are about 0.03 to 0.1; much less makes a hazy one that shows what is behind it. |
+| `wisps` | 0.6 | How much the edges are eaten away, from smooth blobs at 0 to ragged at 1. |
+| `glow` | 1 | What the light turned many times is multiplied by. 0 leaves only the light turned once: a dark cloud with a bright rim. |

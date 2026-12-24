@@ -133,6 +133,23 @@ ImageOptions cube_options(std::span<const CubeImage> levels) {
   };
 }
 
+ImageOptions empty_cube_options(std::uint32_t size, std::uint32_t levels) {
+  // As blurred_by_roughness asks: a size has as many levels as it has binary
+  // digits.
+  if (size == 0 || levels == 0 || std::cmp_greater(levels, std::bit_width(size))) {
+    throw Error{std::format("A cube {} pixels a side cannot be given {} levels.", size, levels)};
+  }
+  return {
+      .extent = {.width = size, .height = size},
+      .format = vk::Format::eR16G16B16A16Sfloat,
+      // Drawn to, shown to shaders, and copied out of by tests.
+      .usage = vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled |
+               vk::ImageUsageFlagBits::eTransferSrc,
+      .mip_levels = levels,
+      .cube = true,
+  };
+}
+
 vk::ImageSubresourceLayers cube_level(std::uint32_t level) {
   return {
       .aspectMask = vk::ImageAspectFlagBits::eColor, .mipLevel = level, .layerCount = cube_faces};
@@ -244,6 +261,9 @@ CubeTexture::CubeTexture(const Device &device, std::span<const CubeImage> levels
                });
   });
 }
+
+CubeTexture::CubeTexture(const Device &device, std::uint32_t size, std::uint32_t levels)
+    : m_device{&device}, m_image{device, empty_cube_options(size, levels)} {}
 
 CubeImage CubeTexture::read_back(std::uint32_t level) const {
   if (level >= mip_levels()) {
@@ -415,6 +435,31 @@ std::vector<std::byte> Texture::read_back(std::uint32_t level) const {
 
   const std::span<const std::byte> bytes = buffer.bytes();
   return {bytes.begin(), bytes.end()};
+}
+
+std::vector<vk::raii::ImageView> cube_face_views(const Device &device, const CubeTexture &cube) {
+  try {
+    std::vector<vk::raii::ImageView> views;
+    views.reserve(std::size_t{cube.mip_levels()} * cube_faces);
+    for (std::uint32_t level = 0; level < cube.mip_levels(); ++level) {
+      for (std::uint32_t face = 0; face < cube_faces; ++face) {
+        views.emplace_back(device.handle(),
+                           vk::ImageViewCreateInfo{
+                               .image = cube.handle(),
+                               .viewType = vk::ImageViewType::e2D,
+                               .format = cube.format(),
+                               .subresourceRange = {.aspectMask = vk::ImageAspectFlagBits::eColor,
+                                                    .baseMipLevel = level,
+                                                    .levelCount = 1,
+                                                    .baseArrayLayer = face,
+                                                    .layerCount = 1},
+                           });
+      }
+    }
+    return views;
+  } catch (...) {
+    rethrow_as_gfx_error("creating a view of one face of a cube map");
+  }
 }
 
 } // namespace airship::gfx
