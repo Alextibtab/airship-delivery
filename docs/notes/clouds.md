@@ -30,6 +30,10 @@ The first cloud is a full-screen pass drawn over the scene's picture. For each p
 
 **The walk.** Steps a fiftieth of the cloud's height, longer far away. Evenly spaced steps would show as bands, so each pixel starts a different part of a step in, and with smooth edges on a different part each frame, which the mixing of frames then averages away. A stride over empty air is a whole number of steps for the same reason: a stride of any length lands every pixel the same way short of the cloud, whatever its start was, and the steps then show on the cloud as evenly spaced ripples. The walk may take only so many steps (`Clouds::steps`), and in a wide, shallow box they could run out in clear air before it came to the cloud, so a step is never shorter than what is left of the way shared out among the steps left: the far part is then coarser, but never missing. The first step is worked out the same way, since it is what the start is moved by. The first and last stretches count only for the part of them inside the cloud, so a cloud meets a hillside cleanly. The sum over each step is the exact one (Hillaire's "energy-conserving integration"), which gives the same answer for long steps as for short.
 
+![Distant clouds with the walk's steps showing as ripples, and without](../images/cloud-ripples.png)
+
+*Left, strides of any length and a start moved by less than a whole step: ripples. Right, as it is now. Cut at full size from pictures 2560 pixels wide.*
+
 **Its light**, at each step:
 
 - *From the sun (or the moon), turned once.* Six more steps towards the lamp add up the cloud in the way, and what gets through falls off by Beer's law. Droplets send most light nearly straight on, which is the bright rim of a cloud in front of the sun.
@@ -46,9 +50,9 @@ The first cloud is a full-screen pass drawn over the scene's picture. For each p
 
 ### What it costs, and what is missing
 
-This is the plain way of doing it, and it is not yet fast enough to fill a sky. Every step works the shape out again from the blobs and the noise, and every step inside the cloud takes six more towards the sun. At 2560 by 1440 on an RTX 4090 the cloud in the `cloud` scene, about a fourteenth of the picture, takes 0.2 ms, and 1.3 to 1.9 ms when the camera is close enough for it to fill the picture. A card a tenth as fast would spend a whole frame on that. The steps that follow are what make clouds affordable (issue #323): the shape and its light worked out once into 3D pictures, the pass drawn at half size, and many clouds with the empty sky skipped.
+This is the plain way of doing it, and it is not yet fast enough for a slow card. Every step works the shape out again from the blobs and the noise, and every step inside the cloud takes six more towards the sun. At 2560 by 1440 on an RTX 4090 the cloud in the `cloud` scene, about a fourteenth of the picture, takes 0.2 ms, and 1.3 to 1.9 ms when the camera is close enough for it to fill the picture. A card a tenth as fast would spend a whole frame on that. The steps that follow are what make clouds affordable (issue #323): the shape and its light worked out once into 3D pictures, the pass drawn at half size, and many clouds with the empty sky skipped.
 
-Also still to come: more than one cloud; clouds' shadows on the ground; fine detail close up, where a cloud is now soft and blank; and clouds lighting the scene, since the sky's light is gathered without them.
+Also still to come: clouds' shadows on the ground; fine detail close up, where a cloud is now soft and blank; and clouds lighting the scene, since the sky's light is gathered without them.
 
 | `Cloud` | Default | What it does |
 | --- | --- | --- |
@@ -58,14 +62,35 @@ Also still to come: more than one cloud; clouds' shadows on the ground; fine det
 | `wisps` | 0.6 | How much the edges are eaten away, from smooth blobs at 0 to ragged at 1. |
 | `glow` | 1 | What the light turned many times is multiplied by. 0 leaves only the light turned once: a dark cloud with a bright rim. |
 
-## A sky of clouds
+## A sky of clouds (`gfx::CloudLayer`)
 
-One cloud in a box is for looking at a cloud. A sky has hundreds, out to the horizon, and nobody places them. So far there is the map of where they are; nothing draws from it yet.
+One cloud in a box is for looking at a cloud. A sky has hundreds, out to the horizon, and nobody places them: a scene says how much of the sky is cloud (`Sun::clouds`) and the same pass draws them all, between a base height and a top.
 
-**Where the clouds are** comes from a map (`gfx::CloudCover`), a picture 1024 pixels each way laid end to end over the whole sky, made once on the CPU. Its pattern is round lumps: small ones clustered on large ones, and all of them gathered into patches with clear sky between by a soft noise, which is what a field of cumulus looks like from above. What the map holds is not the pattern but each place's *rank* in it, from 0 for the place least given to cloud to 1 for the most. A sky that is `cover` cloud has cloud wherever the rank is over 1 - `cover`. So `cover` is the share of the sky covered, whatever the pattern is like, and turning it up grows every cloud outwards from where it already was.
+![The sky of clouds in the all-together scene: early, at noon, at dusk, and from above](../images/cloud-layer.png)
+
+*The `all-together` scene on a GeForce RTX 4090: pictures 2560 pixels wide, shown here at three eighths of that. Early morning, noon, dusk, and from 3600 m up looking down on the tops.*
+
+**Where the clouds are** comes from a map (`gfx::CloudCover`), a picture 1024 pixels each way laid end to end over the whole sky, made once on the CPU when the pass is. Its pattern is round lumps: small ones clustered on large ones, and all of them gathered into patches with clear sky between by a soft noise, which is what a field of cumulus looks like from above. What the map holds is not the pattern but each place's *rank* in it, from 0 for the place least given to cloud to 1 for the most. A sky that is `cover` cloud has cloud wherever the rank is over 1 - `cover`. So `cover` is the share of the sky covered, whatever the pattern is like, and turning it up grows every cloud outwards from where it already was.
 
 ![The map of clouds at three covers](../images/cloud-cover.png)
 
-*The map seen from above at a cover of 0.15, 0.4 and 0.75: a stretch 24 small clouds wide, about what is in sight at once.*
+*The map seen from above at a cover of 0.15, 0.4 and 0.75: a stretch 24 small clouds wide, about what is in sight at once. Whiter is taller.*
 
-It is made on the CPU and not by a shader so that the game can one day ask it whether a place is in cloud. The pattern's code is in `airship.gfx` for now; the simulation may not import that module, so the pattern moves to one that runs headless when the simulation first asks.
+**How tall each is.** How far a place's rank is over the line is how strong the cloud is there, and a cloud is as tall as it is strong: its top is where the height, squared, has used the strength up. That rounds the tops, makes a large cloud a dome and a small one a low hump, and lets only the strongest reach the top of the layer. The bases are all at one height, as real ones are. From there on a layer's cloud is the single cloud's: the same noise eats its surface into billows and frays its edge, and it is lit the same way. One difference: on a layer the soft noise gives as much as it takes, so that the share of sky covered stays what was asked for.
+
+**The walk** goes through the layer from where the line of sight enters it to where it leaves, out to 60 km over the ground, with the clouds shrinking away over the last quarter of that so that there is no edge to see. One cloud is all about as far away, so its steps are all one length; a layer runs from overhead to the horizon, so each step is 1.2% of the distance come, and never under a fiftieth of the layer's height. Seen from inside the layer and along it, that share would bring the steps allowed only a few kilometres, and the clouds beyond would be missing. So the share is raised to what the steps that are left need to reach the far end: 2 to 3% for the whole 60 km. A picture drawn that way matches one drawn with 6000 steps, and the nearest clouds keep their short steps, which sharing the way out evenly would not give them. Clear air is strode over by as much as the map allows: its ranks rise by at most 3.5 across the width of a small cloud (measured over the whole map), so a place that far below the line is at least that far from any cloud.
+
+**The wind.** The clouds drift by reading the map, and the noise, from where the air over a place was when the scene began. They move as a whole and do not change shape.
+
+**Its cost** at 2560 by 1440 on an RTX 4090, in the `all-together` scene: 0.5 ms at a cover of 0.15, 0.8 ms at the default 0.4, 1.3 ms at dusk when more steps reach the sun through cloud, and 1.5 ms at 0.8. A card a tenth as fast would spend most of a frame on it, so the next step is the one every engine takes: draw the clouds at a half or a quarter of the picture's size and fill in from the frame before (issue #323). Until then this is affordable on a fast card only.
+
+**Not yet.** The clouds cast no shadow on the ground or the sea, and do not dim the sky's light under them; the game cannot ask whether a place is in cloud, though the map is made on the CPU so that it will be able to (the pattern's code is in `airship.gfx`, which the simulation may not import, so it moves to a module that runs headless first); and close up a cloud is soft and blank.
+
+| `CloudLayer` | Default | What it does |
+| --- | --- | --- |
+| `base`, `height` | 900 m; 1500 m | How high the flat bases are, and how tall the tallest cloud stands above them. |
+| `cover` | 0.4 | The share of the sky that is cloud, 0 to 1. More of it also makes the clouds taller. |
+| `size` | 2500 m | How far across a small cloud is. Large ones are two or three times that, and the pattern repeats after 64 of them (160 km). |
+| `towards`, `speed` | 1.2 radians from north; 8 m/s | The way the clouds drift, as a bearing, and how fast. |
+| `seed` | 1 | Which sky: each whole number from 0 to 1000 starts from another part of the map. A fraction is dropped, and a number outside that is taken as the nearer end. |
+| `thickness`, `wisps`, `glow` | 0.03; 0.6; 1 | As a single cloud's. |

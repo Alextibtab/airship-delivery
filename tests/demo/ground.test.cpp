@@ -216,7 +216,7 @@ TEST_CASE("The all-together scene has every piece the others have one of", "[dem
   const demo::Setup setup = entry->build(files);
   // The sky and what is in it.
   CHECK(setup.sun.air.has_value());
-  CHECK(setup.sun.cloud.has_value());
+  CHECK(setup.sun.clouds.has_value());
   CHECK(setup.sun.moon.has_value());
   CHECK(setup.sun.stars.has_value());
   // The sea, with its ripples.
