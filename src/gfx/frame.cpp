@@ -134,6 +134,20 @@ SkyAngles sky_angles(glm::vec3 direction) {
   return {.bearing = bearing, .elevation = static_cast<float>(elevation)};
 }
 
+glm::mat4 from_screen_about(const glm::mat4 &view_projection, glm::vec3 eye) {
+  // The matrix takes a place in the world to the screen. Its last column is
+  // where the world's middle lands, and holds the camera's place, large and
+  // already rounded. A matrix for places measured from the camera has there
+  // where the camera itself lands instead, which is small: for a camera's
+  // matrix, nothing but the near plane's distance. `glm::dmat4` and
+  // `glm::dvec4` are GLM's types with 64-bit numbers, sixteen digits where
+  // `glm::mat4` has seven, so that taking the two large numbers from each
+  // other here loses nothing that was still there.
+  glm::dmat4 about_eye{view_projection};
+  about_eye[3] = about_eye * glm::dvec4{eye, 1.0};
+  return glm::mat4{glm::inverse(about_eye)};
+}
+
 FrameConstants FrameConstants::from(const View &view, const Sun &sun, const SkyNumbers &sky) {
   const std::optional<glm::vec3> towards = one_unit_long(sun.towards);
   if (!towards) {
@@ -173,7 +187,7 @@ FrameConstants FrameConstants::from(const View &view, const Sun &sun, const SkyN
       .light_colours = light_colours,
       .surroundings_tint = glm::vec4{glm::max(sun.surroundings_tint, glm::vec3{0.0F}), 0.0F},
       .air_in_front = glm::vec4{1.0F, std::max(sun.style.air_distance, 0.0F), 0.0F, 0.0F},
-      .from_screen = glm::inverse(view.view_projection),
+      .from_screen = from_screen_about(view.view_projection, view.eye),
   };
 }
 

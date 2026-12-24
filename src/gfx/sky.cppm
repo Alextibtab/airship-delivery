@@ -147,7 +147,8 @@ inline constexpr float moon_angular_radius = 0.004520F;
 // buffer of the Sky's own, one for each frame in flight. Only groups of four
 // numbers and matrices, which a uniform buffer lays out as C++ does.
 struct SkyValues {
-  // The inverse of the camera's view and projection.
+  // The way back from the screen, measured from the camera
+  // (from_screen_about in frame.cppm).
   glm::mat4 from_screen{1.0F};
   // The camera in the world, in metres, and in w its distance from the
   // planet's centre in km.

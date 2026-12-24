@@ -157,7 +157,7 @@ void AirInFront::fill(const vk::raii::CommandBuffer &commands, std::size_t slot,
     throw Error{"The sun needs a direction: its `towards` has no length."};
   }
   const AirInFrontValues values{
-      .from_screen = glm::inverse(view.view_projection),
+      .from_screen = from_screen_about(view.view_projection, view.eye),
       .air = atmosphere_constants(air),
       // The world's lengths are metres, the air's kilometres. Below the
       // ground is taken as on it.

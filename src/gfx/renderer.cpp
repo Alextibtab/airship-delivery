@@ -435,7 +435,7 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     // The way back from the screen follows the matrix as it now is, moved
     // aside or not: a pass that finds each pixel's line of sight with it, or
     // the place a pixel's depth stands for, must agree with what was drawn.
-    constants.from_screen = glm::inverse(constants.view_projection);
+    constants.from_screen = from_screen_about(constants.view_projection, view.eye);
     slot.uniforms.write(constants);
 
     // What the scene is drawn to has to be the size of the window's images. As

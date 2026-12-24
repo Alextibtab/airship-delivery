@@ -223,17 +223,22 @@ Atmosphere empty_air() {
 // A view and projection whose pixels look along `forward` from `eye`: the
 // middle exactly, and the rest spread a hundredth of a radian for each unit
 // of the screen's -1 to 1. The sky pass turns it back to directions, so it
-// need be nothing like a camera's, only something it can turn back.
+// need be like a camera's in one thing only: the smaller the depth the
+// further off, and a depth of 0 infinitely far, which is where the passes
+// look to find a direction.
 glm::mat4 looking(glm::vec3 eye, glm::vec3 forward, float spread = 0.01F) {
   const glm::vec3 ahead = glm::normalize(forward);
   const glm::vec3 side = glm::normalize(glm::cross(
       ahead, std::abs(ahead.y) < 0.9F ? glm::vec3{0.0F, 1.0F, 0.0F} : glm::vec3{1.0F, 0.0F, 0.0F}));
   const glm::vec3 other = glm::cross(side, ahead);
-  // From the screen, across and down and a depth of 1, to a place one
-  // metre ahead of the eye.
-  const glm::mat4 from_screen{glm::vec4{spread * side, 0.0F}, glm::vec4{spread * other, 0.0F},
-                              glm::vec4{ahead, 0.0F}, glm::vec4{eye, 1.0F}};
-  return glm::inverse(from_screen);
+  // From the screen, across and down and a depth, to a place ahead of the
+  // eye: the eye, and one over the depth times the way the pixel looks. It
+  // is turned round in 64-bit numbers, so that an eye far from the world's
+  // middle is rounded once, as a camera's matrix would have it, and not
+  // again in every sum on the way.
+  const glm::dmat4 from_screen{glm::dvec4{spread * side, 0.0}, glm::dvec4{spread * other, 0.0},
+                               glm::dvec4{eye, 1.0}, glm::dvec4{ahead, 0.0}};
+  return glm::mat4{glm::inverse(from_screen)};
 }
 
 // Draws the sky to a small picture and copies it back.
@@ -675,6 +680,34 @@ TEST_CASE("The sun's disc is its light spread over the sky it covers", "[gfx][sk
   }
   // Away from the sun, the corners are only sky.
   CHECK(drawn.at(0, 0).g < 1.0F);
+}
+
+TEST_CASE("The sun and the sky are drawn the same far from the world's middle as at it",
+          "[gfx][sky][gpu]") {
+  // Issue #381: from a camera high up or far out the sun was drawn as a
+  // slab, because each pixel's line of sight was found from two places too
+  // alike for 32-bit numbers to tell apart. The sky depends on the camera's
+  // height and on nothing else about where it stands, so 100 km out at the
+  // same height the picture must be the one drawn at the middle. The sun is
+  // in view, seven pixels across: it is what shows a line of sight a pixel
+  // out.
+  const auto device = open_device({.validation = Validation::Required});
+  const Atmosphere earth{};
+  const glm::vec3 towards = glm::normalize(glm::vec3{0.3F, 1.0F, -1.0F});
+  const Sun sun{.towards = towards, .colour = glm::vec3{2.0F, 1.0F, 0.5F}};
+  const Table at_the_middle = sky_drawn(*device, earth, {0.0F, 5000.0F, 0.0F}, towards, sun);
+  const Table far_out = sky_drawn(*device, earth, {100'000.0F, 5000.0F, -100'000.0F}, towards, sun);
+  // The sun is there to be compared: the middle of the picture is its disc,
+  // and the corners are sky, far dimmer.
+  REQUIRE(at_the_middle.at(8, 8).g > 1000.0F * at_the_middle.at(0, 0).g);
+  for (std::uint32_t down = 0; down < 16; ++down) {
+    for (std::uint32_t across = 0; across < 16; ++across) {
+      CAPTURE(across, down);
+      const glm::vec3 here = at_the_middle.at(across, down);
+      const glm::vec3 there = far_out.at(across, down);
+      CHECK(glm::distance(here, there) <= 0.01F * glm::length(here));
+    }
+  }
 }
 
 TEST_CASE("The sky's tint and brightness change the sky and not the sun's disc",
