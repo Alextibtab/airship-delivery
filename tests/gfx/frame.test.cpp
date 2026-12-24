@@ -357,6 +357,45 @@ TEST_CASE("The frame's values live in one small buffer", "[gfx][frame]") {
   CHECK(device->validation_message_count() == 0);
 }
 
+TEST_CASE("A frame's values are pointed at the scene's solids where the GPU follows rays",
+          "[gfx][frame][solid]") {
+  const std::array corners{
+      Vertex{.position = {0.0F, 0.0F, 0.0F}, .colour = {1.0F, 1.0F, 1.0F}},
+      Vertex{.position = {1.0F, 0.0F, 0.0F}, .colour = {1.0F, 1.0F, 1.0F}},
+      Vertex{.position = {0.0F, 1.0F, 0.0F}, .colour = {1.0F, 1.0F, 1.0F}},
+  };
+  const std::array<std::uint32_t, 3> triangle{0, 1, 2};
+  for (const bool follows : {true, false}) {
+    const auto device = open_device({.validation = Validation::Required, .trace_rays = follows});
+    const vk::raii::DescriptorSetLayout layout = create_frame_layout(*device);
+    const SkyLight sky{*device, Surroundings{}};
+    const vk::raii::DescriptorSetLayout material_layout = create_material_layout(*device);
+    const SunMap shadows{
+        *device,
+        {.code = load_spirv(std::filesystem::path{AIRSHIP_SHADER_DIRECTORY} / "shadow.spv"),
+         .pixels = 16,
+         .frame_layout = *layout,
+         .material_layout = *material_layout}};
+    const PlainAir no_air{*device};
+    const PlainShade no_shade{*device};
+    FrameUniforms frame{*device,          *layout,         sky,
+                        shadows.source(), no_air.source(), no_shade.source()};
+    if (device->traces_rays()) {
+      const Mesh mesh{*device, corners, triangle};
+      const Solid solid{*device, mesh};
+      SolidScene scene{*device};
+      const std::array placed{PlacedSolid{.solid = solid.address()}};
+      run_commands(*device,
+                   [&](const vk::raii::CommandBuffer &commands) { scene.build(commands, placed); });
+      frame.show_solids(scene.handle());
+    } else {
+      // Its set has no place for one.
+      CHECK_THROWS_WITH(frame.show_solids(nullptr), ContainsSubstring("does not follow rays"));
+    }
+    CHECK(device->validation_message_count() == 0);
+  }
+}
+
 TEST_CASE("Without air the sun lights the scene as it is given", "[gfx][frame][sky]") {
   const Sun sun{};
   const Sun lit = sun_on_scene(sun, {0.0F, 100.0F, 0.0F});

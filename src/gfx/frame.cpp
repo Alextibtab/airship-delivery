@@ -19,6 +19,9 @@ constexpr std::uint32_t shadow_binding = 2;
 constexpr std::uint32_t air_binding = 3;
 // The clouds' shade (`cloud_shade` in the shaders).
 constexpr std::uint32_t shade_binding = 4;
+// The scene in the form a ray is followed through (SolidScene). Only in the
+// set of a device that follows rays.
+constexpr std::uint32_t solids_binding = 5;
 
 } // namespace
 
@@ -299,12 +302,21 @@ vk::raii::DescriptorSetLayout create_frame_layout(const Device &device) {
         .descriptorCount = 1,
         .stageFlags = vk::ShaderStageFlagBits::eFragment,
     };
-    const std::array bindings{constants, surroundings, shadows, air, shade};
-    return vk::raii::DescriptorSetLayout{
-        device.handle(), vk::DescriptorSetLayoutCreateInfo{
-                             .bindingCount = static_cast<std::uint32_t>(bindings.size()),
-                             .pBindings = bindings.data(),
-                         }};
+    // The last is what a shader asks rays of. A GPU that does not follow
+    // rays does not know the kind, so its set stops one short.
+    const vk::DescriptorSetLayoutBinding solids{
+        .binding = solids_binding,
+        .descriptorType = vk::DescriptorType::eAccelerationStructureKHR,
+        .descriptorCount = 1,
+        .stageFlags = vk::ShaderStageFlagBits::eFragment,
+    };
+    const std::array bindings{constants, surroundings, shadows, air, shade, solids};
+    const std::size_t count = device.traces_rays() ? bindings.size() : bindings.size() - 1;
+    return vk::raii::DescriptorSetLayout{device.handle(),
+                                         vk::DescriptorSetLayoutCreateInfo{
+                                             .bindingCount = static_cast<std::uint32_t>(count),
+                                             .pBindings = bindings.data(),
+                                         }};
   } catch (...) {
     rethrow_as_gfx_error("creating the frame layout");
   }
@@ -323,19 +335,23 @@ FrameUniforms::FrameUniforms(const Device &device, vk::DescriptorSetLayout layou
     write(FrameConstants{});
 
     const vk::raii::Device &handle = device.handle();
-    // One of each kind of thing the set points at.
+    // One of each kind of thing the set points at. The last only on a GPU
+    // that follows rays, as in the layout.
     const std::array sizes{
         vk::DescriptorPoolSize{.type = vk::DescriptorType::eUniformBuffer, .descriptorCount = 1},
         vk::DescriptorPoolSize{.type = vk::DescriptorType::eCombinedImageSampler,
                                .descriptorCount = 4},
+        vk::DescriptorPoolSize{.type = vk::DescriptorType::eAccelerationStructureKHR,
+                               .descriptorCount = 1},
     };
+    const std::size_t kinds = device.traces_rays() ? sizes.size() : sizes.size() - 1;
     m_pool = vk::raii::DescriptorPool{
         handle, vk::DescriptorPoolCreateInfo{
                     // Lets a set be freed on its own, which vk::raii does when
                     // m_set is destroyed.
                     .flags = vk::DescriptorPoolCreateFlagBits::eFreeDescriptorSet,
                     .maxSets = 1,
-                    .poolSizeCount = static_cast<std::uint32_t>(sizes.size()),
+                    .poolSizeCount = static_cast<std::uint32_t>(kinds),
                     .pPoolSizes = sizes.data(),
                 }};
     m_set = std::move(vk::raii::DescriptorSets{
@@ -435,6 +451,27 @@ void FrameUniforms::show_air(AirSource air) {
           .descriptorCount = 1,
           .descriptorType = vk::DescriptorType::eCombinedImageSampler,
           .pImageInfo = &image,
+      },
+      nullptr);
+}
+
+void FrameUniforms::show_solids(vk::AccelerationStructureKHR solids) {
+  if (!m_device->traces_rays()) {
+    throw Error{"This GPU does not follow rays, so a frame has no solids to be pointed at."};
+  }
+  // What is pointed at is not a buffer or an image, which the write has
+  // fields of its own for, so it rides on the write's chain of extras.
+  const vk::WriteDescriptorSetAccelerationStructureKHR pointed_at{
+      .accelerationStructureCount = 1,
+      .pAccelerationStructures = &solids,
+  };
+  m_device->handle().updateDescriptorSets(
+      vk::WriteDescriptorSet{
+          .pNext = &pointed_at,
+          .dstSet = *m_set,
+          .dstBinding = solids_binding,
+          .descriptorCount = 1,
+          .descriptorType = vk::DescriptorType::eAccelerationStructureKHR,
       },
       nullptr);
 }

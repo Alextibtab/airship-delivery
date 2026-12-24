@@ -208,6 +208,9 @@ Renderer::Renderer(const Device &device, core::Extent size,
           .uniforms = FrameUniforms{device, *m_frame_layout, m_sky, m_sun_map.source(),
                                     m_no_air.source(), m_cloud_shade.source()},
           .from_the_sun = std::move(from_the_sun),
+          .solids = device.traces_rays() ? std::optional<SolidScene>{std::in_place, device}
+                                         : std::nullopt,
+          .solids_shown = nullptr,
       });
     }
   } catch (...) {
@@ -709,7 +712,7 @@ void Renderer::let_everything_finish() {
   m_device->retired().frames_finished(0);
 }
 
-void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window, SceneTarget &target,
+void Renderer::record(FrameSlot &slot, const Swapchain::Image &window, SceneTarget &target,
                       const ScreenPass &to_window, Colour clear, const View &view, const Sun &sun,
                       std::optional<std::uint32_t> shade_part, const Display &display,
                       const glm::mat4 &back, const Scene &scene, std::size_t maps,
@@ -723,8 +726,20 @@ void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window, Sce
   const auto row = static_cast<std::uint32_t>(&slot - m_slots.data());
   m_timer.begin(commands, row);
 
-  // Before anything else, the sun's map: a pass of its own, to an image of
-  // its own size. It sets its own viewport, so the window's is set after it.
+  // Before anything else, on a GPU that follows rays, the scene in the form
+  // they are followed through: every part's solid where the part stands in
+  // this frame (docs/notes/vulkan.md, "Following rays"). Building is a
+  // command of its own kind and cannot be given inside a pass, so it is
+  // here, and its time is counted with the shadows'.
+  if (slot.solids) {
+    slot.solids->build(commands, scene.placed_solids());
+    if (slot.solids->handle() != slot.solids_shown) {
+      slot.uniforms.show_solids(slot.solids->handle());
+      slot.solids_shown = slot.solids->handle();
+    }
+  }
+  // Then the sun's map: a pass of its own, to an image of its own size. It
+  // sets its own viewport, so the window's is set after it.
   if (maps > 0) {
     m_sun_map.draw(commands, std::span{slot.from_the_sun}.first(maps), scene);
   }
