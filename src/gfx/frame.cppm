@@ -490,6 +490,17 @@ struct FrameConstants {
   // (from_screen_about). For passes that draw the whole screen and need to
   // know where each pixel looks, or how far off what it shows is.
   glm::mat4 from_screen{1.0F};
+  // The clouds' shade (shade_place): the place on the ground, east and south,
+  // that the middle of its picture is over; one over how many metres the
+  // picture is across; and the share of the sun taken to get through beyond
+  // its edges. As it stands, a picture a thousand kilometres across, with
+  // the pixels that makes of it below.
+  glm::vec4 cloud_shade{0.0F, 0.0F, 1e-6F, 1.0F};
+  // How high the lowest of the clouds' bases and the highest of their tops
+  // are, in metres; how many metres of ground a pixel of the clouds' shade
+  // is across; and a number of padding. Where there are no clouds, higher
+  // than anything.
+  glm::vec4 cloud_heights{1e8F, 2e8F, 1953.125F, 0.0F};
 
   // The constants for a view and a sun, and for the light from the
   // surroundings as a SkyLight made from them gives it. The surroundings are
@@ -511,6 +522,32 @@ struct ShadowSource {
   vk::ImageView depths;
   vk::Sampler sampler;
 };
+
+// How many metres of ground the picture of the clouds' shade is across
+// (`cloud_shade` in shaders/frame-inputs.slang), and how many pixels. It
+// covers that much ground around the camera, but it does not move with the
+// camera: a pixel is a fixed piece of ground, and the picture is laid over
+// the world like a tile, repeating (shade_place in
+// shaders/frame-inputs.slang).
+inline constexpr float cloud_shade_across = 40'000.0F;
+inline constexpr std::uint32_t cloud_shade_size = 512;
+
+// The clouds' shade as a shader reads it (PlainShade::source, in the clouds'
+// part of this module): the picture, and a sampler that blends between its
+// pixels and repeats past its edges.
+struct ShadeSource {
+  vk::ImageView picture;
+  vk::Sampler sampler;
+};
+
+// Where a sun's clouds put their shade, for a camera at `eye`: the two
+// groups of four numbers FrameConstants holds (`cloud_shade` and
+// `cloud_heights`). FrameConstants::from fills them in with this.
+struct ShadePlace {
+  glm::vec4 shade;
+  glm::vec4 heights;
+};
+[[nodiscard]] ShadePlace shade_place(const Sun &sun, glm::vec3 eye);
 
 // The air in front of the scene as a shader reads it (AirInFront::source, or
 // PlainAir::source where there is no air): the 3D table, and a sampler that
@@ -534,9 +571,10 @@ public:
   // surroundings that the shaders are pointed at, and must outlive this or be
   // replaced with `show` before it goes. `shadows` is the sun's map, which
   // must outlive this. `air` is the air in front of the scene, which must
-  // outlive this or be replaced with `show_air` before it goes.
+  // outlive this or be replaced with `show_air` before it goes. `shade` is
+  // the clouds' shade, which must outlive this.
   FrameUniforms(const Device &device, vk::DescriptorSetLayout layout, const SkyLight &sky,
-                ShadowSource shadows, AirSource air);
+                ShadowSource shadows, AirSource air, ShadeSource shade);
 
   // Replaces the values. The copy happens at once, so the GPU must have
   // finished every frame that read the old ones.

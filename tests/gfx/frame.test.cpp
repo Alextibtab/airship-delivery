@@ -19,11 +19,14 @@ TEST_CASE("The frame constants are laid out as the shader declares them", "[gfx]
   STATIC_CHECK(most_cascades == 4);
   // Then the point lights' count, the second light (two groups of four),
   // and two groups of four for each point light.
-  // And last, the surroundings' tint, the reach of the air in front, and the
-  // camera's matrix turned round.
-  STATIC_CHECK(sizeof(FrameConstants) ==
-               (16 + 15 * 4 + 4 * 16 + 5 * 4 + 16 + 4 + 8 + most_point_lights * 8 + 4 + 4 + 16) *
-                   sizeof(float));
+  // Then the surroundings' tint, the reach of the air in front, and the
+  // camera's matrix turned round. And last, two groups of four for the
+  // clouds' shade.
+  STATIC_CHECK(sizeof(FrameConstants) == (16 + 15 * 4 + 4 * 16 + 5 * 4 + 16 + 4 + 8 +
+                                          most_point_lights * 8 + 4 + 4 + 16 + 8) *
+                                             sizeof(float));
+  STATIC_CHECK(offsetof(FrameConstants, cloud_shade) ==
+               (212 + most_point_lights * 8) * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, from_screen) ==
                (196 + most_point_lights * 8) * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, air_in_front) ==
@@ -333,10 +336,12 @@ TEST_CASE("The frame's values live in one small buffer", "[gfx][frame]") {
        .frame_layout = *layout,
        .material_layout = *material_layout}};
   const PlainAir no_air{*device};
+  const PlainShade no_shade{*device};
   const auto before = memory_usage(*device).allocations;
 
   {
-    FrameUniforms frame{*device, *layout, sky, shadows.source(), no_air.source()};
+    FrameUniforms frame{*device,          *layout,         sky,
+                        shadows.source(), no_air.source(), no_shade.source()};
     CHECK(memory_usage(*device).allocations == before + 1);
     // Pointed at another sky, with nothing made or freed.
     frame.show(another_sky);
@@ -510,4 +515,47 @@ TEST_CASE("The stars fade in between two heights of the sun", "[gfx][frame][nigh
   CHECK(stars_shown(stars, glm::radians(-40.0F)) == 1.0F);
   // Halfway, half: the smooth step's middle.
   CHECK_THAT(stars_shown(stars, glm::radians(-7.0F)), Catch::Matchers::WithinAbs(0.5, 1e-5));
+}
+
+TEST_CASE("The frame's values say where the clouds' shade lies", "[gfx][frame][cloud-shade]") {
+  const glm::vec3 eye{1234.5F, 300.0F, -987.25F};
+  Sun sun{};
+  sun.clouds = CloudLayer{.base = 900.0F, .height = 1500.0F, .cover = 0.3F};
+  const ShadePlace layer = shade_place(sun, eye);
+  // The middle of the picture is over the camera, exactly.
+  CHECK(layer.shade.x == eye.x);
+  CHECK(layer.shade.y == eye.z);
+  CHECK(layer.shade.z == 1.0F / cloud_shade_across);
+  // Past its edges, the share of the sky that is not cloud.
+  CHECK(layer.shade.w == 0.7F);
+  CHECK(layer.heights.x == 900.0F);
+  CHECK(layer.heights.y == 2400.0F);
+  CHECK(layer.heights.z == cloud_shade_across / static_cast<float>(cloud_shade_size));
+
+  // One cloud as well: the lowest base and the highest top of the two.
+  sun.cloud = Cloud{.centre = {0.0F, 3000.0F, 0.0F}, .size = {2000.0F, 1000.0F, 2000.0F}};
+  const ShadePlace both = shade_place(sun, eye);
+  CHECK(both.heights.x == 900.0F);
+  CHECK(both.heights.y == 3500.0F);
+  CHECK(both.shade.w == 0.7F);
+  // One alone leaves the sky past the picture clear.
+  sun.clouds.reset();
+  const ShadePlace one = shade_place(sun, eye);
+  CHECK(one.heights.x == 2500.0F);
+  CHECK(one.heights.y == 3500.0F);
+  CHECK(one.shade.w == 1.0F);
+
+  // With no clouds their heights are above anything there is, so that every
+  // place counts as below them, and all of the sun gets through past the
+  // picture.
+  const ShadePlace none = shade_place(Sun{}, eye);
+  CHECK(none.heights.x > 1e7F);
+  CHECK(none.heights.y > none.heights.x);
+  CHECK(none.heights.z == layer.heights.z);
+  CHECK(none.shade == glm::vec4{eye.x, eye.z, 1.0F / cloud_shade_across, 1.0F});
+
+  // And a frame's values are given these.
+  const FrameConstants constants = FrameConstants::from({.eye = eye}, sun);
+  CHECK(constants.cloud_shade == one.shade);
+  CHECK(constants.cloud_heights == one.heights);
 }

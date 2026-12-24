@@ -153,7 +153,7 @@ Renderer::Renderer(const Device &device, core::Extent size,
           device,
           m_atmosphere.tables(),
           {.code = load_spirv(shader_directory / "air-in-front.spv"), .slots = frames_in_flight}},
-      m_no_air{device},
+      m_no_air{device}, m_no_shade{device},
       m_clouds{device,
                {.code = load_spirv(shader_directory / "clouds.spv"),
                 .noise_code = load_spirv(shader_directory / "cloud-noise.spv"),
@@ -192,7 +192,7 @@ Renderer::Renderer(const Device &device, core::Extent size,
       from_the_sun.reserve(m_sun_map.maps());
       for (std::uint32_t map = 0; map < m_sun_map.maps(); ++map) {
         from_the_sun.emplace_back(device, *m_frame_layout, m_sky, m_sun_map.source(),
-                                  m_no_air.source());
+                                  m_no_air.source(), m_no_shade.source());
       }
       m_slots.push_back(FrameSlot{
           .commands = std::move(buffer),
@@ -201,8 +201,8 @@ Renderer::Renderer(const Device &device, core::Extent size,
           // last" passes the first time, when there was none.
           .done = vk::raii::Fence{handle,
                                   vk::FenceCreateInfo{.flags = vk::FenceCreateFlagBits::eSignaled}},
-          .uniforms =
-              FrameUniforms{device, *m_frame_layout, m_sky, m_sun_map.source(), m_no_air.source()},
+          .uniforms = FrameUniforms{device, *m_frame_layout, m_sky, m_sun_map.source(),
+                                    m_no_air.source(), m_no_shade.source()},
           .from_the_sun = std::move(from_the_sun),
       });
     }

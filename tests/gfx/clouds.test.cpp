@@ -109,6 +109,7 @@ struct Over {
   vk::raii::Sampler sampler;
   SunMap shadows;
   PlainAir no_air;
+  PlainShade no_shade;
   Clouds clouds;
   Image colour;
   Image depth;
@@ -127,12 +128,12 @@ struct Over {
                  .pixels = 16,
                  .frame_layout = *frame_layout,
                  .material_layout = *material_layout}},
-        no_air{gpu}, clouds{gpu,
-                            {.code = shader("clouds.spv"),
-                             .noise_code = shader("cloud-noise.spv"),
-                             .upsample_code = shader("cloud-upsample.spv"),
-                             .target_format = format,
-                             .frame_layout = *frame_layout}},
+        no_air{gpu}, no_shade{gpu}, clouds{gpu,
+                                           {.code = shader("clouds.spv"),
+                                            .noise_code = shader("cloud-noise.spv"),
+                                            .upsample_code = shader("cloud-upsample.spv"),
+                                            .target_format = format,
+                                            .frame_layout = *frame_layout}},
         colour{gpu,
                {.extent = extent,
                 .format = format,
@@ -167,7 +168,8 @@ struct Over {
     const SkyLight sky{*device, Surroundings{.overhead = glm::vec3{lit.sky},
                                              .horizon = glm::vec3{lit.sky},
                                              .below = glm::vec3{0.0F}}};
-    FrameUniforms uniforms{*device, *frame_layout, sky, shadows.source(), no_air.source()};
+    FrameUniforms uniforms{*device,          *frame_layout,   sky,
+                           shadows.source(), no_air.source(), no_shade.source()};
     uniforms.write(FrameConstants::from({.view_projection = camera(), .time = lit.time},
                                         {.towards = lit.towards_sun, .colour = lit.sun},
                                         sky.numbers()));
