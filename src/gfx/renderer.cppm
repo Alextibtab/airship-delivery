@@ -85,6 +85,15 @@ struct Smoothing {
   float spread = 4.0F;
 };
 
+// How big the clouds are drawn.
+enum class CloudDetail : std::uint32_t {
+  // At the picture's own size, straight over it.
+  Full,
+  // At half its size each way, in a picture of their own that is then laid
+  // over it: a quarter of the walks, which is where the clouds' cost is.
+  Half,
+};
+
 // How the finished picture of the scene is brought to the window.
 struct Display {
   // A camera's exposure, in stops: each stop up doubles the light and each
@@ -95,6 +104,8 @@ struct Display {
   // follows the camera. For now it does not follow things that move by
   // themselves: those trail behind themselves.
   std::optional<Smoothing> smoothing = std::nullopt;
+  // How big the clouds are drawn (docs/notes/clouds.md, "At half size").
+  CloudDetail cloud_detail = CloudDetail::Half;
 };
 
 // A Display as the shader of the pass to the window reads it: push constants,
@@ -293,6 +304,10 @@ private:
     ScreenSource source;
     // How the clouds' pass reads `depth`.
     CloudSource cloud_source;
+    // The clouds drawn apart, at half the size each way, in the colours'
+    // format, and how laying them over the colours reads it and `depth`.
+    Image clouds_apart;
+    CloudsApartSource clouds_apart_source;
     // How far each moving thing moved, the mix of the frames so far, and how
     // the pass to the window reads each of the mix's two pictures. Made the
     // first time smooth edges are asked for: it is three more pictures the

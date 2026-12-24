@@ -22,7 +22,7 @@ static_assert(floats_in<gfx::SkyStyle> == 9);
 static_assert(floats_in<gfx::Moon> == 15);
 static_assert(floats_in<gfx::Stars> == 9);
 static_assert(floats_in<gfx::Cloud> == 10);
-static_assert(floats_in<gfx::CloudLayer> == 10);
+static_assert(floats_in<gfx::CloudLayer> == 12);
 static_assert(floats_in<gfx::PointLight> == 8);
 static_assert(floats_in<gfx::DayCycle> == 18);
 static_assert(floats_in<gfx::Smoothing> == 3);
@@ -40,12 +40,15 @@ static_assert(sizeof(gfx::Sun) == sizeof(gfx::Sun::towards) + sizeof(gfx::Sun::c
                                       sizeof(gfx::Sun::stars) + sizeof(gfx::Sun::cloud) +
                                       sizeof(gfx::Sun::clouds) + sizeof(gfx::Sun::sea) +
                                       sizeof(gfx::Sun::surroundings_tint));
-static_assert(sizeof(gfx::Display) == sizeof(gfx::Display::exposure_stops) +
-                                          sizeof(gfx::Display::tone_map) +
-                                          sizeof(gfx::Display::smoothing));
+static_assert(sizeof(gfx::Display) ==
+              sizeof(gfx::Display::exposure_stops) + sizeof(gfx::Display::tone_map) +
+                  sizeof(gfx::Display::smoothing) + sizeof(gfx::Display::cloud_detail));
 
 // The tone-mapping curves by name, in the order of gfx::ToneMap's numbers.
 constexpr std::array<std::string_view, 4> tone_map_names{"clamp", "reinhard", "aces", "neutral"};
+// How big the clouds are drawn by name, in the order of gfx::CloudDetail's
+// numbers.
+constexpr std::array<std::string_view, 2> cloud_detail_names{"full", "half"};
 
 // The furthest from nothing that any setting may be. No dial comes near it. It
 // is there because a file may say anything, and the renderer's sums run out of
@@ -167,6 +170,10 @@ void each_setting(Io &io, Note &note) {
     io("clouds.thickness", note.sun.clouds->thickness, not_below_nothing);
     io("clouds.wisps", note.sun.clouds->wisps, Limits{.least = 0.0F, .most = 1.0F});
     io("clouds.glow", note.sun.clouds->glow, not_below_nothing);
+    io("clouds.step_rate", note.sun.clouds->step_rate,
+       Limits{.least = 1.0F, .most = gfx::CloudLayer::most_step_rate});
+    io("clouds.reach", note.sun.clouds->reach,
+       Limits{.least = gfx::CloudLayer::least_reach, .most = gfx::CloudLayer::most_reach});
   }
   if (note.sun.sea) {
     io("sea.level", note.sun.sea->level, Limits{.least = gfx::Sea::lowest_level});
@@ -189,6 +196,7 @@ void each_setting(Io &io, Note &note) {
 
   io("display.exposure_stops", note.display.exposure_stops);
   io("display.tone_map", note.display.tone_map);
+  io("display.cloud_detail", note.display.cloud_detail);
   // Smooth edges are the one thing the panel switches on and off, so the
   // note says which, and reading it switches them to match.
   io.whether("display.smooth_edges", note.display.smoothing);
@@ -229,6 +237,9 @@ struct Writer {
   }
   void operator()(std::string_view name, gfx::ToneMap curve) const {
     values->set_text(name, tone_map_names.at(std::to_underlying(curve)));
+  }
+  void operator()(std::string_view name, gfx::CloudDetail detail) const {
+    values->set_text(name, cloud_detail_names.at(std::to_underlying(detail)));
   }
   void direction(std::string_view name, glm::vec3 towards) const { (*this)(name, towards); }
   // Whether something a note can switch on and off is on.
@@ -309,6 +320,19 @@ struct Reader {
       return;
     }
     curve = static_cast<gfx::ToneMap>(found - tone_map_names.begin());
+  }
+  void operator()(std::string_view name, gfx::CloudDetail &detail) const {
+    std::string text;
+    if (!values->text(name, text)) {
+      return;
+    }
+    const auto found = std::ranges::find(cloud_detail_names, text);
+    if (found == cloud_detail_names.end()) {
+      problems->push_back(
+          std::format("'{}' is '{}', which is not a size the clouds are drawn at", name, text));
+      return;
+    }
+    detail = static_cast<gfx::CloudDetail>(found - cloud_detail_names.begin());
   }
   // Switches the thing on, as it is made, or off, if the values say which.
   void whether(std::string_view name, std::optional<gfx::Smoothing> &smoothing) const {

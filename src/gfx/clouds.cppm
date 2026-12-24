@@ -25,6 +25,9 @@ struct CloudConstants {
   // For a layer. x: the share of the sky that is cloud; y: how far across a
   // small cloud is; z, w: how fast the clouds drift east and south.
   glm::vec4 layer{0.0F};
+  // For a layer's walk. x: the least a step is, as a share of how far it has
+  // come; y: how far from the camera the layer is drawn, in metres.
+  glm::vec4 walk{0.0F};
 
   // A cloud's numbers as the shader wants them, each held to what it can
   // draw: a box of some size, nothing below nothing. Throws Error if any of
@@ -114,8 +117,11 @@ enum class CloudsOnto : std::uint8_t {
 // outlive it.
 class Clouds {
 public:
-  // How many steps the walk through the cloud takes at most.
+  // How many steps the walk through the cloud takes at most, and for a layer
+  // the least a step is, as a share of how far it has come. A layer's
+  // `step_rate` multiplies the first and divides the second.
   static constexpr int steps = 160;
+  static constexpr float layer_step = 0.012F;
 
   Clouds(const Device &device, const CloudsOptions &options);
 
