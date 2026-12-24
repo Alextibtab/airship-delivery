@@ -9,6 +9,7 @@ target_sources(
         air_in_front.cppm
         atmosphere.cppm
         capture.cppm
+        cloud_cover.cppm
         cloud_noise.cppm
         clouds.cppm
         commands.cppm
@@ -46,6 +47,7 @@ target_sources(
     air_in_front.cpp
     atmosphere.cpp
     capture.cpp
+    cloud_cover.cpp
     cloud_noise.cpp
     clouds.cpp
     commands.cpp
