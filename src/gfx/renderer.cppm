@@ -85,7 +85,6 @@ struct Smoothing {
   float spread = 4.0F;
 };
 
-// How the finished picture of the scene is brought to the window.
 // How big the clouds are drawn.
 enum class CloudDetail : std::uint32_t {
   // At the picture's own size, straight over it.
@@ -95,6 +94,7 @@ enum class CloudDetail : std::uint32_t {
   Half,
 };
 
+// How the finished picture of the scene is brought to the window.
 struct Display {
   // A camera's exposure, in stops: each stop up doubles the light and each
   // stop down halves it. 0 leaves it as it is.
