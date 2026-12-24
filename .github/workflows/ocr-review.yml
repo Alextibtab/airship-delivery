@@ -57,7 +57,9 @@ jobs:
       && github.event.pull_request.user.login != 'dependabot[bot]'
       && !startsWith(github.head_ref, 'release-please--')
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    # An hour: a review that thinks is slower for each step it takes, and may
+    # now take three times the steps (max_tokens_budget, below).
+    timeout-minutes: 60
     permissions:
       # To read the code, and to write comments on the pull request and take
       # the label off it. Nothing here can push or merge.
@@ -106,6 +108,8 @@ jobs:
           fi
           case "$thinking" in
             off)
+              # Nothing, which the tool's action takes for "not set" and
+              # leaves out of the request.
               echo "thinking=" >> "$GITHUB_OUTPUT"
               echo 'body={"thinking": {"type": "disabled"}}' >> "$GITHUB_OUTPUT"
               ;;
@@ -148,8 +152,9 @@ jobs:
       # takes, and counts it each time, so the figure is far above what a
       # review costs: the first reviews of C++ and shaders here each reached
       # 4 million, nine tenths of it read again from the cache, with a third
-      # to a half of their files unread. 12 million is that three times over,
-      # about 30 cents of the usual model at its listed prices.
+      # to a half of their files unread. 12 million is that three times over:
+      # 30 to 40 cents of the usual model at its listed prices, by how much of
+      # it comes from the cache.
       #
       # What the tool reads and what it is told to look for is in
       # .opencodereview/rule.json.
