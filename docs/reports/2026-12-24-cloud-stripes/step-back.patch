@@ -1,0 +1,80 @@
+--- a/shaders/clouds.slang
++++ b/shaders/clouds.slang
+@@ -70,6 +70,8 @@
+ // A step of the walk through a layer is at least this share of how far it
+ // has come.
+ static const float LAYER_STEP = 0.012;
++static const float FINE_STEP = 0.002;
++static const int MOST_SHORT = 96;
+ // How many small clouds' widths the map of clouds spans before it repeats:
+ // gfx::cloud_cover_cells.
+ static const float COVER_CELLS = 64.0;
+@@ -446,11 +448,30 @@
+     // and the last count only for the part of them that is inside: cut
+     // short like that, a cloud meets a hillside without a ragged edge.
+     float gone = enters - (1.0 - start) * step;
+-    for (int i = 0; i < steps && gone < leaves && through > 0.01; ++i) {
++    // TRY: short steps where there is cloud. `close_by` says the walk is taking them;
++    // `long_taken` and `short_taken` count the steps of each kind; `last_clear` is where
++    // the walk last looked and found no cloud; `clear_run` how far it has gone in short
++    // steps without finding any.
++    bool close_by = false;
++    int long_taken = 0;
++    int short_taken = 0;
++    float last_clear = enters;
++    float clear_run = 0.0;
++    for (int i = 0; long_taken < steps && i < steps + MOST_SHORT && gone < leaves && through > 0.01; ++i) {
+         // While plain steps would cover what is left of the way, this is a
+         // plain step. When they would not, the walk is coarser, which is
+         // better than a cloud that is missing.
+-        step = step_at(gone, leaves, steps - i, plain);
++        const float coarse = step_at(gone, leaves, steps - long_taken, plain);
++        const float short_step = max(plain, max(gone, 0.0) * FINE_STEP);
++        if (short_taken >= MOST_SHORT) {
++            close_by = false;
++        }
++        step = close_by ? min(coarse, short_step) : coarse;
++        if (close_by) {
++            short_taken += 1;
++        } else {
++            long_taken += 1;
++        }
+         const float from = max(gone, enters);
+         // Not less than nothing: the first stretch begins up to a step before
+         // the box, and a step worked out from there can be a little shorter
+@@ -469,14 +490,34 @@
+             // would land every pixel the same way short of the cloud, and
+             // the steps would show on it as evenly spaced ripples.
+             const float stride = (-inside - clear_below) * smallest - 0.5 * step;
+-            gone += step * max(1.0, floor(stride / step));
++            const float by = step * max(1.0, floor(stride / step));
++            last_clear = middle;
++            clear_run += by;
++            if (close_by && clear_run >= coarse) {
++                close_by = false;
++            }
++            gone += by;
+             continue;
+         }
+         const float thickness = thickness_at(place, inside, true);
+         if (thickness <= 0.0) {
++            last_clear = middle;
++            clear_run += step;
++            if (close_by && clear_run >= coarse) {
++                close_by = false;
++            }
+             gone += step;
+             continue;
+         }
++        if (!close_by && coarse > 1.5 * short_step && short_taken < MOST_SHORT) {
++            // Cloud, found by a long step: it began somewhere since the walk last saw
++            // clear air. Go back there and come on in short steps.
++            close_by = true;
++            clear_run = 0.0;
++            gone = max(last_clear, enters - start * short_step);
++            continue;
++        }
++        clear_run = 0.0;
+         // The share of light lost in a metre here.
+         const float lost = thickness * cloud.centre.w;
+         float3 arriving = float3(0.0);

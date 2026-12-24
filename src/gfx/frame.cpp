@@ -15,6 +15,8 @@ constexpr std::uint32_t constants_binding = 0;
 constexpr std::uint32_t surroundings_binding = 1;
 // `[[vk::binding(2, 0)]]` there: the sun's map, with its sampler.
 constexpr std::uint32_t shadow_binding = 2;
+// The air in front of the scene (`air_in_front` in the shaders).
+constexpr std::uint32_t air_binding = 3;
 
 } // namespace
 
@@ -170,6 +172,8 @@ FrameConstants FrameConstants::from(const View &view, const Sun &sun, const SkyN
       .light_places = light_places,
       .light_colours = light_colours,
       .surroundings_tint = glm::vec4{glm::max(sun.surroundings_tint, glm::vec3{0.0F}), 0.0F},
+      .air_in_front = glm::vec4{1.0F, std::max(sun.style.air_distance, 0.0F), 0.0F, 0.0F},
+      .from_screen = glm::inverse(view.view_projection),
   };
 }
 
@@ -194,7 +198,13 @@ vk::raii::DescriptorSetLayout create_frame_layout(const Device &device) {
         .descriptorCount = 1,
         .stageFlags = vk::ShaderStageFlagBits::eFragment,
     };
-    const std::array bindings{constants, surroundings, shadows};
+    const vk::DescriptorSetLayoutBinding air{
+        .binding = air_binding,
+        .descriptorType = vk::DescriptorType::eCombinedImageSampler,
+        .descriptorCount = 1,
+        .stageFlags = vk::ShaderStageFlagBits::eFragment,
+    };
+    const std::array bindings{constants, surroundings, shadows, air};
     return vk::raii::DescriptorSetLayout{
         device.handle(), vk::DescriptorSetLayoutCreateInfo{
                              .bindingCount = static_cast<std::uint32_t>(bindings.size()),
@@ -206,9 +216,12 @@ vk::raii::DescriptorSetLayout create_frame_layout(const Device &device) {
 }
 
 FrameUniforms::FrameUniforms(const Device &device, vk::DescriptorSetLayout layout,
-                             const SkyLight &sky, ShadowSource shadows)
+                             const SkyLight &sky, ShadowSource shadows, AirSource air)
     : m_device{&device},
-      m_buffer{device, sizeof(FrameConstants), vk::BufferUsageFlagBits::eUniformBuffer} {
+      // Read by shaders, and copied into by the GPU when the sky lights
+      // the scene (buffer()).
+      m_buffer{device, sizeof(FrameConstants),
+               vk::BufferUsageFlagBits::eUniformBuffer | vk::BufferUsageFlagBits::eTransferDst} {
   try {
     // A shader must never read memory nobody has written.
     write(FrameConstants{});
@@ -218,7 +231,7 @@ FrameUniforms::FrameUniforms(const Device &device, vk::DescriptorSetLayout layou
     const std::array sizes{
         vk::DescriptorPoolSize{.type = vk::DescriptorType::eUniformBuffer, .descriptorCount = 1},
         vk::DescriptorPoolSize{.type = vk::DescriptorType::eCombinedImageSampler,
-                               .descriptorCount = 2},
+                               .descriptorCount = 3},
     };
     m_pool = vk::raii::DescriptorPool{
         handle, vk::DescriptorPoolCreateInfo{
@@ -270,15 +283,20 @@ FrameUniforms::FrameUniforms(const Device &device, vk::DescriptorSetLayout layou
             .pImageInfo = &map,
         },
         nullptr);
+    show_air(air);
   } catch (...) {
     rethrow_as_gfx_error("creating the frame's uniform buffer");
   }
 }
 
 void FrameUniforms::show(const SkyLight &sky) {
+  show(sky.reflections().view(), sky.sampler());
+}
+
+void FrameUniforms::show(vk::ImageView surroundings, vk::Sampler sampler) {
   const vk::DescriptorImageInfo image{
-      .sampler = sky.sampler(),
-      .imageView = sky.reflections().view(),
+      .sampler = sampler,
+      .imageView = surroundings,
       .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal,
   };
   m_device->handle().updateDescriptorSets(
@@ -290,6 +308,32 @@ void FrameUniforms::show(const SkyLight &sky) {
           .pImageInfo = &image,
       },
       nullptr);
+}
+
+void FrameUniforms::show_air(AirSource air) {
+  const vk::DescriptorImageInfo image{
+      .sampler = air.sampler,
+      .imageView = air.table,
+      .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal,
+  };
+  m_device->handle().updateDescriptorSets(
+      vk::WriteDescriptorSet{
+          .dstSet = *m_set,
+          .dstBinding = air_binding,
+          .descriptorCount = 1,
+          .descriptorType = vk::DescriptorType::eCombinedImageSampler,
+          .pImageInfo = &image,
+      },
+      nullptr);
+}
+
+std::size_t FrameUniforms::matt_light_offset() {
+  // How far into the values the nine numbers are: where they are, less where
+  // the values start. (`offsetof` would say the same, but it is a macro, and
+  // `import std;` brings no macros.)
+  const FrameConstants constants{};
+  return static_cast<std::size_t>(std::as_bytes(std::span{&constants.matt_light, 1}).data() -
+                                  std::as_bytes(std::span{&constants, 1}).data());
 }
 
 void FrameUniforms::write(const FrameConstants &constants) {

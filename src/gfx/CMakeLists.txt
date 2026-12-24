@@ -6,9 +6,13 @@ target_sources(
   PUBLIC
     FILE_SET CXX_MODULES
       FILES
+        air_in_front.cppm
         atmosphere.cppm
         capture.cppm
+        cloud_noise.cppm
+        clouds.cppm
         commands.cppm
+        compute.cppm
         day.cppm
         device.cppm
         environment.cppm
@@ -28,6 +32,7 @@ target_sources(
         retire.cppm
         scene.cppm
         screen.cppm
+        sea.cppm
         shader.cppm
         shadow.cppm
         sky.cppm
@@ -38,9 +43,13 @@ target_sources(
         texture.cppm
         timing.cppm
   PRIVATE
+    air_in_front.cpp
     atmosphere.cpp
     capture.cpp
+    cloud_noise.cpp
+    clouds.cpp
     commands.cpp
+    compute.cpp
     day.cpp
     device.cpp
     environment.cpp
@@ -58,6 +67,7 @@ target_sources(
     renderer.cpp
     scene.cpp
     screen.cpp
+    sea.cpp
     shader.cpp
     shadow.cpp
     sky.cpp

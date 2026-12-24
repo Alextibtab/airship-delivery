@@ -2,9 +2,13 @@
 // imports Vulkan.
 export module airship.gfx;
 
+export import :air_in_front;
 export import :atmosphere;
 export import :capture;
+export import :cloud_noise;
+export import :clouds;
 export import :commands;
+export import :compute;
 export import :day;
 export import :device;
 export import :environment;
@@ -23,6 +27,7 @@ export import :renderer;
 export import :retire;
 export import :scene;
 export import :screen;
+export import :sea;
 export import :shader;
 export import :shadow;
 export import :sky;

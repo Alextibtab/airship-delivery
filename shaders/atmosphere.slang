@@ -161,6 +161,17 @@ float3 sunlight_at(AtmosphereConstants air, Sampler2D transmittance, float3 plac
     return through * shadow;
 }
 
+// The multiple-scattering table's size: gfx::multiple_scattering_table_extent.
+static const float2 MULTIPLE_SIZE = float2(32.0, 32.0);
+
+// The light scattered more than once that reaches a place, per unit of
+// scattering there, from the multiple-scattering table: by the place's
+// height and the cosine of the light's angle from straight up there.
+float3 scattered_again(AtmosphereConstants air, Sampler2D multiple, float height, float cos_light) {
+    const float2 spot = float2(cos_light * 0.5 + 0.5, height / (air.top_radius - air.ground_radius));
+    return multiple.SampleLevel(texture_from_spot(saturate(spot), MULTIPLE_SIZE), 0.0).rgb;
+}
+
 // The sky-view table's layout, Hillaire's (2020, section 5.3). Across is the
 // direction round from the sun: the cosine of the angle between the view's
 // direction and the sun's, both laid flat, from 1 (towards the sun) to -1
