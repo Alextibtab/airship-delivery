@@ -24,13 +24,18 @@ void check(const IslandSettings &settings) {
   const std::array others{settings.ragged,   settings.warp,  settings.land,
                           settings.peak,     settings.beach, settings.soften,
                           settings.lopsided, settings.floor, settings.relief};
-  if (settings.side < 2 || !more_than_nothing(settings.size) || !more_than_nothing(settings.lump) ||
-      !more_than_nothing(settings.rise) || !more_than_nothing(settings.drop) ||
-      !more_than_nothing(settings.ridge) ||
+  // A size can be more than nothing and still too small to share out: the
+  // spacing between points then rounds to nothing, and the field made could
+  // not say where a place on it is.
+  if (settings.side < 2 || !more_than_nothing(settings.size) ||
+      !more_than_nothing(settings.size / static_cast<float>(settings.side - 1)) ||
+      !more_than_nothing(settings.lump) || !more_than_nothing(settings.rise) ||
+      !more_than_nothing(settings.drop) || !more_than_nothing(settings.ridge) ||
       !std::ranges::all_of(others, [](float number) { return std::isfinite(number); })) {
     throw std::invalid_argument{
         "An island needs at least two points a side, and a size, a lump, a rise, a drop and a "
-        "ridge of more than nothing; and every number must be one."};
+        "ridge of more than nothing; its points must be more than nothing apart; and every "
+        "number must be one."};
   }
 }
 
