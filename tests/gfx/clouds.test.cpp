@@ -283,7 +283,7 @@ float share_hidden(const Picture &picture, std::uint32_t first_row, std::uint32_
 } // namespace
 
 TEST_CASE("A cloud's numbers are held to what can be drawn", "[gfx][clouds]") {
-  STATIC_CHECK(sizeof(CloudConstants) == 16 * sizeof(float));
+  STATIC_CHECK(sizeof(CloudConstants) == 20 * sizeof(float));
   const CloudConstants plain = CloudConstants::from(
       {.centre = {1.0F, 2.0F, 3.0F}, .size = {200.0F, 100.0F, 400.0F}, .seed = 7.9F});
   CHECK(plain.centre == glm::vec4{1.0F, 2.0F, 3.0F, Cloud{}.thickness});
@@ -330,6 +330,10 @@ TEST_CASE("A layer's numbers are held to what can be drawn", "[gfx][clouds]") {
   CHECK(plain.shape == glm::vec4{4.0F, static_cast<float>(Clouds::steps), CloudLayer{}.glow, 1.0F});
   CHECK(plain.layer.x == 0.3F);
   CHECK(plain.layer.y == 2000.0F);
+  // The walk as it is unless asked otherwise: the usual steps, out to as far
+  // as a layer is ever drawn.
+  CHECK(plain.walk.x == Clouds::layer_step);
+  CHECK(plain.walk.y == CloudLayer::most_reach);
   // One cloud's numbers say that it is not a layer.
   CHECK(CloudConstants::from(Cloud{}).shape.w == 0.0F);
 
@@ -361,6 +365,21 @@ TEST_CASE("A layer's numbers are held to what can be drawn", "[gfx][clouds]") {
   CHECK(held.half_size.w == 1.0F);
   CHECK(held.shape.z == 0.0F);
   CHECK(CloudConstants::from(CloudLayer{.cover = -1.0F}).layer.x == 0.0F);
+
+  // A step rate gives that many times the steps, each as many times shorter,
+  // and is held from 1 to the most there is.
+  const CloudConstants finer = CloudConstants::from(CloudLayer{.step_rate = 4.0F});
+  CHECK(finer.shape.y == 4.0F * static_cast<float>(Clouds::steps));
+  CHECK(finer.walk.x == Clouds::layer_step / 4.0F);
+  const CloudConstants finest = CloudConstants::from(CloudLayer{.step_rate = 100.0F});
+  CHECK(finest.shape.y == CloudLayer::most_step_rate * static_cast<float>(Clouds::steps));
+  CHECK(finest.walk.x == Clouds::layer_step / CloudLayer::most_step_rate);
+  const CloudConstants coarse = CloudConstants::from(CloudLayer{.step_rate = 0.0F});
+  CHECK(coarse.shape.y == static_cast<float>(Clouds::steps));
+  CHECK(coarse.walk.x == Clouds::layer_step);
+  // The reach is held between the nearest and the furthest a layer is drawn.
+  CHECK(CloudConstants::from(CloudLayer{.reach = 1.0F}).walk.y == CloudLayer::least_reach);
+  CHECK(CloudConstants::from(CloudLayer{.reach = 1e9F}).walk.y == CloudLayer::most_reach);
 }
 
 TEST_CASE("A layer with a number that is not one is refused", "[gfx][clouds]") {
@@ -376,6 +395,8 @@ TEST_CASE("A layer with a number that is not one is refused", "[gfx][clouds]") {
   CHECK_THROWS_AS(CloudConstants::from(CloudLayer{.thickness = nan}), Error);
   CHECK_THROWS_AS(CloudConstants::from(CloudLayer{.wisps = infinity}), Error);
   CHECK_THROWS_AS(CloudConstants::from(CloudLayer{.glow = nan}), Error);
+  CHECK_THROWS_AS(CloudConstants::from(CloudLayer{.step_rate = nan}), Error);
+  CHECK_THROWS_AS(CloudConstants::from(CloudLayer{.reach = infinity}), Error);
   // One that is a number, but further than a layer can go, is held to what
   // can be drawn.
   CHECK_NOTHROW(CloudConstants::from(CloudLayer{.cover = 9.0F, .seed = 1e9F}));
@@ -505,6 +526,54 @@ TEST_CASE("The walk through a layer goes all the way along it", "[gfx][clouds][g
       CAPTURE(across);
       CHECK(through(seen.at(across, 32)) < 0.1F);
     }
+  }
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("A layer is drawn as far as its reach and no further", "[gfx][clouds][gpu]") {
+  const auto device = open_device({.validation = Validation::Required});
+  {
+    Over over{*device};
+    // The haze of "The walk through a layer goes all the way along it": the
+    // row just under the picture's middle looks along 25 km of it before it
+    // comes out of the layer's base, and that much hides everything. Drawn
+    // out to 10 km and no further, with the last quarter of that thinning
+    // away, there is about a third as much haze in the way, and a fifth to
+    // a third of what is behind shows (measured: 0.22 to 0.33).
+    CloudLayer layer = overhead();
+    layer.base = -400.0F;
+    layer.cover = 1.0F;
+    layer.wisps = 0.0F;
+    layer.thickness = 0.0002F;
+    const Picture all_the_way = over.draw(layer, {});
+    layer.reach = CloudLayer::least_reach;
+    const Picture cut_short = over.draw(layer, {});
+    for (std::uint32_t across = 0; across < Picture::side; across += 3) {
+      CAPTURE(across, through(all_the_way.at(across, 32)), through(cut_short.at(across, 32)));
+      CHECK(through(all_the_way.at(across, 32)) < 0.1F);
+      CHECK(through(cut_short.at(across, 32)) > 0.15F);
+    }
+  }
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("A finer walk draws the same sky", "[gfx][clouds][gpu]") {
+  const auto device = open_device({.validation = Validation::Required});
+  {
+    Over over{*device};
+    // The rows that look from 12 to 40 degrees up, as for the cover. The
+    // clouds in them are a few kilometres off at most, where the usual steps
+    // are short enough already, so four times the steps must hide the same
+    // share of the sky to within a few pixels in a hundred.
+    constexpr std::uint32_t first_row = 5;
+    constexpr std::uint32_t rows = 20;
+    CloudLayer layer = overhead();
+    const float usual = share_hidden(over.draw(layer, {}), first_row, rows);
+    layer.step_rate = 4.0F;
+    const float finer = share_hidden(over.draw(layer, {}), first_row, rows);
+    CAPTURE(usual, finer);
+    CHECK(usual > 0.1F);
+    CHECK(std::abs(finer - usual) < 0.03F);
   }
   CHECK(device->validation_message_count() == 0);
 }

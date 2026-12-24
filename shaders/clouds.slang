@@ -42,6 +42,11 @@ struct CloudConstants {
     // and the top of the box, and the box's place and size across are not
     // used.
     float4 layer;
+    // For a layer's walk. x: the least a step is, as a share of how far it
+    // has come; y: how far from the eye the layer is drawn, over the ground,
+    // in metres. Its clouds shrink away over the last quarter of that, so
+    // that there is no edge to see.
+    float4 walk;
 };
 [[vk::push_constant]] CloudConstants cloud;
 
@@ -67,15 +72,9 @@ static const float JOINED = 0.0625;
 // to this much "how far inside", so the walk has to look this far outside
 // the smooth shape before it can call the air clear.
 static const float LAYER_SPARE = 0.15;
-// A step of the walk through a layer is at least this share of how far it
-// has come.
-static const float LAYER_STEP = 0.012;
 // How many small clouds' widths the map of clouds spans before it repeats:
 // gfx::cloud_cover_cells.
 static const float COVER_CELLS = 64.0;
-// How far from the eye a layer is drawn, in metres. Its clouds shrink away
-// over the last quarter of that, so that there is no edge to see.
-static const float LAYER_REACH = 60000.0;
 
 // Whether this is a layer and not one cloud.
 bool layered() {
@@ -178,7 +177,7 @@ float inside_layer(float3 place) {
     const float2 on_map = was / (cloud.layer.y * COVER_CELLS) + cloud.shape.x * float2(0.137, 0.059);
     const float rank = cover.SampleLevel(on_map, 0.0).r;
     // Nothing past the reach, and less and less over the last quarter of it.
-    const float far = saturate((distance(place.xz, frame.eye.xz) / LAYER_REACH - 0.75) / 0.25);
+    const float far = saturate((distance(place.xz, frame.eye.xz) / cloud.walk.y - 0.75) / 0.25);
     const float strength = (rank - (1.0 - cloud.layer.x)) / layer_soft() - 4.0 * far;
     const float base = cloud.centre.y - cloud.half_size.y;
     // Above the layer's top there is no cloud, however strong the place: the
@@ -326,7 +325,7 @@ float step_at(float gone, float leaves, int left, float plain) {
     // pixel covers more of a cloud the further off the cloud is. Near the eye
     // that share would be nothing, so the steps there are as far off as
     // `begins`, where the share comes to a plain step.
-    const float begins = plain / LAYER_STEP;
+    const float begins = plain / cloud.walk.x;
     const float at = max(gone, begins);
     // Steps that each go on by the same share multiply how far off the walk
     // is by the same number each time, so to be `leaves` off after `left` of
@@ -334,7 +333,7 @@ float step_at(float gone, float leaves, int left, float plain) {
     // is. Shared out evenly instead, sixty kilometres would make the steps
     // through the nearest clouds hundreds of metres long.
     const float needed = pow(max(leaves / at, 1.0), 1.0 / float(left)) - 1.0;
-    return at * max(LAYER_STEP, needed);
+    return at * max(cloud.walk.x, needed);
 }
 
 [shader("fragment")]
@@ -355,7 +354,7 @@ float4 fragment_main(VertexOutput input) : SV_Target {
     float3 half_box = cloud.half_size.xyz;
     if (layered()) {
         middle_of_box.xz = eye.xz;
-        half_box.xz = float2(LAYER_REACH);
+        half_box.xz = float2(cloud.walk.y);
     }
     const float3 each = 1.0 / along;
     const float3 to_one = (middle_of_box - half_box - eye) * each;
@@ -366,7 +365,7 @@ float4 fragment_main(VertexOutput input) : SV_Target {
     float leaves = min(min(further.x, further.y), further.z);
     if (layered()) {
         // No further than the layer is drawn, measured over the ground.
-        leaves = min(leaves, LAYER_REACH / max(length(along.xz), 0.0001));
+        leaves = min(leaves, cloud.walk.y / max(length(along.xz), 0.0001));
     }
 
     // The walk stops at what the scene drew. The depths count down from 1 at
