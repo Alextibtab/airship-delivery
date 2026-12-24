@@ -339,8 +339,10 @@ float step_at(float gone, float leaves, int left, float plain) {
 [shader("fragment")]
 float4 fragment_main(VertexOutput input) : SV_Target {
     // Where this pixel looks: a point on the line of sight, brought back from
-    // the screen to the world, and the direction to it from the eye.
-    const float4 ahead = mul(frame.from_screen, float4(input.screen, 0.5, 1.0));
+    // the screen to the world, and the direction to it from the eye. The point
+    // is 10 km off (depth 0.00001) and not close by: high up, the numbers
+    // cannot tell a close point from the eye closely enough (issue #381).
+    const float4 ahead = mul(frame.from_screen, float4(input.screen, 0.00001, 1.0));
     const float3 eye = frame.eye.xyz;
     const float3 along = normalize(ahead.xyz / ahead.w - eye);
 
