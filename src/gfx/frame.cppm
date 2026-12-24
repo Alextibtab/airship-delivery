@@ -148,6 +148,13 @@ struct CloudLayer {
 // The sea (docs/notes/sea.md): a flat surface at one height that reaches the
 // horizon. Like the cloud's, this is a description for trying it with.
 struct Sea {
+  // The lowest a sea may be set to lie, in metres: by the debug panel's
+  // slider or by a note. Ground that is always under water need not be
+  // drawn, and a scene decides what to leave out by this (the island scene's
+  // ground, src/demo/demo.cpp), so a sea let down further would uncover the
+  // gap.
+  static constexpr float lowest_level = -10.0F;
+
   // How high it lies, in metres.
   float level = 0.0F;
   // The colour of the water itself: the share of the light going into it
