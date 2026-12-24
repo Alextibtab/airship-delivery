@@ -197,8 +197,10 @@ jobs:
       # The same again, going round every test scene while the window changes
       # size: each scene must be put on the GPU, drawn and taken off, and the
       # window's images replaced, without a word from the validation layers.
+      # Seven minutes: the script allows itself eleven seconds a scene and
+      # 45 more to start and quit, which for 25 scenes is 320 seconds.
       - name: Render smoke test, every scene
-        timeout-minutes: 5
+        timeout-minutes: 7
         env:
           PRESET: ${{ matrix.preset }}
         run: >-
@@ -211,7 +213,7 @@ jobs:
       # that does not know the option. Like the clang-tidy step below.
       - name: Render smoke test, every scene with smooth edges
         if: ${{ !inputs.ref }}
-        timeout-minutes: 5
+        timeout-minutes: 7
         env:
           PRESET: ${{ matrix.preset }}
         run: >-
