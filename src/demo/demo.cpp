@@ -1295,7 +1295,7 @@ constexpr std::array entries{
           .build = cloud},
     Entry{.name = "sea",
           .title = "The sea",
-          .about = "A flat sea to the horizon under the sky, with a deck over it and islands "
+          .about = "The sea to the horizon under the sky, with a deck over it and islands "
                    "from 400 m to 50 km off. Change it under Sea.",
           .build = sea},
     Entry{.name = "island",

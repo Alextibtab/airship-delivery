@@ -130,10 +130,23 @@ struct Sea {
   // that comes back out, linear red, green and blue. Deep sea water gives
   // back a few hundredths, most of that blue.
   glm::vec3 colour{0.006F, 0.03F, 0.06F};
-  // How rough the surface is, from 0 (a mirror) to 1. It stands in for the
-  // waves there are none of yet: the rougher, the broader the sun's
-  // highlight and the more blurred the sky seen in it.
-  float roughness = 0.2F;
+  // How rough the water is between its ripples, from 0 (a mirror) to 1: the
+  // rougher, the broader each glint of the sun and the more blurred the sky
+  // seen in it.
+  float roughness = 0.1F;
+  // Ripples: small waves that tilt the way the surface faces and do not
+  // move it. `ripples` is how steep they are, as a slope: 0 is a sea as flat
+  // as glass, 0.1 a light breeze's, 0.2 a fresh one's. Far off, where a
+  // ripple is smaller than a pixel, they are drawn as roughness instead.
+  float ripples = 0.12F;
+  // How long the largest ripple is, in metres. There are five sizes, each
+  // half the one before.
+  float ripple_size = 14.0F;
+  // The way the ripples drift, as a bearing in radians clockwise from north,
+  // and how fast the largest does, in metres a second. Smaller ones are
+  // slower and go a little to either side.
+  float ripple_towards = 1.2F;
+  float ripple_speed = 1.6F;
 };
 
 // The stars, drawn in the sky behind everything (docs/notes/night.md). They

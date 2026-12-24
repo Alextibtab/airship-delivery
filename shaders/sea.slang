@@ -5,11 +5,19 @@
 // It is drawn in the scene's pass, after the scene, with the same frame
 // values, and tested against the scene's depths like any mesh: an island
 // hides the sea behind it and the sea hides what is under it.
+//
+// The surface does not move, but it is not smooth: ripples tilt the way it
+// faces from place to place and from moment to moment, which is what breaks
+// the sun's highlight into glitter (ripple_slope, below).
 
 // The frame's values, and the values sent with a draw (DrawConstants), which
 // the sea is sent as a mesh is: its colour, how rough it is, and in the
 // matrix how high it lies. It has no mesh, so the corners that file
-// describes are not read.
+// describes are not read. Two of a mesh's numbers mean something else for
+// the sea (gfx::SeaSurface::constants_for): the third and fourth of
+// `material` are how steep its ripples are and how many metres long the
+// largest is, and the first two of `emissive` are how fast the largest
+// drifts east and south, in metres a second.
 #include "mesh-inputs.slang"
 #include "lighting.slang"
 
@@ -50,6 +58,96 @@ Corner vertex_main(uint corner : SV_VertexID) {
     return output;
 }
 
+// A number from 0 to 1 for a point with whole numbers, the same every time
+// and nothing alike for neighbours: the randomness the ripples are made of.
+// The steps are those of airship.terrain's `scrambled`, for the same reason.
+float scrambled(int2 at) {
+    uint h = uint(at.x) * 0x9E3779B1u ^ uint(at.y) * 0x85EBCA77u;
+    h ^= h >> 16;
+    h *= 0x85EBCA6Bu;
+    h ^= h >> 13;
+    h *= 0xC2B2AE35u;
+    h ^= h >> 16;
+    return float(h >> 8) * (1.0 / 16777216.0);
+}
+
+// Which way, and how steeply, smooth noise climbs at a place: the noise has
+// a random height at every whole-numbered point and is blended between them
+// with a curve that starts and ends flat, and this is that blend's slope,
+// worked out by the rules of calculus and not by reading the noise twice.
+float2 noise_slope(float2 at) {
+    const float2 corner = floor(at);
+    const float2 within = at - corner;
+    const int2 whole = int2(corner);
+    const float here = scrambled(whole);
+    const float east = scrambled(whole + int2(1, 0));
+    const float south = scrambled(whole + int2(0, 1));
+    const float both = scrambled(whole + int2(1, 1));
+    // The blend, 6t^5 - 15t^4 + 10t^3, and its own slope, 30t^2 (t - 1)^2.
+    const float2 blend = within * within * within * (within * (within * 6.0 - 15.0) + 10.0);
+    const float2 steepness = 30.0 * within * within * (within * (within - 2.0) + 1.0);
+    const float twist = here - east - south + both;
+    return steepness * float2((east - here) + twist * blend.y, (south - here) + twist * blend.x);
+}
+
+// How many sizes of ripple are laid over each other, each half the length
+// of the one before.
+static const int RIPPLE_SIZES = 5;
+// The mean of the square of noise_slope's length, found by trying four
+// hundred thousand places: what a size's slope is divided by, so that
+// `steep` is how steep the ripples are and not how steep the noise is.
+static const float NOISE_SLOPE_SQUARED = 0.374;
+
+// The slope of the rippled surface at a place on the sea: how much it
+// climbs to the east and to the south for each metre. `steep` is how steep
+// the ripples are all told (the root of the mean of the slope squared),
+// `longest` how many metres long the largest is, and `drift` how fast that
+// one moves, in metres a second east and south.
+//
+// Each size is its own noise, turned so that no two line up, moving its own
+// way: a little to one side of the drift or the other, and slower the
+// smaller it is, as short waves on real water are. All sizes are equally
+// steep, which makes the long ones the tall ones.
+//
+// A ripple shorter than a pixel cannot be drawn: tried, it comes out as
+// sparkle that changes with every frame. `pixel` is how many metres of sea
+// a pixel covers, and a size is faded out as it nears that. What is faded
+// is not lost: `unseen` is given the square of the slope that was left out,
+// and the surface is drawn that much rougher instead, which is what ripples
+// too small to see do to water.
+float2 ripple_slope(float2 place, float steep, float longest, float2 drift, float pixel,
+                    out float unseen) {
+    unseen = 0.0;
+    float2 slope = float2(0.0, 0.0);
+    const float each = steep * steep / float(RIPPLE_SIZES);
+    float length_of = longest;
+    for (int size = 0; size < RIPPLE_SIZES; ++size) {
+        // All there while a ripple is eight pixels long or more, and gone
+        // by the time it is two: the fewest that can show one at all.
+        const float shown = 1.0 - smoothstep(0.125, 0.5, pixel / length_of);
+        unseen += each * (1.0 - shown * shown);
+        if (shown > 0.0) {
+            // Turned by a little under a radian more for each size, and its
+            // drift to one side and then the other by a third of that.
+            const float turn = 0.9 * float(size);
+            const float2 along = float2(cos(turn), sin(turn));
+            const float aside = (size % 2 == 0 ? 0.3 : -0.3) * float(size + 1) / float(RIPPLE_SIZES);
+            const float2 moving = float2(cos(aside) * drift.x - sin(aside) * drift.y,
+                                         sin(aside) * drift.x + cos(aside) * drift.y) *
+                                  sqrt(length_of / longest);
+            const float2 from = place - moving * frame.time.x;
+            const float2 turned = float2(dot(from, along), dot(from, float2(-along.y, along.x)));
+            const float2 found = noise_slope(turned / length_of + 17.0 * float(size));
+            // Turned back the way it came, and brought to the steepness
+            // asked for.
+            slope += shown * sqrt(each / NOISE_SLOPE_SQUARED) *
+                     (found.x * along + found.y * float2(-along.y, along.x));
+        }
+        length_of *= 0.5;
+    }
+    return slope;
+}
+
 // No further away than this is the sea lit as being, in metres: a pixel on
 // the horizon is endlessly far away, and sums with endless numbers in them
 // give answers that are not numbers. Ten thousand kilometres is beyond
@@ -66,17 +164,51 @@ float4 fragment_main(Corner input) : SV_Target {
     const float away = min(length(to_eye) / max(input.world.w, 1e-30), FARTHEST);
     const float3 place = frame.eye.xyz - towards_eye * away;
 
-    // Flat, so it faces straight up; seen from underneath, straight down.
-    const float3 normal = float3(0.0, towards_eye.y < 0.0 ? -1.0 : 1.0, 0.0);
+    // It lies flat, so it faces straight up; seen from underneath, straight
+    // down. Shadows are read for the surface as it lies.
+    const float3 lies = float3(0.0, towards_eye.y < 0.0 ? -1.0 : 1.0, 0.0);
     float3 stretch;
-    const float sunlit = sun_reaching(place, normal, input.position.xy, stretch);
+    const float sunlit = sun_reaching(place, lies, input.position.xy, stretch);
+
+    // Ripples tilt the way it faces. How much sea a pixel covers is found
+    // from how far `place` moves between this pixel and its neighbours to
+    // the right and below (ddx and ddy, which the GPU works out for any
+    // number in a fragment shader): the two moves span a patch of sea, and
+    // the side of a square of the same area is the size used. Looked along,
+    // a pixel covers a long thin patch, and this is between its two sides.
+    float3 normal = lies;
+    float3 shiny = lies;
+    float kept = 1.0;
+    float roughness = draw.material.y;
+    if (draw.material.z > 0.0) {
+        const float2 right = ddx(place.xz);
+        const float2 below = ddy(place.xz);
+        const float pixel = sqrt(abs(right.x * below.y - right.y * below.x));
+        float unseen;
+        const float2 slope = ripple_slope(place.xz, draw.material.z, max(draw.material.w, 1e-3),
+                                          draw.emissive.xy, pixel, unseen);
+        // A surface that climbs to the east leans its face to the west.
+        normal = lies.y * normalize(float3(-slope.x, 1.0, -slope.y));
+        // Ripples too small to draw make it rougher. A surface's roughness,
+        // squared, is the spread of the ways its tiny facets face
+        // (lighting.slang), and that spread squared is the mean of the
+        // square of the facets' slope: so that is where the two add up.
+        const float spread = roughness * roughness;
+        roughness = sqrt(sqrt(saturate(spread * spread + unseen)));
+        // A tilted face seen from low down can mirror the eye to a place
+        // under the sea, where there is nothing: the rules a mesh's bumps
+        // follow see to that (lighting.slang, turned_back).
+        const float3 level = level_with(lies, towards_eye);
+        shiny = turned_back(normal, level, towards_eye);
+        kept = reflection_kept(shiny, level, towards_eye, roughness);
+    }
     // The colour is that of the water itself: what comes back out of it of
     // the light that goes in. The rest is what any surface that is not metal
     // does, with water's smaller share bounced off the top head-on: the sky
     // mirrored, more the flatter the sea is looked along, and the sun's
     // highlight, as broad as the roughness makes it.
-    float3 lit = light_from(place, draw.colour.rgb, 0.0, draw.material.y, water_head_on, normal, normal,
-                            towards_eye, 1.0, sunlit);
+    float3 lit = light_from(place, draw.colour.rgb, 0.0, roughness, water_head_on, normal, shiny,
+                            towards_eye, kept, sunlit);
     // As mesh.slang, for the debug panel's colouring by the sun's maps.
     if (frame.time.w > 0.5) {
         lit *= stretch;

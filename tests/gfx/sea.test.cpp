@@ -53,6 +53,9 @@ struct Lit {
   // The depth every pixel starts with: nothing drawn, unless a test says
   // something is there already.
   float behind = 0.0F;
+  // How long whatever is shown has been shown, in seconds: what moves the
+  // ripples.
+  float seconds = 0.0F;
 };
 
 // What every pixel holds before the sea is drawn. Its last number is 0 and
@@ -145,13 +148,21 @@ struct Water {
         colour_copy{gpu, pixels * sizeof(glm::vec4), vk::BufferUsageFlagBits::eTransferDst},
         depth_copy{gpu, pixels * sizeof(float), vk::BufferUsageFlagBits::eTransferDst} {}
 
-  [[nodiscard]] Picture draw(const Sea &sea, const Eye &eye, const Lit &lit = {}) {
+  // The sea drawn calm, whatever ripples it asks for: most of what is
+  // tested here is true of a flat sea, and is tested on one.
+  [[nodiscard]] Picture draw(Sea sea, const Eye &eye, const Lit &lit = {}) {
+    sea.ripples = 0.0F;
+    return draw_rippled(sea, eye, lit);
+  }
+
+  // The sea drawn as it is, ripples and all.
+  [[nodiscard]] Picture draw_rippled(const Sea &sea, const Eye &eye, const Lit &lit = {}) {
     const SkyLight sky{*device, Surroundings::even(lit.sky)};
     FrameUniforms uniforms{*device, *frame_layout, sky, shadows.source(),
                            (lit.air != nullptr ? *lit.air : no_air).source()};
-    FrameConstants constants =
-        FrameConstants::from({.view_projection = eye.matrix(), .eye = eye.at, .lights = lit.lights},
-                             {.towards = lit.towards_sun, .colour = lit.sun}, sky.numbers());
+    FrameConstants constants = FrameConstants::from(
+        {.view_projection = eye.matrix(), .eye = eye.at, .time = lit.seconds, .lights = lit.lights},
+        {.towards = lit.towards_sun, .colour = lit.sun}, sky.numbers());
     constants.air_in_front.x = lit.air_reach;
     uniforms.write(constants);
     run_commands(*device, [&](const vk::raii::CommandBuffer &commands) {
@@ -493,5 +504,328 @@ TEST_CASE("The sea is seen through the air in front of it", "[gfx][sea]") {
     CHECK(glm::all(glm::lessThan(glm::abs(seen - expected), glm::vec3{1e-3F})));
   }
   CHECK(hazy.all_numbers());
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("A sea's ripples are sent as a slope, a length and a drift", "[gfx][sea][ripples]") {
+  // Drifting east at 2 m a second: +X, and nothing south.
+  DrawConstants sent = SeaSurface::constants_for({.ripples = 0.2F,
+                                                  .ripple_size = 9.0F,
+                                                  .ripple_towards = glm::half_pi<float>(),
+                                                  .ripple_speed = 2.0F});
+  CHECK(sent.material.z == 0.2F);
+  CHECK(sent.material.w == 9.0F);
+  CHECK(sent.emissive.x == Approx(2.0F));
+  CHECK(sent.emissive.y == Approx(0.0F).margin(1e-6));
+  CHECK(sent.emissive.z == 0.0F);
+  // North is -Z, and south-west is west and south in equal parts.
+  sent = SeaSurface::constants_for({.ripple_towards = 0.0F, .ripple_speed = 3.0F});
+  CHECK(sent.emissive.x == Approx(0.0F).margin(1e-6));
+  CHECK(sent.emissive.y == Approx(-3.0F));
+  sent = SeaSurface::constants_for({.ripple_towards = glm::radians(225.0F), .ripple_speed = 1.0F});
+  CHECK(sent.emissive.x == Approx(-std::numbers::sqrt2_v<float> / 2.0F));
+  CHECK(sent.emissive.y == Approx(std::numbers::sqrt2_v<float> / 2.0F));
+  // Held to what can be drawn.
+  CHECK(SeaSurface::constants_for({.ripples = 7.0F}).material.z == SeaSurface::most_ripples);
+  CHECK(SeaSurface::constants_for({.ripples = -1.0F}).material.z == 0.0F);
+  CHECK(SeaSurface::constants_for({.ripple_size = 0.0F}).material.w ==
+        SeaSurface::least_ripple_size);
+  sent = SeaSurface::constants_for({.ripple_speed = -4.0F});
+  CHECK(sent.emissive.x == 0.0F);
+  CHECK(std::abs(sent.emissive.y) == 0.0F);
+}
+
+namespace {
+
+// A sea that mirrors and gives back nothing of its own, with ripples: what
+// is seen of it is the sky, more of it the flatter each ripple is looked
+// along.
+constexpr Sea rippled{
+    .colour = glm::vec3{0.0F}, .roughness = 0.0F, .ripples = 0.15F, .ripple_size = 8.0F};
+constexpr Lit under_a_white_sky{.sky = glm::vec3{1.0F}};
+
+// How far a row of a rippled sea's picture is from the same row of the calm
+// sea's: the root of the mean of the square of how much brighter or dimmer
+// each pixel is, as a share of the calm one. (A row of a calm sea is not one
+// brightness itself: its ends are looked along more than its middle.)
+float unevenness(const Picture &seen, const Picture &calm, std::uint32_t row) {
+  float total = 0.0F;
+  for (std::uint32_t across = 0; across < Picture::side; ++across) {
+    const float off = seen.colour(across, row).r / calm.colour(across, row).r - 1.0F;
+    total += off * off / static_cast<float>(Picture::side);
+  }
+  return std::sqrt(total);
+}
+
+// How many times a row goes from brighter than its mean to dimmer or back.
+int crossings(const Picture &seen, std::uint32_t row) {
+  float mean = 0.0F;
+  for (std::uint32_t across = 0; across < Picture::side; ++across) {
+    mean += seen.colour(across, row).r / static_cast<float>(Picture::side);
+  }
+  int count = 0;
+  for (std::uint32_t across = 1; across < Picture::side; ++across) {
+    count += (seen.colour(across, row).r > mean) != (seen.colour(across - 1, row).r > mean) ? 1 : 0;
+  }
+  return count;
+}
+
+} // namespace
+
+TEST_CASE("Ripples break up what the sea mirrors, and a sea with none is flat",
+          "[gfx][sea][ripples]") {
+  const auto device = open_device({.validation = Validation::Required});
+  Water water{*device};
+  // From 10 m up, looking level: the bottom rows show the sea 10 to 15 m
+  // ahead, where a pixel covers well under a metre of it. The smallest of
+  // these ripples is 2 m long, so all five sizes are drawn there, or nearly.
+  Sea broad = rippled;
+  broad.ripple_size = 32.0F;
+  const Picture calm = water.draw(broad, {}, under_a_white_sky);
+  const Picture seen = water.draw_rippled(broad, {}, under_a_white_sky);
+  REQUIRE(seen.all_numbers());
+  for (std::uint32_t row = 52; row < Picture::side; ++row) {
+    CAPTURE(row);
+    CHECK(unevenness(seen, calm, row) > 0.05F);
+  }
+  // Steeper ripples are more uneven, and none at all is the calm sea to the
+  // last bit.
+  Sea steeper = broad;
+  steeper.ripples = 0.3F;
+  Sea gentler = broad;
+  gentler.ripples = 0.05F;
+  const float as_asked = unevenness(seen, calm, 60);
+  CHECK(unevenness(water.draw_rippled(steeper, {}, under_a_white_sky), calm, 60) > 1.3F * as_asked);
+  CHECK(unevenness(water.draw_rippled(gentler, {}, under_a_white_sky), calm, 60) < 0.7F * as_asked);
+  Sea none = broad;
+  none.ripples = 0.0F;
+  CHECK(water.draw_rippled(none, {}, under_a_white_sky).colours == calm.colours);
+  // The sea is still where it was: ripples tilt it and do not move it.
+  CHECK(seen.depths == calm.depths);
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("Ripples move with time, and are the same at the same time", "[gfx][sea][ripples]") {
+  const auto device = open_device({.validation = Validation::Required});
+  Water water{*device};
+  Lit later = under_a_white_sky;
+  later.seconds = 2.0F;
+  const Picture calm = water.draw(rippled, {}, under_a_white_sky);
+  const Picture first = water.draw_rippled(rippled, {}, under_a_white_sky);
+  const Picture again = water.draw_rippled(rippled, {}, under_a_white_sky);
+  const Picture moved = water.draw_rippled(rippled, {}, later);
+  CHECK(first.colours == again.colours);
+  int changed = 0;
+  for (std::uint32_t across = 0; across < Picture::side; ++across) {
+    const float before = first.colour(across, 60).r;
+    changed += std::abs(moved.colour(across, 60).r - before) > 0.02F * before ? 1 : 0;
+  }
+  CHECK(changed > 40);
+  // As uneven as before, over the dozen rows nearest the camera: moved, not
+  // smoothed away or grown.
+  const auto near_rows = [&](const Picture &seen) {
+    float total = 0.0F;
+    for (std::uint32_t row = 52; row < Picture::side; ++row) {
+      const float one = unevenness(seen, calm, row);
+      total += one * one / 12.0F;
+    }
+    return std::sqrt(total);
+  };
+  CAPTURE(near_rows(first), near_rows(moved));
+  CHECK(near_rows(moved) == Approx(near_rows(first)).epsilon(0.4));
+  // A sea whose ripples do not drift stands still.
+  Sea still = rippled;
+  still.ripple_speed = 0.0F;
+  CHECK(water.draw_rippled(still, {}, under_a_white_sky).colours ==
+        water.draw_rippled(still, {}, later).colours);
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("Ripples drift the way they are sent", "[gfx][sea][ripples]") {
+  const auto device = open_device({.validation = Validation::Required});
+  Water water{*device};
+  // Straight down from 40 m with north at the top: east is to the right and
+  // south is down the picture, and a pixel is 1.25 m of sea.
+  const Eye down{
+      .at = {0.0F, 40.0F, 0.0F}, .towards = {0.0F, -1.0F, 0.0F}, .up = {0.0F, 0.0F, -1.0F}};
+  Lit later = under_a_white_sky;
+  later.seconds = 1.0F;
+  // How alike the later picture is to the first one moved `right` and
+  // `lower` pixels: the sum, over the pixels both have, of the two's
+  // brightness multiplied together, each as how much brighter or dimmer it
+  // is than the calm sea there, about the mean of that over the picture.
+  const Picture calm = water.draw(rippled, down, under_a_white_sky);
+  const auto about_calm = [&](const Picture &picture) {
+    std::vector<double> off(picture.colours.size());
+    for (std::size_t pixel = 0; pixel < off.size(); ++pixel) {
+      off[pixel] = static_cast<double>(picture.colours[pixel].r / calm.colours[pixel].r);
+    }
+    const double mean =
+        std::ranges::fold_left(off, 0.0, std::plus{}) / static_cast<double>(off.size());
+    for (double &one : off) {
+      one -= mean;
+    }
+    return off;
+  };
+  const auto alike = [&](const Picture &first, const Picture &second, int right, int lower) {
+    const std::vector<double> before = about_calm(first);
+    const std::vector<double> after = about_calm(second);
+    const auto at = [](int across, int down_by) {
+      return static_cast<std::size_t>(down_by) * Picture::side + static_cast<std::size_t>(across);
+    };
+    double total = 0.0;
+    const int side = static_cast<int>(Picture::side);
+    for (int down_by = 8; down_by < side - 8; ++down_by) {
+      for (int across = 8; across < side - 8; ++across) {
+        total += before[at(across - right, down_by - lower)] * after[at(across, down_by)];
+      }
+    }
+    return total;
+  };
+  // 5 m a second for a second: the largest ripple goes four pixels and the
+  // smaller ones less, a little to either side.
+  Sea east = rippled;
+  east.ripple_size = 16.0F;
+  east.ripple_towards = glm::half_pi<float>();
+  east.ripple_speed = 5.0F;
+  const Picture east_first = water.draw_rippled(east, down, under_a_white_sky);
+  const Picture east_later = water.draw_rippled(east, down, later);
+  CHECK(alike(east_first, east_later, 3, 0) > 2.0 * alike(east_first, east_later, -3, 0));
+  CHECK(alike(east_first, east_later, 3, 0) > 2.0 * alike(east_first, east_later, 0, 3));
+  Sea south = east;
+  south.ripple_towards = glm::pi<float>();
+  const Picture south_first = water.draw_rippled(south, down, under_a_white_sky);
+  const Picture south_later = water.draw_rippled(south, down, later);
+  CHECK(alike(south_first, south_later, 0, 3) > 2.0 * alike(south_first, south_later, 0, -3));
+  CHECK(alike(south_first, south_later, 0, 3) > 2.0 * alike(south_first, south_later, 3, 0));
+}
+
+TEST_CASE("Longer ripples are fewer across the picture", "[gfx][sea][ripples]") {
+  const auto device = open_device({.validation = Validation::Required});
+  Water water{*device};
+  // Looking straight down from 10 m, the picture is 20 m of sea across and
+  // a pixel 30 cm of it.
+  const Eye down{
+      .at = {0.0F, 10.0F, 0.0F}, .towards = {0.0F, -1.0F, 0.0F}, .up = {0.0F, 0.0F, -1.0F}};
+  const auto turns = [&](float size) {
+    Sea sea = rippled;
+    sea.ripple_size = size;
+    const Picture seen = water.draw_rippled(sea, down, under_a_white_sky);
+    int count = 0;
+    for (std::uint32_t row = 8; row < Picture::side; row += 8) {
+      count += crossings(seen, row);
+    }
+    return count;
+  };
+  const int long_ones = turns(80.0F);
+  const int short_ones = turns(10.0F);
+  CAPTURE(long_ones, short_ones);
+  CHECK(short_ones > 2 * long_ones);
+}
+
+TEST_CASE("Far off, ripples become roughness and not sparkle", "[gfx][sea][ripples]") {
+  const auto device = open_device({.validation = Validation::Required});
+  Water water{*device};
+  // From 10 m up, looking level. Row 34 shows the sea over a hundred metres
+  // ahead, where a pixel covers more sea than the longest ripple is long.
+  Lit later = under_a_white_sky;
+  later.seconds = 2.0F;
+  const Picture calm = water.draw(rippled, {}, under_a_white_sky);
+  const Picture seen = water.draw_rippled(rippled, {}, under_a_white_sky);
+  const Picture moved = water.draw_rippled(rippled, {}, later);
+  REQUIRE(seen.sea(32, 34));
+  // Nothing is left there to move: the row is the same two seconds on, to
+  // the last bit, while the sea close by has changed.
+  float mirrored = 0.0F;
+  for (std::uint32_t across = 0; across < Picture::side; ++across) {
+    CHECK(seen.colour(across, 34) == moved.colour(across, 34));
+    mirrored += seen.colour(across, 34).r / calm.colour(across, 34).r / Picture::side;
+  }
+  CHECK(seen.colours != moved.colours);
+  // What is left is a rougher sea, which looked along mirrors less of the
+  // sky than glass does: why a ruffled sea is darker than the sky it meets.
+  CAPTURE(mirrored);
+  CHECK(mirrored < 0.9F);
+  CHECK(mirrored > 0.2F);
+  // And there the sun's highlight is broader than a calm sea's of the same
+  // roughness: the sun low ahead, mirrored in row 36 of a flat sea.
+  const float up = tangent_of(36);
+  const Lit sunny{.sun = glm::vec3{1.0F},
+                  .towards_sun = glm::normalize(glm::vec3{0.0F, up, -1.0F})};
+  const auto breadth = [&](const Picture &picture) {
+    float brightest = 0.0F;
+    for (std::uint32_t row = 33; row < Picture::side; ++row) {
+      brightest = std::max(brightest, picture.colour(32, row).r);
+    }
+    REQUIRE(brightest > 0.0F);
+    int rows = 0;
+    for (std::uint32_t row = 33; row < Picture::side; ++row) {
+      rows += picture.colour(32, row).r >= 0.25F * brightest ? 1 : 0;
+    }
+    return std::pair{rows, brightest};
+  };
+  Sea glossy = rippled;
+  glossy.roughness = 0.15F;
+  const auto [calm_rows, calm_peak] = breadth(water.draw(glossy, {}, sunny));
+  const auto [rippled_rows, rippled_peak] = breadth(water.draw_rippled(glossy, {}, sunny));
+  CAPTURE(calm_rows, rippled_rows, calm_peak, rippled_peak);
+  CHECK(rippled_rows > calm_rows);
+  CHECK(rippled_peak < calm_peak);
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("Seen from above, a rippled sea mirrors about as much sky as a calm one",
+          "[gfx][sea][ripples]") {
+  const auto device = open_device({.validation = Validation::Required});
+  Water water{*device};
+  // Straight down from 40 m: tilting the surface this way and that shows a
+  // little more sky here and a little less there, and comes to much the
+  // same. (The exact sum says the same to within a few hundredths. The
+  // lighting's short formula for it, glow_reflected, gives a smooth surface
+  // seen head-on a fifth too much and a rough one about what it should
+  // have, so here the rippled sea comes out the dimmer of the two.)
+  const Eye down{
+      .at = {0.0F, 40.0F, 0.0F}, .towards = {0.0F, -1.0F, 0.0F}, .up = {0.0F, 0.0F, -1.0F}};
+  const auto mean = [](const Picture &picture) {
+    double total = 0.0;
+    for (const glm::vec4 pixel : picture.colours) {
+      total += static_cast<double>(pixel.r);
+    }
+    return total / static_cast<double>(picture.colours.size());
+  };
+  const double calm = mean(water.draw(rippled, down, under_a_white_sky));
+  const double seen = mean(water.draw_rippled(rippled, down, under_a_white_sky));
+  CAPTURE(calm, seen);
+  CHECK(seen > 0.7 * calm);
+  CHECK(seen < 1.4 * calm);
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("A rippled sea is numbers everywhere it is seen from", "[gfx][sea][ripples]") {
+  const auto device = open_device({.validation = Validation::Required});
+  Water water{*device};
+  const Lit sunny{.sky = glm::vec3{0.3F},
+                  .sun = glm::vec3{2.0F},
+                  .towards_sun = glm::normalize(glm::vec3{0.3F, 0.2F, -1.0F}),
+                  .seconds = 12'345.0F};
+  Sea sea{};
+  sea.ripples = SeaSurface::most_ripples;
+  for (const Eye &eye : {
+           Eye{},
+           Eye{.at = {0.0F, 0.02F, 0.0F}},
+           Eye{.at = {5000.0F, 3000.0F, -7000.0F}},
+           Eye{.at = {0.0F, 40.0F, 0.0F},
+               .towards = {0.0F, -1.0F, 0.0F},
+               .up = {0.0F, 0.0F, -1.0F}},
+           // From under the water, looking up at the surface.
+           Eye{.at = {0.0F, -5.0F, 0.0F}, .towards = glm::normalize(glm::vec3{0.0F, 0.6F, -1.0F})},
+       }) {
+    CAPTURE(eye.at.x, eye.at.y, eye.at.z);
+    const Picture seen = water.draw_rippled(sea, eye, sunny);
+    CHECK(seen.all_numbers());
+    CHECK(std::ranges::none_of(seen.colours, [](glm::vec4 pixel) {
+      return pixel.r < 0.0F || pixel.g < 0.0F || pixel.b < 0.0F;
+    }));
+  }
   CHECK(device->validation_message_count() == 0);
 }
