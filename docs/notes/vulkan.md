@@ -373,7 +373,7 @@ They are installed separately from the driver (`vulkan-validation-layers` on Arc
 
 ## The features we switch on
 
-Dynamic rendering and synchronization2 became a guaranteed part of Vulkan in version 1.3, so any 1.4 driver has them. The other two are optional, so a GPU without them is rejected when the device is chosen; in practice every desktop GPU has both.
+Dynamic rendering and synchronization2 became a guaranteed part of Vulkan in version 1.3, so any 1.4 driver has them. The rest are optional in Vulkan, and come in two kinds. Shader draw parameters and sampler anisotropy we cannot do without, so a GPU without them is rejected when the device is chosen; in practice every desktop GPU has both. Swapchain maintenance and ray queries are switched on where the GPU has them and done without where it has not, so no GPU is rejected for lacking them.
 
 - **Shader draw parameters.** Lets a shader read which vertex and which instance it is being run for, counted from the start of the draw call. The Slang compiler uses it for something as ordinary as a vertex's index, so nearly every vertex shader we write needs it.
 - **Dynamic rendering.** Lets drawing commands name the images they draw into directly. The original design needed "render pass" and "framebuffer" objects set up in advance, which is a lot of ceremony for no benefit on desktop GPUs.
