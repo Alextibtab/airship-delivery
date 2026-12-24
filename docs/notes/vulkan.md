@@ -379,7 +379,16 @@ Dynamic rendering and synchronization2 became a guaranteed part of Vulkan in ver
 - **Dynamic rendering.** Lets drawing commands name the images they draw into directly. The original design needed "render pass" and "framebuffer" objects set up in advance, which is a lot of ceremony for no benefit on desktop GPUs.
 - **Synchronization2.** A cleaner version of the calls that tell the GPU when one piece of work must wait for another.
 - **Sampler anisotropy.** Lets a sampler use anisotropic filtering (see "Giving a shader a texture"). Optional in Vulkan, present on every desktop GPU, and checked when the device is chosen.
-- **Swapchain maintenance** (`VK_EXT_swapchain_maintenance1`). Present fences: see "Replacing the swapchain". The one feature here that is used when present and done without when not, so no GPU is rejected for lacking it.
+- **Swapchain maintenance** (`VK_EXT_swapchain_maintenance1`). Present fences: see "Replacing the swapchain". Used when present and done without when not, so no GPU is rejected for lacking it.
+- **Ray queries** (`VK_KHR_ray_query`, `VK_KHR_acceleration_structure`, and `bufferDeviceAddress` from Vulkan 1.2). See "Following rays", below. Also used when present and done without when not.
+
+### Following rays
+
+Everything else here draws triangles: each is laid on the screen and the pixels it covers are coloured. Some questions are not about what the camera sees. "Is anything between this place and the sun?" is one, and the usual answer, a picture of depths drawn from the sun (see [shadows.md](shadows.md)), is only as fine as that picture's pixels. A **ray query** asks the question itself: a shader gives a place to start, a direction and a distance, and the GPU says what the line meets first, exactly.
+
+A GPU cannot search every triangle for every pixel, so the scene is sorted first, into boxes inside boxes with a few triangles in the smallest, and a line is tested only against the boxes it passes through. Vulkan calls the sorted scene an **acceleration structure**, and builds it on the GPU when asked. Building one is described by where its triangles are kept, as an address in the GPU's memory and not as a buffer object, which is what the third feature allows.
+
+Graphics cards have had hardware for this since about 2018: Nvidia's RTX 20 series and later, AMD's RX 6000 and later, Intel's Arc, and the integrated graphics of recent laptops. Older cards, and some drivers, do not. So the device switches the group on when all of it is there (`Device::traces_rays`) and whatever uses it must have another way. Mesa's software GPU, which the tests run on in CI, has it too. `DeviceOptions::trace_rays` set to false leaves it off, which is how a machine that has it tests the other way.
 
 ## Vulkan-Hpp and `vk::raii`
 
