@@ -50,7 +50,7 @@ The shader that lights a surface needs two things to use the map: the image, and
 
 ## Reading the map
 
-`sun_reaching` in `shaders/mesh.slang` answers one question for the place a pixel shows: how much of the sun gets there, from 0 to 1. Only the sun's own light is multiplied by the answer. Light from the surroundings is not: a shadow is lit by the sky.
+`sun_reaching` in `shaders/lighting.slang` answers one question for the place a pixel shows: how much of the sun gets there, from 0 to 1. Only the sun's own light is multiplied by the answer. Light from the surroundings is not: a shadow is lit by the sky.
 
 - **Where on the map, and how deep.** The sun's matrix turns the place into a spot on the map and a depth. The sampler compares that depth with what the map holds there.
 - **A place is not looked up where it is.** A map pixel holds one depth for a patch of ground several centimetres across, and on any surface tilted to the sun part of that patch is nearer the sun than the pixel says. Compared as it stands, such a surface shades itself in stripes ("shadow acne"). So two things are done, both by more the more the surface is tilted, and both measured in map pixels, because the error is:
@@ -73,7 +73,7 @@ One map is either sharp or far reaching, never both. The cure is several maps of
 - **The maps are one image** (`gfx::SunMap`): a stack of pictures of one size, which Vulkan calls an image with several *array layers*. A shader is handed the whole stack through one binding and reads it by a place and a number, so choosing a map costs nothing. Each map is drawn by a pass of its own, to a view of its layer alone. Vulkan can draw to several layers in one pass (`VkRenderingInfo::layerCount`), but then something has to send each triangle to its layer: a geometry shader, or the multiview feature. A pass for each map needs neither, and each has a matrix of its own to be drawn with anyway. The stack always has room for four maps, 64 megabytes at 2048 pixels a side, whether or not a view uses them all.
 - **Each map's pass has frame values of its own**, since each is drawn with a different matrix. The frame's own values carry all the matrices, with each map's pixel size and stretch, for the shader that lights surfaces (`gfx::shadowed`).
 
-- **Which map a place is read from** (`sun_reaching` in `shaders/mesh.slang`). The shader works out how far ahead of the eye the place is and takes the first map whose stretch has not ended before it: the sharpest that covers it. Every place on screen within a map's stretch is inside that map's ball, so the map has it.
+- **Which map a place is read from** (`sun_reaching` in `shaders/lighting.slang`). The shader works out how far ahead of the eye the place is and takes the first map whose stretch has not ended before it: the sharpest that covers it. Every place on screen within a map's stretch is inside that map's ball, so the map has it.
 - **Mixing over the overlap.** From where the next map starts to where this one stops, the place is read from both and the two are mixed, in step with how far through the overlap it is. That costs eight reads there instead of four. Bevy does the same. Without it a line shows across the ground where a shadow's edge changes from sharp to soft. With an overlap of more than about half, a map can start before the map two before it has ended; the mixing then waits until the map before it has taken over, so that it always begins from none of the further map.
 - **What it comes to.** A view that asks for shadows and says no more gets four maps, the first ending 8 m ahead and the last 150 m (Bevy's reach). With the test scene's camera (60 degrees, 16:9) and maps of 2048 pixels, a pixel of each is 0.9, 2.4, 6.5 and 17 cm of ground, where one map out to 30 m had 3.5 cm everywhere. Both numbers are a view's to choose: 8 m and 1 km gives 0.9, 4.6, 23 and 115 cm.
 - **What it costs.** The scene's shapes are drawn once more for every map, all of them, whether a map can see them or not. Leaving out what a map cannot see is for when there is a scene large enough to notice.
@@ -110,7 +110,7 @@ What that leaves is in the report's last pages. The finished game is likely to h
 
 The debug panel's "Shadow maps" page has ways of looking at how the shadows are made.
 
-**Colour by map** tints everything lit by which map it was read from: red for the nearest, then green, blue and yellow (`gfx::View::colour_stretches`, and `stretch_colours` in `shaders/mesh.slang`). Where one map hands over to the next the colours mix, as the maps do. It shows where each map's stretch begins and ends, how much of the view each covers, and where a shadow's edge gets softer because it is read from a further map.
+**Colour by map** tints everything lit by which map it was read from: red for the nearest, then green, blue and yellow (`gfx::View::colour_stretches`, and `stretch_colours` in `shaders/lighting.slang`). Where one map hands over to the next the colours mix, as the maps do. It shows where each map's stretch begins and ends, how much of the view each covers, and where a shadow's edge gets softer because it is read from a further map.
 
 ![The shadows scene with each map's stretch coloured](../images/shadow-stretches.png)
 

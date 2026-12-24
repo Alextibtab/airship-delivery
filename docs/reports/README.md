@@ -7,6 +7,7 @@ Each report is a PDF named by its date and subject. What it was made from sits i
 | Date | Report | About | Where it stands |
 |---|---|---|---|
 | 22 December 2026 | [Shadow edges, still and moving](2026-12-22-shadow-edges.pdf) | The soft edge of a shadow is clean when nothing moves and noisy while the shadow moves. Measured frame by frame from a recording of 977 frames. | Open: [#302](https://github.com/Alextibtab/airship-delivery/issues/302). Nothing planned yet. |
+| 24 December 2026 | [Stripes in the far clouds](2026-12-24-cloud-stripes.pdf) | Far clouds are covered in level stripes, and from inside the cloud layer a level line splits each one into a striped part and a falsely smooth part. The cloud walk's steps are hundreds of metres long at that distance. Measured frame by frame from a recording of 2,791 frames. | Open: [#375](https://github.com/Alextibtab/airship-delivery/issues/375). A remedy is measured and not built. |
 
 ## Adding one
 
@@ -34,3 +35,29 @@ python3 measure.py still --skip 40 --region 1500,900,2500,1600
 The first should print about 0.94 px and 1.5%. The second leaves out the forty frames the picture takes to settle, and should print about 0.31 px and 0.5%.
 
 `--note` and `--save-frames` arrive with the notes and recordings themselves ([#291](https://github.com/Alextibtab/airship-delivery/issues/291), [#297](https://github.com/Alextibtab/airship-delivery/issues/297), [#298](https://github.com/Alextibtab/airship-delivery/issues/298)); until those are merged, a build of that branch is needed. To run the game without a window on the desktop, see the `run` skill.
+
+## Stripes in the far clouds, 24 December 2026
+
+In [`2026-12-24-cloud-stripes/`](2026-12-24-cloud-stripes/):
+
+- `cloud-noise.note`, the recording as the owner saved it.
+- `grain.py`, which says how far a frame's clouds are from a careful drawing of the same frame. Its opening comment says how. It needs numpy and Pillow.
+- `four-times.patch`, `careful.patch` and `step-back.patch`: the three changes to `shaders/clouds.slang` that the report tried. The first is the remedy it suggests, the second is the careful drawing every number is measured against, and the third is the walk that steps back when it finds a cloud. None of them is in the game. They are written for the cloud layer as it was on the day (the branch `try/everything` at 8517f7d, which is #368 with the camera's dials).
+
+To get the report's numbers again, play the recording four times with every frame written out: as the game is, with `careful.patch`, with `four-times.patch`, and with no clouds. Each playback writes about 18 GB of pictures at 3840 by 2160.
+
+```sh
+airship-delivery --note cloud-noise.note --save-frames frames --frames 2791
+# build with careful.patch, then with four-times.patch, and play it again into `careful` and `four`
+
+sed 's/^clouds.cover = 0.4$/clouds.cover = 0/' cloud-noise.note > clear.note
+airship-delivery --note clear.note --save-frames clear --frames 2791
+
+python3 grain.py recording frames careful clear --other four
+```
+
+The last line it prints should be `average grain from frame 60 on: 0.70, 0.06`: the game's drawing, then four times the steps. It looks at every third frame with four workers; `--every` and `--jobs` change that.
+
+The stills were made from the recording's last frame with one line of the note changed (the height in `camera.position`, `display.smooth_edges`, `display.cloud_detail`, `clouds.cover`), each played with `--still` and captured as a picture of the window, so the debug panel is in a corner of them; `grain.py still clear.png careful.png frame.png` leaves that corner out. A still catches whichever frame of the walk's speckle the capture lands on, so two careful captures of one view differ by about 0.12 and a still's number repeats to about a tenth.
+
+The cloud pass's times are the "Clouds" row of the debug panel's pass-by-pass list, the least of nine readings each.

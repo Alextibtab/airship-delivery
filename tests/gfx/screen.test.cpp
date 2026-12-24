@@ -27,19 +27,23 @@ struct Through {
   vk::raii::Sampler sampler;
   ScreenPass pass;
 
-  explicit Through(const Device &gpu)
+  explicit Through(const Device &gpu, ScreenBlend blend = ScreenBlend::Replace)
       : device{&gpu}, layout{create_screen_source_layout(gpu)}, sampler{create_screen_sampler(gpu)},
         pass{gpu,
              {.code = display_shader(),
               .target_format = format,
               .source_layout = *layout,
-              .constants_size = sizeof(DisplayConstants)}} {}
+              .constants_size = sizeof(DisplayConstants),
+              .blend = blend}} {}
 
   // Draws `pixels`, a picture of `extent` with four bytes a pixel, through the
   // pass and returns what arrived. The numbers are stored and read as they are
-  // ("linear"), so that no conversion but the shader's comes into it.
-  [[nodiscard]] std::vector<std::byte> draw(std::span<const std::byte> pixels, vk::Extent2D extent,
-                                            const Display &display) const {
+  // ("linear"), so that no conversion but the shader's comes into it. `over`
+  // is the colour the image holds everywhere before the pass draws, for a
+  // pass that is blended with what is there.
+  [[nodiscard]] std::vector<std::byte>
+  draw(std::span<const std::byte> pixels, vk::Extent2D extent, const Display &display,
+       std::optional<std::array<float, 4>> over = std::nullopt) const {
     const Texture picture{
         *device, pixels, {.extent = extent, .colour_space = ColourSpace::Linear, .mipmaps = false}};
     const ScreenSource source{*device, *layout, picture.view(), *sampler};
@@ -81,8 +85,9 @@ struct Through {
       const vk::RenderingAttachmentInfo attachment{
           .imageView = target.view(),
           .imageLayout = vk::ImageLayout::eColorAttachmentOptimal,
-          .loadOp = vk::AttachmentLoadOp::eDontCare,
+          .loadOp = over ? vk::AttachmentLoadOp::eClear : vk::AttachmentLoadOp::eDontCare,
           .storeOp = vk::AttachmentStoreOp::eStore,
+          .clearValue = vk::ClearValue{vk::ClearColorValue{over.value_or({})}},
       };
       commands.beginRendering(vk::RenderingInfo{
           .renderArea = {.extent = extent},
@@ -217,6 +222,43 @@ TEST_CASE("A full-screen pass refuses settings of the wrong size", "[gfx][screen
   run_commands(*device, [&](const vk::raii::CommandBuffer &commands) {
     CHECK_THROWS_WITH(through.pass.draw(commands, source), ContainsSubstring("8 bytes"));
   });
+}
+
+TEST_CASE("A pass laid over a picture as a veil adds its colour to what is there",
+          "[gfx][screen]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const Through veil{*device, ScreenBlend::Veil};
+  // Two pixels drawn over an image that holds one colour everywhere. The
+  // display shader's alpha is always 1, so all of what was there is kept,
+  // and the pass's colour is added to it. (A veil that lets less through
+  // is the clouds' to test: no shader here gives an alpha below 1.)
+  const std::array<std::uint8_t, 8> picture{51, 102, 0, 255, 0, 26, 153, 255};
+  const std::vector<std::byte> arrived =
+      veil.draw(std::as_bytes(std::span{picture}), {.width = 2, .height = 1},
+                {.tone_map = ToneMap::Clamp}, std::array{0.2F, 0.4F, 0.1F, 0.6F});
+  const auto number = [&](std::size_t which) { return std::to_integer<int>(arrived.at(which)); };
+  // 0.2, 0.4 and 0.1 are 51, 102 and 26 in bytes; a byte may be one out for
+  // rounding.
+  const std::array expected{51 + 51, 102 + 102, 0 + 26, 0 + 51, 26 + 102, 153 + 26};
+  for (std::size_t pixel = 0; pixel < 2; ++pixel) {
+    for (std::size_t part = 0; part < 3; ++part) {
+      CAPTURE(pixel, part);
+      CHECK(std::abs(number(pixel * 4 + part) - expected.at(pixel * 3 + part)) <= 1);
+    }
+    // The image's own alpha is left as it was: 0.6, which is 153.
+    CHECK(number(pixel * 4 + 3) == 153);
+  }
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("A pass that reads the frame's values reads a picture as well", "[gfx][screen]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const vk::raii::DescriptorSetLayout frame_layout = create_frame_layout(*device);
+  const std::vector<std::uint32_t> code = display_shader();
+  CHECK_THROWS_WITH(
+      (ScreenPass{*device,
+                  {.code = code, .target_format = Through::format, .frame_layout = *frame_layout}}),
+      ContainsSubstring("reads a picture as well"));
 }
 
 TEST_CASE("With no curve and no exposure the picture arrives pixel for pixel", "[gfx][screen]") {

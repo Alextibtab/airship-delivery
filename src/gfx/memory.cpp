@@ -167,7 +167,8 @@ void Buffer::write(std::span<const std::byte> data, std::size_t offset) {
 Image::Image(const Device &device, const ImageOptions &options)
     : m_allocator{device.allocator()}, m_extent{options.extent}, m_format{options.format},
       m_mip_levels{options.mip_levels},
-      m_layers{options.cube ? 6 : std::max(options.stack, std::uint32_t{1})} {
+      m_layers{options.cube ? 6 : std::max(options.stack, std::uint32_t{1})},
+      m_depth{std::max(options.depth, std::uint32_t{1})} {
   if (options.extent.width == 0 || options.extent.height == 0) {
     throw Error{"An image cannot have a width or height of zero."};
   }
@@ -181,17 +182,21 @@ Image::Image(const Device &device, const ImageOptions &options)
   if (options.cube && options.stack != 0) {
     throw Error{"An image is a cube or a stack of pictures, not both."};
   }
+  if (options.depth != 0 && (options.cube || options.stack != 0 || options.mip_levels != 1)) {
+    throw Error{"A 3D image is not a cube or a stack as well, and has one mip level."};
+  }
   // A cube map is, to Vulkan, a stack of six ordinary pictures ("array
   // layers") with a flag that allows them to be looked at as a cube.
   const std::uint32_t layers = m_layers;
   const vk::ImageViewType shape = options.cube         ? vk::ImageViewType::eCube
                                   : options.stack != 0 ? vk::ImageViewType::e2DArray
+                                  : options.depth != 0 ? vk::ImageViewType::e3D
                                                        : vk::ImageViewType::e2D;
   const vk::ImageCreateInfo image{
       .flags = options.cube ? vk::ImageCreateFlagBits::eCubeCompatible : vk::ImageCreateFlags{},
-      .imageType = vk::ImageType::e2D,
+      .imageType = options.depth != 0 ? vk::ImageType::e3D : vk::ImageType::e2D,
       .format = options.format,
-      .extent = {.width = options.extent.width, .height = options.extent.height, .depth = 1},
+      .extent = {.width = options.extent.width, .height = options.extent.height, .depth = m_depth},
       .mipLevels = options.mip_levels,
       .arrayLayers = layers,
       .samples = vk::SampleCountFlagBits::e1,
@@ -238,7 +243,7 @@ Image::Image(Image &&other) noexcept
     : m_allocator{other.m_allocator}, m_allocation{std::exchange(other.m_allocation, nullptr)},
       m_image{std::exchange(other.m_image, nullptr)}, m_view{std::move(other.m_view)},
       m_extent{other.m_extent}, m_format{other.m_format}, m_mip_levels{other.m_mip_levels},
-      m_layers{other.m_layers} {}
+      m_layers{other.m_layers}, m_depth{other.m_depth} {}
 
 Image &Image::operator=(Image &&other) noexcept {
   if (this != &other) {
@@ -251,6 +256,7 @@ Image &Image::operator=(Image &&other) noexcept {
     m_format = other.m_format;
     m_mip_levels = other.m_mip_levels;
     m_layers = other.m_layers;
+    m_depth = other.m_depth;
   }
   return *this;
 }

@@ -35,7 +35,7 @@ add_dependencies(assets_tests airship_assets_files)
 
 airship_add_test(
   demo_tests
-  SOURCES demo/demo.test.cpp demo/note.test.cpp demo/surfaces.test.cpp
+  SOURCES demo/demo.test.cpp demo/ground.test.cpp demo/note.test.cpp demo/surfaces.test.cpp
   LIBRARIES airship::demo
 )
 target_compile_definitions(demo_tests PRIVATE AIRSHIP_ASSET_DIRECTORY="${AIRSHIP_ASSET_DIRECTORY}")
@@ -45,6 +45,11 @@ airship_add_test(
   scene_tests
   SOURCES scene/camera.test.cpp scene/fly_camera.test.cpp
   LIBRARIES airship::scene
+)
+airship_add_test(
+  terrain_tests
+  SOURCES terrain/island.test.cpp terrain/noise.test.cpp
+  LIBRARIES airship::terrain
 )
 airship_add_test(
   platform_tests
@@ -71,11 +76,15 @@ airship_add_test(
     gfx/atmosphere.test.cpp
     gfx/capture.test.cpp
     gfx/colour.test.cpp
+    gfx/cloud_noise.test.cpp
+    gfx/clouds.test.cpp
     gfx/commands.test.cpp
+    gfx/compute.test.cpp
     gfx/day.test.cpp
     gfx/device.test.cpp
     gfx/environment.test.cpp
     gfx/frame.test.cpp
+    gfx/gathered_light.test.cpp
     gfx/history.test.cpp
     gfx/jitter.test.cpp
     gfx/light_cube.test.cpp
@@ -88,6 +97,7 @@ airship_add_test(
     gfx/retire.test.cpp
     gfx/scene.test.cpp
     gfx/screen.test.cpp
+    gfx/sea.test.cpp
     gfx/shader.test.cpp
     gfx/shadow.test.cpp
     gfx/shading.test.cpp

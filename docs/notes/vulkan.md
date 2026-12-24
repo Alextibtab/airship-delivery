@@ -59,6 +59,8 @@ The pieces:
 - **The scene's image** (`Renderer::SceneTarget`). A `gfx::Image` made to be drawn to *and* read by a shader (its two "usages"), the size of the window's images. It is replaced when the size changes, together with the depth image, and the old ones are retired (see "Destroying things later").
 - **A full-screen pass** (`gfx::ScreenPass`). A pipeline with no vertex buffer and no depth test, whose shader may be sent a few settings as push constants. It draws one triangle large enough to cover the whole image, which the vertex shader makes up from nothing but the corners' numbers, 0, 1 and 2. `shaders/display.slang` shows how, and why one triangle and not two.
 - **Its source** (`gfx::ScreenSource`). The descriptor set that points the shader at the picture to read, exactly as a material points it at a texture.
+- **Laid over what is there** (`ScreenBlend::Veil`). A pass ordinarily writes over the image. One that draws something part see-through in front of the picture, as the clouds' will, is **blended** with it instead: the GPU works out each pixel from the colour the shader gives and the colour already there, by two "factors" set on the pipeline. Here the new colour is taken as it is and the old one is multiplied by the new colour's alpha, so the shader says how much light the thing sends and how much of what is behind gets through. Such a pass begins its round of rendering by keeping the image (the load operation "load"), not clearing it.
+- **With the frame's values** (`ScreenPassOptions::frame_layout`). A pass that needs to know where the camera is, or where the sun is, takes the same set of values the shaders that draw meshes read ("Values for the whole frame", below) as its set 0, and its pictures move to set 1. One of those values is the camera's matrix turned round (`FrameConstants::from_screen`), which takes a pixel and a depth back to a place in the world: how a full-screen pass finds its line of sight.
 - **Layouts.** An image cannot be drawn to and read by a shader in the same layout. So each frame the scene's image goes to the layout for drawing, is drawn to, goes to the layout for reading, and is read. Those barriers also put the two passes in order: Vulkan does not order two rounds of rendering by itself, even when one is recorded straight after the other.
 
 The scene's pipeline now always draws to that image, whose format never changes, so it is built once. It is the pass to the window that has to follow the swapchain's format.
@@ -288,7 +290,7 @@ Some values are the same for everything drawn in a frame: the camera's matrix, w
 Such values go in a **uniform buffer**: an ordinary `gfx::Buffer`, created with the `eUniformBuffer` usage, that a shader reads as a struct. It reaches the shader the same way a texture does, through a descriptor set, so the four pieces in the table above appear again:
 
 - `gfx::FrameConstants` is the struct, and `shaders/mesh.slang` declares the same one as a `ConstantBuffer<FrameConstants>`.
-- `create_frame_layout` describes a set with the uniform buffer at binding 0, the picture of the surroundings at binding 1, and the sun's map at binding 2 (both below).
+- `create_frame_layout` describes a set with the uniform buffer at binding 0, the picture of the surroundings at binding 1, and the sun's map at binding 2 (both below). Binding 3 is the table of the air in front of the scene, a 3D picture ([sky.md](sky.md), "The air in front of the scene"), pointed at like the surroundings.
 - `gfx::FrameUniforms` owns the buffer and the set that points at it. The set is filled in once. After that, each frame only copies new values into the buffer.
 
 A pipeline can have several sets bound at once, each with a number. Ours has two: **set 0 is the frame's, set 1 the material's.** The order is deliberate. Binding a set leaves the lower-numbered ones in place, so what changes least often takes the lowest number: the frame's set is bound once, and the materials change after it without disturbing it.
@@ -310,7 +312,7 @@ Only `mesh.slang` reads them. The effects shaders share the declarations and use
 
 When a frame's surroundings differ from the last frame's, the renderer makes a new `SkyLight`. The old one may still be in use by the frame in flight, so it is retired ("Destroying things later" above), and each slot's set is pointed at the new one when that slot's turn next comes, after the wait for the frame that used it last.
 
-## Lighting (`shaders/mesh.slang`, `src/gfx/frame.cppm`)
+## Lighting (`shaders/lighting.slang`, `src/gfx/frame.cppm`)
 
 ![The airship and the squares lit by the sun](../images/sun.png)
 
@@ -337,6 +339,17 @@ Things worth knowing about how it is done:
 - **Both sides are lit.** Triangles are drawn whichever way they face, and for the back of one the shader turns the normal round (`SV_IsFrontFace`). The GPU decides which side is the front by the order of the corners on screen: anticlockwise is the front. The two test squares had theirs clockwise, which never showed until now.
 - **The sun can be moved.** The debug panel has a "Sun" page: its compass bearing, its height above the horizon, and the colours of the sunlight and of the surroundings: overhead, at the horizon and below. The two angles are easier to set than a vector's three numbers; `gfx::sky_angles` and `gfx::direction_towards` convert between them (the compass is in `docs/notes/maths.md`).
 - **Nothing brighter than white.** The sun and the ambient light add up to 1 at most, because a result above 1 is simply cut off. Bright light that rolls off gracefully needs HDR and tone mapping, which are planned for M2, as are shadows.
+
+## Compute passes (`src/gfx/compute.cpp`)
+
+Everything else here draws: triangles go in, and the GPU works out a colour for each pixel of an image they cover. A **compute pass** draws nothing. Its shader is simply run a number of times, each run told which one it is, and reads and writes whatever its descriptor set points at, wherever it chooses. `gfx::ComputePass` is the pipeline for one, and its first use is the table of the air in front of the scene ([sky.md](sky.md), "The air in front of the scene").
+
+- **Groups.** The shader declares how many runs make a group (`[numthreads(8, 8, 1)]`: 8 across, 8 down, 1 in), and `dispatch` asks for a number of groups each way. The table is 32 by 32 rows, so it asks for 4 by 4 groups of 8 by 8.
+- **A picture it writes to is a storage image.** It is declared in the shader with its format (`RWTexture3D<float4>`, `rgba16f`) and written by a pixel's number, with no sampler. While it is being written that way it is in the layout called "general", the one layout that allows it, and a barrier moves it to the reading layout afterwards.
+- **Not while drawing.** A compute pass is recorded between one `endRendering` and the next `beginRendering`.
+- **3D pictures.** An `Image` can now be a block of slices (`ImageOptions::depth`), read by a place across, down and in. Unlike a stack of pictures, a read between two slices blends them.
+
+Compute needs no feature switched on, and every Vulkan GPU can write to a picture of four 16-bit floats. What does have to be checked is the queue. Commands are submitted to a queue, queues come in families that can each do some kinds of work and not others, and Vulkan does not promise that a family that draws also runs compute shaders. It only promises that, where anything draws, some family on some GPU does both. We submit everything to one queue, so `Device` takes a family that draws, runs compute shaders and can show images in the window, and turns down a GPU that has none.
 
 ## GPU memory (`src/gfx/memory.cpp`)
 

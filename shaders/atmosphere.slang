@@ -161,6 +161,17 @@ float3 sunlight_at(AtmosphereConstants air, Sampler2D transmittance, float3 plac
     return through * shadow;
 }
 
+// The multiple-scattering table's size: gfx::multiple_scattering_table_extent.
+static const float2 MULTIPLE_SIZE = float2(32.0, 32.0);
+
+// The light scattered more than once that reaches a place, per unit of
+// scattering there, from the multiple-scattering table: by the place's
+// height and the cosine of the light's angle from straight up there.
+float3 scattered_again(AtmosphereConstants air, Sampler2D multiple, float height, float cos_light) {
+    const float2 spot = float2(cos_light * 0.5 + 0.5, height / (air.top_radius - air.ground_radius));
+    return multiple.SampleLevel(texture_from_spot(saturate(spot), MULTIPLE_SIZE), 0.0).rgb;
+}
+
 // The sky-view table's layout, Hillaire's (2020, section 5.3). Across is the
 // direction round from the sun: the cosine of the angle between the view's
 // direction and the sun's, both laid flat, from 1 (towards the sun) to -1
@@ -205,3 +216,21 @@ float2 sky_view_spot(AtmosphereConstants air, float radius, float cos_zenith, fl
     return float2(sqrt(saturate(-cos_round * 0.5 + 0.5)), down);
 }
 
+// How bright a colour looks: the share each of red, green and blue has in it
+// (Rec. 709's).
+static const float3 LUMA = float3(0.2126, 0.7152, 0.0722);
+
+// The sky-view table's size: gfx::sky_view_table_extent.
+static const float2 SKY_VIEW_SIZE = float2(192.0, 108.0);
+
+// Where the sky-view table is read for a direction and a light (the sun or
+// the moon): the table is laid out round from its light, so the view and the
+// light are both laid flat.
+float2 seen_from(AtmosphereConstants air, float radius, float3 direction, float3 light) {
+    const float2 flat_view = direction.xz;
+    const float2 flat_light = light.xz;
+    const float cos_round = dot(flat_view, flat_view) > 1e-10 && dot(flat_light, flat_light) > 1e-10
+                                ? dot(normalize(flat_view), normalize(flat_light))
+                                : 1.0;
+    return texture_from_spot(sky_view_spot(air, radius, direction.y, cos_round), SKY_VIEW_SIZE);
+}

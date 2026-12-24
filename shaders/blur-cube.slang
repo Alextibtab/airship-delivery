@@ -8,6 +8,8 @@
 // here so that it can be done again every frame. The two are held together by
 // a test.
 
+#include "cube.slang"
+
 static const float PI = 3.14159265358979;
 
 // The picture being blurred, read by direction.
@@ -40,28 +42,6 @@ VertexOutput vertex_main(uint corner : SV_VertexID) {
     return output;
 }
 
-// The direction from the middle of the cube through a point of one face,
-// `across` and `down` it from 0 to 1: gfx::cube_direction, which is the rule
-// a GPU reads a cube map by, backwards.
-float3 cube_direction(uint face, float2 place) {
-    const float a = 2.0 * place.x - 1.0;
-    const float b = 2.0 * place.y - 1.0;
-    switch (face) {
-    case 0:
-        return normalize(float3(1.0, -b, -a));
-    case 1:
-        return normalize(float3(-1.0, -b, a));
-    case 2:
-        return normalize(float3(a, 1.0, b));
-    case 3:
-        return normalize(float3(a, -1.0, -b));
-    case 4:
-        return normalize(float3(a, -b, 1.0));
-    default:
-        return normalize(float3(-a, -b, -1.0));
-    }
-}
-
 [shader("fragment")]
 float4 fragment_main(VertexOutput input) : SV_Target {
     // SV_Position is the pixel's middle, in pixels: 0.5 for the first.
@@ -73,7 +53,7 @@ float4 fragment_main(VertexOutput input) : SV_Target {
 
     // The light from the directions a rough surface's tiny facets would send
     // along `mirror`, the likelier a direction the more it counts. The facets
-    // are spread as mesh.slang's are (GGX), and the eye is taken to look
+    // are spread as lighting.slang's are (GGX), and the eye is taken to look
     // straight along the reflection, which is the usual simplification.
     const float alpha = blur.roughness * blur.roughness;
     // Two directions at right angles to the mirror direction and to each

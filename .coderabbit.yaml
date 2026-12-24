@@ -49,7 +49,7 @@ reviews:
         gfx::Image hold a plain handle and its allocation and release both in
         their destructors; do not ask for vk::raii there. Nothing may outlive the
         device that created it.
-    - path: "src/{sim,game}/**"
+    - path: "src/{sim,game,terrain}/**"
       instructions: >-
         These modules must run headless. Flag any import of airship.gfx,
         airship.platform or airship.ui. Simulation code advances in fixed steps and

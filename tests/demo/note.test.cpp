@@ -26,9 +26,23 @@ demo::Note full_note() {
                            .below = {0.01F, 0.02F, 0.03F}};
   note.sun.style.sky_tint = {1.1F, 1.2F, 1.3F};
   note.sun.style.disc_size = 2.5F;
+  note.sun.style.air_distance = 3.5F;
   note.sun.air = gfx::Atmosphere{.mie_asymmetry = 0.76F};
   note.sun.moon = gfx::Moon{.phase = 0.37F};
   note.sun.stars = gfx::Stars{.density = 1.7F};
+  note.sun.cloud = gfx::Cloud{.centre = {120.0F, 900.0F, -3400.0F},
+                              .size = {2100.0F, 800.0F, 1900.0F},
+                              .seed = 7.0F,
+                              .thickness = 0.012F,
+                              .wisps = 0.35F,
+                              .glow = 1.4F};
+  note.sun.sea = gfx::Sea{.level = -3.5F,
+                          .colour = {0.02F, 0.05F, 0.11F},
+                          .roughness = 0.35F,
+                          .ripples = 0.21F,
+                          .ripple_size = 9.5F,
+                          .ripple_towards = 2.5F,
+                          .ripple_speed = 0.7F};
   note.lights = {gfx::PointLight{.place = {1.0F, 2.0F, 3.0F}, .reach = 14.0F},
                  gfx::PointLight{.colour = {4.0F, 5.0F, 6.0F}, .size = 0.3F}};
   note.cycle = gfx::DayCycle{.hours = 19.4F, .running = false, .moon_age = 3.0F};
@@ -53,6 +67,8 @@ demo::Note same_scene_as_started() {
   note.sun.air.emplace();
   note.sun.moon.emplace();
   note.sun.stars.emplace();
+  note.sun.cloud.emplace();
+  note.sun.sea.emplace();
   note.lights.resize(2);
   note.cycle.emplace();
   return note;
@@ -194,6 +210,8 @@ TEST_CASE("A number the game could not draw with is refused and said", "[demo][n
            "air.ground_albedo = 1.5",
            "surfaces.bump_strength = -1",
            "cycle.moon_age = 1e38",
+           // Lower than a sea may lie (gfx::Sea::lowest_level).
+           "sea.level = -10.5",
        }) {
     CAPTURE(line);
     demo::Note note = same_scene_as_started();

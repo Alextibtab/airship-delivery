@@ -18,13 +18,15 @@ namespace {
 template <typename Settings>
 constexpr std::size_t floats_in = sizeof(Settings) / sizeof(float);
 static_assert(floats_in<gfx::Atmosphere> == 16);
-static_assert(floats_in<gfx::SkyStyle> == 8);
+static_assert(floats_in<gfx::SkyStyle> == 9);
 static_assert(floats_in<gfx::Moon> == 15);
 static_assert(floats_in<gfx::Stars> == 9);
+static_assert(floats_in<gfx::Cloud> == 10);
 static_assert(floats_in<gfx::PointLight> == 8);
 static_assert(floats_in<gfx::DayCycle> == 18);
 static_assert(floats_in<gfx::Smoothing> == 3);
 static_assert(floats_in<gfx::Surroundings> == 9);
+static_assert(floats_in<gfx::Sea> == 9);
 
 // The sun and the display are not all floats, so they cannot be counted that
 // way. Each is checked to be exactly as big as the members the list below
@@ -34,8 +36,8 @@ static_assert(floats_in<gfx::Surroundings> == 9);
 static_assert(sizeof(gfx::Sun) == sizeof(gfx::Sun::towards) + sizeof(gfx::Sun::colour) +
                                       sizeof(gfx::Sun::surroundings) + sizeof(gfx::Sun::air) +
                                       sizeof(gfx::Sun::style) + sizeof(gfx::Sun::moon) +
-                                      sizeof(gfx::Sun::stars) +
-                                      sizeof(gfx::Sun::surroundings_tint));
+                                      sizeof(gfx::Sun::stars) + sizeof(gfx::Sun::cloud) +
+                                      sizeof(gfx::Sun::sea) + sizeof(gfx::Sun::surroundings_tint));
 static_assert(sizeof(gfx::Display) == sizeof(gfx::Display::exposure_stops) +
                                           sizeof(gfx::Display::tone_map) +
                                           sizeof(gfx::Display::smoothing));
@@ -106,6 +108,7 @@ void each_setting(Io &io, Note &note) {
   io("sky.disc_brightness", note.sun.style.disc_brightness);
   io("sky.sky_brightness", note.sun.style.sky_brightness);
   io("sky.sky_tint", note.sun.style.sky_tint);
+  io("sky.air_distance", note.sun.style.air_distance, not_below_nothing);
   if (note.sun.air) {
     // What gfx::Atmosphere may be. That its top is above its ground takes two
     // settings to say, and is looked at in read_over.
@@ -142,6 +145,25 @@ void each_setting(Io &io, Note &note) {
     io("stars.tint", note.sun.stars->tint);
     io("stars.gone_above", note.sun.stars->gone_above);
     io("stars.full_below", note.sun.stars->full_below);
+  }
+  if (note.sun.cloud) {
+    io("cloud.centre", note.sun.cloud->centre);
+    io("cloud.size", note.sun.cloud->size, not_below_nothing);
+    io("cloud.seed", note.sun.cloud->seed, not_below_nothing);
+    io("cloud.thickness", note.sun.cloud->thickness, not_below_nothing);
+    io("cloud.wisps", note.sun.cloud->wisps, Limits{.least = 0.0F, .most = 1.0F});
+    io("cloud.glow", note.sun.cloud->glow, not_below_nothing);
+  }
+  if (note.sun.sea) {
+    io("sea.level", note.sun.sea->level, Limits{.least = gfx::Sea::lowest_level});
+    io("sea.colour", note.sun.sea->colour, not_below_nothing);
+    io("sea.roughness", note.sun.sea->roughness, Limits{.least = 0.0F, .most = 1.0F});
+    io("sea.ripples", note.sun.sea->ripples,
+       Limits{.least = 0.0F, .most = gfx::SeaSurface::most_ripples});
+    io("sea.ripple_size", note.sun.sea->ripple_size,
+       Limits{.least = gfx::SeaSurface::least_ripple_size, .most = 1e6F});
+    io("sea.ripple_towards", note.sun.sea->ripple_towards);
+    io("sea.ripple_speed", note.sun.sea->ripple_speed, not_below_nothing);
   }
 
   for (std::size_t i = 0; i < note.lights.size(); ++i) {

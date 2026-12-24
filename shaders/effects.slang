@@ -43,7 +43,9 @@ float4 finished(float3 colour, VertexOutput input) {
     const float4 picture = base_colour.Sample(input.uv);
     const float3 towards_eye = normalize(frame.eye.xyz - input.world);
     const float squarely = abs(dot(normalize(input.normal), towards_eye));
-    return float4(colour * picture.rgb * lerp(0.6, 1.0, squarely), input.colour.a * picture.a);
+    const float3 shown = colour * picture.rgb * lerp(0.6, 1.0, squarely);
+    // Seen through the air in front of it, like everything else in the scene.
+    return float4(through_air(shown, input.world), input.colour.a * picture.a);
 }
 
 // A colour for every number, going round the rainbow once for each whole
