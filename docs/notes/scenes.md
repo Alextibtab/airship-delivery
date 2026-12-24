@@ -72,6 +72,10 @@ What matches: metal reflects its surroundings and takes its colour from the surf
 
 `sea` is the `sky` scene with its field taken away and the sea in its place ([sea.md](sea.md) has the pictures). The ground the things stand on is left three metres over the water as a deck, which throws its shadow on the sea, and islands as plain cones stand in the water from 400 m to 50 km off. Like the shadows scene it is a set of cases, not a look for the game: the sea meeting things, shadows on it, the sun's highlight, the air in front of the far water. The Sea page of the debug panel has its dials, and the Sun page moves the light: low and ahead for the long highlight, behind the camera for the plain colour of the water.
 
+## An island
+
+`island` is the sea scene with its cones taken away and one island made from noise in their place, its middle 1.9 km north of the deck, seen from the air to the south-west ([terrain.md](terrain.md) has the pictures and says how it is made). It is for looking at what the generator makes: the outline, the slopes, the shore. The colours of its ground are made up to tell sand, grass and rock apart. Fly down to the shore to see how plain it is close up, and move the sun on the Sun page to see its slopes lit from each side.
+
 ## Scenes that are files
 
 A scene can be a `.glb` file instead of a function (`demo::file_scene`): its meshes are drawn as one model, from the first camera the file places and under its first directional light as the sun, with the neutral tone curve, since a file's sun may be brighter than a screen's white. Without a camera or a sun, it is seen as a model alone is. Of a file's camera the game takes where it is, the way it looks and its field of view from top to bottom; not its roll, since the game's camera turns and tilts but never leans, nor its shape, since the picture is the window's shape. So Blender can serve as the editor for a test scene. Its sun's strength, written by Blender in lux, is divided by 683 (`demo::lux_per_unit`), so a Blender sun of strength 1 is the game's 1.

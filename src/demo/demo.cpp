@@ -993,6 +993,17 @@ Setup cloud(const Resources &resources) {
 // How far below the shadows scene's ground the sea of the sea scene lies, in
 // metres: the ground becomes a deck standing over the water.
 constexpr float deck_height = 3.0F;
+// How far north of the deck the middle of the island scene's island is, in
+// metres.
+constexpr float island_north = 1900.0F;
+// How deep under the sea the island scene still keeps its ground, in metres
+// of the island's own heights. The sea can be let down as far as
+// gfx::Sea::lowest_level, by the debug panel or by a note, and ground that
+// uncovers has to be there. The scene stands the ground `deck_height` lower
+// than its heights say, so water at that level lies `deck_height` higher on
+// them; a metre more is kept, so that the gap's edge is never at the
+// waterline itself.
+constexpr float island_deepest_kept = -gfx::Sea::lowest_level - deck_height + 1.0F;
 
 // The sea (docs/notes/sea.md): the sky scene with its field taken away and
 // the sea in its place, three metres under the ground the things stand on,
@@ -1038,6 +1049,35 @@ Setup sea(const Resources &resources) {
   // islands, and a corner of the deck.
   setup.camera_position = {-30.0F, 16.0F, -62.0F};
   setup.camera_target = {-76.0F, 0.4F, -149.0F};
+  setup.camera_view = glm::radians(60.0F);
+  return setup;
+}
+
+// An island made from noise (docs/notes/terrain.md) standing in the sea
+// scene's sea in place of its cones, its middle 1.9 km north of the deck,
+// seen from the air to the south-west of it. It is made the first time the scene
+// is built and kept, since making one takes a moment. Like the shadows
+// scene, it is for looking at what the generator makes and not a look for
+// the game.
+Setup island(const Resources &resources) {
+  Setup setup = sea(resources);
+  // The cones are the last thing the sea scene put in.
+  setup.content.items.pop_back();
+  static const terrain::HeightField made = terrain::make_island({.seed = 11});
+  gfx::ModelSource ground;
+  gfx::ModelSource::Mesh &mesh =
+      ground.meshes.emplace_back(ground_mesh(made, {.deepest_kept = island_deepest_kept}));
+  mesh.double_sided = false;
+  // Its heights are counted from the sea, so it stands at the sea's level.
+  ground.parts.push_back(
+      {.mesh = 0,
+       .transform = glm::translate(glm::mat4{1.0F}, {0.0F, -deck_height, -island_north})});
+  setup.content.items.push_back({.model = std::move(ground)});
+  // From the air to the south-west of it, looking north-east, with the sun
+  // off to the left: its lit and its shaded slopes both in the picture, and
+  // the sun's glare on the water out of it.
+  setup.camera_position = {-1500.0F, 260.0F, -620.0F};
+  setup.camera_target = {0.0F, 40.0F, -island_north};
   setup.camera_view = glm::radians(60.0F);
   return setup;
 }
@@ -1258,6 +1298,11 @@ constexpr std::array entries{
           .about = "A flat sea to the horizon under the sky, with a deck over it and islands "
                    "from 400 m to 50 km off. Change it under Sea.",
           .build = sea},
+    Entry{.name = "island",
+          .title = "An island",
+          .about = "An island made from noise, standing in the sea 1.9 km north of the deck: "
+                   "what the generator in airship.terrain makes.",
+          .build = island},
     Entry{.name = "lights",
           .title = "Lights",
           .about = "Coloured orbs at dusk, each lighting what is near it. Change them under "
