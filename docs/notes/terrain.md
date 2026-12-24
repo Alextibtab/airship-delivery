@@ -26,9 +26,11 @@ An island is made in four steps (`src/terrain/island.cpp`).
 
 **2. How far each point is from the coast.** The coast is where the outline crosses nothing, which is between points, not at them. In each square of four neighbouring points that the coast passes through it is drawn as one short straight piece, from where it crosses one side of the square to where it crosses another ("marching squares"). Every point then learns its nearest piece from its neighbours, in two sweeps across the grid and back (after Danielsson's distance mapping, 1980), which costs the same however large the island is. `coast_distances` returns the distances: beside the coast they are as good as exact, and far from it a few points are out by a part of a spacing in dozens.
 
-**3. The height from that distance.** One curve, `height_from_coast`: nothing at the coast, flat at first (the beach), then steeper, then levelling off towards the peak; out to sea the same curve upside down, to the sea floor. Two things are done to the distance first. A slow noise makes it count for more on some sides of the island than on others, so that one coast climbs steeply and another slopes for a long way. And inland it is blurred a little, because height that goes only by the nearest coast folds like paper along the middle of every headland; close to the coast it is left alone, so the shore stays exactly where the outline put it.
+**3. The height from that distance.** One curve, `height_from_coast`: nothing at the coast, flat at first (the beach), then steeper, then levelling off towards the peak; out to sea the same curve upside down, to the sea floor. Two things are done to the distance first. A slow noise makes it count for more on some sides of the island than on others, so that one coast climbs steeply and another slopes for a long way. And inland it is blurred a little, because height that goes only by the nearest coast folds like paper along the middle of every headland; close to the coast it is left alone, so every point of the grid stays land or sea as the outline says.
 
-**4. Ridges.** Ridged noise adds or takes away a share of each land point's height. A share, and not so many metres, so that it comes to nothing at the shore, the land never dips under the sea, and the coast does not move.
+**4. Ridges.** Ridged noise adds or takes away a share of each land point's height. A share, and not so many metres, so that it comes to nothing at the shore and never puts a point of land under the sea.
+
+**How closely the shore follows the outline.** Every point of the grid is land or sea as the outline says, and neither the softening nor the ridges change that. Between points it is not exact. `HeightField::height_at` blends the four points round a place, and the ground does not climb from the shore as it falls away under the sea, so the line where the blended height is nothing lies a little off the line where the outline is. It is always in the same square of four points, so it can be up to one grid square away. Finer ground (issue #349) makes the squares, and so the gap, smaller.
 
 ### What the settings do
 
@@ -60,7 +62,7 @@ Three views from the game at 2560 by 1440 on an RTX 4090, each cut out of the fr
 - Each point of the grid is a vertex, a metre of ground to a metre of the scene, facing the way the ground slopes there.
 - Each square of four points is two triangles, cut along whichever diagonal has its ends nearer in height. That is the diagonal lying along a ridge or a valley; cut the other way, a ridge running across the squares comes out as a row of teeth.
 - Each vertex has a colour: sand up to a few metres above the sea, rock where the ground is steep, grass between (`GroundLook`). They are there to tell the parts of an island apart and are not a look for the game.
-- Squares deep under the sea are left out, since the sea is drawn as a surface nothing is seen through. This island comes to 112,210 vertices and 221,886 triangles, of the 263,169 points and 524,288 triangles of its whole square.
+- Squares deeper under the sea than `GroundLook::deepest_kept` are left out, since the sea is drawn as a surface nothing is seen through. It is 8 m unless a scene says otherwise. The `island` scene says 47 m, because the Sea page of the debug panel can let the water down to -50 m, which is 47 m down this ground, and would uncover the gap. This island's floor is never deeper than 45 m, so all of its square is there: 263,169 vertices and 524,288 triangles, where a cut at 8 m would leave 112,210 and 221,886.
 
 What the pictures show that is wrong or missing:
 
@@ -68,7 +70,7 @@ What the pictures show that is wrong or missing:
 - **The beach is a band of one width** all round, because sand is simply "below 2.5 m" and the shore climbs by the same curve everywhere.
 - **The island throws no shadow on itself or the sea.** The sun's shadow maps reach 150 m from the camera and the island is two kilometres off; from close by, only the ground within that 150 m is shadowed. The dark slopes are only those facing away from the sun.
 - **The sea meets the land in a hard line.** There are no shallows, no foam and no wet sand: those belong to the sea's later steps ([sea.md](sea.md), "What is missing").
-- **One mesh at one fineness.** Every triangle is drawn however far off it is. The scene's pass takes 0.14 ms from the air and 0.42 ms at the shore on the RTX 4090 at 1440p, and the shadows 0.27 ms, which is no guide to a weaker GPU.
+- **One mesh at one fineness.** Every triangle is drawn however far off it is. The scene's pass took 0.14 ms from the air and 0.42 ms at the shore on the RTX 4090 at 1440p, and the shadows 0.27 ms, which is no guide to a weaker GPU. That was measured with the ground cut at 8 m, which is less than half the triangles there are now.
 - The island is made when the scene is first shown, which takes about a second in a debug build, and is kept after that.
 
 ### What is missing

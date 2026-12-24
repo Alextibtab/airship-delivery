@@ -75,9 +75,10 @@ struct IslandSettings {
 // of `side` by `side` points, `spacing` metres apart, as island_outline
 // gives it: the coast is where it crosses nothing, found between points and
 // not only at them, so that the coast does not come out in steps. A point
-// the coast passes exactly through counts as sea, and is no way from it.
-// With no coast at all, every point is as far as the grid is wide. Throws
-// std::invalid_argument if the outline is not `side` by `side` numbers.
+// the coast passes exactly through, or only touches, counts as sea, and is
+// no way from it. With no coast at all, every point is as far as the grid is
+// wide. Throws std::invalid_argument if the outline is not `side` by `side`
+// numbers.
 [[nodiscard]] std::vector<float> coast_distances(std::span<const float> outline, std::uint32_t side,
                                                  float spacing);
 
@@ -87,7 +88,11 @@ struct IslandSettings {
 [[nodiscard]] float height_from_coast(float from_coast, const IslandSettings &settings);
 
 // An island: its outline from noise, each point's height from its distance
-// to the coast, and ridges on its slopes. Throws as island_outline does.
+// to the coast, and ridges on its slopes. No point of the grid that is land by
+// the outline is put under the sea, and none that is sea above it, whatever
+// the other settings. Between points HeightField::height_at blends, so the
+// shore it gives is not quite the outline's own: it lies in the same square
+// of four points, up to one square away. Throws as island_outline does.
 [[nodiscard]] HeightField make_island(const IslandSettings &settings);
 
 } // namespace airship::terrain
