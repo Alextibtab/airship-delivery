@@ -327,9 +327,38 @@ Device::Device(const DeviceOptions &options) try : m_context{load_vulkan()} {
   if (m_info.present_fences) {
     device_extensions.push_back(vk::EXTSwapchainMaintenance1ExtensionName);
   }
-  vk::StructureChain<vk::DeviceCreateInfo, vk::PhysicalDeviceFeatures2,
-                     vk::PhysicalDeviceVulkan11Features, vk::PhysicalDeviceVulkan13Features,
-                     vk::PhysicalDeviceSwapchainMaintenance1FeaturesEXT>
+  // Ray queries, if this GPU has them and they were not turned down
+  // (Device::traces_rays). Three extensions, and a feature of each of two of
+  // them and one of Vulkan 1.2's, all or none: a query is asked of an
+  // "acceleration structure", the scene sorted for searching; building one
+  // is described by the addresses its triangles are kept at on the GPU
+  // (bufferDeviceAddress); and the extension for building them names a third
+  // extension as needed, though nothing of it is used here.
+  const std::array ray_extensions{vk::KHRAccelerationStructureExtensionName,
+                                  vk::KHRRayQueryExtensionName,
+                                  vk::KHRDeferredHostOperationsExtensionName};
+  if (options.trace_rays && std::ranges::all_of(ray_extensions, [&](const char *name) {
+        return has_extension(m_physical_device, name);
+      })) {
+    const auto features =
+        m_physical_device
+            .getFeatures2<vk::PhysicalDeviceFeatures2, vk::PhysicalDeviceVulkan12Features,
+                          vk::PhysicalDeviceAccelerationStructureFeaturesKHR,
+                          vk::PhysicalDeviceRayQueryFeaturesKHR>();
+    m_info.traces_rays =
+        features.get<vk::PhysicalDeviceVulkan12Features>().bufferDeviceAddress == vk::True &&
+        features.get<vk::PhysicalDeviceAccelerationStructureFeaturesKHR>().accelerationStructure ==
+            vk::True &&
+        features.get<vk::PhysicalDeviceRayQueryFeaturesKHR>().rayQuery == vk::True;
+  }
+  if (m_info.traces_rays) {
+    device_extensions.insert(device_extensions.end(), ray_extensions.begin(), ray_extensions.end());
+  }
+  vk::StructureChain<
+      vk::DeviceCreateInfo, vk::PhysicalDeviceFeatures2, vk::PhysicalDeviceVulkan11Features,
+      vk::PhysicalDeviceVulkan12Features, vk::PhysicalDeviceVulkan13Features,
+      vk::PhysicalDeviceSwapchainMaintenance1FeaturesEXT,
+      vk::PhysicalDeviceAccelerationStructureFeaturesKHR, vk::PhysicalDeviceRayQueryFeaturesKHR>
       create{
           vk::DeviceCreateInfo{
               .queueCreateInfoCount = 1,
@@ -339,19 +368,27 @@ Device::Device(const DeviceOptions &options) try : m_context{load_vulkan()} {
           },
           vk::PhysicalDeviceFeatures2{.features = {.samplerAnisotropy = vk::True}},
           vk::PhysicalDeviceVulkan11Features{.shaderDrawParameters = vk::True},
+          vk::PhysicalDeviceVulkan12Features{.bufferDeviceAddress = vk::True},
           vk::PhysicalDeviceVulkan13Features{
               .synchronization2 = vk::True, .dynamicRendering = vk::True, .maintenance4 = vk::True},
           vk::PhysicalDeviceSwapchainMaintenance1FeaturesEXT{.swapchainMaintenance1 = vk::True},
+          vk::PhysicalDeviceAccelerationStructureFeaturesKHR{.accelerationStructure = vk::True},
+          vk::PhysicalDeviceRayQueryFeaturesKHR{.rayQuery = vk::True},
   };
   if (!m_info.present_fences) {
     // A feature of an extension that is not switched on must not be asked for.
     // Unlinking takes that one structure out of the chain handed to Vulkan.
     create.unlink<vk::PhysicalDeviceSwapchainMaintenance1FeaturesEXT>();
   }
+  if (!m_info.traces_rays) {
+    create.unlink<vk::PhysicalDeviceVulkan12Features>();
+    create.unlink<vk::PhysicalDeviceAccelerationStructureFeaturesKHR>();
+    create.unlink<vk::PhysicalDeviceRayQueryFeaturesKHR>();
+  }
   m_device = vk::raii::Device{m_physical_device, create.get<vk::DeviceCreateInfo>()};
   m_queue = vk::raii::Queue{m_device, m_queue_family, 0};
-  m_allocator.reset(
-      create_allocator(m_instance, m_physical_device, m_device, required_api_version));
+  m_allocator.reset(create_allocator(m_instance, m_physical_device, m_device, required_api_version,
+                                     m_info.traces_rays));
 } catch (const vk::IncompatibleDriverError &) {
   // The Vulkan loader is installed, but no driver is.
   throw Unavailable{"No Vulkan driver is installed. Install a current graphics driver."};
