@@ -5,6 +5,7 @@ import glm;
 import vulkan;
 import airship.core;
 import :air_in_front;
+import :clouds;
 import :capture;
 import :device;
 import :environment;
@@ -289,6 +290,8 @@ private:
     Image depth;
     // How the pass that brings the picture to the window reads `colour`.
     ScreenSource source;
+    // How the clouds' pass reads `depth`.
+    CloudSource cloud_source;
     // How far each moving thing moved, the mix of the frames so far, and how
     // the pass to the window reads each of the mix's two pictures. Made the
     // first time smooth edges are asked for: it is three more pictures the
@@ -377,6 +380,8 @@ private:
   // table of no air that the scene's shaders read where there is none.
   AirInFront m_air_in_front;
   PlainAir m_no_air;
+  // The clouds, drawn over the scene's picture.
+  Clouds m_clouds;
   // Empty until the first frame, and replaced when the window's size changes.
   std::optional<SceneTarget> m_target;
 
