@@ -53,10 +53,21 @@ std::uint32_t offset_in_vertex(Field Vertex::*field) {
 
 // The vertex buffer is the first member a Mesh creates, so the check goes here,
 // ahead of it.
+// What a mesh's buffers are for besides drawing, on a GPU that follows rays:
+// a Solid is built from them, which reads them by their addresses on the GPU.
+// A GPU that does not follow rays does not know these two uses.
+vk::BufferUsageFlags for_solids(const Device &device) {
+  return device.traces_rays()
+             ? vk::BufferUsageFlagBits::eShaderDeviceAddress |
+                   vk::BufferUsageFlagBits::eAccelerationStructureBuildInputReadOnlyKHR
+             : vk::BufferUsageFlags{};
+}
+
 Buffer vertex_buffer(const Device &device, std::span<const Vertex> vertices,
                      std::span<const std::uint32_t> indices) {
   check_mesh(vertices, indices);
-  return filled_buffer(device, std::as_bytes(vertices), vk::BufferUsageFlagBits::eVertexBuffer);
+  return filled_buffer(device, std::as_bytes(vertices),
+                       vk::BufferUsageFlagBits::eVertexBuffer | for_solids(device));
 }
 
 } // namespace
@@ -101,9 +112,10 @@ std::array<vk::VertexInputAttributeDescription, 5> vertex_attributes() {
 Mesh::Mesh(const Device &device, std::span<const Vertex> vertices,
            std::span<const std::uint32_t> indices)
     : m_vertices{vertex_buffer(device, vertices, indices)},
-      m_indices{
-          filled_buffer(device, std::as_bytes(indices), vk::BufferUsageFlagBits::eIndexBuffer)},
-      m_index_count{static_cast<std::uint32_t>(indices.size())} {}
+      m_indices{filled_buffer(device, std::as_bytes(indices),
+                              vk::BufferUsageFlagBits::eIndexBuffer | for_solids(device))},
+      m_index_count{static_cast<std::uint32_t>(indices.size())},
+      m_vertex_count{static_cast<std::uint32_t>(vertices.size())} {}
 
 void Mesh::draw(const vk::raii::CommandBuffer &commands) const {
   commands.bindVertexBuffers(0, m_vertices.handle(), vk::DeviceSize{0});

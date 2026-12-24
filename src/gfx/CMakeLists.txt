@@ -37,6 +37,7 @@ target_sources(
         shader.cppm
         shadow.cppm
         sky.cppm
+        solid.cppm
         sky_light.cppm
         sky_picture.cppm
         sun_map.cppm
@@ -72,6 +73,7 @@ target_sources(
     sea.cpp
     shader.cpp
     shadow.cpp
+    solid.cpp
     sky.cpp
     sky_light.cpp
     sky_picture.cpp
