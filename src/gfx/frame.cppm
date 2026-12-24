@@ -112,6 +112,8 @@ struct Cloud {
   // multiplied by: the soft brightness of its body. 1 is the sum as it is;
   // 0 leaves only the light turned once.
   float glow = 1.0F;
+
+  friend bool operator==(const Cloud &, const Cloud &) = default;
 };
 
 // A layer of clouds over the whole sky (docs/notes/clouds.md, "A sky of
@@ -163,6 +165,8 @@ struct CloudLayer {
   // The clouds shrink away over the last quarter of it. From `least_reach`
   // to `most_reach`.
   float reach = most_reach;
+
+  friend bool operator==(const CloudLayer &, const CloudLayer &) = default;
 };
 
 // The sea (docs/notes/sea.md): a flat surface at one height that reaches the
@@ -490,7 +494,7 @@ struct FrameConstants {
   // (from_screen_about). For passes that draw the whole screen and need to
   // know where each pixel looks, or how far off what it shows is.
   glm::mat4 from_screen{1.0F};
-  // The clouds' shade (shade_place): the place on the ground, east and south,
+  // The clouds' shade (CloudShade): the place on the ground, east and south,
   // that the middle of its picture is over; one over how many metres the
   // picture is across; and the share of the sun taken to get through beyond
   // its edges. As it stands, a picture a thousand kilometres across, with
@@ -524,16 +528,23 @@ struct ShadowSource {
 };
 
 // How many metres of ground the picture of the clouds' shade is across
-// (`cloud_shade` in shaders/frame-inputs.slang), and how many pixels. It
+// (CloudShade, in the clouds' part of this module), and how many pixels. It
 // covers that much ground around the camera, but it does not move with the
 // camera: a pixel is a fixed piece of ground, and the picture is laid over
 // the world like a tile, repeating (shade_place in
 // shaders/frame-inputs.slang).
 inline constexpr float cloud_shade_across = 40'000.0F;
 inline constexpr std::uint32_t cloud_shade_size = 512;
+// How many frames the clouds' shade takes to be drawn afresh: each frame one
+// of this many level strips of it is (ShadeWatch).
+inline constexpr std::uint32_t cloud_shade_parts = 8;
+// The lowest the sun is taken to stand for the clouds' shade, as the height
+// of a line towards it one unit long (LOWEST_SUN in
+// shaders/frame-inputs.slang, which says why).
+inline constexpr float lowest_sun_for_shade = 0.1F;
 
-// The clouds' shade as a shader reads it (PlainShade::source, in the clouds'
-// part of this module): the picture, and a sampler that blends between its
+// The clouds' shade as a shader reads it (CloudShade::source, or
+// PlainShade::source): the picture, and a sampler that blends between its
 // pixels and repeats past its edges.
 struct ShadeSource {
   vk::ImageView picture;
@@ -548,6 +559,34 @@ struct ShadePlace {
   glm::vec4 heights;
 };
 [[nodiscard]] ShadePlace shade_place(const Sun &sun, glm::vec3 eye);
+
+// Says how much of the clouds' shade to draw afresh each frame. Clouds drift
+// a few metres a second and a pixel of the shade is tens of metres of
+// ground, so the picture need not be new every frame, and drawing it is dear
+// under a low sun, when each pixel looks through the clouds in hundreds of
+// places. So it is drawn a strip at a time, cloud_shade_parts frames to go
+// all the way round. That only works while the picture as it stands is
+// nearly right. It is drawn whole instead the first time, when clouds come
+// or go or are made different, when the camera has jumped, and while the sun
+// moves so fast that one strip's shadows would lie visibly aside from the
+// next's (the debug panel's clock at speed, near sunrise).
+class ShadeWatch {
+public:
+  // What to draw for this frame's sun and camera: a strip's number, from 0,
+  // or nothing for the whole picture. `sun` is the light as the scene's
+  // values hold it (what FrameConstants::from is given), since that is what
+  // casts the shade. To be asked once for each frame that is drawn.
+  [[nodiscard]] std::optional<std::uint32_t> next(const Sun &sun, glm::vec3 eye);
+
+private:
+  bool m_begun = false;
+  // The clouds the picture was last drawn for.
+  std::optional<CloudLayer> m_layer;
+  std::optional<Cloud> m_cloud;
+  glm::vec2 m_lean{0.0F};
+  glm::vec2 m_middle{0.0F};
+  std::uint32_t m_part = 0;
+};
 
 // The air in front of the scene as a shader reads it (AirInFront::source, or
 // PlainAir::source where there is no air): the 3D table, and a sampler that

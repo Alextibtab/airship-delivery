@@ -195,8 +195,8 @@ CloudsApartSource::CloudsApartSource(const Device &device, const Clouds &clouds,
 Clouds::Clouds(const Device &device, const CloudsOptions &options)
     : m_noise{device, options.noise_code}, m_cover{device},
       // The noise at binding 0, the map of clouds at 1 and the depths at 2:
-      // the two that say what shape the clouds are come first, where a pass
-      // that reads nothing else finds them too (shape_layout).
+      // the two that say what shape the clouds are come first, where the
+      // pass that draws their shade finds them too (shape_layout).
       m_source_layout{create_pictures_layout(device, 3, "describing what the clouds' pass reads")},
       // The clouds drawn apart at binding 0 and the depths at 1.
       m_apart_layout{create_pictures_layout(
@@ -247,5 +247,121 @@ void Clouds::lay_over(const vk::raii::CommandBuffer &commands,
 
 PlainShade::PlainShade(const Device &device, float through)
     : m_picture{create_plain_shade(device, through)}, m_sampler{create_shade_sampler(device)} {}
+
+CloudShade::CloudShade(const Device &device, const Clouds &clouds, const CloudShadeOptions &options)
+    : m_picture{device,
+                {.extent = {.width = cloud_shade_size, .height = cloud_shade_size},
+                 .format = format,
+                 .usage = vk::ImageUsageFlagBits::eColorAttachment |
+                          vk::ImageUsageFlagBits::eSampled |
+                          // For reading it back, in tests.
+                          vk::ImageUsageFlagBits::eTransferSrc}},
+      m_sampler{create_shade_sampler(device)},
+      m_pass{device,
+             {.code = options.code,
+              .target_format = format,
+              .source_layout = clouds.shape_layout(),
+              .constants_size = sizeof(CloudConstants),
+              .frame_layout = options.frame_layout,
+              // No light of its own, and its alpha the share that gets
+              // through: laid over as a veil, it multiplies what is there.
+              .blend = ScreenBlend::Veil}} {
+  const std::array pictures{
+      vk::DescriptorImageInfo{.sampler = clouds.noise().sampler(),
+                              .imageView = clouds.noise().picture().view(),
+                              .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal},
+      vk::DescriptorImageInfo{.sampler = clouds.cover().sampler(),
+                              .imageView = clouds.cover().view(),
+                              .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal},
+  };
+  std::tie(m_pool, m_set) = create_pictures_set(device, clouds.shape_layout(), pictures,
+                                                "making what the clouds' shade is drawn from");
+}
+
+void CloudShade::draw(const vk::raii::CommandBuffer &commands, const FrameUniforms &frame,
+                      const std::optional<CloudLayer> &layer, const std::optional<Cloud> &cloud,
+                      std::optional<std::uint32_t> part) const {
+  if (part && *part >= cloud_shade_parts) {
+    throw Error{std::format("The clouds' shade is drawn in {} strips; strip {} was asked for.",
+                            cloud_shade_parts, *part)};
+  }
+  const auto change = [&](const vk::ImageMemoryBarrier2 &ends) {
+    vk::ImageMemoryBarrier2 barrier = ends;
+    barrier.srcQueueFamilyIndex = vk::QueueFamilyIgnored;
+    barrier.dstQueueFamilyIndex = vk::QueueFamilyIgnored;
+    barrier.image = m_picture.handle();
+    barrier.subresourceRange = {
+        .aspectMask = vk::ImageAspectFlagBits::eColor, .levelCount = 1, .layerCount = 1};
+    commands.pipelineBarrier2(
+        vk::DependencyInfo{.imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &barrier});
+  };
+  // Drawn whole, nothing of what the picture held is kept ("undefined");
+  // drawn a strip at a time, the rest of it is. What read it last was the
+  // last frame's scene, in its fragment shaders.
+  change({.srcStageMask = vk::PipelineStageFlagBits2::eFragmentShader,
+          .srcAccessMask = vk::AccessFlagBits2::eShaderSampledRead,
+          .dstStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+          .dstAccessMask = vk::AccessFlagBits2::eColorAttachmentRead |
+                           vk::AccessFlagBits2::eColorAttachmentWrite,
+          .oldLayout = part ? vk::ImageLayout::eShaderReadOnlyOptimal : vk::ImageLayout::eUndefined,
+          .newLayout = vk::ImageLayout::eColorAttachmentOptimal});
+  // What is drawn begins as 1 everywhere: all of the sun gets through.
+  const vk::ClearValue all_through{vk::ClearColorValue{1.0F, 1.0F, 1.0F, 1.0F}};
+  const vk::RenderingAttachmentInfo clear_sky{
+      .imageView = m_picture.view(),
+      .imageLayout = vk::ImageLayout::eColorAttachmentOptimal,
+      .loadOp = part ? vk::AttachmentLoadOp::eLoad : vk::AttachmentLoadOp::eClear,
+      .storeOp = vk::AttachmentStoreOp::eStore,
+      .clearValue = all_through,
+  };
+  const vk::Extent2D extent = m_picture.extent();
+  // The rows drawn: all of them, or one strip's. The scissor keeps the
+  // drawing to them, and the rest of the picture stays as it was.
+  const std::uint32_t rows = extent.height / cloud_shade_parts;
+  const vk::Rect2D drawn =
+      part ? vk::Rect2D{.offset = {.x = 0, .y = static_cast<std::int32_t>(*part * rows)},
+                        .extent = {.width = extent.width,
+                                   .height = *part + 1 == cloud_shade_parts
+                                                 ? extent.height - (*part * rows)
+                                                 : rows}}
+           : vk::Rect2D{.extent = extent};
+  commands.beginRendering(vk::RenderingInfo{
+      .renderArea = {.extent = extent},
+      .layerCount = 1,
+      .colorAttachmentCount = 1,
+      .pColorAttachments = &clear_sky,
+  });
+  commands.setViewport(0, vk::Viewport{.width = static_cast<float>(extent.width),
+                                       .height = static_cast<float>(extent.height),
+                                       .minDepth = 0.0F,
+                                       .maxDepth = 1.0F});
+  commands.setScissor(0, drawn);
+  if (part) {
+    // A strip is not cleared by beginning to draw, since that would clear
+    // the whole picture. `clearAttachments` clears a rectangle of what is
+    // being drawn to, from inside the rendering.
+    commands.clearAttachments(vk::ClearAttachment{.aspectMask = vk::ImageAspectFlagBits::eColor,
+                                                  .colorAttachment = 0,
+                                                  .clearValue = all_through},
+                              vk::ClearRect{.rect = drawn, .baseArrayLayer = 0, .layerCount = 1});
+  }
+  const auto shade_of = [&](const CloudConstants &constants) {
+    frame.bind(commands, m_pass.layout());
+    m_pass.draw(commands, *m_set, std::as_bytes(std::span{&constants, 1}));
+  };
+  if (layer) {
+    shade_of(CloudConstants::from(*layer));
+  }
+  if (cloud) {
+    shade_of(CloudConstants::from(*cloud));
+  }
+  commands.endRendering();
+  change({.srcStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+          .srcAccessMask = vk::AccessFlagBits2::eColorAttachmentWrite,
+          .dstStageMask = vk::PipelineStageFlagBits2::eFragmentShader,
+          .dstAccessMask = vk::AccessFlagBits2::eShaderSampledRead,
+          .oldLayout = vk::ImageLayout::eColorAttachmentOptimal,
+          .newLayout = vk::ImageLayout::eShaderReadOnlyOptimal});
+}
 
 } // namespace airship::gfx

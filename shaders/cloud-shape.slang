@@ -1,7 +1,7 @@
 // The shape of a cloud, or of a layer of them (docs/notes/clouds.md): how
 // thick the cloud is at any place. Read in by the pass that draws clouds
-// (shaders/clouds.slang), and a file of its own so that a pass drawing their
-// shadow can read it too: a cloud and its shadow are then one shape.
+// (shaders/clouds.slang) and by the one that draws their shadow
+// (shaders/cloud-shade.slang), so that a cloud and its shadow are one shape.
 
 #include "frame-inputs.slang"
 

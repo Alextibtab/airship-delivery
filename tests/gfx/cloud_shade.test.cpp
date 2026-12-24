@@ -1,12 +1,137 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
 
 import std;
+import glm;
 import vulkan;
 import airship.gfx;
 import airship.tests.gpu;
 
 using namespace airship::gfx;
 using airship::tests::open_device;
+using Catch::Matchers::ContainsSubstring;
+
+namespace {
+
+std::vector<std::uint32_t> shader(std::string_view name) {
+  return load_spirv(std::filesystem::path{AIRSHIP_SHADER_DIRECTORY} / name);
+}
+
+// The clouds' shade as it was drawn: one number from 0 to 1 for each pixel.
+struct Shaded {
+  std::vector<std::byte> bytes;
+
+  [[nodiscard]] float at(std::uint32_t across, std::uint32_t down) const {
+    return static_cast<float>(std::to_integer<std::uint8_t>(
+               bytes[std::size_t{down} * cloud_shade_size + across])) /
+           255.0F;
+  }
+  // The pixel for a place on the ground, east and south in metres. The
+  // picture is laid over the ground like a tile, so what counts is how far
+  // across its own tile the place is.
+  [[nodiscard]] float over(glm::vec2 place) const {
+    const glm::vec2 pixel =
+        glm::fract(place / cloud_shade_across) * static_cast<float>(cloud_shade_size);
+    return at(std::min(static_cast<std::uint32_t>(pixel.x), cloud_shade_size - 1),
+              std::min(static_cast<std::uint32_t>(pixel.y), cloud_shade_size - 1));
+  }
+  [[nodiscard]] float mean() const {
+    double sum = 0.0;
+    for (const std::byte byte : bytes) {
+      sum += std::to_integer<std::uint8_t>(byte);
+    }
+    return static_cast<float>(sum / (255.0 * static_cast<double>(bytes.size())));
+  }
+};
+
+// Everything drawing the clouds' shade needs.
+struct Shade {
+  const Device *device;
+  vk::raii::DescriptorSetLayout frame_layout;
+  vk::raii::DescriptorSetLayout material_layout;
+  SunMap shadows;
+  PlainAir no_air;
+  PlainShade no_shade;
+  Clouds clouds;
+  CloudShade shade;
+  Buffer copy;
+
+  explicit Shade(const Device &gpu)
+      : device{&gpu}, frame_layout{create_frame_layout(gpu)},
+        material_layout{create_material_layout(gpu)},
+        shadows{gpu,
+                {.code = shader("shadow.spv"),
+                 .pixels = 16,
+                 .frame_layout = *frame_layout,
+                 .material_layout = *material_layout}},
+        no_air{gpu}, no_shade{gpu}, clouds{gpu,
+                                           {.code = shader("clouds.spv"),
+                                            .noise_code = shader("cloud-noise.spv"),
+                                            .upsample_code = shader("cloud-upsample.spv"),
+                                            .target_format = vk::Format::eR8G8B8A8Unorm,
+                                            .frame_layout = *frame_layout}},
+        shade{gpu, clouds, {.code = shader("cloud-shade.spv"), .frame_layout = *frame_layout}},
+        copy{gpu, std::size_t{cloud_shade_size} * cloud_shade_size,
+             vk::BufferUsageFlagBits::eTransferDst} {}
+
+  // Changes the picture's layout between two uses.
+  void change(const vk::raii::CommandBuffer &commands, vk::ImageLayout from,
+              vk::ImageLayout to) const {
+    // Every stage and every access on both sides: slower than naming them,
+    // and nothing here is timed.
+    const vk::ImageMemoryBarrier2 barrier{
+        .srcStageMask = vk::PipelineStageFlagBits2::eAllCommands,
+        .srcAccessMask = vk::AccessFlagBits2::eMemoryRead | vk::AccessFlagBits2::eMemoryWrite,
+        .dstStageMask = vk::PipelineStageFlagBits2::eAllCommands,
+        .dstAccessMask = vk::AccessFlagBits2::eMemoryRead | vk::AccessFlagBits2::eMemoryWrite,
+        .oldLayout = from,
+        .newLayout = to,
+        .srcQueueFamilyIndex = vk::QueueFamilyIgnored,
+        .dstQueueFamilyIndex = vk::QueueFamilyIgnored,
+        .image = shade.picture().handle(),
+        .subresourceRange = {.aspectMask = vk::ImageAspectFlagBits::eColor,
+                             .levelCount = 1,
+                             .layerCount = 1},
+    };
+    commands.pipelineBarrier2(
+        vk::DependencyInfo{.imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &barrier});
+  }
+
+  // The shade of a sun's clouds, for a camera at `eye`: drawn whole, or only
+  // one strip of it (CloudShade::draw).
+  [[nodiscard]] Shaded draw(const Sun &sun, glm::vec3 eye = glm::vec3{0.0F},
+                            std::optional<std::uint32_t> part = std::nullopt) {
+    const SkyLight sky{*device, Surroundings{}};
+    // The values point at a stand-in for the shade, not at the picture being
+    // drawn: nothing here reads it.
+    FrameUniforms uniforms{*device,          *frame_layout,   sky,
+                           shadows.source(), no_air.source(), no_shade.source()};
+    uniforms.write(FrameConstants::from({.eye = eye}, sun, sky.numbers()));
+    run_commands(*device, [&](const vk::raii::CommandBuffer &commands) {
+      shade.draw(commands, uniforms, sun.clouds, sun.cloud, part);
+      change(commands, vk::ImageLayout::eShaderReadOnlyOptimal,
+             vk::ImageLayout::eTransferSrcOptimal);
+      commands.copyImageToBuffer(
+          shade.picture().handle(), vk::ImageLayout::eTransferSrcOptimal, copy.handle(),
+          vk::BufferImageCopy{
+              .imageSubresource = {.aspectMask = vk::ImageAspectFlagBits::eColor, .layerCount = 1},
+              .imageExtent = {.width = cloud_shade_size, .height = cloud_shade_size, .depth = 1},
+          });
+      // Back as a shader reads it, which is how drawing a strip finds it.
+      change(commands, vk::ImageLayout::eTransferSrcOptimal,
+             vk::ImageLayout::eShaderReadOnlyOptimal);
+    });
+    const std::span<const std::byte> arrived = copy.bytes();
+    return {.bytes = {arrived.begin(), arrived.end()}};
+  }
+};
+
+// How wide a pixel is on the ground, in metres.
+constexpr float pixel_across = cloud_shade_across / static_cast<float>(cloud_shade_size);
+
+constexpr glm::vec3 straight_up{0.0F, 1.0F, 0.0F};
+
+} // namespace
 
 TEST_CASE("A shade that is the same everywhere holds the share it was given",
           "[gfx][cloud-shade]") {
@@ -27,5 +152,177 @@ TEST_CASE("A shade that is the same everywhere holds the share it was given",
     CHECK_THROWS_AS((PlainShade{*device, std::numeric_limits<float>::infinity()}), Error);
   }
   CHECK(memory_usage(*device).allocations == 0);
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("A sky with no clouds lets all of the sun through", "[gfx][cloud-shade]") {
+  const auto device = open_device({.validation = Validation::Required});
+  {
+    Shade shade{*device};
+    const auto all_through = [](const Shaded &made) {
+      return std::ranges::all_of(made.bytes, [](std::byte byte) { return byte == std::byte{255}; });
+    };
+    // A sky of clouds first, so that what follows has something to clear.
+    CHECK_FALSE(all_through(shade.draw({.towards = straight_up, .clouds = CloudLayer{}})));
+    CHECK(all_through(shade.draw({.towards = straight_up})));
+    // A layer with none of the sky covered is a clear sky too.
+    CHECK(all_through(
+        shade.draw({.towards = straight_up, .clouds = CloudLayer{.cover = 0.0F, .wisps = 0.0F}})));
+  }
+  CHECK(memory_usage(*device).allocations == 0);
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("The more of the sky is cloud, the less of the sun gets through", "[gfx][cloud-shade]") {
+  const auto device = open_device({.validation = Validation::Required});
+  {
+    Shade shade{*device};
+    float before = 1.0F;
+    for (const float cover : {0.15F, 0.4F, 0.7F, 1.0F}) {
+      const float now =
+          shade.draw({.towards = straight_up, .clouds = CloudLayer{.cover = cover}}).mean();
+      CAPTURE(cover, now, before);
+      CHECK(now < before - 0.05F);
+      before = now;
+    }
+    // A sky that is all cloud lets little through.
+    CHECK(before < 0.2F);
+  }
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("Under a high sun a cloud's shade is right under it", "[gfx][cloud-shade]") {
+  const auto device = open_device({.validation = Validation::Required});
+  {
+    Shade shade{*device};
+    // Away from the world's middle both ways and by different amounts, so
+    // that a picture turned over or on its side would not pass.
+    const Cloud cloud{.centre = {3000.0F, 1700.0F, -7000.0F}};
+    const Shaded made = shade.draw({.towards = straight_up, .cloud = cloud});
+    const glm::vec2 under{cloud.centre.x, cloud.centre.z};
+    CHECK(made.over(under) < 0.05F);
+    // Past the box's sides, all of the sun.
+    for (const glm::vec2 aside : {glm::vec2{1.0F, 0.0F}, glm::vec2{-1.0F, 0.0F},
+                                  glm::vec2{0.0F, 1.0F}, glm::vec2{0.0F, -1.0F}}) {
+      CAPTURE(aside.x, aside.y);
+      CHECK(made.over(under + aside * (0.5F * cloud.size.x + 2.0F * pixel_across)) == 1.0F);
+    }
+    CHECK(made.over({-under.x, under.y}) == 1.0F);
+    CHECK(made.over({under.x, -under.y}) == 1.0F);
+    CHECK(made.over({under.y, under.x}) == 1.0F);
+  }
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("Under a leaning sun a cloud's shade is where the line through it meets the ground",
+          "[gfx][cloud-shade]") {
+  const auto device = open_device({.validation = Validation::Required});
+  {
+    Shade shade{*device};
+    const Cloud cloud{};
+    const glm::vec2 under{cloud.centre.x, cloud.centre.z};
+    // The sun to the east, two metres along for each one up, then to the
+    // south: the shade lies as far the other way as the lean times the
+    // cloud's height, 3400 m, and the cloud's box reaches 1600 m from its
+    // middle.
+    for (const glm::vec2 lean : {glm::vec2{2.0F, 0.0F}, glm::vec2{0.0F, 2.0F}}) {
+      const Shaded made = shade.draw({.towards = {lean.x, 1.0F, lean.y}, .cloud = cloud});
+      CAPTURE(lean.x, lean.y);
+      CHECK(made.over(under - lean * cloud.centre.y) < 0.05F);
+      CHECK(made.over(under) == 1.0F);
+      CHECK(made.over(under + lean * cloud.centre.y) == 1.0F);
+    }
+    // The sun is never taken to stand lower than lowest_sun_for_shade: on the
+    // horizon it shades as it does from there.
+    const Shaded lowest = shade.draw({.towards = {1.0F, 0.0F, 0.0F}, .cloud = cloud});
+    const glm::vec2 furthest{1.0F / lowest_sun_for_shade, 0.0F};
+    CHECK(lowest.over(under - furthest * cloud.centre.y) < 0.05F);
+    CHECK(lowest.over(under) == 1.0F);
+  }
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("A piece of ground is shaded the same wherever the camera is", "[gfx][cloud-shade]") {
+  const auto device = open_device({.validation = Validation::Required});
+  {
+    Shade shade{*device};
+    const Sun sun{.towards = {1.0F, 1.0F, 0.4F}, .clouds = CloudLayer{}};
+    const Shaded here = shade.draw(sun);
+    // Some kilometres off, and not by a whole number of pixels. The camera
+    // has its height too, which changes nothing either.
+    const glm::vec3 eye{3333.3F, 700.0F, -4711.1F};
+    const Shaded there = shade.draw(sun, eye);
+    float most = 0.0F;
+    float least = 1.0F;
+    float apart = 0.0F;
+    // The ground within 14 km of the world's middle, which both pictures
+    // cover, in the middle of each of their pixels.
+    constexpr int out_to = 180;
+    for (int east = -out_to; east < out_to; ++east) {
+      for (int south = -out_to; south < out_to; ++south) {
+        const glm::vec2 place =
+            (glm::vec2{static_cast<float>(east), static_cast<float>(south)} + 0.5F) * pixel_across;
+        most = std::max(most, here.over(place));
+        least = std::min(least, here.over(place));
+        apart = std::max(apart, std::abs(here.over(place) - there.over(place)));
+      }
+    }
+    // There was something to tell apart.
+    CHECK(least < 0.05F);
+    CHECK(most == 1.0F);
+    CAPTURE(apart);
+    CHECK(apart < 4.0F / 255.0F);
+  }
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("The clouds' shade drawn a strip at a time is the picture drawn whole",
+          "[gfx][cloud-shade]") {
+  const auto device = open_device({.validation = Validation::Required});
+  {
+    Shade shade{*device};
+    const Sun clear{.towards = {1.0F, 1.0F, 0.0F}};
+    Sun cloudy = clear;
+    cloudy.clouds = CloudLayer{.cover = 0.6F};
+    cloudy.cloud = Cloud{};
+    const Shaded whole = shade.draw(cloudy);
+
+    // One strip over the shade of a clear sky: its own rows are the whole
+    // picture's, and the rest are left as they were.
+    static_cast<void>(shade.draw(clear));
+    constexpr std::uint32_t strip = 3;
+    constexpr std::uint32_t rows = cloud_shade_size / cloud_shade_parts;
+    const Shaded one = shade.draw(cloudy, {}, strip);
+    int wrong = 0;
+    int shaded = 0;
+    for (std::uint32_t down = 0; down < cloud_shade_size; ++down) {
+      const bool drawn = down / rows == strip;
+      for (std::uint32_t across = 0; across < cloud_shade_size; ++across) {
+        wrong += one.at(across, down) == (drawn ? whole.at(across, down) : 1.0F) ? 0 : 1;
+        shaded += drawn && one.at(across, down) < 0.5F ? 1 : 0;
+      }
+    }
+    CHECK(wrong == 0);
+    CHECK(shaded > 1000);
+
+    // And every strip in turn over that is the whole picture, the strip
+    // drawn a second time included: it starts from 1 again and is not
+    // multiplied by what was there.
+    Shaded strips = one;
+    for (std::uint32_t part = 0; part < cloud_shade_parts; ++part) {
+      strips = shade.draw(cloudy, {}, part);
+    }
+    CHECK(strips.bytes == whole.bytes);
+  }
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("A strip of the clouds' shade that is not there is refused", "[gfx][cloud-shade]") {
+  const auto device = open_device({.validation = Validation::Required});
+  {
+    Shade shade{*device};
+    CHECK_THROWS_WITH(shade.draw({}, {}, cloud_shade_parts), ContainsSubstring("8 strips"));
+    CHECK_THROWS_AS(shade.draw({}, {}, 1000), Error);
+  }
   CHECK(device->validation_message_count() == 0);
 }

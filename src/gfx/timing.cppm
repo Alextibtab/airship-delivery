@@ -11,6 +11,8 @@ export namespace airship::gfx {
 enum class Pass : std::uint8_t {
   // The sun's maps (SunMap).
   Shadows,
+  // The clouds' shade on what is below them (CloudShade).
+  CloudShade,
   // The sky's tables and the sky itself, drawn behind the scene (Sky).
   Sky,
   // The sky's light on the scene: a picture of the sky all round, blurred for
@@ -32,12 +34,12 @@ enum class Pass : std::uint8_t {
   // The picture brought to the window, with the debug panel on top.
   Window,
 };
-inline constexpr std::size_t pass_count = 10;
+inline constexpr std::size_t pass_count = 11;
 
 // Each pass's name, for showing: in Pass's order.
 inline constexpr std::array<std::string_view, pass_count> pass_names{
-    "Shadows", "Sky",     "Light from the sky", "Air in front", "Scene", "Sea", "Movement",
-    "Clouds",  "History", "To the window"};
+    "Shadows",  "Clouds' shade", "Sky",     "Light from the sky", "Air in front", "Scene", "Sea",
+    "Movement", "Clouds",        "History", "To the window"};
 
 // How long one frame took on the GPU, in milliseconds: each pass, in Pass's
 // order, and the whole. Each pass's time runs from the end of the one before,

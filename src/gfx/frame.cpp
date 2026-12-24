@@ -143,6 +143,41 @@ ShadePlace shade_place(const Sun &sun, glm::vec3 eye) {
           .heights = {base, top, pixel, 0.0F}};
 }
 
+std::optional<std::uint32_t> ShadeWatch::next(const Sun &sun, glm::vec3 eye) {
+  const ShadePlace place = shade_place(sun, eye);
+  const glm::vec2 middle{place.shade.x, place.shade.y};
+  // How far along the ground a line to the sun goes for each metre it
+  // climbs, as sun_lean in shaders/frame-inputs.slang has it.
+  const glm::vec3 towards = one_unit_long(sun.towards).value_or(glm::vec3{0.0F, 1.0F, 0.0F});
+  const glm::vec2 lean =
+      glm::vec2{towards.x, towards.z} / std::max(towards.y, lowest_sun_for_shade);
+  // A shadow lies as far from under its cloud as the lean times the cloud's
+  // height. If that moved by more than an eighth of a pixel since the last
+  // frame, the strips of one round would be a pixel apart by its end.
+  const float top = sun.clouds || sun.cloud ? place.heights.y : 0.0F;
+  const bool sun_races = glm::distance(lean, m_lean) * top > 0.125F * place.heights.z;
+  // Past an eighth of the picture's width in one frame the camera has not
+  // flown but been put somewhere else.
+  const bool camera_jumped = glm::distance(middle, m_middle) > cloud_shade_across / 8.0F;
+  // Clouds that have come, gone or been made different: another sky from the
+  // debug panel, say. Their drifting is not a change, since it is the time
+  // that moves them and not their numbers.
+  const bool other_clouds = sun.clouds != m_layer || sun.cloud != m_cloud;
+  const bool whole = !m_begun || other_clouds || sun_races || camera_jumped;
+  m_begun = true;
+  m_layer = sun.clouds;
+  m_cloud = sun.cloud;
+  m_lean = lean;
+  m_middle = middle;
+  if (whole) {
+    m_part = 0;
+    return std::nullopt;
+  }
+  const std::uint32_t part = m_part;
+  m_part = (m_part + 1) % cloud_shade_parts;
+  return part;
+}
+
 SkyAngles sky_angles(glm::vec3 direction) {
   if (!one_unit_long(direction).has_value()) {
     throw Error{"A direction with no length has no angles."};
