@@ -77,6 +77,27 @@ struct Picture {
 // "the same" would hang on which way a GPU rounds it.
 constexpr glm::vec4 behind{0.0F, 0.0F, 0.6F, 1.0F};
 
+// Changes an image's layout between two uses.
+void change(const vk::raii::CommandBuffer &commands, const Image &image,
+            vk::ImageAspectFlags aspect, vk::ImageLayout from, vk::ImageLayout to) {
+  // Every stage and every access on both sides: slower than naming them, and
+  // nothing here is timed.
+  const vk::ImageMemoryBarrier2 barrier{
+      .srcStageMask = vk::PipelineStageFlagBits2::eAllCommands,
+      .srcAccessMask = vk::AccessFlagBits2::eMemoryRead | vk::AccessFlagBits2::eMemoryWrite,
+      .dstStageMask = vk::PipelineStageFlagBits2::eAllCommands,
+      .dstAccessMask = vk::AccessFlagBits2::eMemoryRead | vk::AccessFlagBits2::eMemoryWrite,
+      .oldLayout = from,
+      .newLayout = to,
+      .srcQueueFamilyIndex = vk::QueueFamilyIgnored,
+      .dstQueueFamilyIndex = vk::QueueFamilyIgnored,
+      .image = image.handle(),
+      .subresourceRange = {.aspectMask = aspect, .levelCount = 1, .layerCount = 1},
+  };
+  commands.pipelineBarrier2(
+      vk::DependencyInfo{.imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &barrier});
+}
+
 // Everything a cloud's draw needs, and a picture to draw it over.
 struct Over {
   static constexpr vk::Format format = vk::Format::eR8G8B8A8Unorm;
@@ -92,6 +113,10 @@ struct Over {
   Image colour;
   Image depth;
   CloudSource source;
+  // For clouds drawn apart: a picture half the size each way, and how laying
+  // it over the picture reads it.
+  Image apart;
+  CloudsApartSource apart_source;
   Buffer copy;
 
   explicit Over(const Device &gpu)
@@ -105,6 +130,7 @@ struct Over {
         no_air{gpu}, clouds{gpu,
                             {.code = shader("clouds.spv"),
                              .noise_code = shader("cloud-noise.spv"),
+                             .upsample_code = shader("cloud-upsample.spv"),
                              .target_format = format,
                              .frame_layout = *frame_layout}},
         colour{gpu,
@@ -120,13 +146,24 @@ struct Over {
                .usage = vk::ImageUsageFlagBits::eTransferDst | vk::ImageUsageFlagBits::eSampled,
                .aspect = vk::ImageAspectFlagBits::eDepth}},
         source{gpu, clouds, depth.view(), *sampler},
+        apart{
+            gpu,
+            {.extent = {.width = Picture::side / 2, .height = Picture::side / 2},
+             .format = format,
+             .usage = vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled}},
+        apart_source{gpu, clouds, apart.view(), depth.view(), *sampler},
         copy{gpu, std::size_t{4} * Picture::side * Picture::side,
              vk::BufferUsageFlagBits::eTransferDst} {}
 
-  // `cloud` is one cloud or a layer of them. `under` is what the picture is
-  // before the cloud, the same everywhere.
+  // `cloud` is one cloud or a layer of them. Drawn apart, it goes into the
+  // half-size picture first, and `again` times more after the first, each
+  // laid on the last; that picture is then laid over the full-size one.
+  // `under` is what the full-size picture is before the cloud, the same
+  // everywhere.
   template <class Clouded>
-  [[nodiscard]] Picture draw(const Clouded &cloud, const Lit &lit, glm::vec4 under = behind) {
+  [[nodiscard]] Picture draw(const Clouded &cloud, const Lit &lit,
+                             CloudsOnto onto = CloudsOnto::Picture, int again = 0,
+                             glm::vec4 under = behind) {
     const SkyLight sky{*device, Surroundings{.overhead = glm::vec3{lit.sky},
                                              .horizon = glm::vec3{lit.sky},
                                              .below = glm::vec3{0.0F}}};
@@ -135,35 +172,48 @@ struct Over {
                                         {.towards = lit.towards_sun, .colour = lit.sun},
                                         sky.numbers()));
     run_commands(*device, [&](const vk::raii::CommandBuffer &commands) {
-      const auto change = [&](const Image &image, vk::ImageAspectFlags aspect, vk::ImageLayout from,
-                              vk::ImageLayout to) {
-        // Every stage and every access on both sides: slower than naming
-        // them, and nothing here is timed.
-        const vk::ImageMemoryBarrier2 barrier{
-            .srcStageMask = vk::PipelineStageFlagBits2::eAllCommands,
-            .srcAccessMask = vk::AccessFlagBits2::eMemoryRead | vk::AccessFlagBits2::eMemoryWrite,
-            .dstStageMask = vk::PipelineStageFlagBits2::eAllCommands,
-            .dstAccessMask = vk::AccessFlagBits2::eMemoryRead | vk::AccessFlagBits2::eMemoryWrite,
-            .oldLayout = from,
-            .newLayout = to,
-            .srcQueueFamilyIndex = vk::QueueFamilyIgnored,
-            .dstQueueFamilyIndex = vk::QueueFamilyIgnored,
-            .image = image.handle(),
-            .subresourceRange = {.aspectMask = aspect, .levelCount = 1, .layerCount = 1},
-        };
-        commands.pipelineBarrier2(
-            vk::DependencyInfo{.imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &barrier});
-      };
       const vk::ImageAspectFlags depths = vk::ImageAspectFlagBits::eDepth;
       const vk::ImageAspectFlags colours = vk::ImageAspectFlagBits::eColor;
-      change(depth, depths, vk::ImageLayout::eUndefined, vk::ImageLayout::eTransferDstOptimal);
+      change(commands, depth, depths, vk::ImageLayout::eUndefined,
+             vk::ImageLayout::eTransferDstOptimal);
       commands.clearDepthStencilImage(
           depth.handle(), vk::ImageLayout::eTransferDstOptimal,
           vk::ClearDepthStencilValue{.depth = lit.surface ? near / *lit.surface : 0.0F},
           vk::ImageSubresourceRange{.aspectMask = depths, .levelCount = 1, .layerCount = 1});
-      change(depth, depths, vk::ImageLayout::eTransferDstOptimal,
+      change(commands, depth, depths, vk::ImageLayout::eTransferDstOptimal,
              vk::ImageLayout::eShaderReadOnlyOptimal);
-      change(colour, colours, vk::ImageLayout::eUndefined,
+      const auto whole = [&](vk::Extent2D size) {
+        commands.setViewport(0, vk::Viewport{.width = static_cast<float>(size.width),
+                                             .height = static_cast<float>(size.height),
+                                             .minDepth = 0.0F,
+                                             .maxDepth = 1.0F});
+        commands.setScissor(0, vk::Rect2D{.extent = size});
+      };
+      if (onto == CloudsOnto::Apart) {
+        change(commands, apart, colours, vk::ImageLayout::eUndefined,
+               vk::ImageLayout::eColorAttachmentOptimal);
+        const vk::RenderingAttachmentInfo no_cloud{
+            .imageView = apart.view(),
+            .imageLayout = vk::ImageLayout::eColorAttachmentOptimal,
+            .loadOp = vk::AttachmentLoadOp::eClear,
+            .storeOp = vk::AttachmentStoreOp::eStore,
+            .clearValue = vk::ClearValue{vk::ClearColorValue{0.0F, 0.0F, 0.0F, 1.0F}},
+        };
+        commands.beginRendering(vk::RenderingInfo{
+            .renderArea = {.extent = apart.extent()},
+            .layerCount = 1,
+            .colorAttachmentCount = 1,
+            .pColorAttachments = &no_cloud,
+        });
+        whole(apart.extent());
+        for (int time = 0; time <= again; ++time) {
+          clouds.draw(commands, uniforms, source, cloud, CloudsOnto::Apart);
+        }
+        commands.endRendering();
+        change(commands, apart, colours, vk::ImageLayout::eColorAttachmentOptimal,
+               vk::ImageLayout::eShaderReadOnlyOptimal);
+      }
+      change(commands, colour, colours, vk::ImageLayout::eUndefined,
              vk::ImageLayout::eColorAttachmentOptimal);
       const vk::RenderingAttachmentInfo attachment{
           .imageView = colour.view(),
@@ -178,14 +228,14 @@ struct Over {
           .colorAttachmentCount = 1,
           .pColorAttachments = &attachment,
       });
-      commands.setViewport(0, vk::Viewport{.width = static_cast<float>(extent.width),
-                                           .height = static_cast<float>(extent.height),
-                                           .minDepth = 0.0F,
-                                           .maxDepth = 1.0F});
-      commands.setScissor(0, vk::Rect2D{.extent = extent});
-      clouds.draw(commands, uniforms, source, cloud);
+      whole(extent);
+      if (onto == CloudsOnto::Apart) {
+        clouds.lay_over(commands, apart_source);
+      } else {
+        clouds.draw(commands, uniforms, source, cloud);
+      }
       commands.endRendering();
-      change(colour, colours, vk::ImageLayout::eColorAttachmentOptimal,
+      change(commands, colour, colours, vk::ImageLayout::eColorAttachmentOptimal,
              vk::ImageLayout::eTransferSrcOptimal);
       commands.copyImageToBuffer(
           colour.handle(), vk::ImageLayout::eTransferSrcOptimal, copy.handle(),
@@ -489,6 +539,85 @@ TEST_CASE("A layer's clouds drift with the wind, and stay put without it", "[gfx
   CHECK(device->validation_message_count() == 0);
 }
 
+TEST_CASE("Clouds drawn apart at half size look as they do drawn at full size",
+          "[gfx][clouds][gpu]") {
+  const auto device = open_device({.validation = Validation::Required});
+  {
+    Over over{*device};
+    const Lit lit{.sun = glm::vec3{0.5F, 0.5F, 0.0F}};
+    // The biggest and the average difference between two pictures, in any
+    // of a pixel's numbers.
+    const auto apart_from = [](const Picture &a, const Picture &b) {
+      float most = 0.0F;
+      float sum = 0.0F;
+      for (std::uint32_t down = 0; down < Picture::side; ++down) {
+        for (std::uint32_t across = 0; across < Picture::side; ++across) {
+          const glm::vec4 between = glm::abs(a.at(across, down) - b.at(across, down));
+          const float here = std::max({between.r, between.g, between.b, between.a});
+          most = std::max(most, here);
+          sum += here;
+        }
+      }
+      return std::pair{most, sum / static_cast<float>(Picture::side * Picture::side)};
+    };
+    // One cloud: the same cloud in the same place, soft where its edge is,
+    // since a small pixel covers four.
+    const Picture full = over.draw(ahead(), lit);
+    const Picture half = over.draw(ahead(), lit, CloudsOnto::Apart);
+    const auto [most, average] = apart_from(full, half);
+    CAPTURE(most, average);
+    CHECK(average < 0.02F);
+    CHECK(same(half.at(0, 0), behind));
+    CHECK(same(half.at(63, 63), behind));
+    CHECK(half.middle().r > 0.1F);
+    CHECK(half.middle().b < 0.05F);
+    CHECK(half.middle().a == 1.0F);
+    // A sky of them.
+    CloudLayer layer = overhead();
+    layer.cover = 0.6F;
+    const auto [layer_most, layer_average] =
+        apart_from(over.draw(layer, lit), over.draw(layer, lit, CloudsOnto::Apart));
+    CAPTURE(layer_most, layer_average);
+    CHECK(layer_average < 0.04F);
+    // With no cloud the picture is as it was, everywhere.
+    Cloud none = ahead();
+    none.thickness = 0.0F;
+    const Picture empty = over.draw(none, lit, CloudsOnto::Apart);
+    for (std::uint32_t along = 0; along < Picture::side; along += 3) {
+      CAPTURE(along);
+      CHECK(same(empty.at(along, along), behind));
+      CHECK(same(empty.at(Picture::side - 1 - along, along), behind));
+    }
+    // And a surface in front of the cloud hides it, drawn apart too.
+    const Picture hidden = over.draw(ahead(), {.surface = 2000.0F}, CloudsOnto::Apart);
+    CHECK(same(hidden.middle(), behind));
+    CHECK(same(hidden.at(28, 30), behind));
+  }
+  CHECK(memory_usage(*device).allocations == 0);
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("One cloud laid on another, drawn apart, hides what both would", "[gfx][clouds][gpu]") {
+  const auto device = open_device({.validation = Validation::Required});
+  {
+    Over over{*device};
+    // A thin cloud with no light lets a share of the picture through. The
+    // same cloud drawn twice into the picture of clouds lets through that
+    // share of that share: the picture's alpha, which is what gets through,
+    // was multiplied both times.
+    Cloud thin = ahead();
+    thin.thickness = 0.0005F;
+    thin.wisps = 0.0F;
+    const float once = through(over.draw(thin, {}, CloudsOnto::Apart).middle());
+    const float twice = through(over.draw(thin, {}, CloudsOnto::Apart, 1).middle());
+    CAPTURE(once, twice);
+    CHECK(once > 0.3F);
+    CHECK(once < 0.9F);
+    CHECK(std::abs(twice - once * once) < 0.02F);
+  }
+  CHECK(device->validation_message_count() == 0);
+}
+
 TEST_CASE("A cloud is laid over the picture where it is, and nowhere else", "[gfx][clouds][gpu]") {
   const auto device = open_device({.validation = Validation::Required});
   {
@@ -513,7 +642,7 @@ TEST_CASE("A cloud is laid over the picture where it is, and nowhere else", "[gf
     // everything through, the two ends of what the pass's own alpha can be. A
     // byte cannot hold a half exactly, so it may read back one step off.
     const Picture half = over.draw(ahead(), {.sun = glm::vec3{0.5F, 0.5F, 0.0F}},
-                                   glm::vec4{glm::vec3{behind}, 0.5F});
+                                   CloudsOnto::Picture, 0, glm::vec4{glm::vec3{behind}, 0.5F});
     CHECK(half.middle().b < 0.05F);
     CHECK(std::abs(half.middle().a - 0.5F) < 1.0F / 255.0F);
     CHECK(std::abs(half.at(0, 0).a - 0.5F) < 1.0F / 255.0F);
