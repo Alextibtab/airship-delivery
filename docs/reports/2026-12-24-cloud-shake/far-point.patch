@@ -1,0 +1,26 @@
+diff --git a/shaders/clouds.slang b/shaders/clouds.slang
+index e4b90d2..e7209b9 100644
+--- a/shaders/clouds.slang
++++ b/shaders/clouds.slang
+@@ -340,7 +340,7 @@ float step_at(float gone, float leaves, int left, float plain) {
+ float4 fragment_main(VertexOutput input) : SV_Target {
+     // Where this pixel looks: a point on the line of sight, brought back from
+     // the screen to the world, and the direction to it from the eye.
+-    const float4 ahead = mul(frame.from_screen, float4(input.screen, 0.5, 1.0));
++    const float4 ahead = mul(frame.from_screen, float4(input.screen, 0.00001, 1.0));
+     const float3 eye = frame.eye.xyz;
+     const float3 along = normalize(ahead.xyz / ahead.w - eye);
+ 
+diff --git a/shaders/sky.slang b/shaders/sky.slang
+index f27121f..69e7b96 100644
+--- a/shaders/sky.slang
++++ b/shaders/sky.slang
+@@ -188,7 +188,7 @@ float4 fragment_main(VertexOutput input) : SV_Target {
+ 
+     // Which way this pixel looks: from the camera to the place on the near
+     // plane (depth 1, as the renderer keeps depths) that the pixel shows.
+-    const float4 near = mul(sky.from_screen, float4(input.screen, 1.0, 1.0));
++    const float4 near = mul(sky.from_screen, float4(input.screen, 0.00001, 1.0));
+     const float3 direction = normalize(near.xyz / near.w - sky.eye.xyz);
+     const float3 sun = sky.towards_sun.xyz;
+     const float radius = clamp(sky.eye.w, air.ground_radius + 0.001, air.top_radius - 0.001);
