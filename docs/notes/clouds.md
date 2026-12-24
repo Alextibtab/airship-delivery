@@ -78,11 +78,21 @@ One cloud in a box is for looking at a cloud. A sky has hundreds, out to the hor
 
 **How tall each is.** How far a place's rank is over the line is how strong the cloud is there, and a cloud is as tall as it is strong: its top is where the height, squared, has used the strength up. That rounds the tops, makes a large cloud a dome and a small one a low hump, and lets only the strongest reach the top of the layer. The bases are all at one height, as real ones are. From there on a layer's cloud is the single cloud's: the same noise eats its surface into billows and frays its edge, and it is lit the same way. One difference: on a layer the soft noise gives as much as it takes, so that the share of sky covered stays what was asked for.
 
-**The walk** goes through the layer from where the line of sight enters it to where it leaves, out to 60 km over the ground, with the clouds shrinking away over the last quarter of that so that there is no edge to see. One cloud is all about as far away, so its steps are all one length; a layer runs from overhead to the horizon, so each step is 1.2% of the distance come, and never under a fiftieth of the layer's height. Seen from inside the layer and along it, that share would bring the steps allowed only a few kilometres, and the clouds beyond would be missing. So the share is raised to what the steps that are left need to reach the far end: 2 to 3% for the whole 60 km. A picture drawn that way matches one drawn with 6000 steps, and the nearest clouds keep their short steps, which sharing the way out evenly would not give them. Clear air is strode over by as much as the map allows: its ranks rise by at most 3.5 across the width of a small cloud (measured over the whole map), so a place that far below the line is at least that far from any cloud.
+**The walk** goes through the layer from where the line of sight enters it to where it leaves, out to 60 km over the ground, with the clouds shrinking away over the last quarter of that so that there is no edge to see. One cloud is all about as far away, so its steps are all one length; a layer runs from overhead to the horizon, so each step is a share of the distance come, and never under a fiftieth of the layer's height. The share is 1.2% divided by the layer's `step_rate`, and the walk may take 160 steps times it: as a layer comes, 0.3% and 640 steps. Seen from inside the layer and along it, that share would not bring the steps allowed to the far end, and the clouds beyond would be missing. So the share is raised to what the steps that are left need to reach the far end (at a `step_rate` of 1, 2 to 3% for the whole 60 km). A picture drawn that way matches one drawn with 6000 steps, and the nearest clouds keep their short steps, which sharing the way out evenly would not give them. Clear air is strode over by as much as the map allows: its ranks rise by at most 3.5 across the width of a small cloud (measured over the whole map), so a place that far below the line is at least that far from any cloud.
 
 **The wind.** The clouds drift by reading the map, and the noise, from where the air over a place was when the scene began. They move as a whole and do not change shape.
 
 **Its cost** at 2560 by 1440 on an RTX 4090, in the `all-together` scene: 0.5 ms at a cover of 0.15, 0.8 ms at the default 0.4, 1.3 ms at dusk when more steps reach the sun through cloud, and 1.5 ms at 0.8. Those are the figures at the picture's full size. A card a tenth as fast would spend most of a frame on that, so the clouds are ordinarily drawn at half size, which is the next section, and costs 0.3 ms where full size costs 0.8.
+
+**Why four times the steps.** All of those figures are for a `step_rate` of 1, which is what the walk began with. At that rate a step at a cloud 24 km off is about 340 m long, and the first 150 m of a cloud is all of it that is seen, so one row of pixels lands a step in the cloud's face and the next row does not: far clouds were covered in level stripes, and from inside the layer a level line split each one ([the report](../reports/2026-12-24-cloud-stripes.pdf), issue #375). At 4 the step there is about 85 m, and over the recording the report measures, the stripes fall from 0.70% of full brightness to 0.06%. Eight buys almost nothing more there. From above the layer 4 is not a whole cure: with the camera standing still at 3,000 m it brings them from 1.27% to 0.60%, about half, and some can still be seen. It is not four times the cost, because the walk strides over clear air and stops when a pixel is full. On an RTX 4090 at 3840 by 2160, with the clouds at half size, the least of three readings each:
+
+| Sky | `step_rate` 1 | `step_rate` 4 |
+| --- | --- | --- |
+| As it comes (cover 0.4) | 0.44 ms | 0.75 ms |
+| Heavy (cover 0.8) | 0.84 ms | 1.38 ms |
+| Thin and wispy (cover 0.6, thickness 0.004, wisps 1) | 1.22 ms | 2.39 ms |
+
+That is about two thirds more for an ordinary sky and nearly twice for the thin one, which is the worst there is for this: no pixel fills, so every walk goes to its end.
 
 ## At half size (`gfx::CloudDetail`, `shaders/cloud-upsample.slang`)
 
@@ -106,7 +116,7 @@ Nearly all of the clouds' cost is the walk, and every pixel walks. A cloud is so
 | The same at dusk | 1.26 ms | 0.47 ms |
 | Looking up at the airship under a cover of 0.85 | 1.73 ms | 0.67 ms |
 
-It is not a quarter because laying the clouds over is itself a pass over every pixel, about 0.1 ms. The small picture takes 7 MB at that size. The two pictures differ by 0.4 of 255 on average, and by more than 16 in 0.03% of pixels, all of them on thin things in front of cloud.
+It is not a quarter because laying the clouds over is itself a pass over every pixel, about 0.1 ms. Those times, and the 0.3 ms above, were read at a `step_rate` of 1, before the walk took four times the steps; the table under "Why four times the steps" has the cloud pass's times as it now comes. The small picture takes 7 MB at that size. The two pictures differ by 0.4 of 255 on average, and by more than 16 in 0.03% of pixels, all of them on thin things in front of cloud.
 
 **What it loses.** A cloud's edge against the sky is a little softer. Things thinner than two pixels in front of a cloud are where it can be wrong, as above. The speckle that hides the walk's steps is twice as coarse; it changes every frame while frames are being mixed (`Display::smoothing`), as before, and in the pictures taken that way none of it shows.
 
@@ -120,7 +130,7 @@ It is not a quarter because laying the clouds over is itself a pass over every p
 | `towards`, `speed` | 1.2 radians from north; 8 m/s | The way the clouds drift, as a bearing, and how fast. |
 | `seed` | 1 | Which sky: each whole number from 0 to 1000 starts from another part of the map. A fraction is dropped, and a number outside that is taken as the nearer end. |
 | `thickness`, `wisps`, `glow` | 0.03; 0.6; 1 | As a single cloud's. |
-| `step_rate` | 1 | How finely the walk steps, 1 to 8: it may take that many times the 160 steps, and far away each step is that many times shorter. At 1 a step at a cloud 24 km off is about 350 m and far clouds are striped; at 4 it is about 85 m and they are not, for more of the card's time ([the report](../reports/2026-12-24-cloud-stripes.pdf), issue #375). The default stays 1 until that issue settles what it should be. |
+| `step_rate` | 4 | How finely the walk steps, 1 to 8: it may take that many times 160 steps, and far away each step is that many times shorter. At 1 far clouds are striped; at 4 they are not from below the layer or inside it, and from above the stripes are halved. It costs about two thirds more of the card's time, and nearly twice for a thin, wispy sky ("Why four times the steps", above). |
 | `reach` | 60 km | How far from the camera the layer is drawn, 10 to 60 km. The clouds shrink away over the last quarter of it. Nearer means shorter steps for the same number of them, and a nearer edge to the sky's clouds. |
 
 Both are on the debug panel's Clouds page under "The walk", for trying what a setting costs (the Frame page's Clouds row) against what it looks like.

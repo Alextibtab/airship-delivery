@@ -7,7 +7,7 @@ Each report is a PDF named by its date and subject. What it was made from sits i
 | Date | Report | About | Where it stands |
 |---|---|---|---|
 | 22 December 2026 | [Shadow edges, still and moving](2026-12-22-shadow-edges.pdf) | The soft edge of a shadow is clean when nothing moves and noisy while the shadow moves. Measured frame by frame from a recording of 977 frames. | Open: [#302](https://github.com/Alextibtab/airship-delivery/issues/302). Nothing planned yet. |
-| 24 December 2026 | [Stripes in the far clouds](2026-12-24-cloud-stripes.pdf) | Far clouds are covered in level stripes, and from inside the cloud layer a level line splits each one into a striped part and a falsely smooth part. The cloud walk's steps are hundreds of metres long at that distance. Measured frame by frame from a recording of 2,791 frames. | Open: [#375](https://github.com/Alextibtab/airship-delivery/issues/375). A remedy is measured and not built. |
+| 24 December 2026 | [Stripes in the far clouds](2026-12-24-cloud-stripes.pdf) | Far clouds are covered in level stripes, and from inside the cloud layer a level line splits each one into a striped part and a falsely smooth part. The cloud walk's steps are hundreds of metres long at that distance. Measured frame by frame from a recording of 2,791 frames. | Fixed: four times the steps is how a layer of clouds now comes ([#375](https://github.com/Alextibtab/airship-delivery/issues/375)), with a dial for it on the debug panel's Clouds page. That cures it seen from below the layer and from inside it; seen from above, the stripes are halved and some remain. To see the fault as the report shows it, set the step rate to 1. |
 
 ## Adding one
 
@@ -44,11 +44,17 @@ In [`2026-12-24-cloud-stripes/`](2026-12-24-cloud-stripes/):
 - `grain.py`, which says how far a frame's clouds are from a careful drawing of the same frame. Its opening comment says how. It needs numpy and Pillow.
 - `four-times.patch`, `careful.patch` and `step-back.patch`: the three changes to `shaders/clouds.slang` that the report tried. The first is the remedy it suggests, the second is the careful drawing every number is measured against, and the third is the walk that steps back when it finds a cloud. None of them is in the game. They are written for the cloud layer as it was on the day (the branch `try/everything` at 8517f7d, which is #368 with the camera's dials).
 
-To get the report's numbers again, play the recording four times with every frame written out: as the game is, with `careful.patch`, with `four-times.patch`, and with no clouds. Each playback writes about 18 GB of pictures at 3840 by 2160.
+To get the report's numbers again, play the recording four times with every frame written out: as the game was, as a careful drawing, with four times the steps, and with no clouds. Each playback writes about 18 GB of pictures at 3840 by 2160.
+
+The patches are for `shaders/clouds.slang` as it was when the report was written. Since then the step rate is a setting of the clouds ([#378](https://github.com/Alextibtab/airship-delivery/issues/378)) and a note can say it, so the patches are no longer needed: the game as it was is a step rate of 1, `four-times.patch` is 4 and `careful.patch` is 8. The recording was saved before the setting existed and says none, so it plays at whatever the game's own is, which is 4 now.
 
 ```sh
-airship-delivery --note cloud-noise.note --save-frames frames --frames 2791
-# build with careful.patch, then with four-times.patch, and play it again into `careful` and `four`
+for rate in 1 8 4; do
+  sed "s/^clouds.glow = .*/&\nclouds.step_rate = $rate/" cloud-noise.note > rate-$rate.note
+done
+airship-delivery --note rate-1.note --save-frames frames --frames 2791
+airship-delivery --note rate-8.note --save-frames careful --frames 2791
+airship-delivery --note rate-4.note --save-frames four --frames 2791
 
 sed 's/^clouds.cover = 0.4$/clouds.cover = 0/' cloud-noise.note > clear.note
 airship-delivery --note clear.note --save-frames clear --frames 2791
