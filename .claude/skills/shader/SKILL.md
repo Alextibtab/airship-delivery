@@ -26,7 +26,7 @@ A shader and the program have to agree on everything that passes between them, a
 | `[[vk::binding(b, 1)]]`, the material's set | `gfx::create_material_layout`, and `material_set` in `src/gfx/pipeline.cppm` |
 | In a full-screen pass (`shaders/display.slang`): `[[vk::binding(0, 0)]]`, the picture it reads. In one that includes `frame-inputs.slang`, the frame's set is set 0 and its pictures are `[[vk::binding(b, 1)]]` | `gfx::create_screen_source_layout` in `src/gfx/screen.cpp`, and `ScreenPassOptions::frame_layout` in `src/gfx/screen.cppm` |
 | What `shaders/sea.slang` reads of `DrawConstants` (the matrix's lift, the colour, the roughness), and how many corners it makes | `SeaSurface::constants_for` in `src/gfx/sea.cpp`, and `SeaSurface::corners` in `src/gfx/sea.cppm` |
-| `CloudConstants` in `shaders/clouds.slang`, and its `[[vk::binding(b, 1)]]`: the depths and the noise | `gfx::CloudConstants` in `src/gfx/clouds.cppm`, and `create_cloud_source_layout` in `src/gfx/clouds.cpp` |
+| `CloudConstants` in `shaders/cloud-shape.slang`, and the `[[vk::binding(b, 1)]]` of the clouds' shape: the noise and the map of clouds, then in `shaders/clouds.slang` the depths | `gfx::CloudConstants` in `src/gfx/clouds.cppm`, and in `src/gfx/clouds.cpp` the layouts `Clouds` makes and the pictures `CloudSource` puts in them, in the same order |
 | `DisplayConstants` and the `TONE_MAP` numbers in `shaders/display.slang` | `gfx::DisplayConstants` and `gfx::ToneMap` in `src/gfx/renderer.cppm` |
 
 The pipeline tests (`tests/gfx/pipeline.test.cpp`, and `tests/gfx/screen.test.cpp` for a full-screen pass) build the pipeline with the validation layers on, which is what reports a mismatch.

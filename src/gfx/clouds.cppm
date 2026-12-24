@@ -11,7 +11,7 @@ import :screen;
 
 export namespace airship::gfx {
 
-// What the cloud's shader is sent with each draw (shaders/clouds.slang's
+// What the cloud's shader is sent with each draw (shaders/cloud-shape.slang's
 // CloudConstants: same fields, same order).
 struct CloudConstants {
   // The middle of the cloud's box; w: the share of light lost in a metre.
@@ -132,6 +132,10 @@ public:
   [[nodiscard]] const CloudCover &cover() const { return m_cover; }
   // What a CloudSource is made against.
   [[nodiscard]] vk::DescriptorSetLayout source_layout() const { return *m_source_layout; }
+  // The noise and the map of clouds alone, which say what shape the clouds
+  // are: for a pass that reads those (shaders/cloud-shape.slang) and no
+  // depths, as one that draws the clouds' shadow will.
+  [[nodiscard]] vk::DescriptorSetLayout shape_layout() const { return *m_shape_layout; }
   // What a CloudsApartSource is made against.
   [[nodiscard]] vk::DescriptorSetLayout apart_layout() const { return *m_apart_layout; }
 
@@ -166,6 +170,7 @@ private:
   CloudCover m_cover;
   vk::raii::DescriptorSetLayout m_source_layout;
   vk::raii::DescriptorSetLayout m_apart_layout;
+  vk::raii::DescriptorSetLayout m_shape_layout;
   ScreenPass m_pass;
   // The same shader, laid onto a picture that is itself a veil.
   ScreenPass m_apart_pass;
