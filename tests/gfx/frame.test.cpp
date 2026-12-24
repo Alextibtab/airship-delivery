@@ -168,7 +168,9 @@ TEST_CASE("The frame constants hold the way back from the screen", "[gfx][frame]
   camera[3][2] = 0.1F;
   camera[3][0] = 4.0F;
   const FrameConstants constants = FrameConstants::from({.view_projection = camera}, Sun{});
-  // A place in the world taken to the screen and back is where it was.
+  // The way back gives places as they are from the camera (the tests below).
+  // No place was given for the camera here, so it is taken to stand at the
+  // world's middle, and a place taken to the screen and back is where it was.
   const glm::vec4 place{3.0F, -2.0F, -40.0F, 1.0F};
   const glm::vec4 back = constants.from_screen * (constants.view_projection * place);
   CHECK(glm::distance(back / back.w, place) < 1e-3F);
@@ -242,9 +244,12 @@ TEST_CASE("Far from the world's middle, a place near the camera comes back to wi
   // taken to the screen in 64-bit numbers here, so that the test's own sums
   // lose nothing.
   const glm::vec3 eye{100'000.0F, 10'000.0F, -100'000.0F};
-  const glm::dvec3 from_camera{30.0, -12.0, 250.0};
+  // In front of this camera, as its positive `w` below says: a place behind
+  // it would come back as well, at a depth below nothing that no pass reads.
+  const glm::dvec3 from_camera{30.0, -12.0, -250.0};
   const glm::mat4 camera = camera_at(eye);
   const glm::dvec4 on_screen = glm::dmat4{camera} * glm::dvec4{glm::dvec3{eye} + from_camera, 1.0};
+  REQUIRE(on_screen.w > 0.0);
   const glm::dvec4 place = glm::dmat4{from_screen_about(camera, eye)} * (on_screen / on_screen.w);
   CHECK(glm::distance(glm::dvec3{place} / place.w, from_camera) < 0.05);
 }
