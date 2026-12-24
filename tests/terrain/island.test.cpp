@@ -70,6 +70,33 @@ TEST_CASE("A height field too small to blend from is refused", "[terrain][height
   // Two points a side need four heights.
   const HeightField short_of_one{.side = 2, .spacing = 10.0F, .heights = {1.0F, 2.0F, 3.0F}};
   CHECK_THROWS_AS(short_of_one.height_at({0.0F, 0.0F}), std::invalid_argument);
+  // Points no way apart, or a spacing that is not a number, give no place
+  // a height.
+  HeightField flat{.side = 2, .spacing = 0.0F, .heights = {1.0F, 2.0F, 3.0F, 4.0F}};
+  CHECK_THROWS_AS(flat.height_at({0.0F, 0.0F}), std::invalid_argument);
+  flat.spacing = std::nanf("");
+  CHECK_THROWS_AS(flat.height_at({0.0F, 0.0F}), std::invalid_argument);
+  flat.spacing = std::numeric_limits<float>::infinity();
+  CHECK_THROWS_AS(flat.height_at({0.0F, 0.0F}), std::invalid_argument);
+  // Three points at the largest spacing a float holds are wider than any
+  // number.
+  const HeightField vast{.side = 3,
+                         .spacing = std::numeric_limits<float>::max(),
+                         .heights = std::vector<float>(9, 1.0F)};
+  CHECK_THROWS_AS(vast.height_at({0.0F, 0.0F}), std::invalid_argument);
+}
+
+TEST_CASE("A place far off a height field has its edge's height, and one that is no place is "
+          "refused",
+          "[terrain][height_field]") {
+  // Heights 1 and 2 along the north edge, 3 and 4 along the south.
+  const HeightField field{.side = 2, .spacing = 10.0F, .heights = {1.0F, 2.0F, 3.0F, 4.0F}};
+  const float endless = std::numeric_limits<float>::infinity();
+  CHECK(field.height_at({endless, endless}) == 4.0F);
+  CHECK(field.height_at({-endless, -endless}) == 1.0F);
+  CHECK(field.height_at({1e30F, -1e30F}) == 2.0F);
+  CHECK_THROWS_AS(field.height_at({std::nanf(""), 0.0F}), std::invalid_argument);
+  CHECK_THROWS_AS(field.height_at({0.0F, std::nanf("")}), std::invalid_argument);
 }
 
 TEST_CASE("Distances to a straight coast are exact, wherever between points it lies",
@@ -460,10 +487,14 @@ TEST_CASE("Softening far wider than the square still gives an island of real hei
   };
   // A thousandth of a millimetre across, softened over 90 m.
   CHECK(all_finite({.size = 1e-6F}));
-  // So small that the spacing rounds to nothing, with softening and without.
+  // And a place on it can still be asked for its height.
+  CHECK(std::isfinite(make_island({.size = 1e-6F}).height_at({0.0F, 0.0F})));
+  // The smallest square whose points are still apart, with softening and
+  // without: the spacing is the smallest number a float can hold.
   IslandSettings least = small();
-  least.size = std::numeric_limits<float>::denorm_min();
+  least.size = std::numeric_limits<float>::denorm_min() * static_cast<float>(least.side - 1);
   CHECK(all_finite(least));
+  CHECK(std::isfinite(make_island(least).height_at({0.0F, 0.0F})));
   least.soften = 0.0F;
   CHECK(all_finite(least));
 }
@@ -477,6 +508,9 @@ TEST_CASE("Settings that cannot make an island are refused", "[terrain][island]"
   };
   refused([](IslandSettings &settings) { settings.side = 1; });
   refused([](IslandSettings &settings) { settings.size = 0.0F; });
+  // More than nothing, but shared out among the points it rounds to nothing.
+  refused(
+      [](IslandSettings &settings) { settings.size = std::numeric_limits<float>::denorm_min(); });
   refused([](IslandSettings &settings) { settings.lump = 0.0F; });
   refused([](IslandSettings &settings) { settings.rise = -1.0F; });
   refused([](IslandSettings &settings) { settings.drop = 0.0F; });
