@@ -152,10 +152,13 @@ struct CloudLayer {
   // How finely the walk through the layer steps (docs/notes/clouds.md, "The
   // walk"): it may take this many times the usual number of steps, and far
   // from the camera each step is this many times shorter. At 1 the steps at
-  // the horizon are hundreds of metres long and far clouds are striped; 4
-  // cures that and costs time (docs/reports/2026-12-24-cloud-stripes.pdf).
-  // From 1 to `most_step_rate`.
-  float step_rate = 1.0F;
+  // the horizon are hundreds of metres long and far clouds are striped. At 4
+  // they are not, seen from below the layer or inside it, which is why it is
+  // 4; seen from above, the stripes are halved and some remain
+  // (docs/reports/2026-12-24-cloud-stripes.pdf). It costs about two thirds
+  // more of the card's time for an ordinary sky, and nearly twice the time
+  // for a thin, wispy one. From 1 to `most_step_rate`.
+  float step_rate = 4.0F;
   // How far from the camera the layer is drawn, over the ground, in metres.
   // The clouds shrink away over the last quarter of it. From `least_reach`
   // to `most_reach`.

@@ -327,12 +327,15 @@ TEST_CASE("A layer's numbers are held to what can be drawn", "[gfx][clouds]") {
   CHECK(plain.centre.y + plain.half_size.y == 2300.0F);
   CHECK(plain.centre.w == CloudLayer{}.thickness);
   CHECK(plain.half_size.w == CloudLayer{}.wisps);
-  CHECK(plain.shape == glm::vec4{4.0F, static_cast<float>(Clouds::steps), CloudLayer{}.glow, 1.0F});
+  // Four times the usual steps, each a quarter as long, unless asked
+  // otherwise: what it takes for far clouds not to be striped.
+  CHECK(CloudLayer{}.step_rate == 4.0F);
+  CHECK(plain.shape ==
+        glm::vec4{4.0F, 4.0F * static_cast<float>(Clouds::steps), CloudLayer{}.glow, 1.0F});
   CHECK(plain.layer.x == 0.3F);
   CHECK(plain.layer.y == 2000.0F);
-  // The walk as it is unless asked otherwise: the usual steps, out to as far
-  // as a layer is ever drawn.
-  CHECK(plain.walk.x == Clouds::layer_step);
+  // And out to as far as a layer is ever drawn.
+  CHECK(plain.walk.x == Clouds::layer_step / 4.0F);
   CHECK(plain.walk.y == CloudLayer::most_reach);
   // One cloud's numbers say that it is not a layer.
   CHECK(CloudConstants::from(Cloud{}).shape.w == 0.0F);
@@ -368,9 +371,9 @@ TEST_CASE("A layer's numbers are held to what can be drawn", "[gfx][clouds]") {
 
   // A step rate gives that many times the steps, each as many times shorter,
   // and is held from 1 to the most there is.
-  const CloudConstants finer = CloudConstants::from(CloudLayer{.step_rate = 4.0F});
-  CHECK(finer.shape.y == 4.0F * static_cast<float>(Clouds::steps));
-  CHECK(finer.walk.x == Clouds::layer_step / 4.0F);
+  const CloudConstants finer = CloudConstants::from(CloudLayer{.step_rate = 2.0F});
+  CHECK(finer.shape.y == 2.0F * static_cast<float>(Clouds::steps));
+  CHECK(finer.walk.x == Clouds::layer_step / 2.0F);
   const CloudConstants finest = CloudConstants::from(CloudLayer{.step_rate = 100.0F});
   CHECK(finest.shape.y == CloudLayer::most_step_rate * static_cast<float>(Clouds::steps));
   CHECK(finest.walk.x == Clouds::layer_step / CloudLayer::most_step_rate);
@@ -515,12 +518,15 @@ TEST_CASE("The walk through a layer goes all the way along it", "[gfx][clouds][g
     // comes out of the layer's base, 400 m below. That much haze hides
     // everything. The walk's steps at their plain lengths come to a little
     // over 3 km, which would hide under half (measured: 0.53 to 0.73 of the
-    // picture behind got through, and under 0.01 does now).
+    // picture behind got through, and under 0.01 does now). That is with the
+    // fewest steps the walk may be given, which is where they fall furthest
+    // short, so the test asks for those.
     CloudLayer layer = overhead();
     layer.base = -400.0F;
     layer.cover = 1.0F;
     layer.wisps = 0.0F;
     layer.thickness = 0.0002F;
+    layer.step_rate = 1.0F;
     const Picture seen = over.draw(layer, {});
     for (std::uint32_t across = 0; across < Picture::side; ++across) {
       CAPTURE(across);
@@ -539,12 +545,15 @@ TEST_CASE("A layer is drawn as far as its reach and no further", "[gfx][clouds][
     // comes out of the layer's base, and that much hides everything. Drawn
     // out to 10 km and no further, with the last quarter of that thinning
     // away, there is about a third as much haze in the way, and a fifth to
-    // a third of what is behind shows (measured: 0.22 to 0.33).
+    // a little over half of what is behind shows (measured: 0.22 to 0.54).
+    // That is with the fewest steps the walk may be given, a step rate of 1,
+    // so the test asks for those.
     CloudLayer layer = overhead();
     layer.base = -400.0F;
     layer.cover = 1.0F;
     layer.wisps = 0.0F;
     layer.thickness = 0.0002F;
+    layer.step_rate = 1.0F;
     const Picture all_the_way = over.draw(layer, {});
     layer.reach = CloudLayer::least_reach;
     const Picture cut_short = over.draw(layer, {});
@@ -562,18 +571,19 @@ TEST_CASE("A finer walk draws the same sky", "[gfx][clouds][gpu]") {
   {
     Over over{*device};
     // The rows that look from 12 to 40 degrees up, as for the cover. The
-    // clouds in them are a few kilometres off at most, where the usual steps
-    // are short enough already, so four times the steps must hide the same
-    // share of the sky to within a few pixels in a hundred.
+    // clouds in them are a few kilometres off at most, where the fewest
+    // steps are short enough already, so four times as many must hide the
+    // same share of the sky to within a few pixels in a hundred.
     constexpr std::uint32_t first_row = 5;
     constexpr std::uint32_t rows = 20;
     CloudLayer layer = overhead();
-    const float usual = share_hidden(over.draw(layer, {}), first_row, rows);
+    layer.step_rate = 1.0F;
+    const float fewest = share_hidden(over.draw(layer, {}), first_row, rows);
     layer.step_rate = 4.0F;
     const float finer = share_hidden(over.draw(layer, {}), first_row, rows);
-    CAPTURE(usual, finer);
-    CHECK(usual > 0.1F);
-    CHECK(std::abs(finer - usual) < 0.03F);
+    CAPTURE(fewest, finer);
+    CHECK(fewest > 0.1F);
+    CHECK(std::abs(finer - fewest) < 0.03F);
   }
   CHECK(device->validation_message_count() == 0);
 }
