@@ -62,7 +62,7 @@ Three views from the game at 2560 by 1440 on an RTX 4090, each cut out of the fr
 - Each point of the grid is a vertex, a metre of ground to a metre of the scene, facing the way the ground slopes there.
 - Each square of four points is two triangles, cut along whichever diagonal has its ends nearer in height. That is the diagonal lying along a ridge or a valley; cut the other way, a ridge running across the squares comes out as a row of teeth.
 - Each vertex has a colour: sand up to a few metres above the sea, rock where the ground is steep, grass between (`GroundLook`). They are there to tell the parts of an island apart and are not a look for the game.
-- Squares deeper under the sea than `GroundLook::deepest_kept` are left out, since the sea is drawn as a surface nothing is seen through. It is 8 m unless a scene says otherwise. The `island` scene says 47 m, because the Sea page of the debug panel can let the water down to -50 m, which is 47 m down this ground, and would uncover the gap. This island's floor is never deeper than 45 m, so all of its square is there: 263,169 vertices and 524,288 triangles, where a cut at 8 m would leave 112,210 and 221,886.
+- Squares deeper under the sea than `GroundLook::deepest_kept` (8 m) are left out, since the sea is drawn as a surface nothing is seen through. This island comes to 112,210 vertices and 221,886 triangles, of the 263,169 points and 524,288 triangles of its whole square. The sea can be let down no further than `gfx::Sea::lowest_level` (-10 m), by the debug panel or by a note, and the `island` scene keeps its ground to a metre below that, so lowering the water never uncovers the gap.
 
 What the pictures show that is wrong or missing:
 
@@ -70,7 +70,7 @@ What the pictures show that is wrong or missing:
 - **The beach is a band of one width** all round, because sand is simply "below 2.5 m" and the shore climbs by the same curve everywhere.
 - **The island throws no shadow on itself or the sea.** The sun's shadow maps reach 150 m from the camera and the island is two kilometres off; from close by, only the ground within that 150 m is shadowed. The dark slopes are only those facing away from the sun.
 - **The sea meets the land in a hard line.** There are no shallows, no foam and no wet sand: those belong to the sea's later steps ([sea.md](sea.md), "What is missing").
-- **One mesh at one fineness.** Every triangle is drawn however far off it is. The scene's pass took 0.14 ms from the air and 0.42 ms at the shore on the RTX 4090 at 1440p, and the shadows 0.27 ms, which is no guide to a weaker GPU. That was measured with the ground cut at 8 m, which is less than half the triangles there are now.
+- **One mesh at one fineness.** Every triangle is drawn however far off it is. The scene's pass takes 0.14 ms from the air and 0.42 ms at the shore on the RTX 4090 at 1440p, and the shadows 0.27 ms, which is no guide to a weaker GPU.
 - The island is made when the scene is first shown, which takes about a second in a debug build, and is kept after that.
 
 ### What is missing

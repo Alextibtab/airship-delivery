@@ -155,7 +155,7 @@ void each_setting(Io &io, Note &note) {
     io("cloud.glow", note.sun.cloud->glow, not_below_nothing);
   }
   if (note.sun.sea) {
-    io("sea.level", note.sun.sea->level);
+    io("sea.level", note.sun.sea->level, Limits{.least = gfx::Sea::lowest_level});
     io("sea.colour", note.sun.sea->colour, not_below_nothing);
     io("sea.roughness", note.sun.sea->roughness, Limits{.least = 0.0F, .most = 1.0F});
   }
