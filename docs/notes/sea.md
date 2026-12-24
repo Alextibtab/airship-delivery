@@ -12,7 +12,7 @@ The sea has no mesh. A mesh has a size, and whatever size is chosen there is a h
 - **Four triangles cover everything.** Each has the place under the camera and two of the four ways along the ground (east and south, south and west, and so on). Whichever way the camera looks, the sea fills the picture up to the horizon and stops there.
 - **Each pixel's place.** The four numbers are blended across the triangle as they are and divided in the fragment shader, once a pixel: that gives the pixel's own place on the sea exactly. Dividing first and blending after would not, and could not be done at all for a corner that has no place.
 - **It lies level, on a flat world.** The sky's air is worked out for a round planet ([sky.md](sky.md)), on which the horizon from 300 m up is half a degree below level. Everything in the scene stands on a flat world, though, and a sea that curved away would leave a far island hanging above the water. So the sea is flat too, its horizon is exactly level, and it covers the thin strip of the sky's own ground below that.
-- **It is drawn in the scene's pass, after the scene,** with the same depth test as a mesh. An island hides the sea behind it and the sea hides what is under it, and the sea's shader runs only where nothing nearer was drawn. Its depths are kept like any others, so the clouds stop at it and smooth edges follow it as the camera moves.
+- **It is made to be drawn in the scene's pass, after the scene,** with the same depth test as a mesh. An island then hides the sea behind it and the sea hides what is under it, and the sea's shader runs only where nothing nearer was drawn. Its depths are kept like any others, so that clouds can stop at it and smooth edges follow it as the camera moves. The renderer does not draw it yet ("What is missing", below): so far only the tests do.
 - **From underneath** it is drawn as a surface facing down, lit from below. What the sea looks like from inside is not started.
 
 ## How it is lit
@@ -32,7 +32,9 @@ Like a mesh, by the same functions (`shaders/lighting.slang`), with three number
 
 ## What is missing
 
-In the order they are planned:
+The renderer does not draw the sea yet. This is the surface and its tests; drawing it in the scene's pass, and a scene to see it in, are the next piece.
+
+After that, in the order they are planned:
 
 1. Ripples: moving pictures of bumps, at two or three sizes, growing with distance, with what is too small to see turned into roughness. This is what makes the sun's glitter and stops the far sea looking like glass.
 2. A surface with few triangles that reaches the horizon and can be moved up and down.
