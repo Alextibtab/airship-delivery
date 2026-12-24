@@ -180,6 +180,13 @@ float inside_layer(float3 place) {
     const float far = saturate((distance(place.xz, frame.eye.xz) / LAYER_REACH - 0.75) / 0.25);
     const float strength = (rank - (1.0 - cloud.layer.x)) / layer_soft() - 4.0 * far;
     const float base = cloud.centre.y - cloud.half_size.y;
+    // Above the layer's top there is no cloud, however strong the place: the
+    // walk from the eye never goes there, but the walks towards the light
+    // do, and would find the strongest clouds going on up for ever and
+    // shading themselves.
+    if (place.y > cloud.centre.y + cloud.half_size.y) {
+        return -1.0;
+    }
     const float up = saturate((place.y - base) / (2.0 * cloud.half_size.y));
     return strength - up * up;
 }
@@ -370,8 +377,11 @@ float4 fragment_main(VertexOutput input) : SV_Target {
         leaves = min(leaves, distance(surface.xyz / surface.w, eye));
     }
     // No cloud on this line of sight: a veil that adds nothing and lets
-    // everything through leaves the pixel as it was.
-    if (leaves <= enters) {
+    // everything through leaves the pixel as it was. A layer asked for no
+    // cover is a clear sky, and is not walked through at all: the noise that
+    // roughens the clouds' outlines could otherwise lift a thin cloud out of
+    // the one place in the sky most given to it.
+    if (leaves <= enters || (layered() && cloud.layer.x <= 0.0)) {
         return float4(0.0, 0.0, 0.0, 1.0);
     }
 
@@ -434,7 +444,12 @@ float4 fragment_main(VertexOutput input) : SV_Target {
         // better than a cloud that is missing.
         step = step_at(gone, leaves, steps - i, plain);
         const float from = max(gone, enters);
-        const float length = min(gone + step, leaves) - from;
+        // Not less than nothing: the first stretch begins up to a step before
+        // the box, and a step worked out from there can be a little shorter
+        // than the one the start was moved by, and end before the box does
+        // begin. A length below nothing would add light where it should take
+        // it away.
+        const float length = max(min(gone + step, leaves) - from, 0.0);
         const float middle = from + 0.5 * length;
         const float3 place = eye + along * middle;
         const float inside = inside_at(place, blobs);
