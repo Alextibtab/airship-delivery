@@ -96,6 +96,7 @@ airship.gfx        device, swapchain, frame graph, passes   (wraps Vulkan, VMA)
 airship.assets     glTF, textures, shader blobs, registry
 airship.scene      components, transforms, camera           (wraps EnTT)
 airship.sim        flight model, wind, cargo physics        (no graphics imports)
+airship.terrain    the ground as heights made from noise    (no graphics imports)
 airship.game       contracts, economy, ports, progression, save
 airship.audio      (wraps miniaudio)
 airship.ui         ImGui integration, debug panels, HUD
@@ -107,7 +108,7 @@ tests/             one test executable per module
 
 `airship.sim` and `airship.game` are described by the draft game of section 1. Their place in the structure is decided; what goes in them is not.
 
-The important boundary: `sim` and `game` never import `gfx`, `platform` or `ui`. They can run headless, which is what makes real unit tests possible in CI without a GPU.
+The important boundary: `sim`, `game` and `terrain` never import `gfx`, `platform` or `ui`. They can run headless, which is what makes real unit tests possible in CI without a GPU.
 
 **Frame structure.** Input, then zero or more fixed 60 Hz simulation steps, then an interpolated render.
 

@@ -28,7 +28,7 @@ See `README.md` for the commands. To run the game or see what it draws, follow t
 - A third-party header is included in exactly one module's global module fragment and re-exported through a thin wrapper. No other file includes it. Catch2 in test files is the one exception, and there the includes go before any import. If a third-party header has to be handed functions of ours before it is read (stb_image's memory functions), they go in one private header next to the module, included only by that file, just before the third-party header.
 - Module names are `airship.<area>`, partitions are `airship.<area>:<part>`, and the namespace mirrors the module: `airship::<area>`.
 - One CMake library target per module, with explicit file lists in `FILE_SET CXX_MODULES`. No globbing.
-- `airship.sim` and `airship.game` never import `airship.gfx`, `airship.platform` or `airship.ui`. They must run headless.
+- `airship.sim`, `airship.game` and `airship.terrain` never import `airship.gfx`, `airship.platform` or `airship.ui`. They must run headless.
 - Naming: `CamelCase` types, `snake_case` functions and variables, `m_` prefix on private members.
 - Formatting is `clang-format` for C++ and `gersemi` for CMake. Run `tools/format.sh` before committing; CI runs `tools/format.sh --check`.
 - GitHub Actions are pinned to a full commit SHA with the version in a trailing comment. The repository rejects unpinned actions.
