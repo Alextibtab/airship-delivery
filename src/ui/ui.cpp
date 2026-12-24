@@ -1005,7 +1005,7 @@ void clouds_page(const Look &look, gfx::Cloud &cloud) {
 void sea_page(const Look &look, gfx::Sea &sea) {
   light_colour(look, "Water", sea.colour);
   number_slider(look, "Roughness", sea.roughness, 0.0F, 1.0F, "%.2f");
-  number_slider(look, "Level", sea.level, -50.0F, 200.0F, "%.1f m");
+  number_slider(look, "Level", sea.level, gfx::Sea::lowest_level, 200.0F, "%.1f m");
   note(look, "Water is the colour of the sea seen from straight above: the share of the light "
              "going into it that comes back out. Roughness is of the water between its "
              "ripples: more spreads each glint of the sun and blurs the sky seen in the sea.");
