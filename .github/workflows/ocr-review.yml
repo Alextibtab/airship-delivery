@@ -1,0 +1,155 @@
+name: Open code review
+
+# A third reviewer, on trial: Alibaba's open-code-review, run on a model that
+# is not Claude's, so that it does not share the blind spots of the model that
+# wrote the code. docs/PLAN.md, "Reviews", says what it is being tried for,
+# what it costs and how the key below is made.
+#
+# It reviews a pull request only when asked, by giving the pull request a
+# label:
+#
+#   ocr-review            reviews with the model named in the job below
+#   ocr-review:<model>    reviews with that model, to try one beside another,
+#                         for example ocr-review:deepseek-v4.1-flash
+#
+# The label is taken off again when the review ends, so that putting it back
+# asks for another. A label is used, and not a comment such as "/review",
+# because a workflow started by a comment is always the copy on main: a change
+# to this file could not be tried on its own pull request.
+on:
+  pull_request:
+    types: [labeled]
+
+# One review of a pull request at a time; asking again stops the one that is
+# running. Every label starts this workflow, the ones that are not ours too,
+# so a run for another label gets a group of its own: in the shared group it
+# would stop a review that is under way, and then do nothing itself.
+concurrency:
+  group: >-
+    ${{
+      (github.event.label.name == 'ocr-review' || startsWith(github.event.label.name, 'ocr-review:'))
+      && format('ocr-review-{0}', github.event.pull_request.number)
+      || format('ocr-review-not-asked-{0}', github.run_id)
+    }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  review:
+    name: Open code review
+    # Only for our label, and only for a pull request from a branch of this
+    # repository: GitHub gives a fork's run no secrets, and a stranger's text
+    # should not be handed to a reviewer that holds a key. Not dependabot's
+    # and not the release pull request, as for Claude's review.
+    # A draft is reviewed like any other, unlike by Claude's review: there a
+    # review starts by itself, and waits for the pull request to be ready;
+    # here somebody asked for it, and only those who may change the
+    # repository can give a label.
+    if: >-
+      (github.event.label.name == 'ocr-review' || startsWith(github.event.label.name, 'ocr-review:'))
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && github.event.pull_request.user.login != 'dependabot[bot]'
+      && !startsWith(github.head_ref, 'release-please--')
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      # To read the code, and to write comments on the pull request and take
+      # the label off it. Nothing here can push or merge.
+      contents: read
+      pull-requests: write
+    steps:
+      # Without the key the job passes and says why, as Claude's review does
+      # without its token. The model comes from the label when it names one.
+      # The label's text reaches the shell only as the value of a variable,
+      # and is refused unless it is made of the letters a model's name is
+      # made of. A label that names no model fails the job and does not pass
+      # quietly: a review was asked for, and whoever asked should see why
+      # none came. The label is put in small letters first: GitHub's own
+      # comparisons, in the `if` above, take OCR-Review for ocr-review, and
+      # the shell would not.
+      - name: Look for the key and the model
+        id: ask
+        env:
+          KEY: ${{ secrets.OPENCODE_API_KEY }}
+          LABEL: ${{ github.event.label.name }}
+          USUAL_MODEL: qwen3.8-flash
+        run: |
+          label="${LABEL,,}"
+          model="$USUAL_MODEL"
+          if [ "$label" != "ocr-review" ]; then
+            model="${label#ocr-review:}"
+          fi
+          if [[ ! "$model" =~ ^[a-z0-9][a-z0-9.-]{0,60}$ ]]; then
+            echo "::error::The label names no model: after 'ocr-review:' comes a model's name as OpenCode Go lists it, such as deepseek-v4.1-flash."
+            exit 1
+          fi
+          echo "model=$model" >> "$GITHUB_OUTPUT"
+          if [ -n "$KEY" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::open-code-review did not review this pull request: the secret OPENCODE_API_KEY is not set. docs/PLAN.md, 'Reviews', says how to set it."
+          fi
+
+      # The tool's own action does the rest: it checks the code out, installs
+      # the tool, runs it over the change and posts what it finds, as comments
+      # on lines and one summary that it keeps up to date.
+      #
+      # The action is pinned to a commit, and the tool it installs to a
+      # version: left alone the action installs whatever is newest that day.
+      #
+      # The model is one of OpenCode Go's, a plan with a fixed monthly price.
+      # Its address speaks the same protocol as OpenAI's. It serves only
+      # programs that send a session's name with each request, which is what
+      # the extra header is: the tool puts its own name for the review where
+      # {ocr_session_key} stands.
+      #
+      # effort low is one round of review for each group of files. In the
+      # tool's own measurements that found fewer problems than its usual two
+      # rounds, with half the usage and a larger share of its comments being
+      # about real ones. max_tokens_budget ends a review that has used that
+      # much, so that one runaway review cannot spend the month's allowance.
+      #
+      # What the tool reads and what it is told to look for is in
+      # .opencodereview/rule.json.
+      - name: Review
+        if: steps.ask.outputs.present == 'true'
+        uses: alibaba/open-code-review@a4057fb8d401866eeb54b7317802fcff27d78b5c # v1.15.1
+        with:
+          ocr_version: "1.15.1"
+          llm_url: https://opencode.ai/inference/go/openai/v1
+          llm_auth_token: ${{ secrets.OPENCODE_API_KEY }}
+          llm_model: ${{ steps.ask.outputs.model }}
+          llm_use_anthropic: "false"
+          llm_protocol: openai
+          llm_extra_headers: x-opencode-session={ocr_session_key}
+          effort: low
+          max_tokens_budget: "4000000"
+          stream_progress: "true"
+
+      # Off again whatever the review came to, and when there was no key too,
+      # so that the label can be put back to ask for another. always() has it
+      # run after a review that failed or was stopped as well: a run is
+      # stopped when another of our labels is given while it is under way,
+      # and that newer run takes off only its own label. A label that is
+      # already gone (GitHub answers 404) is no fault; anything else that
+      # keeps it on is, and fails the step so that it is seen.
+      - name: Take the label off
+        if: ${{ always() }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          LABEL: ${{ github.event.label.name }}
+          PULL_REQUEST: ${{ github.event.pull_request.number }}
+        run: |
+          name="$(jq -rn --arg label "$LABEL" '$label | @uri')"
+          if answer="$(gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$PULL_REQUEST/labels/$name" 2>&1)"; then
+            exit 0
+          fi
+          if printf '%s' "$answer" | grep -q 'HTTP 404'; then
+            echo "::notice::The label was already off."
+          else
+            printf '%s\n' "$answer"
+            echo "::error::The label could not be taken off, so it has to be taken off by hand before a review can be asked for again."
+            exit 1
+          fi
