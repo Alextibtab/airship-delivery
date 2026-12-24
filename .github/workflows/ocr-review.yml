@@ -42,6 +42,10 @@ jobs:
     # repository: GitHub gives a fork's run no secrets, and a stranger's text
     # should not be handed to a reviewer that holds a key. Not dependabot's
     # and not the release pull request, as for Claude's review.
+    # A draft is reviewed like any other, unlike by Claude's review: there a
+    # review starts by itself, and waits for the pull request to be ready;
+    # here somebody asked for it, and only those who may change the
+    # repository can give a label.
     if: >-
       (github.event.label.name == 'ocr-review' || startsWith(github.event.label.name, 'ocr-review:'))
       && github.event.pull_request.head.repo.full_name == github.repository
@@ -59,7 +63,9 @@ jobs:
       # without its token. The model comes from the label when it names one.
       # The label's text reaches the shell only as the value of a variable,
       # and is refused unless it is made of the letters a model's name is
-      # made of.
+      # made of. A label that names no model fails the job and does not pass
+      # quietly: a review was asked for, and whoever asked should see why
+      # none came.
       - name: Look for the key and the model
         id: ask
         env:
@@ -119,9 +125,9 @@ jobs:
           max_tokens_budget: "4000000"
           stream_progress: "true"
 
-      # Off again whatever the review came to, so that the label can be put
-      # back to ask for another. Not after a run that was stopped by a newer
-      # one, which takes it off itself.
+      # Off again whatever the review came to, and when there was no key too,
+      # so that the label can be put back to ask for another. Not after a run
+      # that was stopped by a newer one, which takes it off itself.
       - name: Take the label off
         if: ${{ !cancelled() }}
         env:
