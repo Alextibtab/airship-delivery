@@ -8,10 +8,15 @@
 // the other).
 //
 // For clouds drawn at the picture's own size this is the pixel itself. For
-// clouds drawn smaller, a pixel's middle falls where four of the depths'
-// pixels meet, and which of them a plain rounding picked would hang on the
-// last digit of the sum. The quarter of a pixel taken off settles it on the
-// upper left one, and changes nothing at full size.
+// clouds drawn at half size, a pixel's middle falls where four of the
+// depths' pixels meet, and which of them a plain rounding picked would hang
+// on the last digit of the sum. The quarter of a pixel taken off settles it
+// on the upper left one, and changes nothing at full size.
+//
+// That is for depths an even number across. For an odd number the smaller
+// picture is rounded up, its pixels are a little under two of the depths'
+// wide, and the answer is the upper left one or the one before it: 11
+// across and 6 small gives 0, 2, 4, 6, 8 and 9.
 int2 depth_pixel(float2 across, int2 size) {
     return clamp(int2(floor(across * float2(size) - 0.25)), int2(0, 0), size - int2(1, 1));
 }
