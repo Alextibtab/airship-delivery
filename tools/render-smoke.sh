@@ -169,11 +169,13 @@ expected_panel="28,34,38"
 # replaced, and how long the game has for each scene to get there. Twice, so
 # that each is also built a second time after having been taken off the GPU.
 # The time is per scene, so that adding a scene does not eat into the others':
-# the sanitizer build with smooth edges on CI's software GPU needs about
-# four seconds a scene, and a stuck game still fails long before the step's
-# five minutes.
+# the sanitizer build with smooth edges on CI's software GPU needs four to
+# seven seconds a scene, more since the scenes with a sea, an island and a
+# sky of clouds in them (150 to 185 seconds for 25 scenes, measured over
+# several runs, where eight seconds each allowed 200). Eleven each is still
+# under the step's five minutes, so a stuck game fails here first.
 every_scene_rounds=2
-every_scene_seconds_each=8
+every_scene_seconds_each=11
 time_limit_seconds=30
 quit_limit_seconds=15
 
