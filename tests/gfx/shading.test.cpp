@@ -28,6 +28,9 @@ struct Surface {
   Sun sun{
       .towards = {0.0F, 0.0F, 1.0F}, .colour = {2.0F, 1.5F, 1.0F}, .surroundings = Surroundings{}};
   glm::vec3 eye{0.0F, 0.0F, 5.0F};
+  // How long after the scene began (View::time), which is what the clouds
+  // have drifted by.
+  float time = 0.0F;
   // Turns the surface, and the point of it that is looked at, to face another
   // way. The eye and the sun stay where they are.
   glm::mat4 turned{1.0F};
@@ -400,6 +403,7 @@ struct Lit {
     FrameConstants constants =
         FrameConstants::from({.view_projection = glm::inverse(surface.turned),
                               .eye = surface.eye,
+                              .time = surface.time,
                               .bump_strength = with.bump_strength,
                               .lights = with.lights},
                              surface.sun, lit_by.numbers());
@@ -2305,10 +2309,18 @@ TEST_CASE("The clouds' shade is read where a place's line to the sun meets the g
 
   // The sun is to the east, as far along as it is up. A place 5 km up is
   // shaded as the ground 5 km west of it.
-  const auto share_at = [&](glm::vec3 place) {
+  // `seconds` on, under a layer of clouds that an east wind carries 100 m
+  // a second (there is no such layer in the picture, which is the eight
+  // columns whatever the sky is said to be; only its drift is used here).
+  const auto share_at = [&](glm::vec3 place, float seconds = 0.0F) {
     Surface surface{.turned = glm::translate(glm::mat4{1.0F}, place)};
     surface.sun.towards = {1.0F, 1.0F, 1.0F};
     surface.eye = surface.seen() + glm::vec3{0.0F, 0.0F, 5.0F};
+    if (seconds != 0.0F) {
+      surface.time = seconds;
+      surface.sun.clouds =
+          CloudLayer{.cover = 0.0F, .towards = std::numbers::pi_v<float> / 2.0F, .speed = 100.0F};
+    }
     return shaded.draw(surface).r / open.draw(surface).r;
   };
   // Read in the middle of a pixel, the smooth blend is two thirds that pixel
@@ -2323,5 +2335,10 @@ TEST_CASE("The clouds' shade is read where a place's line to the sun meets the g
   CHECK_THAT(share_at({25'000.0F, 0.0F, 0.0F}), WithinAbs(25.0 / 48.0, 0.01));
   // And the picture repeats: the ground a whole picture's width to the west.
   CHECK_THAT(share_at({-17'500.0F, 0.0F, 0.0F}), WithinAbs(1.0 / 3.0, 0.01));
+  // The picture goes with the wind. Fifty seconds of it is 5 km, one pixel:
+  // the column with no sun is over the ground a pixel further east, and the
+  // ground it was over is in the sun's share of its neighbour.
+  CHECK_THAT(share_at({27'500.0F, 0.0F, 0.0F}, 50.0F), WithinAbs(1.0 / 3.0, 0.01));
+  CHECK_THAT(share_at({22'500.0F, 0.0F, 0.0F}, 50.0F), WithinAbs(5.0 / 6.0, 0.01));
   CHECK(device->validation_message_count() == 0);
 }

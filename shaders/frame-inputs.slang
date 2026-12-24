@@ -84,6 +84,10 @@ struct FrameConstants {
     // of their tops are, in metres. In z, how many metres of ground a pixel
     // of the clouds' shade is across.
     float4 cloud_heights;
+    // In x and y, how far the wind has carried the layer of clouds since
+    // the scene began, east and south in metres, less whole widths of the
+    // shade's picture (gfx::shade_place).
+    float4 cloud_drift;
 };
 [[vk::binding(0, 0)]] ConstantBuffer<FrameConstants> frame;
 // The picture of the surroundings, read by direction (a cube map). Its mip
@@ -131,14 +135,20 @@ float2 shade_ground(float3 world) {
 
 // Where across the clouds' shade a place on the ground is kept. The picture
 // is laid over the ground like a tile, again and again in every direction
-// (its sampler repeats), and a place is always kept in the same pixel
-// wherever the camera is: a pixel is a fixed piece of ground. Only the
-// stretch of ground around the camera is ever read, one picture's width of
-// it, so no two places that are read share a pixel. That is what lets the
-// picture be drawn afresh a part at a time (gfx::ShadeWatch): when the
-// camera moves, nothing already drawn has to move with it.
+// (its sampler repeats), and the tiles go with the clouds as the wind
+// carries them: a pixel is a fixed piece of the clouds' pattern, and is
+// read by whatever ground lies below that piece now. Where the camera is
+// makes no difference to which pixel a place is kept in. Only the stretch
+// of ground around the camera is ever read, one picture's width of it, so
+// no two places that are read share a pixel. That is what lets the picture
+// be drawn afresh a part at a time (gfx::ShadeWatch): when the camera
+// moves, nothing already drawn has to move with it, and when the clouds
+// drift, what was drawn some frames ago has drifted with them. A cloud that
+// does not drift (gfx::Cloud, beside a layer that does) is the one thing
+// this is wrong for, by the few metres the layer moves before the pixel is
+// next drawn.
 float2 shade_place(float2 on_ground) {
-    return on_ground * frame.cloud_shade.z;
+    return (on_ground - frame.cloud_drift.xy) * frame.cloud_shade.z;
 }
 
 // How many slices deep the table is: gfx::AirInFront::slices.

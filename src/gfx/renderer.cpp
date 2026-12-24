@@ -563,7 +563,7 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     // moon. Asked only now that nothing is left that would skip this frame,
     // since the strip it names has to be drawn. (If the frame fails after
     // all, the watch is begun again where the failure is caught, below.)
-    const std::optional<std::uint32_t> shade_part = m_shade_watch.next(lit, view.eye);
+    const std::optional<std::uint32_t> shade_part = m_shade_watch.next(lit, view.eye, view.time);
     try {
       record(slot, window, *m_target, *m_to_window, clear, view, sun, shade_part, display, back,
              scene, maps_drawn, overlay, kept_in);

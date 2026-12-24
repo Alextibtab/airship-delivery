@@ -168,6 +168,10 @@ struct CloudLayer {
 
   friend bool operator==(const CloudLayer &, const CloudLayer &) = default;
 };
+// How fast a layer's clouds drift, east and south in metres a second: its
+// bearing and speed as the two numbers the shaders move the clouds by. A
+// layer whose numbers are not ordinary ones does not drift.
+[[nodiscard]] glm::vec2 drift_of(const CloudLayer &layer);
 
 // The sea (docs/notes/sea.md): a flat surface at one height that reaches the
 // horizon. Like the cloud's, this is a description for trying it with.
@@ -505,6 +509,11 @@ struct FrameConstants {
   // is across; and a number of padding. Where there are no clouds, higher
   // than anything.
   glm::vec4 cloud_heights{1e8F, 2e8F, 1953.125F, 0.0F};
+  // How far the wind has carried the layer of clouds since the scene began,
+  // east and south in metres, less whole widths of the shade's picture; and
+  // two numbers of padding. The picture goes with the clouds by this
+  // (shade_place).
+  glm::vec4 cloud_drift{0.0F};
 
   // The constants for a view and a sun, and for the light from the
   // surroundings as a SkyLight made from them gives it. The surroundings are
@@ -530,9 +539,10 @@ struct ShadowSource {
 // How many metres of ground the picture of the clouds' shade is across
 // (CloudShade, in the clouds' part of this module), and how many pixels. It
 // covers that much ground around the camera, but it does not move with the
-// camera: a pixel is a fixed piece of ground, and the picture is laid over
-// the world like a tile, repeating (shade_place in
-// shaders/frame-inputs.slang).
+// camera. It is laid over the world like a tile, repeating, and the tiles
+// go with the clouds as the wind carries them: a pixel is a fixed piece of
+// the sky's pattern of clouds, and of the ground below it at that moment
+// (shade_place in shaders/frame-inputs.slang).
 inline constexpr float cloud_shade_across = 40'000.0F;
 inline constexpr std::uint32_t cloud_shade_size = 512;
 // How many frames the clouds' shade takes to be drawn afresh: each frame one
@@ -551,32 +561,38 @@ struct ShadeSource {
   vk::Sampler sampler;
 };
 
-// Where a sun's clouds put their shade, for a camera at `eye`: the two
-// groups of four numbers FrameConstants holds (`cloud_shade` and
-// `cloud_heights`). FrameConstants::from fills them in with this.
+// Where a sun's clouds put their shade, for a camera at `eye`, `seconds`
+// after the scene began: the three groups of four numbers FrameConstants
+// holds (`cloud_shade`, `cloud_heights` and `cloud_drift`).
+// FrameConstants::from fills them in with this. Only the drift goes by the
+// time.
 struct ShadePlace {
   glm::vec4 shade;
   glm::vec4 heights;
+  glm::vec4 drift;
 };
-[[nodiscard]] ShadePlace shade_place(const Sun &sun, glm::vec3 eye);
+[[nodiscard]] ShadePlace shade_place(const Sun &sun, glm::vec3 eye, float seconds = 0.0F);
 
-// Says how much of the clouds' shade to draw afresh each frame. Clouds drift
-// a few metres a second and a pixel of the shade is tens of metres of
-// ground, so the picture need not be new every frame, and drawing it is dear
-// under a low sun, when each pixel looks through the clouds in hundreds of
-// places. So it is drawn a strip at a time, cloud_shade_parts frames to go
-// all the way round. That only works while the picture as it stands is
-// nearly right. It is drawn whole instead the first time, when clouds come
-// or go or are made different, when the camera has jumped, and while the sun
-// moves so fast that one strip's shadows would lie visibly aside from the
-// next's (the debug panel's clock at speed, near sunrise).
+// Says how much of the clouds' shade to draw afresh each frame. The picture
+// goes with the clouds as the wind carries them, so what was drawn some
+// frames ago is still right, and drawing it is dear under a low sun, when
+// each pixel looks through the clouds in hundreds of places. So it is drawn
+// a strip at a time, cloud_shade_parts frames to go all the way round. That
+// only works while the picture as it stands is nearly right. It is drawn
+// whole instead the first time, when clouds come or go or are made
+// different, when the camera has jumped or the clock has been put far
+// forward, and while the sun moves so fast that one strip's shadows would
+// lie visibly aside from the next's (the debug panel's clock at speed, near
+// sunrise).
 class ShadeWatch {
 public:
   // What to draw for this frame's sun and camera: a strip's number, from 0,
   // or nothing for the whole picture. `sun` is the light as the scene's
   // values hold it (what FrameConstants::from is given), since that is what
-  // casts the shade. To be asked once for each frame that is drawn.
-  [[nodiscard]] std::optional<std::uint32_t> next(const Sun &sun, glm::vec3 eye);
+  // casts the shade, and `seconds` the time those values are given. To be
+  // asked once for each frame that is drawn.
+  [[nodiscard]] std::optional<std::uint32_t> next(const Sun &sun, glm::vec3 eye,
+                                                  float seconds = 0.0F);
 
 private:
   bool m_begun = false;
@@ -585,6 +601,7 @@ private:
   std::optional<Cloud> m_cloud;
   glm::vec2 m_lean{0.0F};
   glm::vec2 m_middle{0.0F};
+  glm::vec2 m_carried{0.0F};
   std::uint32_t m_part = 0;
 };
 

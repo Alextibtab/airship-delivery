@@ -20,11 +20,13 @@ TEST_CASE("The frame constants are laid out as the shader declares them", "[gfx]
   // Then the point lights' count, the second light (two groups of four),
   // and two groups of four for each point light.
   // Then the surroundings' tint, the reach of the air in front, and the
-  // camera's matrix turned round. And last, two groups of four for the
+  // camera's matrix turned round. And last, three groups of four for the
   // clouds' shade.
   STATIC_CHECK(sizeof(FrameConstants) == (16 + 15 * 4 + 4 * 16 + 5 * 4 + 16 + 4 + 8 +
-                                          most_point_lights * 8 + 4 + 4 + 16 + 8) *
+                                          most_point_lights * 8 + 4 + 4 + 16 + 12) *
                                              sizeof(float));
+  STATIC_CHECK(offsetof(FrameConstants, cloud_drift) ==
+               (220 + most_point_lights * 8) * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, cloud_shade) ==
                (212 + most_point_lights * 8) * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, from_screen) ==
@@ -560,6 +562,47 @@ TEST_CASE("The frame's values say where the clouds' shade lies", "[gfx][frame][c
   CHECK(constants.cloud_heights == one.heights);
 }
 
+TEST_CASE("The clouds' shade goes with the layer as the wind carries it",
+          "[gfx][frame][cloud-shade]") {
+  const glm::vec3 eye{1234.5F, 300.0F, -987.25F};
+  // A quarter turn from north is east, and half a turn south.
+  const float quarter = std::numbers::pi_v<float> / 2.0F;
+  Sun sun{};
+  sun.clouds = CloudLayer{.towards = quarter, .speed = 8.0F};
+  CHECK_THAT(drift_of(*sun.clouds).x, Catch::Matchers::WithinAbs(8.0, 0.01));
+  CHECK_THAT(drift_of(*sun.clouds).y, Catch::Matchers::WithinAbs(0.0, 1e-5));
+  // Nothing at the start, and 8 m for each second after it.
+  CHECK(shade_place(sun, eye).drift == glm::vec4{0.0F});
+  CHECK_THAT(shade_place(sun, eye, 100.0F).drift.x, Catch::Matchers::WithinAbs(800.0, 0.01));
+  CHECK_THAT(shade_place(sun, eye, 100.0F).drift.y, Catch::Matchers::WithinAbs(0.0, 1e-3));
+  // Whole widths of the picture are taken off: 5010 s is 40 km and 80 m.
+  CHECK_THAT(shade_place(sun, eye, 5010.0F).drift.x, Catch::Matchers::WithinAbs(80.0, 0.01));
+  // Southwards is +Z, and a wind blowing the other way is not left negative.
+  sun.clouds->towards = 2.0F * quarter;
+  CHECK_THAT(shade_place(sun, eye, 10.0F).drift.y, Catch::Matchers::WithinAbs(80.0, 0.01));
+  sun.clouds->towards = 0.0F;
+  CHECK_THAT(shade_place(sun, eye, 10.0F).drift.y,
+             Catch::Matchers::WithinAbs(double{cloud_shade_across} - 80.0, 0.01));
+  // A wind asked to blow backwards does not blow, as for the clouds
+  // themselves, and numbers that are not numbers move nothing.
+  sun.clouds->speed = -5.0F;
+  CHECK(shade_place(sun, eye, 10.0F).drift == glm::vec4{0.0F});
+  sun.clouds->speed = std::numeric_limits<float>::quiet_NaN();
+  CHECK(shade_place(sun, eye, 10.0F).drift == glm::vec4{0.0F});
+  sun.clouds->speed = 8.0F;
+  CHECK(shade_place(sun, eye, std::numeric_limits<float>::infinity()).drift == glm::vec4{0.0F});
+  // One cloud alone stays where it is put, and so does no cloud at all.
+  sun.clouds.reset();
+  sun.cloud = Cloud{};
+  CHECK(shade_place(sun, eye, 100.0F).drift == glm::vec4{0.0F});
+  CHECK(shade_place(Sun{}, eye, 100.0F).drift == glm::vec4{0.0F});
+
+  // And a frame's values are given it, by the frame's time.
+  sun.clouds = CloudLayer{.towards = quarter, .speed = 8.0F};
+  const FrameConstants constants = FrameConstants::from({.eye = eye, .time = 100.0F}, sun);
+  CHECK(constants.cloud_drift == shade_place(sun, eye, 100.0F).drift);
+}
+
 TEST_CASE("The clouds' shade is drawn whole and then a strip a frame", "[gfx][cloud-shade]") {
   const Sun cloudy{.towards = {1.0F, 1.0F, 0.0F}, .clouds = CloudLayer{}};
   const glm::vec3 eye{100.0F, 200.0F, 300.0F};
@@ -610,6 +653,23 @@ TEST_CASE("The clouds' shade is drawn whole when what is there is no longer righ
     sun.cloud->centre.x += 1.0F;
     CHECK(watch.next(sun, eye) == std::nullopt);
     CHECK(watch.next(sun, eye) == 0);
+  }
+  SECTION("when the clock is put far forward, and not as it runs") {
+    // An 8 m/s wind to the east: a sixtieth of a second at a time the clouds
+    // have moved a few centimetres, and round the end of the picture's width
+    // (40 km, at 5000 s) no further than that.
+    sun.clouds->towards = std::numbers::pi_v<float> / 2.0F;
+    sun.clouds->speed = 8.0F;
+    float seconds = 4999.9F;
+    CHECK(watch.next(sun, eye, seconds) == std::nullopt);
+    for (std::uint32_t frame = 0; frame < 24; ++frame) {
+      seconds += 1.0F / 60.0F;
+      CAPTURE(frame);
+      CHECK(watch.next(sun, eye, seconds) == frame % cloud_shade_parts);
+    }
+    // Twenty minutes on, the camera is under clouds 9.6 km from those.
+    CHECK(watch.next(sun, eye, seconds + 1200.0F) == std::nullopt);
+    CHECK(watch.next(sun, eye, seconds + 1200.0F) == 0);
   }
   SECTION("when the camera jumps, and not when it flies") {
     // Quicker than anything flies, and up, which moves no shade.
