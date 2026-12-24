@@ -312,7 +312,7 @@ Only `mesh.slang` reads them. The effects shaders share the declarations and use
 
 When a frame's surroundings differ from the last frame's, the renderer makes a new `SkyLight`. The old one may still be in use by the frame in flight, so it is retired ("Destroying things later" above), and each slot's set is pointed at the new one when that slot's turn next comes, after the wait for the frame that used it last.
 
-## Lighting (`shaders/mesh.slang`, `src/gfx/frame.cppm`)
+## Lighting (`shaders/lighting.slang`, `src/gfx/frame.cppm`)
 
 ![The airship and the squares lit by the sun](../images/sun.png)
 

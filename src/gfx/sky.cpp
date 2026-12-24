@@ -216,7 +216,7 @@ glm::vec3 sky_light_of(const Sun &sun) {
   // The tables hold the air's light for a sun that sends one unit of light
   // onto a surface facing it. Sun::colour is what a white matt surface makes
   // of the sun's light, which is one part in pi of what arrives, so the light
-  // arriving is pi times it (as shaders/mesh.slang has it, lit_by).
+  // arriving is pi times it (as shaders/lighting.slang has it, lit_by).
   return glm::max(sun.colour, glm::vec3{0.0F}) * std::numbers::pi_v<float>;
 }
 

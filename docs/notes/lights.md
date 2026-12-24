@@ -22,7 +22,7 @@ window   = (1 − (distance / reach)⁴)²
 
 The window is all but 1 near the light and comes smoothly to 0 at its reach, with no edge where it stops. Halfway to its reach a light has 0.88 of the square law's light; at nine tenths, 0.12. The size holds the light near it to what it is at that distance: a small size gives a hard, bright point, a larger one a softer lamp.
 
-Each light is then added as the sun is, by the same working-out of how a surface sends light on (`lit_by` in `shaders/mesh.slang`): matt light from its colour, a highlight that is tight on a smooth surface and spread on a rough one, and more reflection at glancing angles. The tests check that a light a metre in front of a surface lights it exactly as the sun from that direction with the same colour does, and the falloff by ratios: a quarter at twice the distance, 0.8789 at half the reach, nothing past it, and as at its size when nearer.
+Each light is then added as the sun is, by the same working-out of how a surface sends light on (`lit_by` in `shaders/lighting.slang`): matt light from its colour, a highlight that is tight on a smooth surface and spread on a rough one, and more reflection at glancing angles. The tests check that a light a metre in front of a surface lights it exactly as the sun from that direction with the same colour does, and the falloff by ratios: a quarter at twice the distance, 0.8789 at half the reach, nothing past it, and as at its size when nearer.
 
 Point lights cast no shadows: light from one goes through things to whatever is behind them. Shadows from a few chosen lights would be a piece of work of its own.
 

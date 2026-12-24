@@ -376,7 +376,7 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     constants.view_before = m_view_before.value_or(view.view_projection);
     // With smooth edges, two things change from frame to frame for the mixing
     // of frames to average: the disc the shadow filter reads round each place
-    // turns (shaders/mesh.slang, lit_share_turning), and the walk through a
+    // turns (shaders/lighting.slang, lit_share_turning), and the walk through a
     // cloud starts a different part of a step in (shaders/clouds.slang). The
     // cloud's does whether or not there are shadows. The count goes round
     // every 64, which the noise both take it through cannot tell from

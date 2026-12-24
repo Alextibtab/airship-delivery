@@ -53,7 +53,7 @@ float4 fragment_main(VertexOutput input) : SV_Target {
 
     // The light from the directions a rough surface's tiny facets would send
     // along `mirror`, the likelier a direction the more it counts. The facets
-    // are spread as mesh.slang's are (GGX), and the eye is taken to look
+    // are spread as lighting.slang's are (GGX), and the eye is taken to look
     // straight along the reflection, which is the usual simplification.
     const float alpha = blur.roughness * blur.roughness;
     // Two directions at right angles to the mirror direction and to each
