@@ -173,12 +173,14 @@ std::optional<std::uint32_t> ShadeWatch::next(const Sun &sun, glm::vec3 eye, flo
   const glm::vec3 towards = one_unit_long(sun.towards).value_or(glm::vec3{0.0F, 1.0F, 0.0F});
   const glm::vec2 lean =
       glm::vec2{towards.x, towards.z} / std::max(towards.y, lowest_sun_for_shade);
+  // One strip's share of a round of them: an eighth, with eight strips.
+  const float a_strip = 1.0F / static_cast<float>(cloud_shade_parts);
   // A shadow lies as far from under its cloud as the lean times the cloud's
-  // height. If that moved by more than an eighth of a pixel since the last
-  // frame, the strips of one round would be a pixel apart by its end.
+  // height. If that moved by more than a strip's share of a pixel since the
+  // last frame, the strips of one round would be a pixel apart by its end.
   const float top = sun.clouds || sun.cloud ? place.heights.y : 0.0F;
-  const bool sun_races = glm::distance(lean, m_lean) * top > 0.125F * place.heights.z;
-  // Past an eighth of the picture's width in one frame the camera has not
+  const bool sun_races = glm::distance(lean, m_lean) * top > a_strip * place.heights.z;
+  // Past a strip's share of the picture's width in one frame the camera has not
   // flown but been put somewhere else. It is how far the camera has moved
   // over the clouds that counts, since the picture goes with them: a clock
   // put forward an hour leaves the camera under another part of the sky.
@@ -186,7 +188,8 @@ std::optional<std::uint32_t> ShadeWatch::next(const Sun &sun, glm::vec3 eye, flo
   // way round between two of them is the one meant.
   glm::vec2 drifted = carried - m_carried;
   drifted -= cloud_shade_across * glm::round(drifted / cloud_shade_across);
-  const bool camera_jumped = glm::distance(middle - m_middle, drifted) > cloud_shade_across / 8.0F;
+  const bool camera_jumped =
+      glm::distance(middle - m_middle, drifted) > cloud_shade_across * a_strip;
   // Clouds that have come, gone or been made different: another sky from the
   // debug panel, say. Their drifting is not a change, since it is the time
   // that moves them and not their numbers.

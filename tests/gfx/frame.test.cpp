@@ -555,6 +555,15 @@ TEST_CASE("The frame's values say where the clouds' shade lies", "[gfx][frame][c
   CHECK(none.heights.y > none.heights.x);
   CHECK(none.heights.z == layer.heights.z);
   CHECK(none.shade == glm::vec4{eye.x, eye.z, 1.0F / cloud_shade_across, 1.0F});
+  // What the frame's values hold before any frame is made is the same
+  // picture, over the middle of the world.
+  CHECK(FrameConstants{}.cloud_shade == glm::vec4{0.0F, 0.0F, 1.0F / cloud_shade_across, 1.0F});
+  CHECK(FrameConstants{}.cloud_heights == shade_place(Sun{}, glm::vec3{0.0F}).heights);
+  // A camera whose place is not a number has the picture there too.
+  const float no_number = std::numeric_limits<float>::quiet_NaN();
+  CHECK(shade_place(sun, {no_number, 300.0F, 5.0F}).shade.x == 0.0F);
+  CHECK(shade_place(sun, {no_number, 300.0F, 5.0F}).shade.y == 0.0F);
+  CHECK(shade_place(sun, {5.0F, 300.0F, std::numeric_limits<float>::infinity()}).shade.x == 0.0F);
 
   // And a frame's values are given these.
   const FrameConstants constants = FrameConstants::from({.eye = eye}, sun);
@@ -699,6 +708,15 @@ TEST_CASE("The clouds' shade is drawn whole when what is there is no longer righ
     // The moon taking over from the sun is a jump like any other.
     sun.towards = {-1.0F, 0.5F, 0.0F};
     CHECK(watch.next(sun, eye) == std::nullopt);
+  }
+  SECTION("and under one cloud alone, with no layer") {
+    sun.clouds.reset();
+    sun.cloud = Cloud{};
+    static_cast<void>(watch.next(sun, eye));
+    CHECK(watch.next(sun, eye) == 0);
+    sun.towards.x += 0.01F;
+    CHECK(watch.next(sun, eye) == std::nullopt);
+    CHECK(watch.next(sun, eye) == 0);
   }
   SECTION("but with no clouds a racing sun changes nothing") {
     sun.clouds.reset();

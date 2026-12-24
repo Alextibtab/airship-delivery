@@ -20,7 +20,10 @@
 // well to the side of the last, and if that is by more than a pixel of this
 // picture the shadow's edge comes out as a staircase, one stair a slice,
 // which shows in the sun's glitter on the sea. So the slices are taken close
-// enough that each lands within this share of a pixel of the one before.
+// enough that each lands within this share of a pixel of the one before,
+// for as long as that takes no more than MOST_STEPS of them: a tall layer
+// under the lowest sun asks for more, and its slices are then further apart
+// than this, though still nearer than the ribbon below is wide.
 static const float SLICE_APART = 0.75;
 static const int FEWEST_STEPS = 12;
 static const int MOST_STEPS = 256;
@@ -87,6 +90,9 @@ float4 fragment_main(VertexOutput input) : SV_Target {
             high = min(high, max(one, other));
         }
     }
+    // The line begins on the ground. A cloud that has been put partly under
+    // it (by a note, or the debug panel) shades nothing with that part.
+    low = max(low, 0.0);
     if (high <= low) {
         return CLEAR;
     }
