@@ -18,11 +18,21 @@ export namespace airship::terrain {
 // This is gradient noise (Perlin's): each whole-numbered corner is given a
 // direction at random, a place takes from each of the four corners round it
 // how far along that corner's direction it lies, and the four are blended.
+//
+// Any place may be asked for, but far out there is little to be had. Past
+// about eight million a float has no fraction left, so a coordinate there is
+// always a whole number, and where both are the noise is 0. The corners are
+// numbered with 32 bits, so further out the numbers wrap round and the
+// corners repeat. A place with a coordinate that is infinite or not a number
+// gives 0.
 [[nodiscard]] float noise_at(glm::vec2 place, std::uint32_t seed);
 
 // How several noises are laid over each other (layered_noise).
 struct Layers {
-  // How many. Each is finer than the last.
+  // How many. Each is finer than the last. Each layer multiplies the place
+  // by `finer` once more, so with 2 a place about one unit out is past the
+  // last fraction a float has (noise_at) after about two dozen layers, and
+  // more add nothing new.
   int count = 5;
   // How many times finer each is than the one before,
   float finer = 2.0F;
