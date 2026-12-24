@@ -225,6 +225,17 @@ std::vector<float> coast_distances(std::span<const float> outline, std::uint32_t
       }
     }
   }
+  // A point where the outline is exactly nothing is on the coast itself, even
+  // with no land beside it and so no crossing to find: it is offered a piece
+  // of no length, where it stands.
+  for (std::uint32_t south = 0; south < side; ++south) {
+    for (std::uint32_t east = 0; east < side; ++east) {
+      if (outline[index(east, south)] == 0.0F) {
+        const glm::vec2 point{static_cast<float>(east), static_cast<float>(south)};
+        offer(east, south, Piece{.from = point, .to = point});
+      }
+    }
+  }
   // Every other point learns its nearest piece from its neighbours: a
   // neighbour's nearest piece is nearly always the point's own or one that
   // is no further. The grid is swept from the top left, each point asking the four
@@ -298,11 +309,19 @@ HeightField make_island(const IslandSettings &settings) {
                      .spacing = spacing,
                      .heights = coast_distances(outline, settings.side, spacing)};
   // The distances blurred, for rounding the folds off: near the coast a
-  // place keeps its true distance, so that the shore follows the outline
-  // exactly, and from there it goes over to the blurred one.
+  // place keeps its true distance, so that every point stays land or sea as
+  // the outline says, and from there it goes over to the blurred one.
   const float soften = std::max(settings.soften, 0.0F);
   std::vector<float> blurred = island.heights;
-  blur(blurred, settings.side, static_cast<std::uint32_t>(soften / (3.0F * spacing)));
+  // The blur's reach in points, held to the width of the grid: any further
+  // and it would only count the edges' own numbers more times over. No
+  // sensible setting comes near that, but a tiny square with a wide softening
+  // asks for more points than a whole number can hold, and turning such a
+  // number into one is undefined. std::min gives back its first argument
+  // unless the second is less, so `side` is also the answer when the spacing
+  // rounds to nothing and the division gives infinity, or no number at all.
+  const float reach = std::min(static_cast<float>(settings.side), soften / (3.0F * spacing));
+  blur(blurred, settings.side, static_cast<std::uint32_t>(reach));
   const float relief = glm::clamp(settings.relief, 0.0F, 0.95F);
   for (std::uint32_t south = 0; south < settings.side; ++south) {
     for (std::uint32_t east = 0; east < settings.side; ++east) {
@@ -325,8 +344,7 @@ HeightField make_island(const IslandSettings &settings) {
                                                      settings.seed + lopsided_seed, {.count = 2}));
       height = height_from_coast(height * counts, settings);
       // Ridges on the land, as a share of its height: so they are nothing
-      // at the coast, which stays where the outline put it, and the land
-      // never dips under the sea.
+      // at the coast, and never put a point of land under the sea.
       if (height > 0.0F) {
         const float ridges =
             ridged_noise(place / settings.ridge, settings.seed + relief_seed, {.count = 6});

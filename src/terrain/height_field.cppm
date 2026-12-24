@@ -20,9 +20,16 @@ struct HeightField {
   // nothing: row by row from the north, each row from west to east.
   std::vector<float> heights;
 
-  // How far it is from one edge to the other, in metres.
-  [[nodiscard]] float size() const { return spacing * static_cast<float>(side - 1); }
+  // How far it is from one edge to the other, in metres: nothing for a field
+  // with no points.
+  [[nodiscard]] float size() const {
+    return side == 0 ? 0.0F : spacing * static_cast<float>(side - 1);
+  }
 
+  // The height at a point of the grid. Nothing is checked, because this is
+  // for loops over many points and for height_at, which has checked already:
+  // the caller must see to it that `east` and `south` are below `side`, and
+  // that the field has a height for each point.
   [[nodiscard]] float at(std::uint32_t east, std::uint32_t south) const {
     return heights[std::size_t{south} * side + east];
   }
@@ -34,8 +41,14 @@ struct HeightField {
   }
 
   // The height at any place, blended from the four points round it. A place
-  // off the grid has the height of the nearest place on its edge.
+  // off the grid has the height of the nearest place on its edge. Throws
+  // std::invalid_argument if there are not four points to blend: fewer than
+  // two a side, or not a height for each.
   [[nodiscard]] float height_at(glm::vec2 place) const {
+    if (side < 2 || heights.size() != std::size_t{side} * side) {
+      throw std::invalid_argument{
+          "A height field needs at least two points a side and a height for each point."};
+    }
     const float half = 0.5F * size();
     const auto last = static_cast<float>(side - 1);
     const glm::vec2 in_points =

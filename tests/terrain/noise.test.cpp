@@ -190,3 +190,79 @@ TEST_CASE("Layers that are none, or no finer or weaker than nothing, are refused
   CHECK_THROWS_AS(ridged_noise({0.5F, 0.5F}, 1, {.weaker = -1.0F}), std::invalid_argument);
   CHECK_THROWS_AS(ridged_noise({0.5F, 0.5F}, 1, {.weaker = std::nanf("")}), std::invalid_argument);
 }
+
+TEST_CASE("Noise at ordinary places is what it has always been", "[terrain][noise]") {
+  // What these gave when the test was written. A change that moves them
+  // makes another island from the same seed. Not to the last digit, which
+  // compilers may round differently.
+  struct Known {
+    glm::vec2 place;
+    float plain;
+    float layered;
+    float ridged;
+  };
+  constexpr std::array<Known, 5> all{{
+      {.place = {0.5F, 0.5F},
+       .plain = 0.176776692F,
+       .layered = -0.140618101F,
+       .ridged = 0.757074833F},
+      {.place = {3.25F, -7.75F},
+       .plain = -0.159159005F,
+       .layered = -0.0339547247F,
+       .ridged = 0.862973571F},
+      {.place = {-0.3F, 12.6F},
+       .plain = 0.268307626F,
+       .layered = 0.287319034F,
+       .ridged = 0.372229367F},
+      {.place = {1234.56F, -987.65F},
+       .plain = -0.187773228F,
+       .layered = 0.316285014F,
+       .ridged = 0.449720412F},
+      {.place = {-200000.25F, 300000.5F},
+       .plain = -0.429015636F,
+       .layered = -0.0462939516F,
+       .ridged = 0.420013189F},
+  }};
+  for (const Known &known : all) {
+    CAPTURE(known.place.x, known.place.y);
+    CHECK(noise_at(known.place, 7) == Approx(known.plain).margin(1e-5));
+    CHECK(layered_noise(known.place, 7) == Approx(known.layered).margin(1e-5));
+    CHECK(ridged_noise(known.place, 7) == Approx(known.ridged).margin(1e-5));
+  }
+}
+
+TEST_CASE("Noise is a number from -1 to 1 however far out the place is", "[terrain][noise]") {
+  // From just inside what a 32-bit whole number holds to the largest float.
+  constexpr float largest = std::numeric_limits<float>::max();
+  for (const float far :
+       {2147483520.0F, 2147483648.0F, 3e9F, 4294967296.0F, 1e10F, 1e30F, largest}) {
+    for (const glm::vec2 place : {glm::vec2{far, 0.5F}, glm::vec2{-far, 0.5F}, glm::vec2{0.5F, far},
+                                  glm::vec2{0.5F, -far}, glm::vec2{far, -far}}) {
+      CAPTURE(place.x, place.y);
+      const float value = noise_at(place, 7);
+      CHECK(std::isfinite(value));
+      CHECK(std::abs(value) <= 1.0F);
+    }
+  }
+  // Each layer doubles the place, so many layers reach as far, and past
+  // the largest float.
+  for (const int count : {33, 200}) {
+    CAPTURE(count);
+    const float layered = layered_noise({0.5F, 0.5F}, 7, {.count = count});
+    CHECK(std::isfinite(layered));
+    CHECK(std::abs(layered) <= 1.0F);
+    const float ridged = ridged_noise({0.5F, 0.5F}, 7, {.count = count});
+    CHECK(std::isfinite(ridged));
+    CHECK(std::abs(ridged) <= 1.0F);
+  }
+}
+
+TEST_CASE("Noise at a place that is not a number, or is without end, is nothing",
+          "[terrain][noise]") {
+  constexpr float endless = std::numeric_limits<float>::infinity();
+  for (const float bad : {std::numeric_limits<float>::quiet_NaN(), endless, -endless}) {
+    CHECK(noise_at({bad, 0.5F}, 7) == 0.0F);
+    CHECK(noise_at({0.5F, bad}, 7) == 0.0F);
+    CHECK(noise_at({bad, bad}, 7) == 0.0F);
+  }
+}
