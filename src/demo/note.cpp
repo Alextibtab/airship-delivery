@@ -26,6 +26,7 @@ static_assert(floats_in<gfx::PointLight> == 8);
 static_assert(floats_in<gfx::DayCycle> == 18);
 static_assert(floats_in<gfx::Smoothing> == 3);
 static_assert(floats_in<gfx::Surroundings> == 9);
+static_assert(floats_in<gfx::Sea> == 5);
 
 // The sun and the display are not all floats, so they cannot be counted that
 // way. Each is checked to be exactly as big as the members the list below
@@ -36,7 +37,7 @@ static_assert(sizeof(gfx::Sun) == sizeof(gfx::Sun::towards) + sizeof(gfx::Sun::c
                                       sizeof(gfx::Sun::surroundings) + sizeof(gfx::Sun::air) +
                                       sizeof(gfx::Sun::style) + sizeof(gfx::Sun::moon) +
                                       sizeof(gfx::Sun::stars) + sizeof(gfx::Sun::cloud) +
-                                      sizeof(gfx::Sun::surroundings_tint));
+                                      sizeof(gfx::Sun::sea) + sizeof(gfx::Sun::surroundings_tint));
 static_assert(sizeof(gfx::Display) == sizeof(gfx::Display::exposure_stops) +
                                           sizeof(gfx::Display::tone_map) +
                                           sizeof(gfx::Display::smoothing));
@@ -152,6 +153,11 @@ void each_setting(Io &io, Note &note) {
     io("cloud.thickness", note.sun.cloud->thickness, not_below_nothing);
     io("cloud.wisps", note.sun.cloud->wisps, Limits{.least = 0.0F, .most = 1.0F});
     io("cloud.glow", note.sun.cloud->glow, not_below_nothing);
+  }
+  if (note.sun.sea) {
+    io("sea.level", note.sun.sea->level);
+    io("sea.colour", note.sun.sea->colour, not_below_nothing);
+    io("sea.roughness", note.sun.sea->roughness, Limits{.least = 0.0F, .most = 1.0F});
   }
 
   for (std::size_t i = 0; i < note.lights.size(); ++i) {

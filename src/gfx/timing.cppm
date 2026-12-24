@@ -21,6 +21,8 @@ enum class Pass : std::uint8_t {
   AirInFront,
   // The scene, to the picture of its own the renderer keeps.
   Scene,
+  // The sea, drawn in the scene's pass after it (SeaSurface).
+  Sea,
   // How far each moving thing moved, for smooth edges (Movement).
   Movement,
   // The clouds, drawn over the scene (Clouds).
@@ -30,11 +32,11 @@ enum class Pass : std::uint8_t {
   // The picture brought to the window, with the debug panel on top.
   Window,
 };
-inline constexpr std::size_t pass_count = 9;
+inline constexpr std::size_t pass_count = 10;
 
 // Each pass's name, for showing: in Pass's order.
 inline constexpr std::array<std::string_view, pass_count> pass_names{
-    "Shadows", "Sky",     "Light from the sky", "Air in front", "Scene", "Movement",
+    "Shadows", "Sky",     "Light from the sky", "Air in front", "Scene", "Sea", "Movement",
     "Clouds",  "History", "To the window"};
 
 // How long one frame took on the GPU, in milliseconds: each pass, in Pass's

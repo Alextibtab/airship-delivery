@@ -158,6 +158,11 @@ Renderer::Renderer(const Device &device, core::Extent size,
                                   .noise_code = load_spirv(shader_directory / "cloud-noise.spv"),
                                   .target_format = scene_colour_format,
                                   .frame_layout = *m_frame_layout}},
+      m_sea{device,
+            {.code = load_spirv(shader_directory / "sea.spv"),
+             .target_format = scene_colour_format,
+             .frame_layout = *m_frame_layout,
+             .material_layout = *m_material_layout}},
       m_display_code{load_spirv(shader_directory / "display.spv")},
       m_history_code{load_spirv(shader_directory / "history.spv")},
       m_moved_code{load_spirv(shader_directory / "moved.spv")},
@@ -844,8 +849,16 @@ void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window, Sce
   // parts, and binds each part's material, and its pipeline if that is not
   // the one already bound.
   scene.draw(commands, m_pipelines);
-  commands.endRendering();
+  // The time is marked here, inside the pass, so that the sea's is its own.
   m_timer.end(commands, row, Pass::Scene);
+  // The sea last, so that it is worked out only where nothing was drawn in
+  // front of it. Its pipeline was built against the same layouts as the
+  // scene's, and it is tested against the same depths and written to them.
+  if (sun.sea) {
+    m_sea.draw(commands, slot.uniforms, *sun.sea);
+  }
+  commands.endRendering();
+  m_timer.end(commands, row, Pass::Sea);
   // For smooth edges, the things that moved by themselves are drawn again
   // over the depths, writing how far they moved (gfx::Movement). With the
   // same frame values, so that their depths agree with the scene's.

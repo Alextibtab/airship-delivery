@@ -177,6 +177,8 @@ struct Sun {
   std::optional<Stars> stars{};
   // A cloud, with or without air.
   std::optional<Cloud> cloud{};
+  // The sea, with or without air.
+  std::optional<Sea> sea{};
   // What the light from the surroundings is multiplied by, on the scene.
   // Changing the surroundings themselves works their light out again, which
   // waits for the GPU; this changes nothing but a number sent with each

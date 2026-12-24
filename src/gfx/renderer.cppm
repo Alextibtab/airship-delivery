@@ -21,6 +21,7 @@ import :movement;
 import :pipeline;
 import :scene;
 import :screen;
+import :sea;
 import :shadow;
 import :sky;
 import :sky_light;
@@ -382,6 +383,8 @@ private:
   PlainAir m_no_air;
   // The clouds, drawn over the scene's picture.
   Clouds m_clouds;
+  // The sea, drawn in the scene's pass after the scene.
+  SeaSurface m_sea;
   // Empty until the first frame, and replaced when the window's size changes.
   std::optional<SceneTarget> m_target;
 
