@@ -2262,8 +2262,16 @@ TEST_CASE("What is above the clouds is not in their shade", "[gfx][shading][clou
   };
   CHECK(under(900.0F, 1500.0F) == glm::vec3{0.0F});
   CHECK(close(under(-3000.0F, 1500.0F), sunlit));
-  // Half way up through them, half of it.
-  CHECK(close(under(-500.0F, 1000.0F), 0.5F * sunlit));
+  // Clouds put half under the ground are counted from the ground up, so the
+  // place on the ground is under all of what the picture holds.
+  CHECK(under(-500.0F, 1000.0F) == glm::vec3{0.0F});
+  // Half way up through the part of them above the ground, half of it.
+  Surface raised{.turned = glm::translate(glm::mat4{1.0F}, glm::vec3{0.0F, 250.0F, 0.0F})};
+  raised.eye = raised.seen() + glm::vec3{0.0F, 0.0F, 5.0F};
+  const glm::vec3 raised_sunlit = open.draw(raised);
+  raised.sun.clouds = CloudLayer{.base = -500.0F, .height = 1000.0F};
+  CHECK(raised_sunlit.r > 0.05F);
+  CHECK(close(shaded.draw(raised), 0.5F * raised_sunlit));
   CHECK(device->validation_message_count() == 0);
 }
 

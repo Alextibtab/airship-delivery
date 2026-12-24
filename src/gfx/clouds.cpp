@@ -344,6 +344,11 @@ void CloudShade::draw(const vk::raii::CommandBuffer &commands, const FrameUnifor
                               vk::ClearRect{.rect = drawn, .baseArrayLayer = 0, .layerCount = 1});
   }
   const auto shade_of = [&](const CloudConstants &constants) {
+    // In the game the frame's values name this very picture as the clouds'
+    // shade (binding 4), and it is being drawn to here. That is allowed for
+    // as long as shaders/cloud-shade.slang never reads `cloud_shade`: a
+    // binding a shader does not use is not looked at. A pass that read the
+    // picture it was drawing to would get what the GPU pleased.
     frame.bind(commands, m_pass.layout());
     m_pass.draw(commands, *m_set, std::as_bytes(std::span{&constants, 1}));
   };

@@ -419,6 +419,16 @@ struct View {
 // is left in what the shaders are handed.
 [[nodiscard]] glm::mat4 from_screen_about(const glm::mat4 &view_projection, glm::vec3 eye);
 
+// How many metres of ground the picture of the clouds' shade is across
+// (CloudShade, in the clouds' part of this module), and how many pixels. It
+// covers that much ground around the camera, but it does not move with the
+// camera. It is laid over the world like a tile, repeating, and the tiles
+// go with the clouds as the wind carries them: a pixel is a fixed piece of
+// the sky's pattern of clouds, and of the ground below it at that moment
+// (shade_place in shaders/frame-inputs.slang).
+inline constexpr float cloud_shade_across = 40'000.0F;
+inline constexpr std::uint32_t cloud_shade_size = 512;
+
 // The values that every draw in a frame shares. They are written once per
 // frame into a small buffer that the shaders read (a "uniform buffer"), where
 // push constants are sent again with every draw. The shader declares the same
@@ -501,14 +511,15 @@ struct FrameConstants {
   // The clouds' shade (CloudShade): the place on the ground, east and south,
   // that the middle of its picture is over; one over how many metres the
   // picture is across; and the share of the sun taken to get through beyond
-  // its edges. As it stands, a picture a thousand kilometres across, with
-  // the pixels that makes of it below.
-  glm::vec4 cloud_shade{0.0F, 0.0F, 1e-6F, 1.0F};
+  // its edges. As it stands, the picture's own size over the middle of the
+  // world, and all of the sun.
+  glm::vec4 cloud_shade{0.0F, 0.0F, 1.0F / cloud_shade_across, 1.0F};
   // How high the lowest of the clouds' bases and the highest of their tops
   // are, in metres; how many metres of ground a pixel of the clouds' shade
   // is across; and a number of padding. Where there are no clouds, higher
   // than anything.
-  glm::vec4 cloud_heights{1e8F, 2e8F, 1953.125F, 0.0F};
+  glm::vec4 cloud_heights{1e8F, 2e8F, cloud_shade_across / static_cast<float>(cloud_shade_size),
+                          0.0F};
   // How far the wind has carried the layer of clouds since the scene began,
   // east and south in metres, less whole widths of the shade's picture; and
   // two numbers of padding. The picture goes with the clouds by this
@@ -536,15 +547,6 @@ struct ShadowSource {
   vk::Sampler sampler;
 };
 
-// How many metres of ground the picture of the clouds' shade is across
-// (CloudShade, in the clouds' part of this module), and how many pixels. It
-// covers that much ground around the camera, but it does not move with the
-// camera. It is laid over the world like a tile, repeating, and the tiles
-// go with the clouds as the wind carries them: a pixel is a fixed piece of
-// the sky's pattern of clouds, and of the ground below it at that moment
-// (shade_place in shaders/frame-inputs.slang).
-inline constexpr float cloud_shade_across = 40'000.0F;
-inline constexpr std::uint32_t cloud_shade_size = 512;
 // How many frames the clouds' shade takes to be drawn afresh: each frame one
 // of this many level strips of it is (ShadeWatch).
 inline constexpr std::uint32_t cloud_shade_parts = 8;

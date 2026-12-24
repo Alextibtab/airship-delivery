@@ -44,6 +44,13 @@ TEST_CASE("Every pass has a name to show", "[gfx][timing]") {
   STATIC_CHECK(pass_names.size() == pass_count);
   STATIC_CHECK(all_passes.size() == pass_count);
   STATIC_CHECK(static_cast<std::size_t>(Pass::Window) == pass_count - 1);
+  // A pass added to the list with no name would show as an empty row, and
+  // one put in the wrong place here would have another's times read as its.
+  for (std::size_t pass = 0; pass < pass_count; ++pass) {
+    CAPTURE(pass);
+    CHECK_FALSE(pass_names.at(pass).empty());
+    CHECK(all_passes.at(pass) == static_cast<Pass>(pass));
+  }
 }
 
 TEST_CASE("A frame's passes are timed on the GPU and add up to the whole", "[gfx][timing]") {
