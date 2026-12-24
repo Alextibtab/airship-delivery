@@ -229,10 +229,13 @@ glm::mat4 looking(glm::vec3 eye, glm::vec3 forward, float spread = 0.01F) {
   const glm::vec3 side = glm::normalize(glm::cross(
       ahead, std::abs(ahead.y) < 0.9F ? glm::vec3{0.0F, 1.0F, 0.0F} : glm::vec3{1.0F, 0.0F, 0.0F}));
   const glm::vec3 other = glm::cross(side, ahead);
-  // From the screen, across and down and a depth of 1, to a place one
-  // metre ahead of the eye.
+  // From the screen, across and down and a depth, to a place ahead of the
+  // eye: one metre ahead at a depth of 1, and as a camera's projection has
+  // it, further off the smaller the depth (the place is the eye and one over
+  // the depth times the way the pixel looks). So whatever depth the sky pass
+  // asks about, it is handed a place along the same line.
   const glm::mat4 from_screen{glm::vec4{spread * side, 0.0F}, glm::vec4{spread * other, 0.0F},
-                              glm::vec4{ahead, 0.0F}, glm::vec4{eye, 1.0F}};
+                              glm::vec4{eye, 1.0F}, glm::vec4{ahead, 0.0F}};
   return glm::inverse(from_screen);
 }
 
