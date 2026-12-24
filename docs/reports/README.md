@@ -8,6 +8,7 @@ Each report is a PDF named by its date and subject. What it was made from sits i
 |---|---|---|---|
 | 22 December 2026 | [Shadow edges, still and moving](2026-12-22-shadow-edges.pdf) | The soft edge of a shadow is clean when nothing moves and noisy while the shadow moves. Measured frame by frame from a recording of 977 frames. | Open: [#302](https://github.com/Alextibtab/airship-delivery/issues/302). Nothing planned yet. |
 | 24 December 2026 | [Stripes in the far clouds](2026-12-24-cloud-stripes.pdf) | Far clouds are covered in level stripes, and from inside the cloud layer a level line splits each one into a striped part and a falsely smooth part. The cloud walk's steps are hundreds of metres long at that distance. Measured frame by frame from a recording of 2,791 frames. | Open: [#375](https://github.com/Alextibtab/airship-delivery/issues/375). A remedy is measured and not built. |
+| 24 December 2026 | [Clouds that shake when the camera is high](2026-12-24-cloud-shake.pdf) | With the camera standing still 5,378 m up, the whole cloud picture sits up to 10 pixels higher or lower from one frame to the next, and every frame's far clouds are drawn in level slabs. The line of sight is worked out by taking the camera's place from a point 20 cm in front of it, and at that height the numbers have lost the digits that matter. The sky does the same sum and draws a square sun. Measured from a recording of 470 frames. | Open: [#381](https://github.com/Alextibtab/airship-delivery/issues/381). The report suggests the cure; nothing is changed yet. |
 
 ## Adding one
 
@@ -61,3 +62,47 @@ The last line it prints should be `average grain from frame 60 on: 0.70, 0.06`: 
 The stills were made from the recording's last frame with one line of the note changed (the height in `camera.position`, `display.smooth_edges`, `display.cloud_detail`, `clouds.cover`), each played with `--still` and captured as a picture of the window, so the debug panel is in a corner of them; `grain.py still clear.png careful.png frame.png` leaves that corner out. A still catches whichever frame of the walk's speckle the capture lands on, so two careful captures of one view differ by about 0.12 and a still's number repeats to about a tenth.
 
 The cloud pass's times are the "Clouds" row of the debug panel's pass-by-pass list, the least of nine readings each.
+
+## Clouds that shake when the camera is high, 24 December 2026
+
+In [`2026-12-24-cloud-shake/`](2026-12-24-cloud-shake/):
+
+- `cloud-jittering.note`, the recording as the owner saved it. The camera does not move in it.
+- `moves.py`, which says how many pixels up or down a part of the picture sits in each frame, against one frame of the same run. Its opening comment says how. It needs numpy and Pillow.
+- `model.py`, which does the game's sums for a pixel's line of sight again, in 32-bit numbers and in 64-bit, and says how far apart they land. It needs numpy.
+- `far-point.patch`, the change the report tried: one number in `shaders/clouds.slang` and the same number in `shaders/sky.slang`. It is not in the game. It is written for the shaders as they were on the day (`main` at 0c36fdf).
+- `climb.py`, which writes a recording of a straight climb from the first frame of another.
+
+To get the report's numbers again, play the recording with every frame written out and measure the frames. The pictures were 3840 by 2160, and the report's numbers are in those pixels. A playback of all 470 frames writes about 4 GB.
+
+```sh
+airship-delivery --note cloud-jittering.note --save-frames frames --frames 470
+python3 moves.py frames frames.csv
+```
+
+It should say the far part has a swing of 10 px, the middle 8 and the near 8. It looks at 160 frames from the 64th on, with four workers; `--first`, `--count` and `--jobs` change that.
+
+The other playbacks are the same file with one line changed, each played the same way:
+
+```sh
+sed 's/^display.smooth_edges = yes/display.smooth_edges = no/' cloud-jittering.note > smooth-off.note
+sed 's/^clouds.step_rate = 4/clouds.step_rate = 8/' cloud-jittering.note > rate-8.note
+sed 's/^display.cloud_detail = half/display.cloud_detail = full/' cloud-jittering.note > full.note
+sed 's/^smoothing.spread = 4/smoothing.spread = 40/' cloud-jittering.note > loose.note
+sed 's/^camera.position = .*/camera.position = -267.23932 12000 -1684.3765/' cloud-jittering.note > high.note
+sed 's/^camera.position = .*/camera.position = 40000 5378.4863 -1684.3765/' cloud-jittering.note > far-out.note
+```
+
+The heights and the place far out were played for 64 frames and measured with `--first 16 --count 48 --busiest`, which looks at whichever part of the view has the most cloud edge in it. The remedy's numbers are the same playbacks from a build with `far-point.patch` applied.
+
+The climb is a recording written from the owner's, played with smooth edges off:
+
+```sh
+python3 climb.py cloud-jittering.note climb.note --smooth-edges-off
+airship-delivery --note climb.note --save-frames climb --frames 120
+python3 moves.py climb climb.csv --first 8 --count 104 --busiest
+```
+
+`python3 model.py` prints the table on the report's fifth page. A graphics card does the same sums in its own order, so its eight answers are not the table's eight, but they are the same size.
+
+The sun's pictures are the recording's first frame with `camera.orientation = 0.673087 0.108866 -0.722122 0.116797`, which faces the note's `sun.towards`.
