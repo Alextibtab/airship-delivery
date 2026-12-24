@@ -13,6 +13,7 @@
           { "context": "Linux (asan)" },
           { "context": "Linux (release)" },
           { "context": "Windows (release)" },
+          { "context": "clang-tidy" },
           { "context": "PR title" }
         ]
       }

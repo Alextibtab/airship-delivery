@@ -120,6 +120,21 @@ struct SceneMenu {
   std::size_t current{};
 };
 
+// The camera's numbers that the panel's "Camera" page shows and changes.
+// They are the free camera's own (scene::Camera and scene::FlyCamera), copied
+// here by the program before the panel is drawn and back again after it, so
+// that this module need not know the camera.
+struct CameraDials {
+  // How wide the camera sees: the angle from the bottom of its view to the
+  // top, in radians.
+  float vertical_fov{};
+  // Flying: metres a second, how many times as fast with Shift held, and how
+  // far a pixel of mouse movement turns the camera, in radians.
+  float speed{};
+  float fast_multiplier{};
+  float sensitivity{};
+};
+
 // Dear ImGui drawn over the game. ImGui is an "immediate mode" UI: there are no
 // widget objects to create and keep. Every frame, code simply says what should be
 // on screen ("a window called Debug, containing this text"), and ImGui works out
@@ -143,15 +158,14 @@ public:
 
   void begin_frame();
   // A small window with frame timing and the GPU in use, a list to pick the
-  // scene from, and controls that change `vertical_fov` (how wide the camera
-  // sees, as the angle from the bottom of its view to the top, in radians:
-  // scene::Camera::vertical_fov), `sun` (where it is in the sky and the
+  // scene from, and controls that change `camera` (how wide the camera sees
+  // and how it flies: CameraDials), `sun` (where it is in the sky and the
   // colours of its light), `lights` (the scene's point lights), `cycle` (its
   // day and night, if it has one),
   // `bump_strength` (what every material's picture of bumps is applied by:
   // gfx::View::bump_strength) and `display` (the exposure and the
   // tone-mapping curve). `note_form` is the form on its "Note" page.
-  void debug_panel(const DebugStats &stats, float &vertical_fov, gfx::Sun &sun,
+  void debug_panel(const DebugStats &stats, CameraDials &camera, gfx::Sun &sun,
                    std::vector<gfx::PointLight> &lights, std::optional<gfx::DayCycle> &cycle,
                    float &bump_strength, gfx::Display &display, ShadowViews &shadows,
                    SceneMenu &scenes, NoteForm &note_form);
