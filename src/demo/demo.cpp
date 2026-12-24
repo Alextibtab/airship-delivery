@@ -997,13 +997,13 @@ constexpr float deck_height = 3.0F;
 // metres.
 constexpr float island_north = 1900.0F;
 // How deep under the sea the island scene still keeps its ground, in metres
-// of the island's own heights. The "Level" slider on the debug panel's Sea
-// page (sea_page in src/ui/ui.cpp) lets the water down to -50 m, and ground
-// it uncovers has to be there. The scene stands the ground `deck_height`
-// lower than its heights say, so water at -50 m lies at -47 m of them. If
-// the slider's lowest level changes, so must this.
-constexpr float lowest_sea_level = -50.0F;
-constexpr float island_deepest_kept = -lowest_sea_level - deck_height;
+// of the island's own heights. The sea can be let down as far as
+// gfx::Sea::lowest_level, by the debug panel or by a note, and ground that
+// uncovers has to be there. The scene stands the ground `deck_height` lower
+// than its heights say, so water at that level lies `deck_height` higher on
+// them; a metre more is kept, so that the gap's edge is never at the
+// waterline itself.
+constexpr float island_deepest_kept = -gfx::Sea::lowest_level - deck_height + 1.0F;
 
 // The sea (docs/notes/sea.md): the sky scene with its field taken away and
 // the sea in its place, three metres under the ground the things stand on,

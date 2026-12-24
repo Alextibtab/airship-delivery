@@ -186,13 +186,24 @@ TEST_CASE("The island scene has an island standing in its sea", "[demo][ground]"
       mesh.vertices, {}, [](const gfx::Vertex &vertex) { return vertex.position[1]; });
   CHECK(highest.position[1] > 100.0F);
   CHECK(lowest.position[1] < -5.0F);
-  // The Sea page of the debug panel lets the water down to -50 m, and even
-  // there no ground above it may be missing. This island's whole floor is
-  // above that, so every square of its grid is there, as two triangles.
-  const terrain::IslandSettings settings{.seed = 11};
-  REQUIRE(model.parts.front().transform[3].y - settings.floor > -50.0F);
-  const std::size_t squares = std::size_t{settings.side - 1} * (settings.side - 1);
-  CHECK(mesh.indices.size() == squares * 2 * 3);
+  // The sea can be let down to gfx::Sea::lowest_level, and even there no
+  // ground above the water may be missing: every square of the island with
+  // a corner that high is in the mesh, as two triangles. The sea floor
+  // further down is left out, so the mesh is not the whole grid.
+  const terrain::HeightField made = terrain::make_island({.seed = 11});
+  const float stands_at = model.parts.front().transform[3].y;
+  std::size_t uncovered = 0;
+  for (std::uint32_t south = 0; south + 1 < made.side; ++south) {
+    for (std::uint32_t east = 0; east + 1 < made.side; ++east) {
+      const float highest_corner =
+          std::max({made.at(east, south), made.at(east + 1, south), made.at(east, south + 1),
+                    made.at(east + 1, south + 1)});
+      uncovered += stands_at + highest_corner >= gfx::Sea::lowest_level ? 1 : 0;
+    }
+  }
+  const std::size_t squares = std::size_t{made.side - 1} * (made.side - 1);
+  CHECK(mesh.indices.size() >= uncovered * 2 * 3);
+  CHECK(mesh.indices.size() < squares * 2 * 3);
   // The second time it is the same island, kept from the first.
   const demo::Setup again = entry->build(files);
   CHECK(again.content.items.back().model.meshes.front().indices == mesh.indices);
