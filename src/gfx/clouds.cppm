@@ -8,6 +8,7 @@ import :cloud_noise;
 import :device;
 import :frame;
 import :screen;
+import :texture;
 
 export namespace airship::gfx {
 
@@ -175,6 +176,30 @@ private:
   // The same shader, laid onto a picture that is itself a veil.
   ScreenPass m_apart_pass;
   ScreenPass m_lay_over;
+};
+
+// The clouds' shade given as one number: the same share of the sun gets
+// through everywhere. With nothing said it is all of it, which is what the
+// scene's shaders are pointed at where no clouds' shade is drawn, so that
+// they need no second way of working. Given a share, it is a shade whose
+// every pixel is known, for tests.
+//
+// The device must outlive it, and the GPU must have finished any work that
+// uses it before it is destroyed.
+class PlainShade {
+public:
+  // `through` is held to 0 to 1. Throws Error if it is not a number, or the
+  // picture cannot be made.
+  explicit PlainShade(const Device &device, float through = 1.0F);
+
+  [[nodiscard]] ShadeSource source() const {
+    return {.picture = m_picture.view(), .sampler = *m_sampler};
+  }
+  [[nodiscard]] const Texture &picture() const { return m_picture; }
+
+private:
+  Texture m_picture;
+  vk::raii::Sampler m_sampler;
 };
 
 } // namespace airship::gfx

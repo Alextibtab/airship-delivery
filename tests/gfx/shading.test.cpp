@@ -221,6 +221,7 @@ struct Lit {
   // No air in front of what is drawn, unless a test points the values at a
   // table of its own.
   PlainAir no_air;
+  PlainShade no_shade;
   FrameUniforms uniforms;
   // The frame values of the pass that draws the sun's map.
   FrameUniforms from_the_sun;
@@ -251,8 +252,9 @@ struct Lit {
                  .pixels = shadow_pixels,
                  .frame_layout = *frame_layout,
                  .material_layout = *material_layout}},
-        no_air{gpu}, uniforms{gpu, *frame_layout, sky, shadows.source(), no_air.source()},
-        from_the_sun{gpu, *frame_layout, sky, shadows.source(), no_air.source()},
+        no_air{gpu}, no_shade{gpu},
+        uniforms{gpu, *frame_layout, sky, shadows.source(), no_air.source(), no_shade.source()},
+        from_the_sun{gpu, *frame_layout, sky, shadows.source(), no_air.source(), no_shade.source()},
         map_copy{gpu, std::size_t{shadow_pixels} * shadow_pixels * sizeof(float),
                  vk::BufferUsageFlagBits::eTransferDst},
         square{square_at(gpu, {0.0F, 0.0F})},
@@ -362,8 +364,8 @@ struct Lit {
   // `suns` sees them, into the second as the second does, and so on.
   void cast_each(const Scene &scene, std::span<const SunView> suns) {
     while (from_the_sun_each.size() < suns.size()) {
-      from_the_sun_each.emplace_back(*device, *frame_layout, sky, shadows.source(),
-                                     no_air.source());
+      from_the_sun_each.emplace_back(*device, *frame_layout, sky, shadows.source(), no_air.source(),
+                                     no_shade.source());
     }
     for (std::size_t map = 0; map < suns.size(); ++map) {
       from_the_sun_each[map].show(sky);

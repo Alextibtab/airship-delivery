@@ -396,6 +396,9 @@ private:
   // table of no air that the scene's shaders read where there is none.
   AirInFront m_air_in_front;
   PlainAir m_no_air;
+  // The clouds' shade as the scene's shaders are given it: for now a stand-in
+  // that lets all of the sun through.
+  PlainShade m_no_shade;
   // The clouds, drawn over the scene's picture.
   Clouds m_clouds;
   // The sea, drawn in the scene's pass after the scene.

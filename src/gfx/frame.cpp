@@ -17,6 +17,8 @@ constexpr std::uint32_t surroundings_binding = 1;
 constexpr std::uint32_t shadow_binding = 2;
 // The air in front of the scene (`air_in_front` in the shaders).
 constexpr std::uint32_t air_binding = 3;
+// The clouds' shade (`cloud_shade` in the shaders).
+constexpr std::uint32_t shade_binding = 4;
 
 } // namespace
 
@@ -106,6 +108,41 @@ float stars_shown(const Stars &stars, float elevation) {
   return t * t * (3.0F - (2.0F * t));
 }
 
+ShadePlace shade_place(const Sun &sun, glm::vec3 eye) {
+  // The ground the picture covers is what is around the camera. Which pixel
+  // a place is kept in does not depend on this (a pixel is a fixed piece of
+  // ground), so the middle follows the camera exactly and no shadow's edge
+  // moves when it does.
+  const float pixel = cloud_shade_across / static_cast<float>(cloud_shade_size);
+  const glm::vec2 over{eye.x, eye.z};
+  const glm::vec2 middle = std::isfinite(over.x) && std::isfinite(over.y) ? over : glm::vec2{0.0F};
+  // Beyond the picture's edges the sun is dimmed by the share of the sky
+  // that is not cloud: a thick cloud lets next to none of the sun through,
+  // so that is about what the whole picture comes to.
+  float beyond = 1.0F;
+  float base = std::numeric_limits<float>::max();
+  float top = std::numeric_limits<float>::lowest();
+  if (sun.clouds && std::isfinite(sun.clouds->base) && std::isfinite(sun.clouds->height) &&
+      std::isfinite(sun.clouds->cover)) {
+    beyond = 1.0F - std::clamp(sun.clouds->cover, 0.0F, 1.0F);
+    base = std::min(base, sun.clouds->base);
+    top = std::max(top, sun.clouds->base + std::max(sun.clouds->height, 1.0F));
+  }
+  if (sun.cloud && std::isfinite(sun.cloud->centre.y) && std::isfinite(sun.cloud->size.y)) {
+    const float half = 0.5F * std::max(sun.cloud->size.y, 2.0F);
+    base = std::min(base, sun.cloud->centre.y - half);
+    top = std::max(top, sun.cloud->centre.y + half);
+  }
+  if (top <= base) {
+    // No clouds: FrameConstants' own "higher than anything".
+    const FrameConstants none;
+    return {.shade = {middle, 1.0F / cloud_shade_across, 1.0F},
+            .heights = {none.cloud_heights.x, none.cloud_heights.y, pixel, 0.0F}};
+  }
+  return {.shade = {middle, 1.0F / cloud_shade_across, beyond},
+          .heights = {base, top, pixel, 0.0F}};
+}
+
 SkyAngles sky_angles(glm::vec3 direction) {
   if (!one_unit_long(direction).has_value()) {
     throw Error{"A direction with no length has no angles."};
@@ -171,6 +208,7 @@ FrameConstants FrameConstants::from(const View &view, const Sun &sun, const SkyN
     light_colours.at(i) =
         glm::vec4{glm::max(light.colour, glm::vec3{0.0F}), std::max(light.size, 1e-3F)};
   }
+  const ShadePlace shade = shade_place(sun, view.eye);
   return {
       .view_projection = view.view_projection,
       .towards_sun = glm::vec4{*towards, 0.0F},
@@ -188,6 +226,8 @@ FrameConstants FrameConstants::from(const View &view, const Sun &sun, const SkyN
       .surroundings_tint = glm::vec4{glm::max(sun.surroundings_tint, glm::vec3{0.0F}), 0.0F},
       .air_in_front = glm::vec4{1.0F, std::max(sun.style.air_distance, 0.0F), 0.0F, 0.0F},
       .from_screen = from_screen_about(view.view_projection, view.eye),
+      .cloud_shade = shade.shade,
+      .cloud_heights = shade.heights,
   };
 }
 
@@ -218,7 +258,13 @@ vk::raii::DescriptorSetLayout create_frame_layout(const Device &device) {
         .descriptorCount = 1,
         .stageFlags = vk::ShaderStageFlagBits::eFragment,
     };
-    const std::array bindings{constants, surroundings, shadows, air};
+    const vk::DescriptorSetLayoutBinding shade{
+        .binding = shade_binding,
+        .descriptorType = vk::DescriptorType::eCombinedImageSampler,
+        .descriptorCount = 1,
+        .stageFlags = vk::ShaderStageFlagBits::eFragment,
+    };
+    const std::array bindings{constants, surroundings, shadows, air, shade};
     return vk::raii::DescriptorSetLayout{
         device.handle(), vk::DescriptorSetLayoutCreateInfo{
                              .bindingCount = static_cast<std::uint32_t>(bindings.size()),
@@ -230,7 +276,8 @@ vk::raii::DescriptorSetLayout create_frame_layout(const Device &device) {
 }
 
 FrameUniforms::FrameUniforms(const Device &device, vk::DescriptorSetLayout layout,
-                             const SkyLight &sky, ShadowSource shadows, AirSource air)
+                             const SkyLight &sky, ShadowSource shadows, AirSource air,
+                             ShadeSource shade)
     : m_device{&device},
       // Read by shaders, and copied into by the GPU when the sky lights
       // the scene (buffer()).
@@ -245,7 +292,7 @@ FrameUniforms::FrameUniforms(const Device &device, vk::DescriptorSetLayout layou
     const std::array sizes{
         vk::DescriptorPoolSize{.type = vk::DescriptorType::eUniformBuffer, .descriptorCount = 1},
         vk::DescriptorPoolSize{.type = vk::DescriptorType::eCombinedImageSampler,
-                               .descriptorCount = 3},
+                               .descriptorCount = 4},
     };
     m_pool = vk::raii::DescriptorPool{
         handle, vk::DescriptorPoolCreateInfo{
@@ -298,6 +345,22 @@ FrameUniforms::FrameUniforms(const Device &device, vk::DescriptorSetLayout layou
         },
         nullptr);
     show_air(air);
+    // The clouds' shade is one picture for as long as the renderer lives,
+    // as the sun's map is.
+    const vk::DescriptorImageInfo shaded{
+        .sampler = shade.sampler,
+        .imageView = shade.picture,
+        .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal,
+    };
+    handle.updateDescriptorSets(
+        vk::WriteDescriptorSet{
+            .dstSet = *m_set,
+            .dstBinding = shade_binding,
+            .descriptorCount = 1,
+            .descriptorType = vk::DescriptorType::eCombinedImageSampler,
+            .pImageInfo = &shaded,
+        },
+        nullptr);
   } catch (...) {
     rethrow_as_gfx_error("creating the frame's uniform buffer");
   }

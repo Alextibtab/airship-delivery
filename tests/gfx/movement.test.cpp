@@ -110,8 +110,8 @@ struct Stage {
              .maps = 1,
              .frame_layout = *frame_layout,
              .material_layout = *shared.layout}},
-        sky{on, Surroundings{}}, no_air{on},
-        uniforms{on, *frame_layout, sky, sun.source(), no_air.source()},
+        sky{on, Surroundings{}}, no_air{on}, no_shade{on},
+        uniforms{on, *frame_layout, sky, sun.source(), no_air.source(), no_shade.source()},
         // The scene's depths are drawn here by the shader that draws the
         // sun's maps, which works a corner's place out as the shaders that
         // colour things in do.
@@ -269,6 +269,7 @@ struct Stage {
   SunMap sun;
   SkyLight sky;
   PlainAir no_air;
+  PlainShade no_shade;
   FrameUniforms uniforms;
   Pipeline depths_pipeline;
   Image depths;

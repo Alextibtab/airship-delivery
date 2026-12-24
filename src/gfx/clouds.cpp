@@ -74,6 +74,37 @@ create_pictures_set(const Device &device, vk::DescriptorSetLayout layout,
   }
 }
 
+// Blends between a picture's pixels and repeats past its edges.
+vk::raii::Sampler create_shade_sampler(const Device &device) {
+  try {
+    return vk::raii::Sampler{device.handle(), vk::SamplerCreateInfo{
+                                                  .magFilter = vk::Filter::eLinear,
+                                                  .minFilter = vk::Filter::eLinear,
+                                                  .mipmapMode = vk::SamplerMipmapMode::eNearest,
+                                                  .addressModeU = vk::SamplerAddressMode::eRepeat,
+                                                  .addressModeV = vk::SamplerAddressMode::eRepeat,
+                                                  .addressModeW = vk::SamplerAddressMode::eRepeat,
+                                                  .maxLod = 0.0F,
+                                              }};
+  } catch (...) {
+    rethrow_as_gfx_error("creating the sampler the clouds' shade is read by");
+  }
+}
+
+// One pixel holding `through` in red, as a texture's four bytes.
+Texture create_plain_shade(const Device &device, float through) {
+  if (!std::isfinite(through)) {
+    throw Error{"The share of the sun that gets through must be an ordinary number."};
+  }
+  const auto byte =
+      static_cast<std::uint8_t>(std::lround(std::clamp(through, 0.0F, 1.0F) * 255.0F));
+  const std::array pixel{std::byte{byte}, std::byte{0}, std::byte{0}, std::byte{255}};
+  return Texture{
+      device,
+      pixel,
+      {.extent = {.width = 1, .height = 1}, .colour_space = ColourSpace::Linear, .mipmaps = false}};
+}
+
 bool real(glm::vec3 numbers) {
   return std::isfinite(numbers.x) && std::isfinite(numbers.y) && std::isfinite(numbers.z);
 }
@@ -213,5 +244,8 @@ void Clouds::lay_over(const vk::raii::CommandBuffer &commands,
                       const CloudsApartSource &source) const {
   m_lay_over.draw(commands, source.set());
 }
+
+PlainShade::PlainShade(const Device &device, float through)
+    : m_picture{create_plain_shade(device, through)}, m_sampler{create_shade_sampler(device)} {}
 
 } // namespace airship::gfx

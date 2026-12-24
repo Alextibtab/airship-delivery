@@ -115,6 +115,7 @@ struct Water {
   vk::raii::DescriptorSetLayout material_layout;
   SunMap shadows;
   PlainAir no_air;
+  PlainShade no_shade;
   SeaSurface surface;
   Image colour;
   Image depth;
@@ -129,11 +130,11 @@ struct Water {
                  .pixels = 16,
                  .frame_layout = *frame_layout,
                  .material_layout = *material_layout}},
-        no_air{gpu}, surface{gpu,
-                             {.code = shader("sea.spv"),
-                              .target_format = format,
-                              .frame_layout = *frame_layout,
-                              .material_layout = *material_layout}},
+        no_air{gpu}, no_shade{gpu}, surface{gpu,
+                                            {.code = shader("sea.spv"),
+                                             .target_format = format,
+                                             .frame_layout = *frame_layout,
+                                             .material_layout = *material_layout}},
         colour{gpu,
                {.extent = extent,
                 .format = format,
@@ -158,8 +159,12 @@ struct Water {
   // The sea drawn as it is, ripples and all.
   [[nodiscard]] Picture draw_rippled(const Sea &sea, const Eye &eye, const Lit &lit = {}) {
     const SkyLight sky{*device, Surroundings::even(lit.sky)};
-    FrameUniforms uniforms{*device, *frame_layout, sky, shadows.source(),
-                           (lit.air != nullptr ? *lit.air : no_air).source()};
+    FrameUniforms uniforms{*device,
+                           *frame_layout,
+                           sky,
+                           shadows.source(),
+                           (lit.air != nullptr ? *lit.air : no_air).source(),
+                           no_shade.source()};
     FrameConstants constants = FrameConstants::from(
         {.view_projection = eye.matrix(), .eye = eye.at, .time = lit.seconds, .lights = lit.lights},
         {.towards = lit.towards_sun, .colour = lit.sun}, sky.numbers());

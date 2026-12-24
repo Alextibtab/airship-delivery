@@ -75,6 +75,15 @@ struct FrameConstants {
     // (gfx::from_screen_about). A depth of 0 is infinitely far off, and what
     // comes back for it is the way the pixel looks.
     float4x4 from_screen;
+    // The clouds' shade (`cloud_shade`, below). In x and y, the place on the
+    // ground, east and south in metres, that the middle of the picture is
+    // over; in z, one over how many metres the picture is across; in w, the
+    // share of the sun that is taken to get through beyond its edges.
+    float4 cloud_shade;
+    // In x and y, how high the lowest of the clouds' bases and the highest
+    // of their tops are, in metres. In z, how many metres of ground a pixel
+    // of the clouds' shade is across.
+    float4 cloud_heights;
 };
 [[vk::binding(0, 0)]] ConstantBuffer<FrameConstants> frame;
 // The picture of the surroundings, read by direction (a cube map). Its mip
@@ -93,6 +102,42 @@ struct FrameConstants {
 // in alpha, how much of what is behind it gets through. Where there is no
 // air it is a table of no light and everything through (gfx::PlainAir).
 [[vk::binding(3, 0)]] Sampler3D air_in_front;
+
+// The clouds' shade: how much of the sun's light gets through the clouds,
+// from 0 to 1, as a picture seen from straight above. It is read by where a
+// place's line to the sun meets the ground (shade_place, below), so one
+// picture serves a low sun as well as a high one. Where there are no clouds it is
+// 1 everywhere (gfx::PlainShade is such a picture).
+[[vk::binding(4, 0)]] Sampler2D cloud_shade;
+
+// The lowest the sun is taken to stand for the clouds' shade, as the height
+// of a line towards it one unit long: about six degrees. Nearer the horizon
+// than that a line to the sun runs for tens of kilometres before it clears
+// the clouds, and there is little sunlight left to shade.
+static const float LOWEST_SUN = 0.1;
+
+// How far east and south a line to the sun goes for each metre it climbs.
+float2 sun_lean() {
+    return frame.towards_sun.xz / max(frame.towards_sun.y, LOWEST_SUN);
+}
+
+// Where a place's line to the sun meets the ground, at a height of nothing:
+// east and south, in metres. Every place on one line to the sun is shaded
+// the same, so this is what the clouds' shade is read by.
+float2 shade_ground(float3 world) {
+    return world.xz - sun_lean() * world.y;
+}
+
+// Where across the clouds' shade a place on the ground is kept. The picture
+// is laid over the ground like a tile, again and again in every direction
+// (its sampler repeats), and a place is always kept in the same pixel
+// wherever the camera is: a pixel is a fixed piece of ground. Only the
+// stretch of ground around the camera is ever read, one picture's width of
+// it, so no two places that are read share a pixel, and when the camera
+// moves nothing already drawn has to move with it.
+float2 shade_place(float2 on_ground) {
+    return on_ground * frame.cloud_shade.z;
+}
 
 // How many slices deep the table is: gfx::AirInFront::slices.
 static const float AIR_SLICES = 32.0;
