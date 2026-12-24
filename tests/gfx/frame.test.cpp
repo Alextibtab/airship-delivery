@@ -593,6 +593,19 @@ TEST_CASE("The clouds' shade is drawn whole when what is there is no longer righ
     CHECK(watch.next(sun, eye) == std::nullopt);
     CHECK(watch.next(sun, eye) == 0);
   }
+  SECTION("when the clouds are made different") {
+    sun.clouds->seed = 2.0F;
+    CHECK(watch.next(sun, eye) == std::nullopt);
+    CHECK(watch.next(sun, eye) == 0);
+    sun.clouds->cover = 0.8F;
+    CHECK(watch.next(sun, eye) == std::nullopt);
+    sun.cloud = Cloud{};
+    static_cast<void>(watch.next(sun, eye));
+    CHECK(watch.next(sun, eye) == 0);
+    sun.cloud->centre.x += 1.0F;
+    CHECK(watch.next(sun, eye) == std::nullopt);
+    CHECK(watch.next(sun, eye) == 0);
+  }
   SECTION("when the camera jumps, and not when it flies") {
     // Quicker than anything flies, and up, which moves no shade.
     eye += glm::vec3{50.0F, 9000.0F, -50.0F};

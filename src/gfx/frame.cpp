@@ -116,9 +116,9 @@ ShadePlace shade_place(const Sun &sun, glm::vec3 eye) {
   const float pixel = cloud_shade_across / static_cast<float>(cloud_shade_size);
   const glm::vec2 over{eye.x, eye.z};
   const glm::vec2 middle = std::isfinite(over.x) && std::isfinite(over.y) ? over : glm::vec2{0.0F};
-  // Beyond the picture's edges the sun is dimmed by the share of the sky
-  // that is not cloud: a thick cloud lets next to none of the sun through,
-  // so that is about what the whole picture comes to.
+  // Beyond the picture's edges the share of the sun that gets through is the
+  // share of the sky that is not cloud: a thick cloud lets next to none of
+  // the sun through, so that is about what the whole picture comes to.
   float beyond = 1.0F;
   float base = std::numeric_limits<float>::max();
   float top = std::numeric_limits<float>::lowest();
@@ -151,20 +151,22 @@ std::optional<std::uint32_t> ShadeWatch::next(const Sun &sun, glm::vec3 eye) {
   const glm::vec3 towards = one_unit_long(sun.towards).value_or(glm::vec3{0.0F, 1.0F, 0.0F});
   const glm::vec2 lean =
       glm::vec2{towards.x, towards.z} / std::max(towards.y, lowest_sun_for_shade);
-  const bool layer = sun.clouds.has_value();
-  const bool cloud = sun.cloud.has_value();
   // A shadow lies as far from under its cloud as the lean times the cloud's
   // height. If that moved by more than an eighth of a pixel since the last
   // frame, the strips of one round would be a pixel apart by its end.
-  const float top = layer || cloud ? place.heights.y : 0.0F;
+  const float top = sun.clouds || sun.cloud ? place.heights.y : 0.0F;
   const bool sun_races = glm::distance(lean, m_lean) * top > 0.125F * place.heights.z;
   // Past an eighth of the picture's width in one frame the camera has not
   // flown but been put somewhere else.
   const bool camera_jumped = glm::distance(middle, m_middle) > cloud_shade_across / 8.0F;
-  const bool whole = !m_begun || layer != m_layer || cloud != m_cloud || sun_races || camera_jumped;
+  // Clouds that have come, gone or been made different: another sky from the
+  // debug panel, say. Their drifting is not a change, since it is the time
+  // that moves them and not their numbers.
+  const bool other_clouds = sun.clouds != m_layer || sun.cloud != m_cloud;
+  const bool whole = !m_begun || other_clouds || sun_races || camera_jumped;
   m_begun = true;
-  m_layer = layer;
-  m_cloud = cloud;
+  m_layer = sun.clouds;
+  m_cloud = sun.cloud;
   m_lean = lean;
   m_middle = middle;
   if (whole) {

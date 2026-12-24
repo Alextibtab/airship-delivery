@@ -112,6 +112,8 @@ struct Cloud {
   // multiplied by: the soft brightness of its body. 1 is the sum as it is;
   // 0 leaves only the light turned once.
   float glow = 1.0F;
+
+  friend bool operator==(const Cloud &, const Cloud &) = default;
 };
 
 // A layer of clouds over the whole sky (docs/notes/clouds.md, "A sky of
@@ -163,6 +165,8 @@ struct CloudLayer {
   // The clouds shrink away over the last quarter of it. From `least_reach`
   // to `most_reach`.
   float reach = most_reach;
+
+  friend bool operator==(const CloudLayer &, const CloudLayer &) = default;
 };
 
 // The sea (docs/notes/sea.md): a flat surface at one height that reaches the
@@ -493,13 +497,14 @@ struct FrameConstants {
   // The clouds' shade (CloudShade): the place on the ground, east and south,
   // that the middle of its picture is over; one over how many metres the
   // picture is across; and the share of the sun taken to get through beyond
-  // its edges. As it stands, a picture a thousand kilometres across.
+  // its edges. As it stands, a picture a thousand kilometres across, with
+  // the pixels that makes of it below.
   glm::vec4 cloud_shade{0.0F, 0.0F, 1e-6F, 1.0F};
   // How high the lowest of the clouds' bases and the highest of their tops
   // are, in metres; how many metres of ground a pixel of the clouds' shade
   // is across; and a number of padding. Where there are no clouds, higher
   // than anything.
-  glm::vec4 cloud_heights{1e8F, 2e8F, 1.0F, 0.0F};
+  glm::vec4 cloud_heights{1e8F, 2e8F, 1953.125F, 0.0F};
 
   // The constants for a view and a sun, and for the light from the
   // surroundings as a SkyLight made from them gives it. The surroundings are
@@ -562,9 +567,9 @@ struct ShadePlace {
 // places. So it is drawn a strip at a time, cloud_shade_parts frames to go
 // all the way round. That only works while the picture as it stands is
 // nearly right. It is drawn whole instead the first time, when clouds come
-// or go, when the camera has jumped, and while the sun moves so fast that
-// one strip's shadows would lie visibly aside from the next's (the debug
-// panel's clock at speed, near sunrise).
+// or go or are made different, when the camera has jumped, and while the sun
+// moves so fast that one strip's shadows would lie visibly aside from the
+// next's (the debug panel's clock at speed, near sunrise).
 class ShadeWatch {
 public:
   // What to draw for this frame's sun and camera: a strip's number, from 0,
@@ -575,8 +580,9 @@ public:
 
 private:
   bool m_begun = false;
-  bool m_layer = false;
-  bool m_cloud = false;
+  // The clouds the picture was last drawn for.
+  std::optional<CloudLayer> m_layer;
+  std::optional<Cloud> m_cloud;
   glm::vec2 m_lean{0.0F};
   glm::vec2 m_middle{0.0F};
   std::uint32_t m_part = 0;
