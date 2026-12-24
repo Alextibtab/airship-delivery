@@ -210,6 +210,8 @@ TEST_CASE("A number the game could not draw with is refused and said", "[demo][n
            "air.ground_albedo = 1.5",
            "surfaces.bump_strength = -1",
            "cycle.moon_age = 1e38",
+           // Lower than a sea may lie (gfx::Sea::lowest_level).
+           "sea.level = -10.5",
        }) {
     CAPTURE(line);
     demo::Note note = same_scene_as_started();
