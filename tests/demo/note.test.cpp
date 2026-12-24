@@ -45,7 +45,9 @@ demo::Note full_note() {
                                     .seed = 3.0F,
                                     .thickness = 0.021F,
                                     .wisps = 0.45F,
-                                    .glow = 0.8F};
+                                    .glow = 0.8F,
+                                    .step_rate = 3.0F,
+                                    .reach = 35'000.0F};
   note.sun.sea = gfx::Sea{.level = -3.5F,
                           .colour = {0.02F, 0.05F, 0.11F},
                           .roughness = 0.35F,
@@ -140,6 +142,8 @@ TEST_CASE("A note read back is the note that was written", "[demo][note]") {
   CHECK(read.camera_orientation == written.camera_orientation);
   CHECK(read.sun.towards == written.sun.towards);
   CHECK(held(read.sun.moon).phase == 0.37F);
+  CHECK(held(read.sun.clouds).step_rate == 3.0F);
+  CHECK(held(read.sun.clouds).reach == 35'000.0F);
   CHECK(read.lights[1].colour == glm::vec3{4.0F, 5.0F, 6.0F});
   CHECK(held(read.cycle).hours == 19.4F);
   CHECK_FALSE(held(read.cycle).running);

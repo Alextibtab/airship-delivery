@@ -1036,6 +1036,19 @@ void cloud_layer_page(const Look &look, gfx::CloudLayer &clouds) {
   number_slider(look, "Thickness", clouds.thickness, 0.0F, 0.1F, "%.4f lost a metre");
   number_slider(look, "Wisps", clouds.wisps, 0.0F, 1.0F, "%.2f");
   number_slider(look, "Glow", clouds.glow, 0.0F, 3.0F, "%.2f times");
+
+  heading(look, "The walk");
+  number_slider(look, "Step rate", clouds.step_rate, 1.0F, gfx::CloudLayer::most_step_rate,
+                "%.1f times");
+  // In kilometres, as it is spoken of.
+  float reach = clouds.reach / 1000.0F;
+  if (number_slider(look, "Drawn out to", reach, gfx::CloudLayer::least_reach / 1000.0F,
+                    gfx::CloudLayer::most_reach / 1000.0F, "%.0f km")) {
+    clouds.reach = reach * 1000.0F;
+  }
+  note(look, "Step rate is how many times the usual steps the walk through the clouds may take, "
+             "each as many times shorter far away. At 1 far clouds are striped; 4 cures it. "
+             "The Frame page's Clouds row shows what it costs.");
   if (action("Sky as it began")) {
     clouds = gfx::CloudLayer{};
   }

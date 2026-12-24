@@ -120,3 +120,7 @@ It is not a quarter because laying the clouds over is itself a pass over every p
 | `towards`, `speed` | 1.2 radians from north; 8 m/s | The way the clouds drift, as a bearing, and how fast. |
 | `seed` | 1 | Which sky: each whole number from 0 to 1000 starts from another part of the map. A fraction is dropped, and a number outside that is taken as the nearer end. |
 | `thickness`, `wisps`, `glow` | 0.03; 0.6; 1 | As a single cloud's. |
+| `step_rate` | 1 | How finely the walk steps, 1 to 8: it may take that many times the 160 steps, and far away each step is that many times shorter. At 1 a step at a cloud 24 km off is about 350 m and far clouds are striped; at 4 it is about 85 m and they are not, for more of the card's time ([the report](../reports/2026-12-24-cloud-stripes.pdf), issue #375). The default stays 1 until that issue settles what it should be. |
+| `reach` | 60 km | How far from the camera the layer is drawn, 10 to 60 km. The clouds shrink away over the last quarter of it. Nearer means shorter steps for the same number of them, and a nearer edge to the sky's clouds. |
+
+Both are on the debug panel's Clouds page under "The walk", for trying what a setting costs (the Frame page's Clouds row) against what it looks like.

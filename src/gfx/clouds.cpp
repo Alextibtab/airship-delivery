@@ -8,7 +8,7 @@ namespace airship::gfx {
 
 namespace {
 
-static_assert(sizeof(CloudConstants) == 16 * sizeof(float));
+static_assert(sizeof(CloudConstants) == 20 * sizeof(float));
 
 // A layout of `count` pictures, each with its sampler, at bindings 0 up,
 // read by the fragment shader.
@@ -100,8 +100,9 @@ CloudConstants CloudConstants::from(const Cloud &cloud) {
 
 CloudConstants CloudConstants::from(const CloudLayer &layer) {
   // As for one cloud: a number that is not one would pass through the limits.
-  const std::array numbers{layer.base,  layer.height, layer.cover,     layer.size,  layer.towards,
-                           layer.speed, layer.seed,   layer.thickness, layer.wisps, layer.glow};
+  const std::array numbers{layer.base,    layer.height, layer.cover,     layer.size,
+                           layer.towards, layer.speed,  layer.seed,      layer.thickness,
+                           layer.wisps,   layer.glow,   layer.step_rate, layer.reach};
   if (!std::ranges::all_of(numbers, [](float number) { return std::isfinite(number); })) {
     throw Error{"Every number describing a layer of clouds must be an ordinary number."};
   }
@@ -110,13 +111,20 @@ CloudConstants CloudConstants::from(const CloudLayer &layer) {
   // The way a bearing points: north is -Z, east +X.
   const glm::vec2 drift =
       std::max(layer.speed, 0.0F) * glm::vec2{std::sin(layer.towards), -std::cos(layer.towards)};
+  // More steps, each as many times shorter: the two go together, since
+  // shorter steps alone would run out before the far end of the layer.
+  const float rate = std::clamp(layer.step_rate, 1.0F, CloudLayer::most_step_rate);
   return {
       .centre = {0.0F, layer.base + half_height, 0.0F, std::max(layer.thickness, 0.0F)},
       .half_size = {1.0F, half_height, 1.0F, std::clamp(layer.wisps, 0.0F, 1.0F)},
       .shape = {std::floor(std::clamp(layer.seed, 0.0F, 1000.0F)),
-                static_cast<float>(Clouds::steps), std::max(layer.glow, 0.0F), 1.0F},
+                std::round(static_cast<float>(Clouds::steps) * rate), std::max(layer.glow, 0.0F),
+                1.0F},
       .layer = {std::clamp(layer.cover, 0.0F, 1.0F), std::max(layer.size, Clouds::least_cloud_size),
                 drift.x, drift.y},
+      .walk = {Clouds::layer_step / rate,
+               std::clamp(layer.reach, CloudLayer::least_reach, CloudLayer::most_reach), 0.0F,
+               0.0F},
   };
 }
 
