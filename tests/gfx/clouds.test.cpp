@@ -399,6 +399,23 @@ TEST_CASE("A layer of clouds covers as much of the sky as it is asked to", "[gfx
         CHECK(same(clear.at(across, down), behind));
       }
     }
+    // And with nothing eating the clouds' edges away, which is when the
+    // noise that roughens their outlines could lift a wisp out of the place
+    // in the sky most given to cloud: every pixel, for several skies.
+    layer.wisps = 0.0F;
+    for (const float seed : {1.0F, 2.0F, 3.0F, 7.0F}) {
+      layer.seed = seed;
+      const Picture bare = over.draw(layer, {});
+      int changed = 0;
+      for (std::uint32_t down = 0; down < Picture::side; ++down) {
+        for (std::uint32_t across = 0; across < Picture::side; ++across) {
+          changed += same(bare.at(across, down), behind) ? 0 : 1;
+        }
+      }
+      CAPTURE(seed);
+      CHECK(changed == 0);
+    }
+    layer = overhead();
     // More cover hides more of it, and all of it hides nearly everything.
     float before = 0.0F;
     for (const float cover : {0.15F, 0.4F, 0.7F, 1.0F}) {
