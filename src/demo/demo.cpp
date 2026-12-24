@@ -753,6 +753,7 @@ void add_orb(gfx::ModelSource &model, std::vector<gfx::PointLight> &lights, glm:
 Setup sky(const Resources &resources);
 Setup lights(const Resources &resources);
 Setup night(const Resources &resources);
+void add_orbs(Setup &setup);
 
 // Coloured orbs at dusk, each lighting what is near it (docs/notes/lights.md):
 // the shadows scene with the sun a little below the horizon, so that the
@@ -762,6 +763,16 @@ Setup lights(const Resources &resources) {
   setup.sun.towards =
       gfx::direction_towards({.bearing = glm::radians(290.0F), .elevation = glm::radians(-4.0F)});
   setup.display.exposure_stops = 2.0F;
+  add_orbs(setup);
+  setup.camera_position = {-2.8F, 2.6F, 11.0F};
+  setup.camera_target = {-0.5F, 0.6F, 0.0F};
+  setup.camera_view = glm::radians(60.0F);
+  return setup;
+}
+
+// The lights scene's orbs, put among the things of the shadows scene, which
+// `setup` must have: five, as one more thing to draw, and a light for each.
+void add_orbs(Setup &setup) {
   gfx::ModelSource orbs;
   // Each orb glows at about a hundredth of what its light would make it: at
   // full brightness a light source is far brighter than what it lights, and
@@ -776,10 +787,6 @@ Setup lights(const Resources &resources) {
   add_orb(orbs, setup.lights, {2.4F, 1.9F, -2.0F}, {1.0F, 0.2F, 0.6F}, 0.18F, 9.0F, glow);
   add_orb(orbs, setup.lights, {-0.2F, 0.3F, 4.2F}, {1.0F, 0.9F, 0.6F}, 0.1F, 5.0F, glow);
   setup.content.items.push_back({.model = std::move(orbs)});
-  setup.camera_position = {-2.8F, 2.6F, 11.0F};
-  setup.camera_target = {-0.5F, 0.6F, 0.0F};
-  setup.camera_view = glm::radians(60.0F);
-  return setup;
 }
 
 // Night (docs/notes/night.md): the orbs' scene with the sun well below the
@@ -1082,6 +1089,62 @@ Setup island(const Resources &resources) {
   return setup;
 }
 
+// Where the detailed airship of the all-together scene hangs, in metres: over
+// the sea to the south-west of the island, 160 m up.
+constexpr glm::vec3 airship_hangs{-700.0F, 160.0F, -800.0F};
+
+// Everything the renderer draws so far in one place, to see the pieces with
+// each other and not each alone: the island in its rippled sea, a cloud
+// behind it, the detailed airship at its full size on the way there, the
+// deck with its things and its orbs, and a day and a night with the moon and
+// the stars. The clock stands still at seven in the morning, with the sun
+// low in the east to the camera's right, until it is started under Time of
+// day. It is not a look for the game: every piece is as its
+// own scene has it.
+Setup all_together(const Resources &resources) {
+  Setup setup = island(resources);
+  // Behind the island and to its east, lower and smaller than the cloud
+  // scene's, so that it is in the picture over the island from the south.
+  setup.sun.cloud = gfx::Cloud{.centre = {600.0F, 1050.0F, -island_north - 700.0F},
+                               .size = {2400.0F, 900.0F, 2400.0F}};
+  // The orbs among the deck's things, turned down as the night scene's are
+  // for the night's exposure.
+  add_orbs(setup);
+  for (gfx::PointLight &light : setup.lights) {
+    light.colour *= 0.3F;
+  }
+  // The airship with its nose towards the island's middle. A model's nose is
+  // to the north; turning it about the vertical by a positive angle turns it
+  // to its left, towards the west.
+  const glm::vec3 to_island = glm::vec3{0.0F, 0.0F, -island_north} - airship_hangs;
+  const float east_of_north = std::atan2(to_island.x, -to_island.z);
+  setup.content.items.push_back(
+      {.model = model_source(resources.detailed_airship),
+       .placement = glm::rotate(glm::translate(glm::mat4{1.0F}, airship_hangs), -east_of_north,
+                                glm::vec3{0.0F, 1.0F, 0.0F})});
+  // A day and a night, as the day-and-night scene has them, with the night
+  // scene's moon and stars.
+  gfx::Moon moon;
+  moon.disc_size = 5.0F;
+  moon.disc_brightness = 0.00032F;
+  setup.sun.moon = moon;
+  setup.sun.stars = gfx::Stars{};
+  setup.sun.surroundings = gfx::Surroundings::even({1.0F, 1.0F, 1.0F});
+  // The light comes from where the sun is, however low (lowest_light stays
+  // 0, unlike the day-and-night scene): the glitter on the sea and the lit
+  // side of the cloud have to line up with the sun's disc.
+  setup.cycle = gfx::DayCycle{.hours = 7.0F, .running = false};
+  // From behind the airship, above it and to its left, looking past it at
+  // the island and the cloud.
+  const glm::vec3 ahead = glm::normalize(glm::vec3{to_island.x, 0.0F, to_island.z});
+  const glm::vec3 left{ahead.z, 0.0F, -ahead.x};
+  setup.camera_position =
+      airship_hangs - 70.0F * ahead + 25.0F * left + glm::vec3{0.0F, 18.0F, 0.0F};
+  setup.camera_target = {0.0F, 400.0F, -island_north};
+  setup.camera_view = glm::radians(60.0F);
+  return setup;
+}
+
 // One model alone, standing on the world's origin with its nose to the north
 // (-Z), seen from ahead of it and to its left. `middle` is the height of the
 // point looked at, and the camera is 34 m from it: right for something about
@@ -1318,6 +1381,12 @@ constexpr std::array entries{
           .about = "A day and a night: the sun and the moon cross the sky, the stars come "
                    "out, and the orbs show at night. Change it under Time of day.",
           .build = day_and_night},
+    Entry{.name = "all-together",
+          .title = "All together",
+          .about = "Everything so far in one place: the island in its sea, a cloud, the "
+                   "airship, the deck and its orbs, and a day and a night. Start the clock "
+                   "under Time of day.",
+          .build = all_together},
 };
 
 // The stage the game starts in. Not the latest: tools/render-smoke.sh checks

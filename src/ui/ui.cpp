@@ -1018,12 +1018,12 @@ void clouds_page(const Look &look, gfx::Cloud &cloud) {
   number_slider(look, "East to west", cloud.size.x, 100.0F, 12'000.0F, "%.0f m");
   number_slider(look, "Height", cloud.size.y, 100.0F, 5'000.0F, "%.0f m");
   number_slider(look, "North to south", cloud.size.z, 100.0F, 12'000.0F, "%.0f m");
+  // Its look only: where the scene put it and the box the scene gave it are
+  // the scene's, not gfx::Cloud's own, and stay.
   if (action("Look as it began")) {
-    const glm::vec3 centre = cloud.centre;
-    cloud = gfx::Cloud{};
-    cloud.centre = centre;
+    cloud = gfx::Cloud{.centre = cloud.centre, .size = cloud.size};
   }
-  note(look, "The cloud's place is kept.");
+  note(look, "The cloud's place and size are kept.");
 }
 
 // The sea's dials (gfx::Sea, docs/notes/sea.md).

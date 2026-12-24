@@ -208,3 +208,57 @@ TEST_CASE("The island scene has an island standing in its sea", "[demo][ground]"
   const demo::Setup again = entry->build(files);
   CHECK(again.content.items.back().model.meshes.front().indices == mesh.indices);
 }
+
+TEST_CASE("The all-together scene has every piece the others have one of", "[demo][ground]") {
+  const demo::Entry *entry = demo::find_scene("all-together");
+  REQUIRE(entry != nullptr);
+  const demo::Resources files = demo::load_resources(AIRSHIP_ASSET_DIRECTORY);
+  const demo::Setup setup = entry->build(files);
+  // The sky and what is in it.
+  CHECK(setup.sun.air.has_value());
+  CHECK(setup.sun.cloud.has_value());
+  CHECK(setup.sun.moon.has_value());
+  CHECK(setup.sun.stars.has_value());
+  // The sea, with its ripples.
+  CHECK(setup.sun.sea.value_or(gfx::Sea{.ripples = 0.0F}).ripples > 0.0F);
+  // A day and a night, not yet running, with the sun up to begin with.
+  const gfx::DayCycle cycle = setup.cycle.value_or(gfx::DayCycle{.hours = 0.0F});
+  CHECK_FALSE(cycle.running);
+  CHECK(gfx::day_look(cycle).towards_sun.y > 0.1F);
+  // The orbs' lights, on the deck round the origin.
+  REQUIRE_FALSE(setup.lights.empty());
+  for (const gfx::PointLight &light : setup.lights) {
+    CHECK(glm::length(light.place) < 10.0F);
+  }
+  // The island is still there, and the same one as the island scene's.
+  const demo::Entry *island_entry = demo::find_scene("island");
+  const demo::Entry *airship_entry = demo::find_scene("detailed-airship");
+  REQUIRE(island_entry != nullptr);
+  REQUIRE(airship_entry != nullptr);
+  const demo::Setup alone = island_entry->build(files);
+  const demo::Setup airship = airship_entry->build(files);
+  const auto has_island = [&](const gfx::SceneSource::Item &item) {
+    return !item.model.meshes.empty() &&
+           item.model.meshes.front().indices ==
+               alone.content.items.back().model.meshes.front().indices;
+  };
+  CHECK(std::ranges::count_if(setup.content.items, has_island) == 1);
+  // The detailed airship is the last thing in, at its full size, well clear
+  // of the sea and with its nose towards the island: a model's nose is to
+  // the north, its -Z.
+  const glm::mat4 &placed = setup.content.items.back().placement;
+  CHECK(setup.content.items.back().model.parts.size() ==
+        airship.content.items.front().model.parts.size());
+  const glm::vec3 at{placed[3]};
+  const glm::vec3 nose = glm::normalize(glm::vec3{placed * glm::vec4{0.0F, 0.0F, -1.0F, 0.0F}});
+  CHECK(glm::length(glm::vec3{placed[0]}) == Catch::Approx(1.0F));
+  CHECK(at.y > 100.0F);
+  const glm::vec3 island_at{alone.content.items.back().model.parts.front().transform[3]};
+  const glm::vec3 to_island =
+      glm::normalize(glm::vec3{island_at.x - at.x, 0.0F, island_at.z - at.z});
+  CHECK(glm::dot(nose, to_island) > 0.999F);
+  // The camera opens behind it, with it and the island both ahead.
+  const glm::vec3 looking = glm::normalize(setup.camera_target - setup.camera_position);
+  CHECK(glm::dot(looking, glm::normalize(at - setup.camera_position)) > 0.8F);
+  CHECK(glm::dot(looking, glm::normalize(island_at - setup.camera_position)) > 0.8F);
+}
