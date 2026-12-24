@@ -159,6 +159,13 @@ ShadePlace shade_place(const Sun &sun, glm::vec3 eye, float seconds) {
             .heights = {none.cloud_heights.x, none.cloud_heights.y, pixel, 0.0F},
             .drift = glm::vec4{0.0F}};
   }
+  // The picture holds only the cloud that is above the ground (the walk in
+  // shaders/cloud-shade.slang starts there), so for clouds put partly under
+  // the ground that is where their base is taken to be: a place on the
+  // ground is under all of what the picture counts, not part of the way up
+  // through it. Clouds wholly under the ground keep a base just below their
+  // top, so that everything above it is still above them.
+  base = std::min(std::max(base, 0.0F), top - 1.0F);
   return {.shade = {middle, 1.0F / cloud_shade_across, beyond},
           .heights = {base, top, pixel, 0.0F},
           .drift = {carried, 0.0F, 0.0F}};

@@ -547,6 +547,21 @@ TEST_CASE("The frame's values say where the clouds' shade lies", "[gfx][frame][c
   CHECK(one.heights.y == 3500.0F);
   CHECK(one.shade.w == 1.0F);
 
+  // Clouds put partly under the ground have their base at the ground, which
+  // is where the picture begins to count them, and ones wholly under it a
+  // base just below their top.
+  Sun sunk{};
+  sunk.clouds = CloudLayer{.base = -500.0F, .height = 1000.0F};
+  CHECK(shade_place(sunk, eye).heights.x == 0.0F);
+  CHECK(shade_place(sunk, eye).heights.y == 500.0F);
+  sunk.clouds = CloudLayer{.base = -3000.0F, .height = 1500.0F};
+  CHECK(shade_place(sunk, eye).heights.x == -1501.0F);
+  CHECK(shade_place(sunk, eye).heights.y == -1500.0F);
+  sunk.clouds.reset();
+  sunk.cloud = Cloud{.centre = {0.0F, 100.0F, 0.0F}, .size = {2000.0F, 1000.0F, 2000.0F}};
+  CHECK(shade_place(sunk, eye).heights.x == 0.0F);
+  CHECK(shade_place(sunk, eye).heights.y == 600.0F);
+
   // With no clouds their heights are above anything there is, so that every
   // place counts as below them, and all of the sun gets through past the
   // picture.
