@@ -1,0 +1,14 @@
+{
+  "include": ["**/*.cppm", "**/*.slang", "tests/**/*.cpp"],
+  "rules": [
+    {
+      "path": "**/*.slang",
+      "rule": "This is a Slang shader for Vulkan, compiled to SPIR-V. Read CLAUDE.md at the repository's root first: it holds the project's rules. A shader and the C++ that feeds it must agree on everything that passes between them, and nothing checks that until the pipeline is built: the fields of a constants struct and their order, binding numbers and sets, vertex locations, units and ranges. For each such thing this change touches, open the C++ on the other side (src/gfx) and check that it changed to match. Also look for: a divide by something that can be nothing, a value that can be not-a-number or negative where the sums need otherwise, a loop whose step count can be nothing or without limit, a read outside a texture, and a comment or a note under docs/ that says something the code does not do. Report a problem only if the author would fix it once told, and say what input or state sets it off. Leave out style and taste, whatever a formatter or the compiler would report, problems that were there before this change, and praise."
+    },
+    {
+      "path": "**/*",
+      "rule": "Read CLAUDE.md at the repository's root first: it holds the project's rules. This is a C++26 and Vulkan game built with Clang and with MSVC; everything is a named module and the standard library is only ever `import std;`. Most real problems are in how the new code meets code the change does not show, so read the callers, what is called, and the tests. Look for: a function that does not do what its name and comment say, with awkward values (nothing, one, the largest, negative, not-a-number, an empty list, a second call); something taken for granted that nothing checks (a value from a file, the command line or the debug panel being in range; a GPU feature, format or limit being there); Vulkan objects made, used and destroyed in the wrong order or more than once, or destroyed while the GPU may still use them, and image layouts or barriers that do not match the passes either side; two sides that disagree (a shader and its C++, a function and a caller, a comment or a note under docs/ and the code, a number in a comment and the number in the code); and a test that would still pass if the code were wrong in the way the test is named for. Report a problem only if the author would fix it once told, and say what input or state sets it off. Leave out style and taste, whatever clang-format, clang-tidy or the compiler would report, problems that were there before this change, and praise.",
+      "merge_system_rule": true
+    }
+  ]
+}
