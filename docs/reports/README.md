@@ -73,7 +73,7 @@ In [`2026-12-24-cloud-shake/`](2026-12-24-cloud-shake/):
 - `far-point.patch`, the change the report tried: one number in `shaders/clouds.slang` and the same number in `shaders/sky.slang`. It is not in the game. It is written for the shaders as they were on the day (`main` at 0c36fdf).
 - `climb.py`, which writes a recording of a straight climb from the first frame of another.
 
-To get the report's numbers again, play the recording with every frame written out and measure the frames. The pictures were 3840 by 2160, and the report's numbers are in those pixels. A playback of all 470 frames writes about 4 GB.
+To get the report's numbers again, play the recording with every frame written out and measure the frames. The pictures were 3840 by 2160, and the report's numbers are in those pixels. A playback of all 470 frames writes about 3 GB.
 
 ```sh
 airship-delivery --note cloud-jittering.note --save-frames frames --frames 470
