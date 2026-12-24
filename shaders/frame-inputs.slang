@@ -105,7 +105,7 @@ struct FrameConstants {
 
 // The clouds' shade: how much of the sun's light gets through the clouds,
 // from 0 to 1, as a picture seen from straight above. It is read by where a
-// place's line to the sun meets the ground (shade_place, below), so one
+// place's line to the sun meets the ground (shade_ground, below), so one
 // picture serves a low sun as well as a high one. Where there are no clouds it is
 // 1 everywhere (gfx::PlainShade is such a picture).
 [[vk::binding(4, 0)]] Sampler2D cloud_shade;
