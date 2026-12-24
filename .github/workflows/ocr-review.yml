@@ -8,9 +8,14 @@ name: Open code review
 # It reviews a pull request only when asked, by giving the pull request a
 # label:
 #
-#   ocr-review            reviews with the model named in the job below
-#   ocr-review:<model>    reviews with that model, to try one beside another,
-#                         for example ocr-review:deepseek-v4.1-flash
+#   ocr-review                     reviews with the model named in the job
+#                                  below
+#   ocr-review:<model>             reviews with that model, to try one beside
+#                                  another, for example
+#                                  ocr-review:deepseek-v4.1-flash
+#   ocr-review:<model>:<thinking>  says as well how hard the model thinks
+#                                  before it answers: off, minimal, low,
+#                                  medium, high or max. Left out, it is high.
 #
 # The label is taken off again when the review ends, so that putting it back
 # asks for another. A label is used, and not a comment such as "/review",
@@ -52,7 +57,9 @@ jobs:
       && github.event.pull_request.user.login != 'dependabot[bot]'
       && !startsWith(github.head_ref, 'release-please--')
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    # An hour: a review that thinks is slower for each step it takes, and may
+    # now take three times the steps (max_tokens_budget, below).
+    timeout-minutes: 60
     permissions:
       # To read the code, and to write comments on the pull request and take
       # the label off it. Nothing here can push or merge.
@@ -68,22 +75,53 @@ jobs:
       # none came. The label is put in small letters first: GitHub's own
       # comparisons, in the `if` above, take OCR-Review for ocr-review, and
       # the shell would not.
+      #
+      # How hard the model thinks goes to the tool as two settings. Left to
+      # itself the tool sends every request with the model's thinking
+      # switched off, for the sake of services that refuse anything else:
+      # the first reviews here were made that way, and several of their
+      # comments rested on sums and readings a moment's thought would have
+      # caught. So the usual here is thinking on, and high. `body` is what
+      # the tool adds to each request: nothing, or the switch-off when the
+      # label says off.
       - name: Look for the key and the model
         id: ask
         env:
           KEY: ${{ secrets.OPENCODE_API_KEY }}
           LABEL: ${{ github.event.label.name }}
           USUAL_MODEL: qwen3.8-flash
+          USUAL_THINKING: high
         run: |
           label="${LABEL,,}"
           model="$USUAL_MODEL"
+          thinking="$USUAL_THINKING"
           if [ "$label" != "ocr-review" ]; then
-            model="${label#ocr-review:}"
+            asked="${label#ocr-review:}"
+            model="${asked%%:*}"
+            if [ "$asked" != "$model" ]; then
+              thinking="${asked#*:}"
+            fi
           fi
           if [[ ! "$model" =~ ^[a-z0-9][a-z0-9.-]{0,60}$ ]]; then
             echo "::error::The label names no model: after 'ocr-review:' comes a model's name as OpenCode Go lists it, such as deepseek-v4.1-flash."
             exit 1
           fi
+          case "$thinking" in
+            off)
+              # Nothing, which the tool's action takes for "not set" and
+              # leaves out of the request.
+              echo "thinking=" >> "$GITHUB_OUTPUT"
+              echo 'body={"thinking": {"type": "disabled"}}' >> "$GITHUB_OUTPUT"
+              ;;
+            minimal | low | medium | high | max)
+              echo "thinking=$thinking" >> "$GITHUB_OUTPUT"
+              echo 'body={}' >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "::error::The label does not say how hard to think: after the model's name comes off, minimal, low, medium, high or max."
+              exit 1
+              ;;
+          esac
           echo "model=$model" >> "$GITHUB_OUTPUT"
           if [ -n "$KEY" ]; then
             echo "present=true" >> "$GITHUB_OUTPUT"
@@ -110,6 +148,13 @@ jobs:
       # rounds, with half the usage and a larger share of its comments being
       # about real ones. max_tokens_budget ends a review that has used that
       # much, so that one runaway review cannot spend the month's allowance.
+      # The tool sends the whole conversation so far with every step it
+      # takes, and counts it each time, so the figure is far above what a
+      # review costs: the first reviews of C++ and shaders here each reached
+      # 4 million, nine tenths of it read again from the cache, with a third
+      # to a half of their files unread. 12 million is that three times over:
+      # 30 to 40 cents of the usual model at its listed prices, by how much of
+      # it comes from the cache.
       #
       # What the tool reads and what it is told to look for is in
       # .opencodereview/rule.json.
@@ -124,8 +169,10 @@ jobs:
           llm_use_anthropic: "false"
           llm_protocol: openai
           llm_extra_headers: x-opencode-session={ocr_session_key}
+          llm_extra_body: ${{ steps.ask.outputs.body }}
+          llm_reasoning_effort: ${{ steps.ask.outputs.thinking }}
           effort: low
-          max_tokens_budget: "4000000"
+          max_tokens_budget: "12000000"
           stream_progress: "true"
 
       # Off again whatever the review came to, and when there was no key too,
