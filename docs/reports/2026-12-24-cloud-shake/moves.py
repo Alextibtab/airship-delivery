@@ -5,7 +5,8 @@
 For three parts of the picture (far, middle and near clouds) and each frame from N on, it finds
 the whole number of pixels down that best lays the frame over frame N (least mean squared
 difference in brightness, searched 24 pixels each way), and the difference before and after
-that move as a root mean square share of full brightness.
+that move as a root mean square share of full brightness. A frame that really sits further off
+than 24 pixels would be counted as 24, so it says when any frame's best move is at that limit.
 
 With --busiest it looks at one part instead: the 800 by 320 pixels of frame N with the most
 going on in them (the widest spread of brightness), for a view whose clouds are somewhere else.
@@ -58,6 +59,9 @@ def main():
         d = a[:, i, 0]
         print(f'{p:7s} sits {d.min():+.0f} to {d.max():+.0f} px from the first frame; swing {d.max() - d.min():.0f} px; '
               f'mean step between frames {np.abs(np.diff(d)).mean():.2f} px; apart {100 * a[1:, i, 1].mean():.2f}% of full brightness')
+        at_limit = int((np.abs(d) >= REACH).sum())
+        if at_limit:
+            print(f'{p:7s} {at_limit} frames are at the {REACH} px limit of the search: the swing is at least this')
 
 if __name__ == '__main__':
     main()

@@ -70,7 +70,7 @@ In [`2026-12-24-cloud-shake/`](2026-12-24-cloud-shake/):
 - `cloud-jittering.note`, the recording as the owner saved it. The camera does not move in it.
 - `moves.py`, which says how many pixels up or down a part of the picture sits in each frame, against one frame of the same run. Its opening comment says how. It needs numpy and Pillow.
 - `model.py`, which does the game's sums for a pixel's line of sight again, in 32-bit numbers and in 64-bit, and says how far apart they land. It needs numpy.
-- `far-point.patch`, the change the report tried: one number in `shaders/clouds.slang` and the same number in `shaders/sky.slang`. It is not in the game. It is written for the shaders as they were on the day (`main` at 0c36fdf).
+- `far-point.patch`, the change the report tried: one number in `shaders/clouds.slang` and the same number in `shaders/sky.slang`. It is not in the game. It is written for the shaders as they were on the day (`main` at 0c36fdf). The playbacks themselves were made from the branch of #380 at b2189c0, which is that `main` with the step rate's default made 4, as the recording asks for itself; the shaders are the same in both.
 - `climb.py`, which writes a recording of a straight climb from the first frame of another.
 
 To get the report's numbers again, play the recording with every frame written out and measure the frames. The pictures were 3840 by 2160, and the report's numbers are in those pixels. A playback of all 470 frames writes about 3 GB.
@@ -80,7 +80,7 @@ airship-delivery --note cloud-jittering.note --save-frames frames --frames 470
 python3 moves.py frames frames.csv
 ```
 
-It should say the far part has a swing of 10 px, the middle 8 and the near 8. It looks at 160 frames from the 64th on, with four workers; `--first`, `--count` and `--jobs` change that.
+It should say the far part has a swing of 10 px, the middle 8 and the near 8. It looks at 160 frames from the 64th on, with four workers; `--first`, `--count` and `--jobs` change that. It searches 24 pixels each way and says so if any frame's best move is at that limit, which would make the swing it prints too small. None of the report's runs reached it: the furthest were 23 pixels (a climb) and 22 (the place 40 km out).
 
 The other playbacks are the same file with one line changed, each played the same way:
 
@@ -103,6 +103,6 @@ airship-delivery --note climb.note --save-frames climb --frames 120
 python3 moves.py climb climb.csv --first 8 --count 104 --busiest
 ```
 
-`python3 model.py` prints the table on the report's fifth page. A graphics card does the same sums in its own order, so its eight answers are not the table's eight, but they are the same size.
+`python3 model.py` prints the table on the report's fifth page. Its eight answers are not the game's eight, only the same size, for two reasons. It turns the matrix inside out in a plain order of its own, where the game uses glm's, and the order changes the rounding: `python3 model.py --glm-order` follows glm's sum for sum and gives a swing of 12.5 pixels where the table has 8.9 (the playback measured 8 to 10). And a graphics card rounds the shader's part of the sums in its own way.
 
 The sun's pictures are the recording's first frame with `camera.orientation = 0.673087 0.108866 -0.722122 0.116797`, which faces the note's `sun.towards`.

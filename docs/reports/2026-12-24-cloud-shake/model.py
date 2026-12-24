@@ -2,11 +2,17 @@
 (numbers of 32 bits) and once with numbers twice as long, to see how far apart they land.
 
   model.py                 prints the table for the recording's camera
+  model.py --glm-order     the same, with the matrix inverted sum for sum as glm does it
   import model             error_pixels(eye, quat, frame, ...) and swing(eye, ...) for other cameras
 
 It follows src/scene/camera.cpp (view, projection), src/gfx/jitter.cpp (the fraction of a pixel a
-frame is moved by), glm's inverse (by cofactors) and shaders/clouds.slang (a point at depth 0.5
-brought back from the screen, less the eye).
+frame is moved by) and shaders/clouds.slang (a point at depth 0.5 brought back from the screen,
+less the eye). The game inverts the matrix with glm::inverse. `inverse` here works the same thing
+out by cofactors in a plain order of its own, and the report's numbers are from it; `inverse_glm`
+follows glm's order. The two round differently, by a few pixels (a swing of 8.9 against 12.5 for
+the recording's camera). Neither is the game's answer to the last digit: a compiler may fuse a
+multiply and an add, and the card rounds the shader's part its own way. What the model shows is
+the size of the error, and that it is gone when no large number goes in.
 """
 import numpy as np
 
@@ -61,7 +67,7 @@ def view_projection(eye, quat, spot, t):
     return matmul(move, vp, t)
 
 def inverse(m, t):
-    """By cofactors, as glm::inverse does: every sum in numbers of type t."""
+    """By cofactors, every sum in numbers of type t. Not in glm's order: see inverse_glm."""
     out = np.zeros((4, 4), dtype=t)
     def det3(a):
         return t(t(a[0, 0] * t(t(a[1, 1] * a[2, 2]) - t(a[1, 2] * a[2, 1]))) -
@@ -75,6 +81,34 @@ def inverse(m, t):
     for c in range(4):
         det = t(det + t(m[0, c] * out[c, 0]))
     return (out / det).astype(t)
+
+def inverse_glm(M, t):
+    """glm::inverse for a 4 by 4 (glm/detail/func_matrix.inl), sum for sum: eighteen 2 by 2
+    pieces shared between the sixteen answers, then times one over the determinant. glm keeps a
+    matrix by columns, so its m[c][r] is M[r, c] here."""
+    m = lambda c, r: t(M[r, c])
+    piece = lambda a, b, c, d: t(t(a * b) - t(c * d))
+    c00 = piece(m(2, 2), m(3, 3), m(3, 2), m(2, 3)); c02 = piece(m(1, 2), m(3, 3), m(3, 2), m(1, 3)); c03 = piece(m(1, 2), m(2, 3), m(2, 2), m(1, 3))
+    c04 = piece(m(2, 1), m(3, 3), m(3, 1), m(2, 3)); c06 = piece(m(1, 1), m(3, 3), m(3, 1), m(1, 3)); c07 = piece(m(1, 1), m(2, 3), m(2, 1), m(1, 3))
+    c08 = piece(m(2, 1), m(3, 2), m(3, 1), m(2, 2)); c10 = piece(m(1, 1), m(3, 2), m(3, 1), m(1, 2)); c11 = piece(m(1, 1), m(2, 2), m(2, 1), m(1, 2))
+    c12 = piece(m(2, 0), m(3, 3), m(3, 0), m(2, 3)); c14 = piece(m(1, 0), m(3, 3), m(3, 0), m(1, 3)); c15 = piece(m(1, 0), m(2, 3), m(2, 0), m(1, 3))
+    c16 = piece(m(2, 0), m(3, 2), m(3, 0), m(2, 2)); c18 = piece(m(1, 0), m(3, 2), m(3, 0), m(1, 2)); c19 = piece(m(1, 0), m(2, 2), m(2, 0), m(1, 2))
+    c20 = piece(m(2, 0), m(3, 1), m(3, 0), m(2, 1)); c22 = piece(m(1, 0), m(3, 1), m(3, 0), m(1, 1)); c23 = piece(m(1, 0), m(2, 1), m(2, 0), m(1, 1))
+    four = lambda *a: np.array(a, dtype=t)
+    f0, f1, f2 = four(c00, c00, c02, c03), four(c04, c04, c06, c07), four(c08, c08, c10, c11)
+    f3, f4, f5 = four(c12, c12, c14, c15), four(c16, c16, c18, c19), four(c20, c20, c22, c23)
+    v0 = four(m(1, 0), m(0, 0), m(0, 0), m(0, 0)); v1 = four(m(1, 1), m(0, 1), m(0, 1), m(0, 1))
+    v2 = four(m(1, 2), m(0, 2), m(0, 2), m(0, 2)); v3 = four(m(1, 3), m(0, 3), m(0, 3), m(0, 3))
+    three = lambda a, fa, b, fb, c, fc: (((a * fa).astype(t) - (b * fb).astype(t)).astype(t) + (c * fc).astype(t)).astype(t)
+    plus, minus = four(1, -1, 1, -1), four(-1, 1, -1, 1)
+    columns = [three(v1, f0, v2, f1, v3, f2) * plus, three(v0, f0, v2, f3, v3, f4) * minus,
+               three(v0, f1, v1, f3, v3, f5) * plus, three(v0, f2, v1, f4, v2, f5) * minus]
+    dot = (four(m(0, 0), m(0, 1), m(0, 2), m(0, 3)) * four(*(column[0] for column in columns))).astype(t)
+    one_over = t(t(1) / t(t(dot[0] + dot[1]) + t(dot[2] + dot[3])))
+    out = np.zeros((4, 4), dtype=t)
+    for c in range(4):
+        out[:, c] = (columns[c] * one_over).astype(t)
+    return out
 
 def sight(inv, eye, sx, sy, depth, t):
     """shaders/clouds.slang: the point at `depth` on the pixel's line, less the eye, made one long."""
@@ -102,6 +136,9 @@ def error_pixels(eye=EYE, quat=QUAT, frame=0, depth=0.5, rows=None, cols=None, c
     return ax, ay
 
 if __name__ == '__main__':
+    import sys
+    if '--glm-order' in sys.argv:
+        inverse = inverse_glm
     print('frame  moved by (px)     whole picture off by (px, mean)   scatter pixel to pixel (px, s.d.)')
     for f in range(8):
         ax, ay = error_pixels(frame=f)
