@@ -1,5 +1,45 @@
 # Changelog
 
+## [0.0.8](https://github.com/Alextibtab/airship-delivery/compare/v0.0.7...v0.0.8) (2026-12-24)
+
+
+### Features
+
+* a cloud over the far hills ([#334](https://github.com/Alextibtab/airship-delivery/issues/334)) ([e4a3ce0](https://github.com/Alextibtab/airship-delivery/commit/e4a3ce0f28778b633ac8386b2c21fa2c4d2f9434))
+* a flat sea in the scenes ([#339](https://github.com/Alextibtab/airship-delivery/issues/339)) ([fb089df](https://github.com/Alextibtab/airship-delivery/commit/fb089df3dfc3e047683332ed6b9cccdb8a64a184))
+* **demo:** a scene with every piece so far together ([#357](https://github.com/Alextibtab/airship-delivery/issues/357)) ([d1b881e](https://github.com/Alextibtab/airship-delivery/commit/d1b881e7fb8a8e2c7e97d93a587fb0668af55c38))
+* **demo:** an island from noise in the sea ([#345](https://github.com/Alextibtab/airship-delivery/issues/345)) ([35b37c5](https://github.com/Alextibtab/airship-delivery/commit/35b37c56af08bafd06b7327764441252422a9a8a))
+* **demo:** the all-together scene under a sky of clouds ([#363](https://github.com/Alextibtab/airship-delivery/issues/363)) ([27b4324](https://github.com/Alextibtab/airship-delivery/commit/27b4324f291de25da905552d6685564d14aef5ce))
+* **gfx:** a block of noise to carve clouds from ([#328](https://github.com/Alextibtab/airship-delivery/issues/328)) ([274bc55](https://github.com/Alextibtab/airship-delivery/commit/274bc55c18f7dfae2a391809401088a8d6b0053e))
+* **gfx:** a layer of clouds over the whole sky ([#362](https://github.com/Alextibtab/airship-delivery/issues/362)) ([ce19c20](https://github.com/Alextibtab/airship-delivery/commit/ce19c205bcda9fda40200a8f3def6de6e642d887))
+* **gfx:** a map of where a sky's clouds are ([#361](https://github.com/Alextibtab/airship-delivery/issues/361)) ([7a5ccab](https://github.com/Alextibtab/airship-delivery/commit/7a5ccab15f452404da6655b6f7ea78e84cda6e90))
+* **gfx:** a pass that draws a cloud ([#332](https://github.com/Alextibtab/airship-delivery/issues/332)) ([1820bd5](https://github.com/Alextibtab/airship-delivery/commit/1820bd5e7a9c06e4c52ec604b4d4531a92d4f69a))
+* **gfx:** blur a cube of the surroundings by roughness on the GPU ([#308](https://github.com/Alextibtab/airship-delivery/issues/308)) ([e0d9749](https://github.com/Alextibtab/airship-delivery/commit/e0d9749b51e453fb2d01c0c378b13f4d953d1c20))
+* **gfx:** clouds can be drawn apart and laid over the picture ([#367](https://github.com/Alextibtab/airship-delivery/issues/367)) ([a3903e3](https://github.com/Alextibtab/airship-delivery/commit/a3903e32d31f401f12ae18467c2f23ac08fd7892))
+* **gfx:** compute passes and 3D pictures ([#318](https://github.com/Alextibtab/airship-delivery/issues/318)) ([0d56d0e](https://github.com/Alextibtab/airship-delivery/commit/0d56d0e08b81185fdc0879189447e8e3572122e1))
+* **gfx:** draw the clouds at half size ([#368](https://github.com/Alextibtab/airship-delivery/issues/368)) ([79189da](https://github.com/Alextibtab/airship-delivery/commit/79189da5bfa26275d9099f721c4ea50b7c048878))
+* **gfx:** draw the clouds' shade as a picture ([#391](https://github.com/Alextibtab/airship-delivery/issues/391)) ([929734d](https://github.com/Alextibtab/airship-delivery/commit/929734d91d879a091edd8e28c4e7b95628ca96ef))
+* **gfx:** draw the scene through the air in front of it ([#321](https://github.com/Alextibtab/airship-delivery/issues/321)) ([c089093](https://github.com/Alextibtab/airship-delivery/commit/c089093d458bba8785f7e8a709e1ea877d56b22a))
+* **gfx:** draw the sky all round the camera into a cube map ([#312](https://github.com/Alextibtab/airship-delivery/issues/312)) ([4adacb4](https://github.com/Alextibtab/airship-delivery/commit/4adacb46ee07f48694a7cacc624b46ac3a5410e9))
+* **gfx:** full-screen passes that blend and read the frame's values ([#330](https://github.com/Alextibtab/airship-delivery/issues/330)) ([04bceb2](https://github.com/Alextibtab/airship-delivery/commit/04bceb22ad78f3fec9660cccc4486be03c2e52b1))
+* **gfx:** light scenes from their sky ([#316](https://github.com/Alextibtab/airship-delivery/issues/316)) ([63e1dec](https://github.com/Alextibtab/airship-delivery/commit/63e1dec0979d8b142669beb41393060590f17b76))
+* **gfx:** ripples on the sea ([#351](https://github.com/Alextibtab/airship-delivery/issues/351)) ([1f7f803](https://github.com/Alextibtab/airship-delivery/commit/1f7f80356b19fa7f99646fdc306ad722cf53f047))
+* **gfx:** the frame's values make room for the clouds' shade ([#390](https://github.com/Alextibtab/airship-delivery/issues/390)) ([826d1d9](https://github.com/Alextibtab/airship-delivery/commit/826d1d9bfbecb137ee852a80e8be26a96b5bf38a))
+* **gfx:** the sea's surface ([#338](https://github.com/Alextibtab/airship-delivery/issues/338)) ([60a082a](https://github.com/Alextibtab/airship-delivery/commit/60a082a5994bd8556f2c8986b31ce90aaaf6c73f))
+* **gfx:** work out the air in front of the scene into a 3D table ([#320](https://github.com/Alextibtab/airship-delivery/issues/320)) ([d44db1d](https://github.com/Alextibtab/airship-delivery/commit/d44db1d30f045642304c84355ce785e484201c1a))
+* **gfx:** work out the matt light of the surroundings on the GPU ([#310](https://github.com/Alextibtab/airship-delivery/issues/310)) ([723c71a](https://github.com/Alextibtab/airship-delivery/commit/723c71aa9a29c0cf0984e99d305b7dcf102b28ca))
+* **sim:** waves the game can ask about ([#353](https://github.com/Alextibtab/airship-delivery/issues/353)) ([91a8a90](https://github.com/Alextibtab/airship-delivery/commit/91a8a9094514be94c1309e2f958044cadf05f66a))
+* **terrain:** islands from noise ([#343](https://github.com/Alextibtab/airship-delivery/issues/343)) ([8b78444](https://github.com/Alextibtab/airship-delivery/commit/8b7844474996af9e7911950bc207a0a60d803396))
+* **terrain:** noise for making ground from ([#342](https://github.com/Alextibtab/airship-delivery/issues/342)) ([a735901](https://github.com/Alextibtab/airship-delivery/commit/a7359011cd5cba43410451a0abd1eb361681989d))
+* **ui:** flying speed on the debug panel's Camera page ([#355](https://github.com/Alextibtab/airship-delivery/issues/355)) ([e3cee6a](https://github.com/Alextibtab/airship-delivery/commit/e3cee6ac2c6ac8dfd411fa1f27862e36952659b8))
+
+
+### Bug Fixes
+
+* **gfx:** draw the sky from the light arriving, π times the sun's colour ([#314](https://github.com/Alextibtab/airship-delivery/issues/314)) ([f50d2f2](https://github.com/Alextibtab/airship-delivery/commit/f50d2f2aef2c7077b96e98201bfcfb43f2f6c8be))
+* **gfx:** find each pixel's line of sight without the camera's place ([#384](https://github.com/Alextibtab/airship-delivery/issues/384)) ([406c67c](https://github.com/Alextibtab/airship-delivery/commit/406c67c6275adf12503c2f88d65664f4696f88b3))
+* **gfx:** walk a layer of clouds with four times the steps ([#380](https://github.com/Alextibtab/airship-delivery/issues/380)) ([2ce62d2](https://github.com/Alextibtab/airship-delivery/commit/2ce62d22bdf6adf0c614430e00c30b625f5e6eb1))
+
 ## [0.0.7](https://github.com/Alextibtab/airship-delivery/compare/v0.0.6...v0.0.7) (2026-12-23)
 
 
