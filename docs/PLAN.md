@@ -215,7 +215,7 @@ Proven in M0 PR 5: the `windows-2025-vs2026` runner (Visual Studio 2026, MSVC 19
 
 ### Reviews
 
-Two reviewers read a pull request before you do.
+Two reviewers read a pull request before you do. A third is on trial and reads only the pull requests it is asked to ("A third reviewer, on trial", below).
 
 | | Claude | CodeRabbit |
 |---|---|---|

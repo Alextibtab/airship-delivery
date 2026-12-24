@@ -65,7 +65,9 @@ jobs:
       # and is refused unless it is made of the letters a model's name is
       # made of. A label that names no model fails the job and does not pass
       # quietly: a review was asked for, and whoever asked should see why
-      # none came.
+      # none came. The label is put in small letters first: GitHub's own
+      # comparisons, in the `if` above, take OCR-Review for ocr-review, and
+      # the shell would not.
       - name: Look for the key and the model
         id: ask
         env:
@@ -73,9 +75,10 @@ jobs:
           LABEL: ${{ github.event.label.name }}
           USUAL_MODEL: qwen3.8-flash
         run: |
+          label="${LABEL,,}"
           model="$USUAL_MODEL"
-          if [ "$LABEL" != "ocr-review" ]; then
-            model="${LABEL#ocr-review:}"
+          if [ "$label" != "ocr-review" ]; then
+            model="${label#ocr-review:}"
           fi
           if [[ ! "$model" =~ ^[a-z0-9][a-z0-9.-]{0,60}$ ]]; then
             echo "::error::The label names no model: after 'ocr-review:' comes a model's name as OpenCode Go lists it, such as deepseek-v4.1-flash."
@@ -126,15 +129,27 @@ jobs:
           stream_progress: "true"
 
       # Off again whatever the review came to, and when there was no key too,
-      # so that the label can be put back to ask for another. Not after a run
-      # that was stopped by a newer one, which takes it off itself.
+      # so that the label can be put back to ask for another. always() has it
+      # run after a review that failed or was stopped as well: a run is
+      # stopped when another of our labels is given while it is under way,
+      # and that newer run takes off only its own label. A label that is
+      # already gone (GitHub answers 404) is no fault; anything else that
+      # keeps it on is, and fails the step so that it is seen.
       - name: Take the label off
-        if: ${{ !cancelled() }}
+        if: ${{ always() }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           LABEL: ${{ github.event.label.name }}
           PULL_REQUEST: ${{ github.event.pull_request.number }}
         run: |
           name="$(jq -rn --arg label "$LABEL" '$label | @uri')"
-          gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$PULL_REQUEST/labels/$name" > /dev/null \
-            || echo "::notice::The label was already off."
+          if answer="$(gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$PULL_REQUEST/labels/$name" 2>&1)"; then
+            exit 0
+          fi
+          if printf '%s' "$answer" | grep -q 'HTTP 404'; then
+            echo "::notice::The label was already off."
+          else
+            printf '%s\n' "$answer"
+            echo "::error::The label could not be taken off, so it has to be taken off by hand before a review can be asked for again."
+            exit 1
+          fi
