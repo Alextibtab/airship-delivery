@@ -143,6 +143,23 @@ struct CloudLayer {
   float thickness = 0.03F;
   float wisps = 0.6F;
   float glow = 1.0F;
+
+  // The most `step_rate` may be, and the nearest and furthest `reach`.
+  static constexpr float most_step_rate = 8.0F;
+  static constexpr float least_reach = 10'000.0F;
+  static constexpr float most_reach = 60'000.0F;
+
+  // How finely the walk through the layer steps (docs/notes/clouds.md, "The
+  // walk"): it may take this many times the usual number of steps, and far
+  // from the camera each step is this many times shorter. At 1 the steps at
+  // the horizon are hundreds of metres long and far clouds are striped; 4
+  // cures that and costs time (docs/reports/2026-12-24-cloud-stripes.pdf).
+  // From 1 to `most_step_rate`.
+  float step_rate = 1.0F;
+  // How far from the camera the layer is drawn, over the ground, in metres.
+  // The clouds shrink away over the last quarter of it. From `least_reach`
+  // to `most_reach`.
+  float reach = most_reach;
 };
 
 // The sea (docs/notes/sea.md): a flat surface at one height that reaches the
