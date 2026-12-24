@@ -49,6 +49,8 @@ struct Lit {
   // How far off the scene's surface is, the same in every pixel. Nothing
   // for no surface.
   std::optional<float> surface{};
+  // The seconds since the scene began.
+  float time = 0.0F;
 };
 
 // A picture with a cloud drawn over it.
@@ -121,13 +123,15 @@ struct Over {
         copy{gpu, std::size_t{4} * Picture::side * Picture::side,
              vk::BufferUsageFlagBits::eTransferDst} {}
 
-  // `under` is what the picture is before the cloud, the same everywhere.
-  [[nodiscard]] Picture draw(const Cloud &cloud, const Lit &lit, glm::vec4 under = behind) {
+  // `cloud` is one cloud or a layer of them. `under` is what the picture is
+  // before the cloud, the same everywhere.
+  template <class Clouded>
+  [[nodiscard]] Picture draw(const Clouded &cloud, const Lit &lit, glm::vec4 under = behind) {
     const SkyLight sky{*device, Surroundings{.overhead = glm::vec3{lit.sky},
                                              .horizon = glm::vec3{lit.sky},
                                              .below = glm::vec3{0.0F}}};
     FrameUniforms uniforms{*device, *frame_layout, sky, shadows.source(), no_air.source()};
-    uniforms.write(FrameConstants::from({.view_projection = camera()},
+    uniforms.write(FrameConstants::from({.view_projection = camera(), .time = lit.time},
                                         {.towards = lit.towards_sun, .colour = lit.sun},
                                         sky.numbers()));
     run_commands(*device, [&](const vk::raii::CommandBuffer &commands) {
@@ -206,10 +210,30 @@ bool same(glm::vec4 a, glm::vec4 b) {
   return glm::all(glm::lessThanEqual(glm::abs(a - b), glm::vec4{0.5F / 255.0F}));
 }
 
+// What every test's layer is unless it says otherwise: its bases half a
+// kilometre over the camera, which sees it in the top half of the picture
+// and not at all in the bottom half. The clouds are small, so that many of
+// them are in sight and one sky is much like another.
+CloudLayer overhead() {
+  return {.base = 500.0F, .height = 800.0F, .size = 600.0F, .speed = 0.0F};
+}
+
+// The share of the pixels of some rows that a layer drawn with no light
+// hides at least half of what is behind.
+float share_hidden(const Picture &picture, std::uint32_t first_row, std::uint32_t rows) {
+  int hidden = 0;
+  for (std::uint32_t down = first_row; down < first_row + rows; ++down) {
+    for (std::uint32_t across = 0; across < Picture::side; ++across) {
+      hidden += through(picture.at(across, down)) < 0.5F ? 1 : 0;
+    }
+  }
+  return static_cast<float>(hidden) / static_cast<float>(rows * Picture::side);
+}
+
 } // namespace
 
 TEST_CASE("A cloud's numbers are held to what can be drawn", "[gfx][clouds]") {
-  STATIC_CHECK(sizeof(CloudConstants) == 12 * sizeof(float));
+  STATIC_CHECK(sizeof(CloudConstants) == 16 * sizeof(float));
   const CloudConstants plain = CloudConstants::from(
       {.centre = {1.0F, 2.0F, 3.0F}, .size = {200.0F, 100.0F, 400.0F}, .seed = 7.9F});
   CHECK(plain.centre == glm::vec4{1.0F, 2.0F, 3.0F, Cloud{}.thickness});
@@ -234,15 +258,235 @@ TEST_CASE("A cloud's numbers are held to what can be drawn", "[gfx][clouds]") {
 TEST_CASE("A cloud with a number that is not one is refused", "[gfx][clouds]") {
   constexpr float nan = std::numeric_limits<float>::quiet_NaN();
   constexpr float infinity = std::numeric_limits<float>::infinity();
-  CHECK_THROWS_AS(CloudConstants::from({.centre = {0.0F, nan, 0.0F}}), Error);
-  CHECK_THROWS_AS(CloudConstants::from({.size = {100.0F, 100.0F, infinity}}), Error);
-  CHECK_THROWS_AS(CloudConstants::from({.seed = nan}), Error);
-  CHECK_THROWS_AS(CloudConstants::from({.thickness = infinity}), Error);
-  CHECK_THROWS_AS(CloudConstants::from({.wisps = nan}), Error);
-  CHECK_THROWS_AS(CloudConstants::from({.glow = -infinity}), Error);
+  CHECK_THROWS_AS(CloudConstants::from(Cloud{.centre = {0.0F, nan, 0.0F}}), Error);
+  CHECK_THROWS_AS(CloudConstants::from(Cloud{.size = {100.0F, 100.0F, infinity}}), Error);
+  CHECK_THROWS_AS(CloudConstants::from(Cloud{.seed = nan}), Error);
+  CHECK_THROWS_AS(CloudConstants::from(Cloud{.thickness = infinity}), Error);
+  CHECK_THROWS_AS(CloudConstants::from(Cloud{.wisps = nan}), Error);
+  CHECK_THROWS_AS(CloudConstants::from(Cloud{.glow = -infinity}), Error);
   // One that is a number, but further than the cloud can go, is held to what
   // can be drawn.
-  CHECK_NOTHROW(CloudConstants::from({.seed = 1e9F, .wisps = -7.0F}));
+  CHECK_NOTHROW(CloudConstants::from(Cloud{.seed = 1e9F, .wisps = -7.0F}));
+}
+
+TEST_CASE("A layer's numbers are held to what can be drawn", "[gfx][clouds]") {
+  const CloudConstants plain = CloudConstants::from(
+      CloudLayer{.base = 900.0F, .height = 1400.0F, .cover = 0.3F, .size = 2000.0F, .seed = 4.2F});
+  // The box's bottom is the base and its top the base and the height.
+  CHECK(plain.centre.y - plain.half_size.y == 900.0F);
+  CHECK(plain.centre.y + plain.half_size.y == 2300.0F);
+  CHECK(plain.centre.w == CloudLayer{}.thickness);
+  CHECK(plain.half_size.w == CloudLayer{}.wisps);
+  CHECK(plain.shape == glm::vec4{4.0F, static_cast<float>(Clouds::steps), CloudLayer{}.glow, 1.0F});
+  CHECK(plain.layer.x == 0.3F);
+  CHECK(plain.layer.y == 2000.0F);
+  // One cloud's numbers say that it is not a layer.
+  CHECK(CloudConstants::from(Cloud{}).shape.w == 0.0F);
+
+  // The clouds drift the way the bearing points: north is -Z, east +X.
+  const auto drift = [](float towards) {
+    const CloudConstants made =
+        CloudConstants::from(CloudLayer{.towards = towards, .speed = 10.0F});
+    return glm::vec2{made.layer.z, made.layer.w};
+  };
+  CHECK(glm::distance(drift(0.0F), glm::vec2{0.0F, -10.0F}) < 1e-4F);
+  CHECK(glm::distance(drift(glm::half_pi<float>()), glm::vec2{10.0F, 0.0F}) < 1e-4F);
+
+  // A cover from 0 to 1, clouds and a layer of some size, nothing below
+  // nothing.
+  const CloudConstants held = CloudConstants::from(CloudLayer{.height = -5.0F,
+                                                              .cover = 3.0F,
+                                                              .size = 0.0F,
+                                                              .speed = -4.0F,
+                                                              .seed = -1.0F,
+                                                              .thickness = -1.0F,
+                                                              .wisps = 7.0F,
+                                                              .glow = -1.0F});
+  CHECK(held.half_size.y == 0.5F);
+  CHECK(held.layer.x == 1.0F);
+  CHECK(held.layer.y == Clouds::least_cloud_size);
+  CHECK(glm::vec2{held.layer.z, held.layer.w} == glm::vec2{0.0F});
+  CHECK(held.shape.x == 0.0F);
+  CHECK(held.centre.w == 0.0F);
+  CHECK(held.half_size.w == 1.0F);
+  CHECK(held.shape.z == 0.0F);
+  CHECK(CloudConstants::from(CloudLayer{.cover = -1.0F}).layer.x == 0.0F);
+}
+
+TEST_CASE("A layer with a number that is not one is refused", "[gfx][clouds]") {
+  constexpr float nan = std::numeric_limits<float>::quiet_NaN();
+  constexpr float infinity = std::numeric_limits<float>::infinity();
+  CHECK_THROWS_AS(CloudConstants::from(CloudLayer{.base = nan}), Error);
+  CHECK_THROWS_AS(CloudConstants::from(CloudLayer{.height = infinity}), Error);
+  CHECK_THROWS_AS(CloudConstants::from(CloudLayer{.cover = nan}), Error);
+  CHECK_THROWS_AS(CloudConstants::from(CloudLayer{.size = infinity}), Error);
+  CHECK_THROWS_AS(CloudConstants::from(CloudLayer{.towards = nan}), Error);
+  CHECK_THROWS_AS(CloudConstants::from(CloudLayer{.speed = -infinity}), Error);
+  CHECK_THROWS_AS(CloudConstants::from(CloudLayer{.seed = nan}), Error);
+  CHECK_THROWS_AS(CloudConstants::from(CloudLayer{.thickness = nan}), Error);
+  CHECK_THROWS_AS(CloudConstants::from(CloudLayer{.wisps = infinity}), Error);
+  CHECK_THROWS_AS(CloudConstants::from(CloudLayer{.glow = nan}), Error);
+  // One that is a number, but further than a layer can go, is held to what
+  // can be drawn.
+  CHECK_NOTHROW(CloudConstants::from(CloudLayer{.cover = 9.0F, .seed = 1e9F}));
+}
+
+TEST_CASE("A layer of clouds covers as much of the sky as it is asked to", "[gfx][clouds][gpu]") {
+  const auto device = open_device({.validation = Validation::Required});
+  {
+    Over over{*device};
+    // The rows that look from 12 to 40 degrees up: through the layer, and
+    // far enough along it for dozens of clouds to be in them.
+    constexpr std::uint32_t first_row = 5;
+    constexpr std::uint32_t rows = 20;
+    // With no cover the sky is clear: the picture is as it was, everywhere.
+    CloudLayer layer = overhead();
+    layer.cover = 0.0F;
+    const Picture clear = over.draw(layer, {});
+    for (std::uint32_t down = 0; down < Picture::side; down += 3) {
+      for (std::uint32_t across = 0; across < Picture::side; across += 3) {
+        CAPTURE(across, down);
+        CHECK(same(clear.at(across, down), behind));
+      }
+    }
+    // And with nothing eating the clouds' edges away, which is when the
+    // noise that roughens their outlines could lift a wisp out of the place
+    // in the sky most given to cloud: every pixel, for several skies.
+    layer.wisps = 0.0F;
+    for (const float seed : {1.0F, 2.0F, 3.0F, 7.0F}) {
+      layer.seed = seed;
+      const Picture bare = over.draw(layer, {});
+      int changed = 0;
+      for (std::uint32_t down = 0; down < Picture::side; ++down) {
+        for (std::uint32_t across = 0; across < Picture::side; ++across) {
+          changed += same(bare.at(across, down), behind) ? 0 : 1;
+        }
+      }
+      CAPTURE(seed);
+      CHECK(changed == 0);
+    }
+    layer = overhead();
+    // More cover hides more of it, and all of it hides nearly everything.
+    float before = 0.0F;
+    for (const float cover : {0.15F, 0.4F, 0.7F, 1.0F}) {
+      layer.cover = cover;
+      const float now = share_hidden(over.draw(layer, {}), first_row, rows);
+      CAPTURE(cover, now, before);
+      CHECK(now > before + 0.05F);
+      before = now;
+    }
+    CHECK(before > 0.9F);
+  }
+  CHECK(memory_usage(*device).allocations == 0);
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("A layer of clouds is only between its base and its top", "[gfx][clouds][gpu]") {
+  const auto device = open_device({.validation = Validation::Required});
+  {
+    Over over{*device};
+    CloudLayer layer = overhead();
+    layer.cover = 0.8F;
+    // From beneath, it is all above the horizon: the bottom half of the
+    // picture, which looks down, is as it was.
+    const Picture beneath = over.draw(layer, {.sun = glm::vec3{0.5F, 0.5F, 0.0F}});
+    CHECK(share_hidden(beneath, 2, 24) > 0.5F);
+    for (std::uint32_t down = 33; down < Picture::side; down += 2) {
+      for (std::uint32_t across = 0; across < Picture::side; across += 5) {
+        CAPTURE(across, down);
+        CHECK(same(beneath.at(across, down), behind));
+      }
+    }
+    // The clouds are lit, which the picture behind was not, and the
+    // picture's own alpha is left as it was.
+    float brightest = 0.0F;
+    for (std::uint32_t across = 0; across < Picture::side; ++across) {
+      brightest = std::max(brightest, beneath.at(across, 12).r);
+      CHECK(beneath.at(across, 12).a == 1.0F);
+    }
+    CHECK(brightest > 0.1F);
+    // From above, it is all below the horizon.
+    layer.base = -1500.0F;
+    const Picture above = over.draw(layer, {});
+    CHECK(share_hidden(above, 38, 24) > 0.5F);
+    for (std::uint32_t down = 0; down < 31; down += 2) {
+      for (std::uint32_t across = 0; across < Picture::side; across += 5) {
+        CAPTURE(across, down);
+        CHECK(same(above.at(across, down), behind));
+      }
+    }
+    // And from inside it, the walk stops at what the scene drew: with a
+    // surface two metres in front of the camera, only two metres of cloud
+    // are in the way, which take a tenth of the picture at the very most
+    // (0.03 of it a metre, along a slanting line of sight).
+    layer.base = -400.0F;
+    const Picture open = over.draw(layer, {});
+    const Picture shut = over.draw(layer, {.surface = 2.0F});
+    CHECK(share_hidden(open, 0, Picture::side) > 0.5F);
+    for (std::uint32_t down = 0; down < Picture::side; down += 3) {
+      for (std::uint32_t across = 0; across < Picture::side; across += 3) {
+        CAPTURE(across, down);
+        CHECK(through(shut.at(across, down)) > 0.88F);
+      }
+    }
+  }
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("The walk through a layer goes all the way along it", "[gfx][clouds][gpu]") {
+  const auto device = open_device({.validation = Validation::Required});
+  {
+    Over over{*device};
+    // A layer that is cloud everywhere, and so thin a cloud that a few
+    // kilometres of it hide little: a haze. The camera is in the middle of
+    // its height, and the row of pixels just under the picture's middle
+    // looks down so slightly (1 in 64) that it is 25 km and more before it
+    // comes out of the layer's base, 400 m below. That much haze hides
+    // everything. The walk's steps at their plain lengths come to a little
+    // over 3 km, which would hide under half (measured: 0.53 to 0.73 of the
+    // picture behind got through, and under 0.01 does now).
+    CloudLayer layer = overhead();
+    layer.base = -400.0F;
+    layer.cover = 1.0F;
+    layer.wisps = 0.0F;
+    layer.thickness = 0.0002F;
+    const Picture seen = over.draw(layer, {});
+    for (std::uint32_t across = 0; across < Picture::side; ++across) {
+      CAPTURE(across);
+      CHECK(through(seen.at(across, 32)) < 0.1F);
+    }
+  }
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("A layer's clouds drift with the wind, and stay put without it", "[gfx][clouds][gpu]") {
+  const auto device = open_device({.validation = Validation::Required});
+  {
+    Over over{*device};
+    // How many of the picture's pixels differ between two pictures.
+    const auto changed = [](const Picture &a, const Picture &b) {
+      int count = 0;
+      for (std::uint32_t down = 0; down < Picture::side; ++down) {
+        for (std::uint32_t across = 0; across < Picture::side; ++across) {
+          count += same(a.at(across, down), b.at(across, down)) ? 0 : 1;
+        }
+      }
+      return count;
+    };
+    CloudLayer layer = overhead();
+    const Picture at_first = over.draw(layer, {});
+    // With no wind, a minute later is the same picture.
+    CHECK(changed(over.draw(layer, {.time = 60.0F}), at_first) == 0);
+    // With a wind, the clouds have moved: 600 m, which is a cloud's width.
+    layer.speed = 10.0F;
+    CHECK(changed(over.draw(layer, {}), at_first) == 0);
+    CHECK(changed(over.draw(layer, {.time = 60.0F}), at_first) > 200);
+    // Another sky is another picture.
+    layer.speed = 0.0F;
+    layer.seed = 5.0F;
+    CHECK(changed(over.draw(layer, {}), at_first) > 200);
+  }
+  CHECK(device->validation_message_count() == 0);
 }
 
 TEST_CASE("A cloud is laid over the picture where it is, and nowhere else", "[gfx][clouds][gpu]") {

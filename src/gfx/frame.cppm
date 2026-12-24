@@ -114,6 +114,37 @@ struct Cloud {
   float glow = 1.0F;
 };
 
+// A layer of clouds over the whole sky (docs/notes/clouds.md, "A sky of
+// clouds"): cumulus on one flat base, as many of them as `cover` says, drawn
+// out to 60 km from the camera. Where they are comes from a map that is the
+// same every time (gfx::CloudCover), so the same numbers give the same sky.
+struct CloudLayer {
+  // How high the clouds' flat bases are, and how tall the tallest cloud
+  // stands above them, in metres.
+  float base = 900.0F;
+  float height = 1500.0F;
+  // The share of the sky that is cloud, from 0 (clear) to 1 (overcast). The
+  // more there is, the taller the clouds grow.
+  float cover = 0.4F;
+  // How far across a small cloud is, in metres. The large ones are two or
+  // three times that, and the pattern repeats after 64 of them.
+  float size = 2500.0F;
+  // The way the clouds drift, as a bearing in radians (0 north, a quarter
+  // turn east), and how fast, in metres a second.
+  float towards = 1.2F;
+  float speed = 8.0F;
+  // Which sky: each whole number from 0 to 1000 starts from another part of
+  // the map. A fraction is dropped, and a number outside that is taken as the
+  // nearer end.
+  float seed = 1.0F;
+  // As a single cloud's (Cloud): the share of light lost in each metre of
+  // the thickest cloud, how much the edges are eaten away, and what the
+  // light turned many times is multiplied by.
+  float thickness = 0.03F;
+  float wisps = 0.6F;
+  float glow = 1.0F;
+};
+
 // The sea (docs/notes/sea.md): a flat surface at one height that reaches the
 // horizon. Like the cloud's, this is a description for trying it with.
 struct Sea {
@@ -197,6 +228,9 @@ struct Sun {
   std::optional<Stars> stars{};
   // A cloud, with or without air.
   std::optional<Cloud> cloud{};
+  // A layer of clouds over the whole sky, with or without air. Drawn before
+  // the single cloud when a scene has both.
+  std::optional<CloudLayer> clouds{};
   // The sea, with or without air.
   std::optional<Sea> sea{};
   // What the light from the surroundings is multiplied by, on the scene.

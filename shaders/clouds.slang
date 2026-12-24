@@ -18,6 +18,10 @@
 // The block of noise the cloud's edges are eaten away with
 // (shaders/cloud-noise.slang), repeating.
 [[vk::binding(1, 1)]] Sampler3D noise;
+// Where the clouds of a layer are, seen from above (gfx::CloudCover): each
+// place's rank among all the places of the map, from 0 for the clearest to 1,
+// repeating.
+[[vk::binding(2, 1)]] Sampler2D cover;
 
 // gfx::CloudConstants: same fields, same order.
 struct CloudConstants {
@@ -28,8 +32,15 @@ struct CloudConstants {
     // to 1.
     float4 half_size;
     // x: which cloud, a whole number; y: how many steps the walk takes at
-    // most; z: what the light scattered many times is multiplied by.
+    // most; z: what the light scattered many times is multiplied by; w: 0
+    // for one cloud in its box, 1 for a layer of clouds over the whole sky.
     float4 shape;
+    // For a layer. x: the share of the sky that is cloud, 0 to 1; y: how far
+    // across a small cloud is, in metres; z, w: how fast the clouds drift
+    // east and south, in metres a second. The layer lies between the bottom
+    // and the top of the box, and the box's place and size across are not
+    // used.
+    float4 layer;
 };
 [[vk::push_constant]] CloudConstants cloud;
 
@@ -50,6 +61,25 @@ static const float FRAY_REPEAT = 340.0;
 // The smooth joining of two blobs adds at most this much to "how far inside"
 // (inside_heap).
 static const float JOINED = 0.0625;
+
+// A layer of clouds. The soft noise moves a layer's surface in or out by up
+// to this much "how far inside", so the walk has to look this far outside
+// the smooth shape before it can call the air clear.
+static const float LAYER_SPARE = 0.15;
+// A step of the walk through a layer is at least this share of how far it
+// has come.
+static const float LAYER_STEP = 0.012;
+// How many small clouds' widths the map of clouds spans before it repeats:
+// gfx::cloud_cover_cells.
+static const float COVER_CELLS = 64.0;
+// How far from the eye a layer is drawn, in metres. Its clouds shrink away
+// over the last quarter of that, so that there is no edge to see.
+static const float LAYER_REACH = 60000.0;
+
+// Whether this is a layer and not one cloud.
+bool layered() {
+    return cloud.shape.w > 0.5;
+}
 
 struct VertexOutput {
     float4 position : SV_Position;
@@ -125,6 +155,55 @@ float inside_heap(float3 place, Blob blobs[BLOBS]) {
     return inside;
 }
 
+// The share of the map's ranks between a cloud's edge and the strongest
+// cloud there is: all the ranks that are cloud.
+float layer_soft() {
+    return max(cloud.layer.x, 0.02);
+}
+
+// How far inside a layer's clouds a place is: 0 at a cloud's surface, more
+// further in, below 0 in clear air.
+//
+// The map says how given to cloud the sky over each place is, as a rank. A
+// sky that is `cover` cloud has cloud where the rank is over 1 - cover, and
+// how far over is how strong the cloud is there: 0 at a cloud's edge, 1 at
+// the one place in the sky most given to cloud. A cloud is as tall as it is
+// strong: its top is where the height, squared, has used the strength up,
+// which rounds the top off, so a large cloud is a dome and a small one a low
+// hump, and only the strongest reach the top of the layer. The clouds drift with the wind by reading the map from where the
+// air over the place was when the scene began.
+float inside_layer(float3 place) {
+    const float2 was = place.xz - cloud.layer.zw * frame.time.x;
+    const float2 on_map = was / (cloud.layer.y * COVER_CELLS) + cloud.shape.x * float2(0.137, 0.059);
+    const float rank = cover.SampleLevel(on_map, 0.0).r;
+    // Nothing past the reach, and less and less over the last quarter of it.
+    const float far = saturate((distance(place.xz, frame.eye.xz) / LAYER_REACH - 0.75) / 0.25);
+    const float strength = (rank - (1.0 - cloud.layer.x)) / layer_soft() - 4.0 * far;
+    const float base = cloud.centre.y - cloud.half_size.y;
+    // Above the layer's top there is no cloud, however strong the place: the
+    // walk from the eye never goes there, but the walks towards the light
+    // do, and would find the strongest clouds going on up for ever and
+    // shading themselves.
+    if (place.y > cloud.centre.y + cloud.half_size.y) {
+        return -1.0;
+    }
+    const float up = saturate((place.y - base) / (2.0 * cloud.half_size.y));
+    return strength - up * up;
+}
+
+// How far outside the smooth shape there can still be cloud.
+float spare() {
+    return layered() ? LAYER_SPARE : 0.0;
+}
+
+// How far inside the cloud, or the layer's clouds, a place is.
+float inside_at(float3 place, Blob blobs[BLOBS]) {
+    if (layered()) {
+        return inside_layer(place);
+    }
+    return inside_heap(place, blobs);
+}
+
 // The three sizes of billow in the noise, added up: 1 in the middle of a
 // billow, less between them.
 float billows(float4 held) {
@@ -141,11 +220,17 @@ float billows(float4 held) {
 // air round them.
 float thickness_at(float3 place, float inside, bool fine) {
     const float wisps = cloud.half_size.w;
-    // Each cloud takes its noise from another part of the block.
-    const float3 shifted = place + cloud.shape.x * float3(137.0, 59.0, 211.0);
+    // Each cloud takes its noise from another part of the block, and a
+    // layer's noise drifts with its clouds.
+    float3 shifted = place + cloud.shape.x * float3(137.0, 59.0, 211.0);
+    if (layered()) {
+        shifted.xz -= cloud.layer.zw * frame.time.x;
+    }
     const float4 held = noise.SampleLevel(shifted / BILLOW_REPEAT, 0.0);
-    // The soft noise makes the outline irregular.
-    inside -= 0.3 * held.r;
+    // The soft noise makes the outline irregular. On one cloud it only takes
+    // away; on a layer it gives as much as it takes, so that the share of
+    // sky covered stays what was asked for.
+    inside -= 0.3 * (held.r - (layered() ? 0.5 : 0.0));
     // A flat base: nothing below it, and the full heap a little above.
     const float base = cloud.centre.y - cloud.half_size.y;
     inside = min(inside, EATEN_TO * (place.y - base) / (0.2 * cloud.half_size.y));
@@ -190,8 +275,8 @@ float3 from_lamp(float3 place, float3 towards_lamp, float3 arriving, float3 towa
     float gone = 0.0;
     for (int i = 0; i < 6; ++i) {
         const float3 there = place + towards_lamp * (gone + start * step);
-        const float inside = inside_heap(there, blobs);
-        if (inside > 0.0) {
+        const float inside = inside_at(there, blobs);
+        if (inside > -spare()) {
             cloud_between += thickness_at(there, inside, false) * step;
         }
         gone += step;
@@ -221,6 +306,36 @@ float3 from_lamp(float3 place, float3 towards_lamp, float3 arriving, float3 towa
     return arriving * (once + many);
 }
 
+// How long the step of the walk is that begins `gone` metres along the line
+// of sight, when `left` steps are still allowed and the way ends at `leaves`.
+// `plain` is the length a step has where nothing calls for a longer one.
+//
+// Only so many steps are allowed, and they could all be spent before the walk
+// comes to the far clouds, which would then be missing from the picture. So a
+// step is never shorter than it must be for the steps that are left to cover
+// what is left of the way: the last one always arrives.
+float step_at(float gone, float leaves, int left, float plain) {
+    if (!layered()) {
+        // One cloud is all about as far away, so its steps are all one
+        // length, and what is left of the way is shared out evenly.
+        return max(plain, (leaves - gone) / float(left));
+    }
+    // A layer runs from overhead to tens of kilometres off, and its steps
+    // lengthen as they go: each is the same share of how far off it is, as a
+    // pixel covers more of a cloud the further off the cloud is. Near the eye
+    // that share would be nothing, so the steps there are as far off as
+    // `begins`, where the share comes to a plain step.
+    const float begins = plain / LAYER_STEP;
+    const float at = max(gone, begins);
+    // Steps that each go on by the same share multiply how far off the walk
+    // is by the same number each time, so to be `leaves` off after `left` of
+    // them that number is the `left`th root of how many times further that
+    // is. Shared out evenly instead, sixty kilometres would make the steps
+    // through the nearest clouds hundreds of metres long.
+    const float needed = pow(max(leaves / at, 1.0), 1.0 / float(left)) - 1.0;
+    return at * max(LAYER_STEP, needed);
+}
+
 [shader("fragment")]
 float4 fragment_main(VertexOutput input) : SV_Target {
     // Where this pixel looks: a point on the line of sight, brought back from
@@ -232,13 +347,26 @@ float4 fragment_main(VertexOutput input) : SV_Target {
     // Where the line of sight enters and leaves the cloud's box (the "slab
     // method": for each of the three pairs of faces, where it crosses the
     // nearer and the further, and the box is the stretch inside all three).
+    //
+    // A layer's box is the layer's height and, across, as far as it is drawn
+    // each way from the eye.
+    float3 middle_of_box = cloud.centre.xyz;
+    float3 half_box = cloud.half_size.xyz;
+    if (layered()) {
+        middle_of_box.xz = eye.xz;
+        half_box.xz = float2(LAYER_REACH);
+    }
     const float3 each = 1.0 / along;
-    const float3 to_one = (cloud.centre.xyz - cloud.half_size.xyz - eye) * each;
-    const float3 to_other = (cloud.centre.xyz + cloud.half_size.xyz - eye) * each;
+    const float3 to_one = (middle_of_box - half_box - eye) * each;
+    const float3 to_other = (middle_of_box + half_box - eye) * each;
     const float3 nearer = min(to_one, to_other);
     const float3 further = max(to_one, to_other);
     const float enters = max(max(nearer.x, nearer.y), max(nearer.z, 0.0));
     float leaves = min(min(further.x, further.y), further.z);
+    if (layered()) {
+        // No further than the layer is drawn, measured over the ground.
+        leaves = min(leaves, LAYER_REACH / max(length(along.xz), 0.0001));
+    }
 
     // The walk stops at what the scene drew. The depths count down from 1 at
     // the camera to 0 at the far distance (docs/notes/vulkan.md), so 0 is a
@@ -249,8 +377,11 @@ float4 fragment_main(VertexOutput input) : SV_Target {
         leaves = min(leaves, distance(surface.xyz / surface.w, eye));
     }
     // No cloud on this line of sight: a veil that adds nothing and lets
-    // everything through leaves the pixel as it was.
-    if (leaves <= enters) {
+    // everything through leaves the pixel as it was. A layer asked for no
+    // cover is a clear sky, and is not walked through at all: the noise that
+    // roughens the clouds' outlines could otherwise lift a thin cloud out of
+    // the one place in the sky most given to it.
+    if (leaves <= enters || (layered() && cloud.layer.x <= 0.0)) {
         return float4(0.0, 0.0, 0.0, 1.0);
     }
 
@@ -265,11 +396,25 @@ float4 fragment_main(VertexOutput input) : SV_Target {
     const float2 pixel = input.position.xy + 5.588238 * frame.time.y * frame.time.z;
     const float start = frac(52.9829189 * frac(dot(pixel, float2(0.06711056, 0.00583715))));
     // A step is a fiftieth of the cloud's height, and longer far away, where
-    // a pixel covers more of the cloud than that.
-    const float step = max(cloud.half_size.y / 25.0, 0.003 * enters);
-    // The smallest blob's radius (heap): outside the heap, the walk is at
-    // least this many "how far inside" from any cloud.
-    const float smallest = 0.55 * cloud.half_size.y;
+    // a pixel covers more of the cloud than that (step_at).
+    // The first step is the length the steps have where the walk begins:
+    // it is what the walk's start is moved by from pixel to pixel, and a
+    // start moved by less than a whole step leaves the steps showing as
+    // ripples on the cloud.
+    const int steps = int(cloud.shape.y);
+    const float shortest = cloud.half_size.y / 25.0;
+    const float plain = layered() ? shortest : max(shortest, 0.003 * enters);
+    float step = step_at(enters, leaves, steps, plain);
+    // How many metres of clear air one "how far inside" below nothing is
+    // worth at least. Outside the heap, the smallest blob's radius. In a
+    // layer, the map's ranks rise by at most 3.5 in the width of a small
+    // cloud (measured), and the height's share by at most 2 in the height
+    // of the layer.
+    const float smallest = layered()
+        ? min(layer_soft() * cloud.layer.y / 4.0, cloud.half_size.y)
+        : 0.55 * cloud.half_size.y;
+    // And how far below nothing the air is clear from.
+    const float clear_below = layered() ? LAYER_SPARE : JOINED;
 
     // The light from above and from below, for the light of the sky: what a
     // white matt surface facing up, and one facing down, gathers.
@@ -293,30 +438,35 @@ float4 fragment_main(VertexOutput input) : SV_Target {
     // and the last count only for the part of them that is inside: cut
     // short like that, a cloud meets a hillside without a ragged edge.
     float gone = enters - (1.0 - start) * step;
-    const int steps = int(cloud.shape.y);
     for (int i = 0; i < steps && gone < leaves && through > 0.01; ++i) {
-        // Only so many steps are allowed, and in a wide, shallow box they
-        // could all be spent on clear air before the walk comes to the cloud.
-        // So a step is never shorter than what is left of the way shared out
-        // among the steps that are left: the last one always arrives at the
-        // far side. While there are steps enough this changes nothing. When
-        // there are not, the walk is coarser, which is better than a cloud
-        // that is missing.
-        const float reach = max(step, (leaves - gone) / float(steps - i));
+        // While plain steps would cover what is left of the way, this is a
+        // plain step. When they would not, the walk is coarser, which is
+        // better than a cloud that is missing.
+        step = step_at(gone, leaves, steps - i, plain);
         const float from = max(gone, enters);
-        const float length = min(gone + reach, leaves) - from;
+        // Not less than nothing: the first stretch begins up to a step before
+        // the box, and a step worked out from there can be a little shorter
+        // than the one the start was moved by, and end before the box does
+        // begin. A length below nothing would add light where it should take
+        // it away.
+        const float length = max(min(gone + step, leaves) - from, 0.0);
         const float middle = from + 0.5 * length;
         const float3 place = eye + along * middle;
-        const float inside = inside_heap(place, blobs);
-        if (inside <= 0.0) {
+        const float inside = inside_at(place, blobs);
+        if (inside <= -spare()) {
             // Outside every blob, where there is no cloud: stride as far
             // as the nearest blob's surface can be, and a step at least.
-            gone += max(reach, (-inside - JOINED) * smallest - 0.5 * reach);
+            // A stride is a whole number of steps, so that the steps stay
+            // where the pixel's own start put them. A stride of any length
+            // would land every pixel the same way short of the cloud, and
+            // the steps would show on it as evenly spaced ripples.
+            const float stride = (-inside - clear_below) * smallest - 0.5 * step;
+            gone += step * max(1.0, floor(stride / step));
             continue;
         }
         const float thickness = thickness_at(place, inside, true);
         if (thickness <= 0.0) {
-            gone += reach;
+            gone += step;
             continue;
         }
         // The share of light lost in a metre here.
@@ -345,7 +495,7 @@ float4 fragment_main(VertexOutput input) : SV_Target {
         distance_sum += through * (1.0 - kept) * middle;
         weight_sum += through * (1.0 - kept);
         through *= kept;
-        gone += reach;
+        gone += step;
     }
     if (weight_sum <= 0.0) {
         return float4(0.0, 0.0, 0.0, 1.0);

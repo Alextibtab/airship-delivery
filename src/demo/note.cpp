@@ -22,6 +22,7 @@ static_assert(floats_in<gfx::SkyStyle> == 9);
 static_assert(floats_in<gfx::Moon> == 15);
 static_assert(floats_in<gfx::Stars> == 9);
 static_assert(floats_in<gfx::Cloud> == 10);
+static_assert(floats_in<gfx::CloudLayer> == 10);
 static_assert(floats_in<gfx::PointLight> == 8);
 static_assert(floats_in<gfx::DayCycle> == 18);
 static_assert(floats_in<gfx::Smoothing> == 3);
@@ -37,7 +38,8 @@ static_assert(sizeof(gfx::Sun) == sizeof(gfx::Sun::towards) + sizeof(gfx::Sun::c
                                       sizeof(gfx::Sun::surroundings) + sizeof(gfx::Sun::air) +
                                       sizeof(gfx::Sun::style) + sizeof(gfx::Sun::moon) +
                                       sizeof(gfx::Sun::stars) + sizeof(gfx::Sun::cloud) +
-                                      sizeof(gfx::Sun::sea) + sizeof(gfx::Sun::surroundings_tint));
+                                      sizeof(gfx::Sun::clouds) + sizeof(gfx::Sun::sea) +
+                                      sizeof(gfx::Sun::surroundings_tint));
 static_assert(sizeof(gfx::Display) == sizeof(gfx::Display::exposure_stops) +
                                           sizeof(gfx::Display::tone_map) +
                                           sizeof(gfx::Display::smoothing));
@@ -153,6 +155,18 @@ void each_setting(Io &io, Note &note) {
     io("cloud.thickness", note.sun.cloud->thickness, not_below_nothing);
     io("cloud.wisps", note.sun.cloud->wisps, Limits{.least = 0.0F, .most = 1.0F});
     io("cloud.glow", note.sun.cloud->glow, not_below_nothing);
+  }
+  if (note.sun.clouds) {
+    io("clouds.base", note.sun.clouds->base);
+    io("clouds.height", note.sun.clouds->height, not_below_nothing);
+    io("clouds.cover", note.sun.clouds->cover, Limits{.least = 0.0F, .most = 1.0F});
+    io("clouds.size", note.sun.clouds->size, not_below_nothing);
+    io("clouds.towards", note.sun.clouds->towards);
+    io("clouds.speed", note.sun.clouds->speed, not_below_nothing);
+    io("clouds.seed", note.sun.clouds->seed, not_below_nothing);
+    io("clouds.thickness", note.sun.clouds->thickness, not_below_nothing);
+    io("clouds.wisps", note.sun.clouds->wisps, Limits{.least = 0.0F, .most = 1.0F});
+    io("clouds.glow", note.sun.clouds->glow, not_below_nothing);
   }
   if (note.sun.sea) {
     io("sea.level", note.sun.sea->level, Limits{.least = gfx::Sea::lowest_level});
