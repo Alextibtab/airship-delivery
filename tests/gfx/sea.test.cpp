@@ -323,10 +323,11 @@ TEST_CASE("The sea reaches the horizon, and no higher", "[gfx][sea]") {
   CHECK(device->validation_message_count() == 0);
 }
 
-// The ways a camera is turned for the tests of the sea from every side: each
-// compass point and the ways half way between them, which are the ones a
-// corner of the sea can lie exactly across, and one way that is neither.
-// Degrees clockwise from north.
+// The ways a camera is turned for the tests of the sea from every side.
+// Each compass point, where a corner set by the compass lay straight across
+// the view, which is what went wrong; the ways half way between, where the
+// corners set by the camera's heading lie along the compass; and one way
+// that is neither. Degrees clockwise from north.
 constexpr std::array headings{0.0F, 45.0F, 90.0F, 135.0F, 180.0F, 225.0F, 270.0F, 315.0F, 17.0F};
 
 // A camera 3 m over the sea, turned that way and looking that many degrees
