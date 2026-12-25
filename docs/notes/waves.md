@@ -77,7 +77,7 @@ Fading every train by the long side of the patch, as ripples are, was tried firs
 
 ## What is missing
 
-- **The picture.** The shader can tilt the sea by these and no scene asks it to yet; moving the surface comes after that (issue #347).
+- **A surface that moves.** The `sea` scene's water is tilted by these ([sea.md](sea.md), "Waves") and stays flat: a place the simulation says is 2 m up is drawn at the sea's level. Moving the surface comes next (issue #347).
 - **Shores.** The trains do not know about land: they pass through an island as if it were not there, at full height.
 - **Weather.** A sea is one list of trains for good. Changing the wind means blending from one list to another, which is not written.
 - **Breaking.** The surface never folds or throws spray, however steep.

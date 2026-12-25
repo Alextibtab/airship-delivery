@@ -7,6 +7,7 @@ import glm;
 import vulkan;
 import airship.gfx;
 import airship.platform;
+import airship.sim;
 
 export import :theme;
 
@@ -167,8 +168,9 @@ public:
   // tone-mapping curve). `note_form` is the form on its "Note" page.
   void debug_panel(const DebugStats &stats, CameraDials &camera, gfx::Sun &sun,
                    std::vector<gfx::PointLight> &lights, std::optional<gfx::DayCycle> &cycle,
-                   float &bump_strength, gfx::Display &display, ShadowViews &shadows,
-                   SceneMenu &scenes, NoteForm &note_form);
+                   std::optional<sim::WaveSettings> &waves, float &bump_strength,
+                   gfx::Display &display, ShadowViews &shadows, SceneMenu &scenes,
+                   NoteForm &note_form);
   void end_frame();
 
   // Draws what was built between begin_frame and end_frame. Pass it to

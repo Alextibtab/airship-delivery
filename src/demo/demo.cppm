@@ -8,6 +8,7 @@ import std;
 import glm;
 import airship.assets;
 import airship.gfx;
+import airship.sim;
 export import :ground;
 export import :note;
 export import :surfaces;
@@ -58,6 +59,10 @@ struct Setup {
   // and the moon and sets the look each frame (gfx::DayCycle). The debug
   // panel can stop it, or set the time.
   std::optional<gfx::DayCycle> cycle;
+  // For a scene whose sea has waves: the dials its trains are made from
+  // (sim::make_waves, docs/notes/waves.md). The debug panel can change them.
+  // They do nothing in a scene with no sea.
+  std::optional<sim::WaveSettings> waves;
   // How the picture is brought to the screen: the exposure, and the curve
   // that deals with light brighter than a screen's white.
   gfx::Display display;
@@ -75,6 +80,14 @@ struct Setup {
   // content has them. Nothing for a scene that stands still.
   void (*animate)(float seconds, std::span<glm::mat4> placements) = nullptr;
 };
+
+// The game's trains of waves as a frame is told of them
+// (gfx::View::sea_waves): each with where it is in its cycle after `seconds`
+// at `around`, a place on the sea east and south in metres, which is what
+// goes in gfx::View::sea_waves_around. No more of them than a frame has
+// room for, the longest first if they were made by sim::make_waves.
+[[nodiscard]] std::vector<gfx::SeaWave> waves_drawn(std::span<const sim::Wave> waves,
+                                                    glm::vec2 around, double seconds);
 
 // How many lux of a file's sun make the game's 1, a screen's white on a white
 // surface facing it. Blender writes a sun's strength, in watts a square

@@ -4,6 +4,7 @@ import std;
 import glm;
 import airship.core;
 import airship.gfx;
+import airship.sim;
 
 namespace airship::demo {
 
@@ -185,6 +186,22 @@ void each_setting(Io &io, Note &note) {
        Limits{.least = gfx::SeaSurface::least_ripple_size, .most = 1e6F});
     io("sea.ripple_towards", note.sun.sea->ripple_towards);
     io("sea.ripple_speed", note.sun.sea->ripple_speed, not_below_nothing);
+  }
+  if (note.waves) {
+    // Each within what sim::make_waves will make a sea from, and no more
+    // trains than a frame can be told of, so that what is drawn is all of
+    // what the game has.
+    sim::WaveSettings &waves = *note.waves;
+    io("waves.seed", waves.seed, Limits{.least = 0.0F});
+    auto count = static_cast<std::uint32_t>(std::max(waves.count, 1));
+    io("waves.count", count,
+       Limits{.least = 1.0F, .most = static_cast<float>(gfx::most_sea_waves)});
+    waves.count = static_cast<int>(count);
+    io("waves.towards", waves.towards);
+    io("waves.spread", waves.spread);
+    io("waves.longest", waves.longest, Limits{.least = 0.1F, .most = 1e4F});
+    io("waves.shorter", waves.shorter, Limits{.least = 0.05F, .most = 0.95F});
+    io("waves.steepness", waves.steepness, Limits{.least = 0.0F, .most = sim::steepest});
   }
 
   for (std::size_t i = 0; i < note.lights.size(); ++i) {
