@@ -87,8 +87,9 @@ TEST_CASE("A model puts its meshes and textures on the GPU", "[gfx][model]") {
     CHECK(model.texture_count() == 1);
     CHECK(model.part_count() == 3);
     // Two buffers for each mesh and one image for the texture. A mesh placed
-    // twice is on the GPU once.
-    CHECK(memory_usage(*device).allocations == before + 5);
+    // twice is on the GPU once. On a GPU that follows rays each mesh has a
+    // solid as well.
+    CHECK(memory_usage(*device).allocations == before + 5 + (device->traces_rays() ? 2 : 0));
   }
 
   CHECK(memory_usage(*device).allocations == before);
@@ -128,8 +129,10 @@ TEST_CASE("A model makes a material for each different set of pictures", "[gfx][
     CHECK(model.texture_format(1) == vk::Format::eR8G8B8A8Unorm);
     CHECK_THROWS_WITH(model.texture_format(2), ContainsSubstring("has no texture 2"));
     // Two buffers for each mesh and an image for each texture. Materials
-    // take no memory of this kind.
-    CHECK(memory_usage(*device).allocations == before + 12);
+    // take no memory of this kind. On a GPU that follows rays each mesh has
+    // a solid as well.
+    CHECK(memory_usage(*device).allocations ==
+          before + 12 + (device->traces_rays() ? model.mesh_count() : 0));
   }
 
   CHECK(memory_usage(*device).allocations == before);

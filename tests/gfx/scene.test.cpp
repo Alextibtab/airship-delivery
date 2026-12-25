@@ -57,6 +57,7 @@ TEST_CASE("A scene puts each of its models on the GPU", "[gfx][scene]") {
   const auto device = open_device({.validation = Validation::Required});
   const Shared shared{*device};
   const auto before = memory_usage(*device).allocations;
+  const std::uint64_t made = device->traces_rays() ? 6 : 4;
 
   {
     SceneSource source;
@@ -69,19 +70,80 @@ TEST_CASE("A scene puts each of its models on the GPU", "[gfx][scene]") {
     CHECK(scene.item_count() == 2);
     // Every part of every model is one draw.
     CHECK(scene.part_count() == 4);
-    // Two buffers for each model's one mesh. The same model listed twice is
-    // on the GPU twice: a scene does not look for repeats.
-    CHECK(memory_usage(*device).allocations == before + 4);
+    // Two buffers for each model's one mesh, and on a GPU that follows rays
+    // a solid for it. The same model listed twice is on the GPU twice: a
+    // scene does not look for repeats.
+    CHECK(memory_usage(*device).allocations == before + made);
   }
 
   // The models are not destroyed with the scene, because a frame could still
   // be drawing them. They wait in the device's queue.
-  CHECK(memory_usage(*device).allocations == before + 4);
+  CHECK(memory_usage(*device).allocations == before + made);
   CHECK(device->retired().size() == 1);
   // No frame is in flight in a test, so they can go at once.
   device->retired().flush();
   CHECK(memory_usage(*device).allocations == before);
   CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("A scene lists a solid for each part, placed where the part is now", "[gfx][scene]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const Shared shared{*device};
+  SceneSource source;
+  source.items.push_back({.model = triangles(1)});
+  // The second model has two meshes: its first and last parts are of one,
+  // and the part between them of the other.
+  ModelSource three = triangles(3);
+  three.meshes.push_back(three.meshes.front());
+  three.parts[1].mesh = 1;
+  three.parts[2].transform = glm::translate(glm::mat4{1.0F}, glm::vec3{0.0F, 2.0F, 0.0F});
+  source.items.push_back(
+      {.model = std::move(three),
+       .placement = glm::translate(glm::mat4{1.0F}, glm::vec3{0.0F, 0.0F, -5.0F})});
+  {
+    Scene scene{*device, source, shared.surroundings()};
+    const std::vector<PlacedSolid> placed = scene.placed_solids();
+    if (device->traces_rays()) {
+      REQUIRE(placed.size() == 4);
+      // Each part's solid is its own mesh's: three meshes, three solids,
+      // and the two parts of one mesh name the same one.
+      CHECK(placed[0].solid != 0);
+      CHECK(placed[1].solid != placed[0].solid);
+      CHECK(placed[2].solid != placed[0].solid);
+      CHECK(placed[2].solid != placed[1].solid);
+      CHECK(placed[3].solid == placed[1].solid);
+      // And each is placed by its model's placement times its own.
+      const glm::mat4 far_off = glm::translate(glm::mat4{1.0F}, glm::vec3{0.0F, 0.0F, -5.0F});
+      CHECK(placed[0].placement == glm::mat4{1.0F});
+      CHECK(placed[1].placement == far_off);
+      CHECK(placed[2].placement == far_off);
+      CHECK(placed[3].placement == glm::translate(glm::mat4{1.0F}, glm::vec3{0.0F, 2.0F, -5.0F}));
+      // Moved, it is listed where it is now.
+      scene.place(0, glm::translate(glm::mat4{1.0F}, glm::vec3{7.0F, 0.0F, 0.0F}));
+      CHECK(scene.placed_solids()[0].placement ==
+            glm::translate(glm::mat4{1.0F}, glm::vec3{7.0F, 0.0F, 0.0F}));
+      // And a scene of them can be built from the list.
+      SolidScene solids{*device};
+      run_commands(*device, [&](const vk::raii::CommandBuffer &commands) {
+        solids.build(commands, scene.placed_solids());
+      });
+      CHECK(solids.count() == 4);
+    } else {
+      CHECK(placed.empty());
+    }
+  }
+  device->retired().flush();
+  CHECK(device->validation_message_count() == 0);
+
+  // On a GPU that does not follow rays there is nothing to list.
+  const auto without = open_device({.validation = Validation::Required, .trace_rays = false});
+  const Shared shared_without{*without};
+  {
+    const Scene scene{*without, source, shared_without.surroundings()};
+    CHECK(scene.placed_solids().empty());
+  }
+  without->retired().flush();
+  CHECK(without->validation_message_count() == 0);
 }
 
 TEST_CASE("What is in a scene can be moved", "[gfx][scene]") {
@@ -105,7 +167,9 @@ TEST_CASE("What is in a scene can be moved", "[gfx][scene]") {
   CHECK(scene.placement(1) == far_off);
   // Moving is a number kept on this side; nothing is made or copied.
   CHECK(memory_usage(*device).allocations == made);
-  CHECK(made == before + 4);
+  // Two buffers for each of the two meshes, and a solid for each on a GPU
+  // that follows rays.
+  CHECK(made == before + (device->traces_rays() ? 6 : 4));
 
   CHECK_THROWS_WITH(scene.place(2, turned), ContainsSubstring("no item 2"));
   CHECK_THROWS_AS(static_cast<void>(scene.placement(2)), Error);

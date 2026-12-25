@@ -94,6 +94,14 @@ void Scene::draw_shapes(const vk::raii::CommandBuffer &commands, const Pipeline 
   }
 }
 
+std::vector<PlacedSolid> Scene::placed_solids() const {
+  std::vector<PlacedSolid> placed;
+  for (const Item &item : m_items) {
+    item.model.place_solids(item.placement, placed);
+  }
+  return placed;
+}
+
 void Scene::draw_moved(const vk::raii::CommandBuffer &commands, const Pipeline &pipeline) const {
   for (const Item &item : m_items) {
     if (item.placement != item.before) {

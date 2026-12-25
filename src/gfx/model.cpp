@@ -72,6 +72,11 @@ Model::Model(const Device &device, const ModelSource &source, const ModelSurroun
   };
   for (const ModelSource::Mesh &mesh : source.meshes) {
     m_meshes.emplace_back(device, mesh.vertices, mesh.indices);
+    // Its shape for following rays through, where the GPU can: built here,
+    // once, like the mesh itself.
+    if (device.traces_rays()) {
+      m_solids.emplace_back(device, m_meshes.back());
+    }
     std::optional<std::size_t> material;
     if (mesh.texture || mesh.metal_rough_texture || mesh.normal_texture) {
       const auto [found, is_new] =
@@ -147,6 +152,16 @@ void Model::draw_shapes(const vk::raii::CommandBuffer &commands, const Pipeline 
     // The rest of the constants are for shaders that colour things in.
     pipeline.push(commands, DrawConstants{.model = placement * part.transform});
     m_meshes[part.mesh].draw(commands);
+  }
+}
+
+void Model::place_solids(const glm::mat4 &placement, std::vector<PlacedSolid> &into) const {
+  if (m_solids.empty()) {
+    return;
+  }
+  for (const ModelSource::Part &part : m_parts) {
+    into.push_back(
+        {.solid = m_solids[part.mesh].address(), .placement = placement * part.transform});
   }
 }
 
