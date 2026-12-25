@@ -15,6 +15,8 @@ Four things, added up at every step.
 
 Both kinds of slowing work on how fast the box moves *through the water*, not over the ground, and that is what carries a floating thing along with a wave.
 
+**Deep down the waves are not felt.** The water of a wave goes round in circles, and the circles shrink with depth: a sixth of a wave's length down they are 2.7 times smaller, half a length down a twentieth of the size, a whole length down nothing to speak of. So a box that has sunk is pushed along and carried about less and less by the waves above it, and far enough down it sinks as it would in still water. The sea gives the surface's movement as one sum, not wave by wave, so what is left at a depth is worked out for the sea as a whole (`fade_with_depth` in `src/sim/floating.cpp`): exact for one train of waves, and for several right on the whole and not at each moment.
+
 ## Turning
 
 A push through a thing's middle moves it. A push to one side of the middle turns it as well, and how hard it turns is the push times how far to the side it is: a *twist*. (In the code that is a cross product, `glm::cross(from_middle, push)`: a way of multiplying two directions that gives the line to turn about, as long as the turn is strong.)
@@ -31,6 +33,8 @@ The game moves things on a sixtieth of a second at a time. Each step works out t
 
 The water's grip needs one more care. A light box deep under water is gripped so hard that, pushed at the starting rate for a whole step, it would overshoot the water's speed and come out going the other way, faster each time. So the grip is reckoned by the speed the box will have at the *end* of the step (a "backward" step), which comes to making the whole change of speed a little smaller. It can never overshoot, and the speed at which a sinking box stops speeding up comes out exactly as the sums by hand say.
 
+And the lightest, thinnest things need a second. The quicker a thing bobs, the shorter the steps it has to be moved in: a step longer than a third of one bob and it gains height at every bob until it is thrown out of the sea. A crate bobs once or twice a second, and a sixtieth of a second is plenty. A sheet of foam a metre square and 2 cm thick bobs over twenty times a second. So `move` works out the quickest the box could bob (from its weight and the widest slice through it) and, if a sixtieth of a second is more than a twelfth of that, takes the step in several shorter ones through the same water, without asking the sea again. A crate's step is one step; the sheet of foam's is five. Sixty-four is the most, which is enough for anything down to a sheet of paper.
+
 ## What it gets right
 
 Tests in `tests/sim/floating.test.cpp` hold it to these, worked out by hand and not read off the code:
@@ -40,11 +44,14 @@ Tests in `tests/sim/floating.test.cpp` hold it to these, worked out by hand and 
 - A cubic metre weighing a tonne and a half sinks at 1.88 m a second, where the water's two kinds of slowing are even with the half tonne pulling it down.
 - A tipped raft comes level, and rocks once in about two thirds of a second, within a tenth of what a raft that size should.
 - On a swell 60 m long and 3 m high a raft stays at the water's own height to 5 cm, faces the way the water faces, moves as the water moves, and is not swept away.
-- A block of foam a fiftieth of water's weight does not bounce out of the sea, which is what a step this long is worst at.
+- A block of foam a fiftieth of water's weight, dropped from 2 m, hops back out by less than its own height and settles.
+- A sheet of foam a metre square and 2 cm thick floats as a crate does. Moved a sixtieth of a second at a time and no shorter, it would be thrown out of the sea.
+- A cube sunk 35 m under a swell 60 m long sinks at its still-water 1.88 m a second, where near the surface the swell carried it up and down.
+- A sea that cannot be (a level, a moment or a wave that is not a number) leaves a box as it was.
 
 And measured, not tested: a cubic metre crate of 400 kg dropped from 30 m hits the sea 2.5 seconds later at 24 m a second, goes 1.2 m under, comes back 0.3 m out, and ends floating with a corner up. That last is real: a cube between about a fifth and four fifths of water's weight does not float flat. One of 150 kg does.
 
-A step for one box costs about 44 millionths of a second on a sea of sixteen trains, in a build with no optimising; nearly all of it is asking the sea.
+A step for a crate costs about 42 millionths of a second on a sea of eight trains, in a build with no optimising: about 8 to ask the sea and the rest the sums for the 64 pieces. The sheet of foam, with its five shorter steps, costs 180.
 
 ## What is missing
 
@@ -53,6 +60,7 @@ A step for one box costs about 44 millionths of a second on a sea of sixteen tra
 - **Touching anything else.** Boxes pass through each other, through islands and through the sea bed.
 - **Air.** Nothing slows a box that is falling, and the wind does not push one that floats.
 - **Big things.** A thing as long as the waves, such as a hull, would need the sea asked at several places and not one.
+- **The water's own speeding up and slowing down, in the push that holds a box up.** On a wave's crest water weighs a little less and in its trough a little more. The sideways push allows for that; the upward one does not.
 - **Other shapes, and weight that is not even.** A crate with its load at the bottom would float the right way up; these float as solid blocks do.
 - **Far from the middle of the world.** A box's place is kept as the world's places are, in numbers that are good to a few millimetres 50 km out. A slow drift there would be lost.
 

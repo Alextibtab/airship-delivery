@@ -18,6 +18,12 @@ namespace {
 constexpr int pieces_a_side = 4;
 constexpr int pieces = pieces_a_side * pieces_a_side * pieces_a_side;
 
+// The most shorter steps one step is ever taken in (`move`). Enough for a
+// box whose height times its share of water's weight is a hundredth of a
+// millimetre, which is thinner than a sheet of paper; anything flimsier is
+// not a box.
+constexpr int most_shorter_steps = 64;
+
 // A box that can be: it weighs something, has a size each way, and every
 // number of it is one.
 bool can_be(const Box &box) {
@@ -44,11 +50,64 @@ struct Sheet {
   glm::vec3 velocity{0.0F};
   // Where the box's middle is over the sea: east and south.
   glm::vec2 over{0.0F};
+  // How much of the water's movement, and of its push down its own slope,
+  // is left as far under the surface as the box's middle is: 1 at the
+  // surface, and next to nothing a wave's length down.
+  float moving = 1.0F;
+  float sloping = 1.0F;
 
   [[nodiscard]] float height_over(glm::vec3 place) const {
     return height + glm::dot(climbs, glm::vec2{place.x, place.z} - over);
   }
+  // A sheet whose every number is one: a sea level, a moment or a train of
+  // waves that is not a number gives one that is not, and a box moved by it
+  // would be spoilt for good.
+  [[nodiscard]] bool sound() const {
+    return std::isfinite(height) && std::isfinite(climbs.x) && std::isfinite(climbs.y) &&
+           std::isfinite(velocity.x) && std::isfinite(velocity.y) && std::isfinite(velocity.z) &&
+           std::isfinite(moving) && std::isfinite(sloping);
+  }
 };
+
+// A wave is the water going round in circles, and the circles shrink with
+// depth: a train's are e (2.7) times smaller for every sixth of its length
+// further down, so that half a length under the surface there is a
+// twentieth of the movement left, and a whole length down nothing to speak
+// of. This is how much is left `depth` metres down, of the water's speed
+// and of its push down its own slope.
+//
+// `water_at` gives the surface's movement as one sum and not train by
+// train, so what is left is worked out for the sea as a whole: each train's
+// share that is left, weighed by how much of the surface's speed (or push)
+// that train makes. For one train that is exact. For several it is right
+// on the whole and not at each moment, which is near enough for a thing
+// that has sunk out of sight.
+void fade_with_depth(Sheet &sheet, std::span<const Wave> waves, float depth) {
+  double speeds = 0.0;
+  double speeds_left = 0.0;
+  double pushes = 0.0;
+  double pushes_left = 0.0;
+  for (const Wave &wave : waves) {
+    if (!std::isfinite(wave.length) || wave.length <= 0.0F || !std::isfinite(wave.rise)) {
+      continue;
+    }
+    // How many radians of the wave there are in a metre.
+    const double tightness = 2.0 * std::numbers::pi / static_cast<double>(wave.length);
+    const double left = std::exp(-tightness * static_cast<double>(std::max(depth, 0.0F)));
+    const double rise = std::abs(static_cast<double>(wave.rise));
+    // The water of a train moves at its rise times the square root of
+    // (gravity times its tightness), and is pushed by gravity times its
+    // rise times its tightness. Gravity is the same for every train.
+    const double speed = rise * std::sqrt(tightness);
+    const double push = rise * tightness;
+    speeds += speed;
+    speeds_left += speed * left;
+    pushes += push;
+    pushes_left += push * left;
+  }
+  sheet.moving = speeds > 0.0 ? static_cast<float>(speeds_left / speeds) : 1.0F;
+  sheet.sloping = pushes > 0.0 ? static_cast<float>(pushes_left / pushes) : 1.0F;
+}
 
 Sheet sheet_under(const Box &box, std::span<const Wave> waves, float level, double seconds) {
   const glm::vec2 over{box.at.x, box.at.z};
@@ -57,10 +116,12 @@ Sheet sheet_under(const Box &box, std::span<const Wave> waves, float level, doub
   // metre east. A sea too steep to be one could face sideways; it is held
   // to a slope a box could still be said to float on.
   const float upward = std::max(water.normal.y, 0.2F);
-  return {.height = level + water.height,
-          .climbs = -glm::vec2{water.normal.x, water.normal.z} / upward,
-          .velocity = water.velocity,
-          .over = over};
+  Sheet sheet{.height = level + water.height,
+              .climbs = -glm::vec2{water.normal.x, water.normal.z} / upward,
+              .velocity = water.velocity,
+              .over = over};
+  fade_with_depth(sheet, waves, sheet.height - box.at.y);
+  return sheet;
 }
 
 // One of the smaller boxes: where its middle is, measured from the box's
@@ -102,24 +163,8 @@ std::array<Piece, pieces> pieces_of(const Box &box, const Sheet &sheet) {
   return made;
 }
 
-} // namespace
-
-float share_under(const Box &box, std::span<const Wave> waves, float level, double seconds) {
-  if (!can_be(box)) {
-    return 0.0F;
-  }
-  float under = 0.0F;
-  for (const Piece &piece : pieces_of(box, sheet_under(box, waves, level, seconds))) {
-    under += piece.under;
-  }
-  return under / static_cast<float>(pieces);
-}
-
-void move(Box &box, std::span<const Wave> waves, float level, double seconds, float step) {
-  if (!can_be(box) || !std::isfinite(step) || step <= 0.0F) {
-    return;
-  }
-  const Sheet sheet = sheet_under(box, waves, level, seconds);
+// Moves a box on by `step` seconds through water that lies as `sheet` says.
+void move_through(Box &box, const Sheet &sheet, float step) {
   const std::array<Piece, pieces> made = pieces_of(box, sheet);
   const float piece_volume = box.size.x * box.size.y * box.size.z / static_cast<float>(pieces);
   const auto pull = static_cast<float>(gravity);
@@ -140,7 +185,7 @@ void move(Box &box, std::span<const Wave> waves, float level, double seconds, fl
     // A piece away from the middle of a spinning box moves with the spin as
     // well.
     const glm::vec3 moving = box.velocity + glm::cross(box.spin, piece.from_middle);
-    through[which] = sheet.velocity - moving;
+    through[which] = sheet.moving * sheet.velocity - moving;
     grips[which] =
         piece.under * (water_weight * piece_volume / water_slows_in +
                        0.5F * water_weight * bluntness * front * glm::length(through[which]));
@@ -174,7 +219,10 @@ void move(Box &box, std::span<const Wave> waves, float level, double seconds, fl
     // own surface, and whatever has taken some water's place is pushed
     // exactly as that water was. Without this a box would be dragged round
     // after the water and always be late; with it, it goes round with it.
-    glm::vec3 push = pushed_aside * pull * glm::vec3{-sheet.climbs.x, 1.0F, -sheet.climbs.y};
+    // (Less so the deeper the box is: `fade_with_depth`.)
+    glm::vec3 push =
+        pushed_aside * pull *
+        glm::vec3{-sheet.sloping * sheet.climbs.x, 1.0F, -sheet.sloping * sheet.climbs.y};
     // And the water pushes it towards moving as the water moves.
     push += grips[which] * through[which];
     force += push;
@@ -202,6 +250,58 @@ void move(Box &box, std::span<const Wave> waves, float level, double seconds, fl
   const float turning = glm::length(box.spin);
   if (turning > 1e-8F) {
     box.turned = glm::normalize(glm::angleAxis(turning * step, box.spin / turning) * box.turned);
+  }
+}
+
+} // namespace
+
+float share_under(const Box &box, std::span<const Wave> waves, float level, double seconds) {
+  if (!can_be(box) || !std::isfinite(level) || !std::isfinite(seconds)) {
+    return 0.0F;
+  }
+  const Sheet sheet = sheet_under(box, waves, level, seconds);
+  if (!sheet.sound()) {
+    return 0.0F;
+  }
+  float under = 0.0F;
+  for (const Piece &piece : pieces_of(box, sheet)) {
+    under += piece.under;
+  }
+  return under / static_cast<float>(pieces);
+}
+
+void move(Box &box, std::span<const Wave> waves, float level, double seconds, float step) {
+  if (!can_be(box) || !std::isfinite(step) || step <= 0.0F || !std::isfinite(level) ||
+      !std::isfinite(seconds)) {
+    return;
+  }
+  const Sheet sheet = sheet_under(box, waves, level, seconds);
+  if (!sheet.sound()) {
+    return;
+  }
+  // A floating box is a weight on a spring: pushed under, the water pushes
+  // it back. The lighter the box and the wider its bottom, the quicker it
+  // bobs, and a thing stepped along in steps longer than a third of one of
+  // its bobs gains height at every bob and is thrown out of the sea. A
+  // crate bobs once or twice a second, and a sixtieth of a second is
+  // plenty. A sheet of foam bobs twenty times a second, so its step is
+  // taken in several shorter ones, each under a twelfth of a bob, through
+  // the same water: the sea does not change in a sixtieth of a second, and
+  // is not asked again.
+  //
+  // The quickest a box can bob is with its widest slice at the water. No
+  // flat slice through a box is wider than this (the three faces' areas
+  // squared, added, and the square root taken).
+  const glm::vec3 faces{box.size.y * box.size.z, box.size.x * box.size.z, box.size.x * box.size.y};
+  const float widest = glm::length(faces);
+  // In radians a second: the square root of the spring's stiffness (the
+  // weight of water that a metre's sinking pushes aside) over the box's
+  // weight.
+  const float bobs = std::sqrt(water_weight * static_cast<float>(gravity) * widest / box.mass);
+  const int shorter = static_cast<int>(
+      std::clamp(std::ceil(2.0F * step * bobs), 1.0F, static_cast<float>(most_shorter_steps)));
+  for (int taken = 0; taken < shorter; ++taken) {
+    move_through(box, sheet, step / static_cast<float>(shorter));
   }
 }
 

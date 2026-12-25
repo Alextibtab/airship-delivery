@@ -65,11 +65,14 @@ struct Box {
 
 // Moves the box on by `step` seconds from the moment `seconds`: it falls,
 // is held up by the water it is in, and is slowed and carried by that
-// water. Made for the game's fixed step of a sixtieth of a second; a step
-// many times longer would let a light box bounce out of the sea.
+// water. Made for the game's fixed step of a sixtieth of a second. A box
+// light and thin enough to bob faster than such a step can follow has the
+// step taken in several shorter ones, so a sheet of foam floats as a crate
+// does; only something flimsier than a sheet of paper is beyond it.
 //
 // A box that cannot be (no weight, no size, or a number that is not one) is
-// left as it is.
+// left as it is, and so is any box when the sea's level, the moment or a
+// train of waves is not a number.
 void move(Box &box, std::span<const Wave> waves, float level, double seconds, float step);
 
 } // namespace airship::sim

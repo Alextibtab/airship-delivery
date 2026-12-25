@@ -127,8 +127,10 @@ TEST_CASE("Dropped from a height, a box goes under, comes up and floats", "[sim]
   // It hit the water at nearly 20 m/s and went right under.
   CHECK(most_under == 1.0F);
   CHECK(deepest < -0.5F);
-  // It came back out, as a light thing pushed under does, but no higher
-  // than a tenth of what it fell.
+  // It came right back out, as a light thing pushed under does (its middle
+  // 20 cm up is its bottom at the water), but no higher than a tenth of
+  // what it fell.
+  CHECK(highest_after > 0.2F);
   CHECK(highest_after < 2.0F);
   // And ended as a raft set down gently does.
   CHECK(glm::length(box.velocity) < 1e-3F);
@@ -278,9 +280,74 @@ TEST_CASE("The lightest box does not bounce out of the sea", "[sim][floating]") 
     }
   }
   REQUIRE(wet);
-  CHECK(highest_after < 0.5F);
+  // Its bottom is at the water when its middle is 10 cm up. Having fallen
+  // 2 m it does hop back out, by less than its own height, and no more.
+  CHECK(highest_after < 0.3F);
   CHECK(glm::length(box.velocity) < 1e-2F);
   CHECK(share_under(box, calm, 0.0F, now) == Approx(0.02).margin(0.005));
+}
+
+TEST_CASE("A sheet of foam floats as a crate does", "[sim][floating]") {
+  // A metre square and 2 cm thick, a fortieth of water's weight: it bobs
+  // over twenty times a second, quicker than steps of a sixtieth of a
+  // second can follow. Taken at that step and no shorter it would gain
+  // height at every bob.
+  Box box{.size = {1.0F, 0.02F, 1.0F}, .mass = 0.5F, .at = {0.0F, 0.3F, 0.0F}};
+  box.turned = glm::angleAxis(glm::radians(3.0F), glm::vec3{0.0F, 0.0F, 1.0F});
+  bool wet = false;
+  float highest_after = -100.0F;
+  double now = 0.0;
+  for (int taken = 0; taken < 60 * 20; ++taken) {
+    move(box, calm, 0.0F, now, step);
+    now += static_cast<double>(step);
+    REQUIRE(all_numbers(box));
+    wet = wet || share_under(box, calm, 0.0F, now) > 0.0F;
+    if (wet) {
+      highest_after = std::max(highest_after, box.at.y);
+    }
+  }
+  REQUIRE(wet);
+  // It never left the water again by more than a few centimetres.
+  CHECK(highest_after < 0.1F);
+  CHECK(glm::length(box.velocity) < 1e-2F);
+  CHECK(glm::length(box.spin) < 1e-2F);
+  CHECK(top_of(box).y > 0.9999F);
+  // Half a kilogram is half a litre of water: half a millimetre deep.
+  CHECK(share_under(box, calm, 0.0F, now) == Approx(0.025).margin(0.005));
+}
+
+TEST_CASE("A box sunk deep under a swell is not thrown about by it", "[sim][floating]") {
+  // The swell of the raft's ride, and a cubic metre of a tonne and a half
+  // going down under it. The water of a wave moves less the deeper it is:
+  // 35 m under a wave 60 m long there is a fortieth of the surface's
+  // movement left, and the cube sinks as it would in still water.
+  constexpr std::array swell{Wave{.towards = {1.0F, 0.3F}, .length = 60.0F, .rise = 1.5F}};
+  Box box{.size = glm::vec3{1.0F}, .mass = 1500.0F, .at = {0.0F, -2.0F, 0.0F}};
+  // At the surface the water goes up and down at 1.5 m a second and
+  // carries the cube with it.
+  double now = 0.0;
+  float fastest = 0.0F;
+  float slowest = 100.0F;
+  for (int taken = 0; taken < 60 * 8; ++taken) {
+    move(box, swell, 0.0F, now, step);
+    now += static_cast<double>(step);
+    if (taken > 60) {
+      fastest = std::max(fastest, -box.velocity.y);
+      slowest = std::min(slowest, -box.velocity.y);
+    }
+  }
+  CAPTURE(fastest, slowest);
+  CHECK(fastest - slowest > 0.5F);
+  // Twenty seconds on it is 35 m down and more.
+  now = run(box, swell, 0.0F, now, 14.0);
+  REQUIRE(box.at.y < -35.0F);
+  for (int taken = 0; taken < 60 * 8; ++taken) {
+    move(box, swell, 0.0F, now, step);
+    now += static_cast<double>(step);
+    CAPTURE(now, box.at.y);
+    CHECK(box.velocity.y == Approx(-1.88).margin(0.06));
+    CHECK(glm::length(glm::vec2{box.velocity.x, box.velocity.z}) < 0.05F);
+  }
 }
 
 TEST_CASE("A box that cannot be is left as it is", "[sim][floating]") {
@@ -296,6 +363,28 @@ TEST_CASE("A box that cannot be is left as it is", "[sim][floating]") {
     CHECK(box.velocity.x == before.velocity.x);
     CHECK(box.velocity.z == before.velocity.z);
     CHECK(share_under(box, calm, 0.0F, 0.0) == 0.0F);
+  }
+  // Nor is a good box moved by a sea that cannot be: a level or a moment
+  // that is not a number, or a train of waves with one in it. It is left as
+  // it is, to be moved when the sea is put right, and not spoilt for good.
+  const std::array broken{Wave{.length = 40.0F, .rise = 1.0F, .phase = not_a_number}};
+  struct Sea {
+    std::span<const Wave> waves;
+    float level;
+    double seconds;
+  };
+  for (const Sea &sea :
+       {Sea{.waves = calm, .level = not_a_number, .seconds = 0.0},
+        Sea{.waves = calm, .level = std::numeric_limits<float>::infinity(), .seconds = 0.0},
+        Sea{.waves = calm, .level = 0.0F, .seconds = std::numeric_limits<double>::quiet_NaN()},
+        Sea{.waves = broken, .level = 0.0F, .seconds = 0.0}}) {
+    Box afloat = raft;
+    afloat.at = {1.0F, 0.0F, 2.0F};
+    move(afloat, sea.waves, sea.level, sea.seconds, step);
+    CHECK(all_numbers(afloat));
+    CHECK(afloat.at == glm::vec3{1.0F, 0.0F, 2.0F});
+    CHECK(afloat.velocity == glm::vec3{0.0F});
+    CHECK(share_under(afloat, sea.waves, sea.level, sea.seconds) == 0.0F);
   }
   // Nor does a step of no time, or of time going backwards, move one.
   Box box = raft;
