@@ -121,6 +121,8 @@ struct WaveSettings {
   // How steep the sea is, as steepness_of gives it: 0.1 is a calm day, 0.35
   // a breezy one and 0.7 rough. Each train has an equal share.
   float steepness = 0.35F;
+
+  [[nodiscard]] bool operator==(const WaveSettings &) const = default;
 };
 
 // The steepest sea make_waves makes. Short of 1, so that the surface is in

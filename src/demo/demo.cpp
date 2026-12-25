@@ -1023,6 +1023,12 @@ Setup sea(const Resources &resources) {
   // The field is the last thing the sky scene put in.
   setup.content.items.pop_back();
   setup.sun.sea = gfx::Sea{.level = -deck_height};
+  // A breezy day's waves, driven the way the ripples drift. As many trains
+  // as a frame can be told of, straying further from the wind than a sea is
+  // made with to begin with: with eight keeping close to it the sea looked
+  // woven from the air, the same few crossings over and over.
+  setup.waves = sim::WaveSettings{
+      .count = static_cast<int>(gfx::most_sea_waves), .spread = 1.0F, .shorter = 0.78F};
   gfx::ModelSource islands;
   gfx::ModelSource::Mesh &island = islands.meshes.emplace_back(cone(14));
   island.colour = {hill_colour, 1.0F};
@@ -1402,6 +1408,18 @@ Resources load_resources(const std::filesystem::path &asset_directory) {
       .test_scene = assets::load_model(asset_directory / "scenes/test-scene.glb"),
       .metal_rough_spheres = assets::load_model(asset_directory / "khronos/MetalRoughSpheres.glb"),
   };
+}
+
+std::vector<gfx::SeaWave> waves_drawn(std::span<const sim::Wave> waves, glm::vec2 around,
+                                      double seconds) {
+  std::vector<gfx::SeaWave> drawn;
+  for (const sim::Wave &wave : waves.first(std::min(waves.size(), gfx::most_sea_waves))) {
+    drawn.push_back({.towards = wave.towards,
+                     .length = wave.length,
+                     .rise = wave.rise,
+                     .angle = static_cast<float>(sim::place_in_cycle(wave, around, seconds))});
+  }
+  return drawn;
 }
 
 Setup file_scene(const assets::Model &model) {

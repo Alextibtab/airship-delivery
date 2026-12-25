@@ -10,6 +10,7 @@ import std;
 import vulkan;
 import airship.gfx;
 import airship.platform;
+import airship.sim;
 
 namespace airship::ui {
 
@@ -1080,6 +1081,35 @@ void cloud_layer_page(const Look &look, gfx::CloudLayer &clouds) {
   }
 }
 
+// The dials the sea's waves are made from (sim::WaveSettings,
+// docs/notes/waves.md).
+void waves_dials(const Look &look, sim::WaveSettings &waves) {
+  heading(look, "Waves");
+  number_slider(look, "How steep", waves.steepness, 0.0F, sim::steepest, "%.2f");
+  number_slider(look, "Longest", waves.longest, 5.0F, 400.0F, "%.0f m");
+  float shorter = 100.0F * waves.shorter;
+  if (number_slider(look, "Each next one", shorter, 50.0F, 90.0F, "%.0f%% as long")) {
+    waves.shorter = shorter / 100.0F;
+  }
+  auto count = static_cast<std::uint32_t>(std::max(waves.count, 1));
+  if (count_slider(look, "Trains", count, 1, static_cast<int>(gfx::most_sea_waves), "%d")) {
+    waves.count = static_cast<int>(count);
+  }
+  float towards = glm::degrees(waves.towards);
+  if (number_slider(look, "Driven towards", towards, 0.0F, 360.0F, "%.0f degrees")) {
+    waves.towards = glm::radians(towards);
+  }
+  float spread = glm::degrees(waves.spread);
+  if (number_slider(look, "Spread", spread, 0.0F, 90.0F, "%.0f degrees either side")) {
+    waves.spread = glm::radians(spread);
+  }
+  count_slider(look, "Which sea", waves.seed, 0, 60, "%d");
+  note(look, "Waves are a few plain trains added up, the same ones the game asks about when "
+             "something falls into the sea. Steepness is all of them together: 0.1 is a calm "
+             "day, 0.35 a breezy one, 0.7 rough. Each train is a share as long as the one "
+             "before, and the longest keep nearest the wind.");
+}
+
 // The sea's dials (gfx::Sea, docs/notes/sea.md).
 void sea_page(const Look &look, gfx::Sea &sea) {
   light_colour(look, "Water", sea.colour);
@@ -1445,8 +1475,9 @@ void Overlay::begin_frame() {
 
 void Overlay::debug_panel(const DebugStats &stats, CameraDials &camera, gfx::Sun &sun,
                           std::vector<gfx::PointLight> &lights, std::optional<gfx::DayCycle> &cycle,
-                          float &bump_strength, gfx::Display &display, ShadowViews &shadows,
-                          SceneMenu &scenes, NoteForm &note_form) {
+                          std::optional<sim::WaveSettings> &waves, float &bump_strength,
+                          gfx::Display &display, ShadowViews &shadows, SceneMenu &scenes,
+                          NoteForm &note_form) {
   const Look &look = *m_look;
   const float line = em();
   // The panel opens at a size that shows a whole page of most kinds, and can
@@ -1584,6 +1615,9 @@ void Overlay::debug_panel(const DebugStats &stats, CameraDials &camera, gfx::Sun
       case Page::Sea:
         if (sun.sea) {
           sea_page(look, *sun.sea);
+          if (waves) {
+            waves_dials(look, *waves);
+          }
         } else {
           note(look, "This scene has no sea.");
         }

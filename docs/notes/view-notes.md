@@ -8,7 +8,7 @@ When something on screen looks wrong, the picture alone is not enough to fix it:
 - The scene's name.
 - The camera: where it is, which way it faces, and how wide it sees.
 - How long the scene had been shown, which places whatever moves in it.
-- Every setting the debug panel can change: the time of day, the sun, the sky and its air, the moon, the stars, each light, the exposure and tone-mapping curve, smooth edges, the strength of bumps, and the colouring of shadow maps.
+- Every setting the debug panel can change: the time of day, the sun, the sky and its air, the moon, the stars, each light, the sea and its waves, the exposure and tone-mapping curve, smooth edges, the strength of bumps, and the colouring of shadow maps.
 
 A file looks like this, with a line for every setting:
 
