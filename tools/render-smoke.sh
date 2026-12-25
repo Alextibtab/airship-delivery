@@ -88,6 +88,10 @@ fi
 # clears the window to: `clear_sky` in src/demo/demo.cpp.
 sky_point="1100,100"
 expected_sky="108,166,217"
+# The picture is rounded to the screen's 8 bits through a little noise
+# (docs/notes/tone-mapping.md, "Rounding to the window's 8 bits"), which moves
+# a colour by at most one step either way.
+sky_tolerance=1
 # The test scene `sunlight` in src/demo/demo.cpp, which is the one the game
 # starts in: a one-metre square at the world's origin
 # with red, green, blue and yellow corners (clockwise from the top left), and a
@@ -135,11 +139,12 @@ expected_sky="108,166,217"
 # file), the dark cell below it (90), the light cell diagonally in from the
 # corner (200), and the blue bottom left corner (60, 90, 230). Mirrored or
 # upside down, the corners would be green or yellow.
-# A little slack allows for how different GPUs round.
+# A little slack allows for how different GPUs round, and one step more for
+# the noise the picture is rounded through.
 square_points=("698,309" "591,403" "693,458" "519,213" "523,279" "563,267" "545,590")
 expected_square=("111,153,116" "148,151,157" "112,83,188" "170,51,53" "69,71,73" "148,151,156"
   "50,71,180")
-square_tolerance=3
+square_tolerance=4
 # The placeholder airship, assets/models/airship.glb, placed by the same
 # function. Each part is its material's colour from
 # tools/blender/make-airship.py, lit as above. Four points, which between
@@ -323,8 +328,8 @@ while true; do
         airship[i]=$(pixel "${airship_points[i]}")
         close_to "${airship[i]}" "${expected_airship[i]}" "$square_tolerance" || airship_ok=false
       done
-      if [[ "$sky" == "$expected_sky" && "$panel" != "$expected_sky" && $square_ok == true &&
-        $airship_ok == true ]]; then
+      if close_to "$sky" "$expected_sky" "$sky_tolerance" && [[ "$panel" != "$expected_sky" &&
+        $square_ok == true && $airship_ok == true ]]; then
         break
       fi
     fi

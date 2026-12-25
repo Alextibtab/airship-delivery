@@ -106,6 +106,11 @@ struct Display {
   std::optional<Smoothing> smoothing = std::nullopt;
   // How big the clouds are drawn (docs/notes/clouds.md, "At half size").
   CloudDetail cloud_detail = CloudDetail::Half;
+  // How much noise is added to the picture just before it is rounded to the
+  // window's 8 bits a colour, in steps of those 8 bits either way: 1 is what
+  // hides the edges between one step and the next, and 0 adds none
+  // (docs/notes/tone-mapping.md, "Rounding to the window's 8 bits").
+  float rounding_noise = 1.0F;
 };
 
 // A Display as the shader of the pass to the window reads it: push constants,
@@ -115,8 +120,18 @@ struct DisplayConstants {
   float exposure = 1.0F;
   // A ToneMap's number.
   std::uint32_t tone_map = 0;
+  // The noise before rounding, in steps of the image's 8 bits.
+  float rounding_noise = 0.0F;
+  // The frame's number, which the noise's pattern is made from.
+  std::uint32_t frame = 0;
+  // 1 if the image drawn to keeps colours in the sRGB encoding, 0 if not.
+  std::uint32_t encoded = 0;
 
-  [[nodiscard]] static DisplayConstants from(const Display &display);
+  // `frame` is the number of the frame being drawn, and `encoded` whether
+  // the image the pass draws to is an sRGB one: the noise is added to the
+  // number that gets rounded, which there is the encoded one.
+  [[nodiscard]] static DisplayConstants from(const Display &display, std::uint32_t frame = 0,
+                                             bool encoded = false);
 };
 
 // Something that adds its own drawing on top of a frame, such as the debug UI.

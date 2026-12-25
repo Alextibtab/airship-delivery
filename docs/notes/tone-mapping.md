@@ -49,6 +49,22 @@ In the second pass, the one that brings the scene's picture to the window (see "
 
 The background colour a frame is cleared to is part of the scene's picture, so it goes through the same steps as everything else.
 
+## Rounding to the window's 8 bits
+
+The window's image keeps each of red, green and blue as one of 256 steps, and the GPU rounds what the shader returns to the nearest. Across a slow change of colour, such as the sky towards the horizon or the sea into the distance, each step is then a band many pixels wide, and the edge between two bands is a line the eye finds: one step is small, but an edge that runs the width of the screen is easy to see, and easier when it moves.
+
+The cure is old and every engine has it: add a little noise before the rounding. A colour that lies a quarter of the way from one step to the next then comes out as the lower step in about three pixels of four and the upper in one, and from any distance the mix reads as the colour it was. The edge is spread into a grain one pixel fine and one step deep. This is called dithering.
+
+Three things about the noise, each of which `shaders/display.slang` says more on:
+
+- **Its shape.** Two random numbers added together, so that small nudges are likelier than large ones and none is more than one step either way. With a flat spread the grain would be stronger over some colours than others and would itself show the bands.
+- **Where it is added.** To the number that gets rounded. The window's image is an sRGB one, so the GPU encodes the colour before rounding it, and the shader has to encode it, add the noise and decode it again for the GPU to encode once more. Added before the encoding, the noise would be far too strong in the dark and too weak in the light.
+- **When it changes.** Every frame. A pattern that stood still would sit on the glass like dirt, most of all when the camera moves under it.
+
+It is a setting of the display (`gfx::Display::rounding_noise`, "Rounding noise" on the debug panel's Display page, `display.rounding_noise` in a note), in steps of the 8 bits: 1 as it comes, 0 for none. A picture that is to be compared with another pixel for pixel wants it at 0.
+
 ## How it is tested
 
 `tests/gfx/screen.test.cpp` draws a small picture through the real shader on the GPU, three stops up, with each curve in turn, reads the result back, and compares every pixel with the curve's formula worked out again on the CPU.
+
+The noise has tests of its own there: a grey that falls a quarter of the way between two steps arrives as a mix of both that averages what it was, another frame gives another pattern, black and white are left alone, and the shader's sRGB encoding and its undoing cancel out for every grey a byte can hold.
