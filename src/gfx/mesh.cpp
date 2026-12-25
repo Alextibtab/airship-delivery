@@ -51,8 +51,6 @@ std::uint32_t offset_in_vertex(Field Vertex::*field) {
   return static_cast<std::uint32_t>(member - start);
 }
 
-// The vertex buffer is the first member a Mesh creates, so the check goes here,
-// ahead of it.
 // What a mesh's buffers are for besides drawing, on a GPU that follows rays:
 // a Solid is built from them, which reads them by their addresses on the GPU.
 // A GPU that does not follow rays does not know these two uses.
@@ -63,6 +61,8 @@ vk::BufferUsageFlags for_solids(const Device &device) {
              : vk::BufferUsageFlags{};
 }
 
+// The vertex buffer is the first member a Mesh creates, so the check goes here,
+// ahead of it.
 Buffer vertex_buffer(const Device &device, std::span<const Vertex> vertices,
                      std::span<const std::uint32_t> indices) {
   check_mesh(vertices, indices);
