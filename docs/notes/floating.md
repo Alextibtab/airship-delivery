@@ -21,7 +21,7 @@ Both kinds of slowing work on how fast the box moves *through the water*, not ov
 
 A push through a thing's middle moves it. A push to one side of the middle turns it as well, and how hard it turns is the push times how far to the side it is: a *twist*. (In the code that is a cross product, `glm::cross(from_middle, push)`: a way of multiplying two directions that gives the line to turn about, as long as the turn is strong.)
 
-To know where the water pushes, the box is worked out as 64 smaller boxes, four each way. Each is asked how much of it is under water and pushed for that much, at its own middle. A box with one end deeper than the other is pushed harder at that end, and comes level.
+To know where the water pushes, the box is worked out as 64 smaller boxes, four each way. Each is asked how much of it is under water and pushed for that much, at its own middle. A box with one end deeper than the other is pushed harder at that end, and comes level. How much of a piece is under is measured out of the water as it slopes there, from the piece's deepest corner to the one furthest out, and not straight up: a raft lying along the side of a wave and just clear of it has its lower end below the water's height at its middle, and is still dry.
 
 How fast a twist turns a thing depends on how its weight is spread: weight far from the line it turns about is hard to swing round. For a box that is a twelfth of its weight times the squares of the two sides that swing. The way the box is turned is kept as a quaternion, as the camera's is ([maths.md](maths.md)), and each step turns it a little further about the line it is spinning round.
 
@@ -32,6 +32,8 @@ The sea is asked only once a step, for the water over the box's middle, and take
 The game moves things on a sixtieth of a second at a time. Each step works out the pushes, changes the speeds, and then moves the box by the *new* speeds. That order is what keeps a floating box, which is a weight on a spring, from bobbing a little higher every time.
 
 The water's grip needs one more care. A light box deep under water is gripped so hard that, pushed at the starting rate for a whole step, it would overshoot the water's speed and come out going the other way, faster each time. So the grip is reckoned by the speed the box will have at the *end* of the step (a "backward" step), which comes to making the whole change of speed a little smaller. It can never overshoot, and the speed at which a sinking box stops speeding up comes out exactly as the sums by hand say.
+
+The grip on a *spinning* box gets the same backward step, or a block of foam spinning fast under water would be stopped and set spinning the other way in one step. The sum is the same with one difference. The grip on turning is not one number: a piece far from the line the box spins about is gripped harder for the same spin, so the grip depends on the line. Like how hard the box is to turn, it is a table of nine numbers (a 3 by 3 matrix, `glm::mat3`), and the division of the plain sum becomes `glm::inverse` of a table.
 
 And the lightest, thinnest things need a second. The quicker a thing bobs, the shorter the steps it has to be moved in: a step longer than a third of one bob and it gains height at every bob until it is thrown out of the sea. A crate bobs once or twice a second, and a sixtieth of a second is plenty. A sheet of foam a metre square and 2 cm thick bobs over twenty times a second. So `move` works out the quickest the box could bob (from its weight and the widest slice through it) and, if a sixtieth of a second is more than a twelfth of that, takes the step in several shorter ones through the same water, without asking the sea again. A crate's step is one step; the sheet of foam's is five. Sixty-four is the most, which is enough for anything down to a sheet of paper.
 
@@ -48,10 +50,14 @@ Tests in `tests/sim/floating.test.cpp` hold it to these, worked out by hand and 
 - A sheet of foam a metre square and 2 cm thick floats as a crate does. Moved a sixtieth of a second at a time and no shorter, it would be thrown out of the sea.
 - A cube sunk 35 m under a swell 60 m long sinks at its still-water 1.88 m a second, where near the surface the swell carried it up and down.
 - A sea that cannot be (a level, a moment or a wave that is not a number) leaves a box as it was.
+- A raft lying along the steepest slope of a swell is none of it under when 2 cm clear, three tenths under when pushed 3 cm in.
+- A block of foam spinning sixteen times a second under water slows at every step and never spins back.
+- A plank deep under water and turning slowly loses its spin at the rate the water's steady grip gives (to 0.214 of it in a second), and keeps the line it spins about, however askew to that line it lies.
+- A box so big, so small or so heavy that the sums cannot hold it is left as it was.
 
 And measured, not tested: a cubic metre crate of 400 kg dropped from 30 m hits the sea 2.5 seconds later at 24 m a second, goes 1.2 m under, comes back 0.3 m out, and ends floating with a corner up. That last is real: a cube between about a fifth and four fifths of water's weight does not float flat. One of 150 kg does.
 
-A step for a crate costs about 42 millionths of a second on a sea of eight trains, in a build with no optimising: about 8 to ask the sea and the rest the sums for the 64 pieces. The sheet of foam, with its five shorter steps, costs 180.
+A step for a crate costs about 52 millionths of a second on a sea of eight trains, in a build with no optimising: about 8 to ask the sea and the rest the sums for the 64 pieces. The sheet of foam, with its five shorter steps, costs about 200.
 
 ## What is missing
 

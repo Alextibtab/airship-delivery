@@ -72,7 +72,8 @@ struct Box {
 //
 // A box that cannot be (no weight, no size, or a number that is not one) is
 // left as it is, and so is any box when the sea's level, the moment or a
-// train of waves is not a number.
+// train of waves is not a number, or when the box is so big, so small or
+// so heavy that the sums cannot hold it.
 void move(Box &box, std::span<const Wave> waves, float level, double seconds, float step);
 
 } // namespace airship::sim

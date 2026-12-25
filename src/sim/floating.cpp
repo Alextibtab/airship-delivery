@@ -11,8 +11,8 @@ namespace {
 // asked how much of it is under water. That is what lets one end of a box
 // be deeper than the other, and so lets the water turn it. It is a rough
 // picture of the box all the same: each piece is pushed at its middle, and
-// a tipped piece is reckoned to fill evenly from its lowest corner to its
-// highest. With four a side a raft rocks within a tenth of the rate worked
+// a piece is reckoned to fill evenly from the corner of it deepest in the
+// water to the one furthest out. With four a side a raft rocks within a tenth of the rate worked
 // out by hand for one its size (a test holds it to that); with three it was
 // over a tenth slow.
 constexpr int pieces_a_side = 4;
@@ -133,13 +133,23 @@ struct Piece {
 };
 
 std::array<Piece, pieces> pieces_of(const Box &box, const Sheet &sheet) {
-  // The box's three sides as directions in the world.
-  const glm::mat3 sides = glm::mat3_cast(box.turned);
+  // The box's three sides as directions in the world. (The way a box is
+  // turned is four numbers that should be one long together; made one long
+  // here, a box handed over with them a little off is still a box.)
+  const glm::mat3 sides = glm::mat3_cast(glm::normalize(box.turned));
   const glm::vec3 piece_size = box.size / static_cast<float>(pieces_a_side);
-  // How tall a piece stands, however it is turned: each of its sides adds
-  // as much height as it points up or down.
-  const float tall = std::abs(sides[0].y) * piece_size.x + std::abs(sides[1].y) * piece_size.y +
-                     std::abs(sides[2].y) * piece_size.z;
+  // How far a piece reaches out of the water, from its deepest corner to
+  // the one furthest out, however it is turned and however the water
+  // slopes. A step along `out` is a step further out of the water by its
+  // length: straight up on a level sea, and leaning downhill on a sloping
+  // one, since a metre downhill is as good as some height. Each side of
+  // the piece adds as much as it points along that. (Measured straight up
+  // instead, a raft lying along the slope of a wave and wholly clear of it
+  // would be reckoned a third under.)
+  const glm::vec3 out{-sheet.climbs.x, 1.0F, -sheet.climbs.y};
+  const float tall = std::abs(glm::dot(sides[0], out)) * piece_size.x +
+                     std::abs(glm::dot(sides[1], out)) * piece_size.y +
+                     std::abs(glm::dot(sides[2], out)) * piece_size.z;
   std::array<Piece, pieces> made;
   std::size_t next = 0;
   for (int x = 0; x < pieces_a_side; ++x) {
@@ -152,10 +162,11 @@ std::array<Piece, pieces> pieces_of(const Box &box, const Sheet &sheet) {
                               static_cast<float>(z) - middle};
         const glm::vec3 from_middle = sides * (steps * piece_size);
         const glm::vec3 place = box.at + from_middle;
-        // From its foot at the water (none of it under) to its top at the
-        // water (all of it).
-        const float foot = place.y - 0.5F * tall;
-        const float under = std::clamp((sheet.height_over(place) - foot) / tall, 0.0F, 1.0F);
+        // From its deepest corner at the water (none of it under) to its
+        // furthest out at the water (all of it): its middle is half of
+        // `tall` from either.
+        const float middle_under = sheet.height_over(place) - place.y;
+        const float under = std::clamp((middle_under + 0.5F * tall) / tall, 0.0F, 1.0F);
         made[next++] = {.from_middle = from_middle, .under = under};
       }
     }
@@ -234,18 +245,54 @@ void move_through(Box &box, const Sheet &sheet, float step) {
   // for a box is a twelfth of its weight times the squares of the two sides
   // that swing round. Those are the box's own lines, so the twist is turned
   // into the box's own directions, divided, and turned back.
+  // Written as one table of nine numbers that turns a spin into the twist
+  // it takes: the box's own three lines, each with how hard it is to turn
+  // about, set in the world's directions.
   const glm::mat3 sides = glm::mat3_cast(box.turned);
   const glm::vec3 squares = box.size * box.size;
   const glm::vec3 hard_to_turn =
       box.mass / 12.0F *
       glm::vec3{squares.y + squares.z, squares.x + squares.z, squares.x + squares.y};
-  const glm::vec3 spin_change = sides * ((glm::transpose(sides) * twist) / hard_to_turn);
+  const glm::mat3 own{glm::vec3{hard_to_turn.x, 0.0F, 0.0F}, glm::vec3{0.0F, hard_to_turn.y, 0.0F},
+                      glm::vec3{0.0F, 0.0F, hard_to_turn.z}};
+  const glm::mat3 turning_takes = sides * own * glm::transpose(sides);
+
+  // The water's grip on a spinning box wants the same care as its grip on a
+  // moving one: reckoned by the spin at the start of the step, a light box
+  // spinning fast under water would be stopped and set spinning the other
+  // way. The grip on turning is not one number, though: a piece far from
+  // the line the box spins about is gripped harder for the same spin, so
+  // the grip differs with the line. It is a table of nine numbers too (for
+  // each piece, its grip times the square of how far it is from the middle,
+  // less the part along the line to it), and the backward step is the same
+  // sum as before with tables for numbers: the change of spin is the twist
+  // over (how hard the box is to turn, and the grip for one step).
+  //
+  // The table is the same either side of its slant, so six sums make it:
+  // three down the slant and three beside it.
+  glm::vec3 down_slant{0.0F};
+  glm::vec3 beside{0.0F};
+  for (std::size_t which = 0; which < made.size(); ++which) {
+    if (grips[which] <= 0.0F) {
+      continue;
+    }
+    const glm::vec3 from = made[which].from_middle;
+    const glm::vec3 squared = from * from;
+    down_slant += grips[which] *
+                  glm::vec3{squared.y + squared.z, squared.x + squared.z, squared.x + squared.y};
+    beside -= grips[which] * glm::vec3{from.x * from.y, from.x * from.z, from.y * from.z};
+  }
+  const glm::mat3 grip_on_turning{glm::vec3{down_slant.x, beside.x, beside.y},
+                                  glm::vec3{beside.x, down_slant.y, beside.z},
+                                  glm::vec3{beside.y, beside.z, down_slant.z}};
+  const glm::vec3 spin_change =
+      glm::inverse(turning_takes + step * grip_on_turning) * (step * twist);
 
   // Speeds first, then places from the new speeds: the order that keeps a
   // thing on a spring (which a floating box is) from gaining height at
   // every bob.
   box.velocity += step * eased * force / box.mass;
-  box.spin += step * eased * spin_change;
+  box.spin += spin_change;
   box.at += step * box.velocity;
   const float turning = glm::length(box.spin);
   if (turning > 1e-8F) {
@@ -300,8 +347,17 @@ void move(Box &box, std::span<const Wave> waves, float level, double seconds, fl
   const float bobs = std::sqrt(water_weight * static_cast<float>(gravity) * widest / box.mass);
   const int shorter = static_cast<int>(
       std::clamp(std::ceil(2.0F * step * bobs), 1.0F, static_cast<float>(most_shorter_steps)));
+  // Worked out on a copy, and kept only if every number of it is still
+  // one. A box that can be by its own numbers can still be too much for the
+  // sums (sides of ten million million metres, whose volume no number here
+  // can hold): that one is left as it is too, and not spoilt.
+  Box moved = box;
+  moved.turned = glm::normalize(moved.turned);
   for (int taken = 0; taken < shorter; ++taken) {
-    move_through(box, sheet, step / static_cast<float>(shorter));
+    move_through(moved, sheet, step / static_cast<float>(shorter));
+  }
+  if (can_be(moved)) {
+    box = moved;
   }
 }
 

@@ -350,6 +350,105 @@ TEST_CASE("A box sunk deep under a swell is not thrown about by it", "[sim][floa
   }
 }
 
+TEST_CASE("A raft lying along a wave's slope is under by how far it is pushed into it",
+          "[sim][floating]") {
+  constexpr std::array swell{Wave{.towards = {1.0F, 0.0F}, .length = 60.0F, .rise = 1.5F}};
+  // Where the swell is steepest: about 9 degrees.
+  glm::vec2 sloping{0.0F};
+  float least_up = 1.0F;
+  for (int metres = 0; metres < 60; ++metres) {
+    const glm::vec2 place{static_cast<float>(metres), 0.0F};
+    const float up = water_at(swell, place, 0.0).normal.y;
+    if (up < least_up) {
+      least_up = up;
+      sloping = place;
+    }
+  }
+  REQUIRE(least_up < 0.99F);
+  const Water water = water_at(swell, sloping, 0.0);
+  const glm::vec3 on_the_water{sloping.x, water.height, sloping.y};
+  // A raft 10 cm thick turned to lie along the water there.
+  constexpr glm::vec3 up{0.0F, 1.0F, 0.0F};
+  Box box{.size = {4.0F, 0.1F, 4.0F}, .mass = 100.0F};
+  box.turned =
+      glm::angleAxis(std::acos(water.normal.y), glm::normalize(glm::cross(up, water.normal)));
+  REQUIRE(glm::dot(top_of(box), water.normal) > 0.9999F);
+
+  // Its underside 2 cm clear of the water all over: none of it is under.
+  // (Its lower end is below the water's height at its middle, which is not
+  // the same thing.)
+  box.at = on_the_water + 0.07F * water.normal;
+  CHECK(share_under(box, swell, 0.0F, 0.0) == 0.0F);
+  // Pushed 3 cm into the water all over, three tenths of it is under.
+  box.at = on_the_water + 0.02F * water.normal;
+  CHECK(share_under(box, swell, 0.0F, 0.0) == Approx(0.3).margin(0.04));
+  // And wholly under, all of it.
+  box.at = on_the_water - 0.07F * water.normal;
+  CHECK(share_under(box, swell, 0.0F, 0.0) == 1.0F);
+}
+
+TEST_CASE("A light box spinning fast under water slows and never spins back", "[sim][floating]") {
+  // The block of foam, held 2 m under and set spinning sixteen times a
+  // second. The water grips it hundreds of times harder than it weighs.
+  Box box{.size = glm::vec3{0.2F}, .mass = 0.16F, .at = {0.0F, -2.0F, 0.0F}};
+  box.spin = {0.0F, 0.0F, 100.0F};
+  float before = box.spin.z;
+  double now = 0.0;
+  for (int taken = 0; taken < 30; ++taken) {
+    move(box, calm, 0.0F, now, step);
+    now += static_cast<double>(step);
+    CAPTURE(taken, box.spin.z);
+    // Slower at every step until it has as good as stopped, and never the
+    // other way round.
+    REQUIRE(box.spin.z > -1e-4F);
+    if (before > 1e-3F) {
+      REQUIRE(box.spin.z > 0.0F);
+      REQUIRE(box.spin.z < before);
+    }
+    CHECK(glm::length(glm::vec2{box.spin.x, box.spin.y}) < 1e-2F);
+    before = box.spin.z;
+  }
+  // Stopped well within half a second.
+  CHECK(box.spin.z < 1e-2F);
+}
+
+TEST_CASE("A plank's slow spin under water dies away the same whichever way it lies",
+          "[sim][floating]") {
+  // A plank as heavy as its size of water, so that it neither sinks nor
+  // rises, deep under and turning slowly: slowly enough that the water's
+  // steady grip is all there is. That grip takes 0.6 of a second
+  // (water_slows_in) to stop a thing moving through it, and on a box worked
+  // out as four pieces a side it grips turning 15/16 as hard as it would
+  // every grain of the box, about any line. So the spin shrinks to
+  // 1 / (1 + (15/16) / 0.6 / 60) of itself at every step, 0.2137 after
+  // sixty, and keeps its line: the plank lying askew to the line it spins
+  // about must make no difference.
+  for (const float askew : {0.0F, 30.0F, 70.0F}) {
+    Box box{.size = {2.0F, 0.2F, 0.5F}, .mass = 200.0F, .at = {0.0F, -5.0F, 0.0F}};
+    box.turned = glm::angleAxis(glm::radians(askew), glm::normalize(glm::vec3{0.3F, 0.5F, 1.0F}));
+    box.spin = {0.01F, 0.0F, 0.0F};
+    run(box, calm, 0.0F, 0.0, 1.0);
+    CAPTURE(askew, box.spin.x, box.spin.y, box.spin.z);
+    CHECK(box.spin.x == Approx(0.002137).epsilon(0.01));
+    CHECK(glm::length(glm::vec2{box.spin.y, box.spin.z}) < 0.01F * box.spin.x);
+  }
+}
+
+TEST_CASE("The four numbers of a box's turn need not be one long together", "[sim][floating]") {
+  Box box = raft;
+  box.at = {0.0F, 0.3F, 0.0F};
+  box.turned = glm::angleAxis(glm::radians(20.0F), glm::normalize(glm::vec3{1.0F, 0.0F, 0.5F}));
+  Box doubled = box;
+  doubled.turned = {2.0F * box.turned.w, 2.0F * box.turned.x, 2.0F * box.turned.y,
+                    2.0F * box.turned.z};
+  CHECK(share_under(doubled, calm, 0.0F, 0.0) == Approx(share_under(box, calm, 0.0F, 0.0)));
+  run(box, calm, 0.0F, 0.0, 2.0);
+  run(doubled, calm, 0.0F, 0.0, 2.0);
+  CHECK(glm::length(doubled.at - box.at) < 1e-4F);
+  CHECK(glm::length(top_of(doubled) - top_of(box)) < 1e-4F);
+  CHECK(glm::length(doubled.turned) == Approx(1.0).margin(1e-5));
+}
+
 TEST_CASE("A box that cannot be is left as it is", "[sim][floating]") {
   const float not_a_number = std::numeric_limits<float>::quiet_NaN();
   for (Box box : {Box{.mass = 0.0F}, Box{.mass = -5.0F}, Box{.mass = not_a_number},
@@ -385,6 +484,20 @@ TEST_CASE("A box that cannot be is left as it is", "[sim][floating]") {
     CHECK(afloat.at == glm::vec3{1.0F, 0.0F, 2.0F});
     CHECK(afloat.velocity == glm::vec3{0.0F});
     CHECK(share_under(afloat, sea.waves, sea.level, sea.seconds) == 0.0F);
+  }
+  // Nor is a box whose own numbers are all good but too much for the sums:
+  // sides whose volume no number here can hold, sides whose squares come to
+  // nothing, a weight that gravity makes endless.
+  for (const Box &huge : {Box{.size = glm::vec3{1e13F}, .mass = 1.0F, .at = {0.0F, 5.0F, 0.0F}},
+                          Box{.size = glm::vec3{1e-23F}, .mass = 1.0F, .at = {0.0F, 5.0F, 0.0F}},
+                          Box{.size = glm::vec3{1.0F}, .mass = 1e38F, .at = {0.0F, 5.0F, 0.0F}}}) {
+    Box left = huge;
+    move(left, calm, 0.0F, 0.0, step);
+    CAPTURE(huge.size.x, huge.mass);
+    CHECK(all_numbers(left));
+    CHECK(left.at == huge.at);
+    CHECK(left.velocity == huge.velocity);
+    CHECK(left.spin == huge.spin);
   }
   // Nor does a step of no time, or of time going backwards, move one.
   Box box = raft;
