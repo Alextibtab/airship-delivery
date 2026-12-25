@@ -45,6 +45,9 @@ struct Note {
   // What is lit is coloured by the shadow map it was read from
   // (gfx::View::colour_stretches).
   bool colour_stretches = false;
+  // The sun's shadows are found by following rays, where the GPU can
+  // (gfx::Shadows::by_rays).
+  bool shadows_by_rays = true;
 };
 
 // The note as the text of a file. `remarks` are written first, as comments:

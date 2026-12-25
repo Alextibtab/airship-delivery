@@ -105,6 +105,12 @@ TEST_CASE("The GPU driver accepts every compiled shader", "[gfx][shader]") {
     if (entry.path().extension() != ".spv") {
       continue;
     }
+    // A shader compiled to ask rays (TRACED_SOURCES in
+    // shaders/CMakeLists.txt) is for a GPU that follows them, and is never
+    // loaded on one that does not.
+    if (!device->traces_rays() && entry.path().stem().string().ends_with("-traced")) {
+      continue;
+    }
     ++shaders;
     // Names the file in the report if a check below fails.
     INFO(entry.path().filename().string());

@@ -210,6 +210,7 @@ void each_setting(Io &io, Note &note) {
 
   io("surfaces.bump_strength", note.bump_strength, not_below_nothing);
   io("shadows.colour_stretches", note.colour_stretches);
+  io("shadows.by_rays", note.shadows_by_rays);
 }
 
 // Puts each setting into the values. The settings are taken by reference to

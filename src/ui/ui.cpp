@@ -1242,6 +1242,10 @@ void note_page(const Look &look, NoteForm &form) {
 
 // Ways of looking at the sun's maps (docs/notes/shadows.md).
 void shadows_page(const Look &look, ShadowViews &shadows) {
+  tick("Follow rays to the sun", shadows.by_rays);
+  note(look, "Finds each shadow by following a line from the place to the sun and asking the "
+             "GPU what is in the way. With this off, or on a GPU that cannot do it, shadows are "
+             "read from the sun's maps, which the two below are for looking at.");
   tick("Colour by map", shadows.colour_stretches);
   note(look, "Colours what is lit by the map its shadow was read from: red is the nearest map, "
              "then green, blue and yellow. Where two mix, so do their colours.");

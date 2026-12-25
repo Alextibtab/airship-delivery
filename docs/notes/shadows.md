@@ -1,10 +1,10 @@
 # Shadows
 
-How the sun's shadows are made. This note grows with the work; the last section says what is built so far.
+How the sun's shadows are made. This note grows with the work; "What is built so far" says where it has got to. There are two ways. Shadow maps, which most of this note is about, work on every GPU. On a GPU that can follow rays the game asks each place directly instead: ["Following a ray to the sun"](#following-a-ray-to-the-sun), near the end.
 
 ## A shadow map
 
-A place is in the sun's shadow if something stands between it and the sun. The renderer cannot ask that of every pixel directly: it draws triangles, it does not follow rays. So it asks the question the other way round, once for the whole frame.
+A place is in the sun's shadow if something stands between it and the sun. A renderer that only draws triangles cannot ask that of every pixel directly. So it asks the question the other way round, once for the whole frame.
 
 1. **Draw the scene from the sun**, keeping no colours, only the depth: for each direction the sun shines in, how far the light gets before it hits something. That picture is the *shadow map*.
 2. **Draw the scene from the camera** as usual. For each pixel, work out where its place in the world falls on the shadow map and how far from the sun it is. If the map recorded something nearer the sun there, the light stopped before it reached this place, and it is in shadow.
@@ -89,6 +89,7 @@ Left, one map out to 30 m. Middle, four maps out to 150 m. Right, the same scene
 - The renderer draws the map every frame for a view that asks for shadows, and hands it to the shaders with the frame's values.
 - Surfaces lit by the sun read the map, with soft edges. Stage 12 of [renderer-stages.md](renderer-stages.md) is the scene to judge them on.
 - A view's shadows are divided among up to four maps, kept as one stack, and each place is lit by the sharpest map that covers it: by default four maps out to 150 m.
+- On a GPU that follows rays, shadows are found by following a ray to the sun and the maps are not drawn. That is the default there, with a switch in the debug panel.
 
 Still to come: controls in the debug panel for how many maps, where the first ends and how far they reach.
 
@@ -104,7 +105,31 @@ Three cures were tried and set aside. None is in the game:
 - **Maps that keep where an outline crosses each pixel** ([#278](https://github.com/Alextibtab/airship-delivery/pull/278), [#281](https://github.com/Alextibtab/airship-delivery/pull/281)). Each map was drawn with several depths a pixel and kept as two layers and the share between them. Edges were clean in captures, but to the owner's eye it was "pretty similar" to what is merged, for twelve times the work in the shadow pass and 704 MB of maps.
 - **Maps blurred as moments** (an experiment, never a pull request). Clean edges, but light leaked where the outline of one shadow crossed another's, worst with a high thing over low ones.
 
-What that leaves is in the report's last pages. The finished game is likely to have more than one way of drawing shadows, chosen by a graphics setting, so the next attempt need not suit every machine.
+What that leaves is in the report's last pages. The finished game is likely to have more than one way of drawing shadows, chosen by a graphics setting, so the next attempt need not suit every machine. The first such way is the next section: it has no map, so none of this happens to it, but it needs a GPU that follows rays. On one that does not, the fault stands.
+
+## Following a ray to the sun
+
+A GPU made since about 2018 can be asked the question this note began with: is anything between this place and the sun? [vulkan.md](vulkan.md) ("Following rays") says how the scene is got ready for that. With it, the shader that lights a surface sends one ray from the place it is drawing towards the sun, through everything in the scene that casts a shadow. If the ray meets a triangle the place is in shadow; if it meets none, it is in the sun (`sun_reaching_by_ray` in `shaders/lighting.slang`). No map is drawn in such a frame.
+
+What that changes:
+
+- **The edge of a shadow is as sharp as the edge of the thing that casts it**, near the camera or a kilometre off. There are no map pixels to show through, so nothing crawls or breaks into teeth when the sun moves, which is the fault above.
+- **Shadows reach as far as the scene does.** The maps stop 150 m from the camera; a hill now shades the far side of its own island.
+- **The edge is hard everywhere.** A real shadow's edge is a blur that widens with the distance from what casts it, about a centimetre for each metre, because the sun is a disc and not a point. That is not drawn yet. Doing it with rays takes several to a pixel, which is grain again unless it is blurred afterwards by how far away the caster is; that is a later piece.
+
+![Three frames in a row with the clock running, read from the maps and found by rays](../images/traced-shadows-moving.png)
+
+![The island with shadows from the maps and from rays](../images/traced-shadows-island.png)
+
+One thing needs care. The place a pixel is drawing is worked out in floats and is not exactly on its triangle, so a ray begun exactly there can start a hair behind its own surface, meet it at once, and call the place shadowed. The ray therefore starts a little off the surface, along the way the surface faces: 2 mm, and half a millimetre more for each metre the place is from the camera, since far-off numbers are coarser and a pixel there covers more. A thing standing on the ground loses that much of its shadow where the two touch, which is under a pixel. Without it:
+
+![The island speckled with its own shadow, and clean](../images/traced-shadows-lift.png)
+
+A surface that faces away from the sun is in its own shadow without asking, which saves the ray for about half of what is on screen.
+
+How it is switched. A GPU that does not follow rays refuses a shader that mentions them, so the two shaders that ask about the sun (`mesh.slang` and `sea.slang`) are compiled twice, the second time to `mesh-traced.spv` and `sea-traced.spv` with `TRACED_SHADOWS` defined (`TRACED_SOURCES` in `shaders/CMakeLists.txt`). The renderer loads those on a GPU that follows rays. They can still read the maps: a number in the frame's values says which to do (`gfx::Shadows::by_rays`), and the debug panel's "Follow rays to the sun" turns it off and on, to compare the two on the same view. A saved note keeps it (`shadows.by_rays`).
+
+What it costs was measured in one place only: the day-and-night test scene at 2560 by 1440 on an RTX 4090. The shadow pass went from 0.60 ms to 0.22 ms, which is now only the building of the scene for rays, and the scene's own pass from 0.78 ms to 1.33 ms, where the rays are followed. That card is far faster than the game is meant to need, and an older one that follows rays may find the maps cheaper; nothing here has been measured on one.
 
 ## Seeing the maps
 

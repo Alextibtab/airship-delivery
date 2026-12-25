@@ -194,6 +194,11 @@ struct With {
   // `reach`: the stretch each covers and the sun's view each was last drawn
   // with (Lit::cast_each).
   std::span<const Cascade> maps{};
+  // For a draw with the shader that can follow rays towards the sun
+  // (mesh-traced.spv), on a GPU that follows them: what the rays are asked
+  // of. `ask_rays` is whether the frame says to ask (Shadows::by_rays).
+  const SolidScene *solids = nullptr;
+  bool ask_rays = true;
 };
 
 // Draws a Surface with the mesh shader to a picture of one pixel and reads the
@@ -212,6 +217,9 @@ struct Lit {
   Texture pixel;
   Material plain;
   Pipeline pipeline;
+  // The same with the shader that can follow rays, on a GPU that follows
+  // them. A draw is given it by naming the solids (With::solids).
+  std::optional<Pipeline> by_rays;
   // The sky made from the surroundings of the surface drawn last.
   Surroundings surroundings;
   SkyLight sky;
@@ -246,6 +254,16 @@ struct Lit {
                   .target_format = format,
                   .frame_layout = *frame_layout,
                   .material_layout = *material_layout}},
+        by_rays{gpu.traces_rays()
+                    ? std::optional<Pipeline>{std::in_place, gpu,
+                                              PipelineOptions{
+                                                  .code = load_spirv(std::filesystem::path{
+                                                                         AIRSHIP_SHADER_DIRECTORY} /
+                                                                     "mesh-traced.spv"),
+                                                  .target_format = format,
+                                                  .frame_layout = *frame_layout,
+                                                  .material_layout = *material_layout}}
+                    : std::nullopt},
         sky{gpu, surroundings},
         shadows{gpu,
                 {.code = load_spirv(std::filesystem::path{AIRSHIP_SHADER_DIRECTORY} / "shadow.spv"),
@@ -408,6 +426,14 @@ struct Lit {
     }
     uniforms.show_air((with.air != nullptr ? *with.air : no_air).source());
     constants.air_in_front.x = with.air_reach;
+    if (with.solids != nullptr) {
+      uniforms.show_solids(with.solids->handle());
+      constants.shadow_rays.x = with.ask_rays ? 1.0F : 0.0F;
+    }
+    // Naming the solids on a GPU that does not follow rays is a slip in the
+    // test, and is caught by the frame's values above, which refuse them.
+    const Pipeline &drawn_with =
+        with.solids != nullptr && by_rays.has_value() ? *by_rays : pipeline;
     uniforms.write(constants);
     run_commands(*device, [&](const vk::raii::CommandBuffer &commands) {
       const auto change_layout =
@@ -461,20 +487,20 @@ struct Lit {
       });
       commands.setViewport(0, vk::Viewport{.width = 1.0F, .height = 1.0F, .maxDepth = 1.0F});
       commands.setScissor(0, vk::Rect2D{.extent = extent});
-      pipeline.bind(commands);
-      uniforms.bind(commands, pipeline.layout());
+      drawn_with.bind(commands);
+      uniforms.bind(commands, drawn_with.layout());
       if (with.model != nullptr) {
         // Told that some other look is bound, the model binds its own
         // pipeline for this one, as it would in the middle of a scene.
         Look bound = Look::Rings;
         with.model->draw(commands, *with.pipelines, bound, surface.turned);
       } else {
-        pipeline.push(commands,
-                      {.model = surface.turned,
-                       .colour = glm::vec4{surface.base, 1.0F},
-                       .material = {surface.metallic, surface.roughness, surface.bumps, 0.0F},
-                       .emissive = glm::vec4{surface.emissive, 0.0F}});
-        (with.material != nullptr ? *with.material : plain).bind(commands, pipeline.layout());
+        drawn_with.push(commands,
+                        {.model = surface.turned,
+                         .colour = glm::vec4{surface.base, 1.0F},
+                         .material = {surface.metallic, surface.roughness, surface.bumps, 0.0F},
+                         .emissive = glm::vec4{surface.emissive, 0.0F}});
+        (with.material != nullptr ? *with.material : plain).bind(commands, drawn_with.layout());
         (with.square != nullptr ? *with.square : square).draw(commands);
       }
       commands.endRendering();
@@ -1791,6 +1817,63 @@ TEST_CASE("A surface in the sun's map does not shade itself", "[gfx][shading][sh
       CHECK(close(drawn, shaded.in_the_sun));
     }
   }
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("A ray followed towards the sun finds what stands in the way, and nothing else",
+          "[gfx][shading][shadow][solid]") {
+  const auto device = open_device({.validation = Validation::Required});
+  if (!device->traces_rays()) {
+    SKIP("This GPU does not follow rays.");
+  }
+  Lit lit{*device};
+  const Shaded shaded{lit};
+  // The sun is well off the way the surface faces, which is where a ray
+  // leaves its own surface most nearly along it.
+  REQUIRE(glm::dot(shaded.sunward, faces) < 0.5F);
+  REQUIRE_FALSE(close(shaded.in_the_sun, shaded.in_shadow));
+
+  SolidScene solids{*device};
+  // The light on the place looked at, among these sheets, moved if asked.
+  const auto among = [&](std::span<const Sheet> all, glm::vec3 moved = glm::vec3{0.0F},
+                         bool ask_rays = true) {
+    Scene scene{*device, sheets(all), lit.model_surroundings()};
+    scene.place(0, glm::translate(glm::mat4{1.0F}, moved));
+    run_commands(*device, [&](const vk::raii::CommandBuffer &commands) {
+      solids.build(commands, scene.placed_solids());
+    });
+    return lit.draw(shaded.surface, {.solids = &solids, .ask_rays = ask_rays});
+  };
+  // A sheet square to the sun's rays, a metre towards the sun from the
+  // place, whose edge passes `clear` to the side of the ray from the place.
+  const auto cover = [&](float clear) {
+    return Sheet{.middle = seen + shaded.sunward + (3.0F + clear) * shaded.beside,
+                 .across = 3.0F * shaded.beside,
+                 .up = 3.0F * shaded.above};
+  };
+
+  // Nothing at all, and nothing but the surface itself, which is among the
+  // solids like everything else and must not shade itself.
+  CHECK(close(among({}), shaded.in_the_sun));
+  CHECK(close(among({{shaded.itself}}), shaded.in_the_sun));
+  // A sheet over the place puts it in shadow, all of it: there is no part
+  // shadow.
+  CHECK(close(among({{shaded.itself, cover(-3.0F)}}), shaded.in_shadow));
+  // The shadow's edge is where the sheet's is, to within the little the ray
+  // starts off the surface: two centimetres either side of the ray.
+  CHECK(close(among({{shaded.itself, cover(-0.02F)}}), shaded.in_shadow));
+  CHECK(close(among({{shaded.itself, cover(0.02F)}}), shaded.in_the_sun));
+  // What is behind the place, away from the sun, shades nothing.
+  const Sheet behind{
+      .middle = seen - shaded.sunward, .across = 3.0F * shaded.beside, .up = 3.0F * shaded.above};
+  CHECK(close(among({{shaded.itself, behind}}), shaded.in_the_sun));
+  // A thing that has moved casts its shadow from where it is now: the same
+  // sheet over the place, carried ten metres along the surface.
+  CHECK(close(among({{shaded.itself, cover(-3.0F)}}, {10.0F, 0.0F, 0.0F}), shaded.in_the_sun));
+  // And a frame that does not say to ask rays asks none.
+  CHECK(close(among({{shaded.itself, cover(-3.0F)}}, glm::vec3{0.0F}, false), shaded.in_the_sun));
+
+  device->retired().flush();
   CHECK(device->validation_message_count() == 0);
 }
 

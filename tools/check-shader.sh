@@ -57,8 +57,10 @@ instructions() {
 status=0
 for source in "$@"; do
   name=$(basename "$source" .slang)
-  if [[ ! -f "shaders/$name.slang" ]]; then
-    echo "$name: shaders/$name.slang does not exist" >&2
+  # <name>-traced is <name>.slang compiled a second time, for GPUs that
+  # follow rays (TRACED_SOURCES in shaders/CMakeLists.txt).
+  if [[ ! -f "shaders/${name%-traced}.slang" ]]; then
+    echo "$name: shaders/${name%-traced}.slang does not exist" >&2
     status=1
     continue
   fi

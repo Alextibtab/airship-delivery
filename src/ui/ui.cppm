@@ -59,6 +59,9 @@ struct ShadowViews {
   bool colour_stretches = false;
   // Show the maps themselves, as grey pictures, in a window of their own.
   bool show_maps = false;
+  // Find the shadows by following rays and not from the maps, where the GPU
+  // can (gfx::Shadows::by_rays).
+  bool by_rays = true;
 };
 
 // What the debug panel's "Note" page is filled in with, for a note of a view
