@@ -220,6 +220,14 @@ glm::mat4 from_screen_about(const glm::mat4 &view_projection, glm::vec3 eye) {
   return glm::mat4{glm::inverse(about_eye)};
 }
 
+bool is_a_wave(const SeaWave &wave) {
+  // Written so that a number that is not one fails it too. A train that
+  // rises nothing is left out with them: it would tilt nothing.
+  return one_unit_long(glm::vec3{wave.towards.x, 0.0F, wave.towards.y}).has_value() &&
+         wave.length > 0.0F && std::isfinite(wave.length) && std::isfinite(wave.rise) &&
+         wave.rise != 0.0F && std::isfinite(wave.angle);
+}
+
 FrameConstants FrameConstants::from(const View &view, const Sun &sun, const SkyNumbers &sky) {
   const std::optional<glm::vec3> towards = one_unit_long(sun.towards);
   if (!towards) {
@@ -252,11 +260,7 @@ FrameConstants FrameConstants::from(const View &view, const Sun &sun, const SkyN
     }
     const std::optional<glm::vec3> way =
         one_unit_long(glm::vec3{wave.towards.x, 0.0F, wave.towards.y});
-    // Written so that a number that is not one fails it too. A train that
-    // rises nothing is left out with them: it would tilt nothing, and the
-    // shader would still work through it at every pixel of the sea.
-    if (!way || !(wave.length > 0.0F) || !std::isfinite(wave.length) || !std::isfinite(wave.rise) ||
-        wave.rise == 0.0F || !std::isfinite(wave.angle)) {
+    if (!way || !is_a_wave(wave)) {
       continue;
     }
     sea_waves.at(2 * trains) =

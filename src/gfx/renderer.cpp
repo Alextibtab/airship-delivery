@@ -890,7 +890,8 @@ void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window, Sce
   // front of it. Its pipeline was built against the same layouts as the
   // scene's, and it is tested against the same depths and written to them.
   if (sun.sea) {
-    m_sea.draw(commands, slot.uniforms, *sun.sea);
+    m_sea.draw(commands, slot.uniforms, *sun.sea, std::ranges::any_of(view.sea_waves, is_a_wave),
+               extent.height);
   }
   commands.endRendering();
   m_timer.end(commands, row, Pass::Sea);

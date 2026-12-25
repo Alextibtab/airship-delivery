@@ -1,4 +1,4 @@
-// Draws the sea: one flat surface at one height that reaches the horizon
+// Draws the sea: one surface at one height that reaches the horizon
 // whichever way the camera looks, lit like everything else
 // (docs/notes/sea.md).
 //
@@ -6,11 +6,12 @@
 // values, and tested against the scene's depths like any mesh: an island
 // hides the sea behind it and the sea hides what is under it.
 //
-// The surface does not move, but it is not smooth. Two things tilt the way
-// it faces from place to place and from moment to moment: the sea's waves,
-// which are the trains the game itself keeps (wave_slope, below), and
-// ripples on top of them, which break the sun's highlight into glitter
-// (ripple_slope).
+// Two things tilt the way it faces from place to place and from moment to
+// moment: the sea's waves, which are the trains the game itself keeps
+// (wave_slope, below), and ripples on top of them, which break the sun's
+// highlight into glitter (ripple_slope). The waves can move the surface as
+// well as tilt it (wave_move, and the fan of triangles in vertex_main); the
+// ripples never do.
 
 // The frame's values, and the values sent with a draw (DrawConstants), which
 // the sea is sent as a mesh is: its colour, how rough it is, and in the
@@ -18,8 +19,10 @@
 // describes are not read. Two of a mesh's numbers mean something else for
 // the sea (gfx::SeaSurface::constants_for): the third and fourth of
 // `material` are how steep its ripples are and how many metres long the
-// largest is, and the first two of `emissive` are how fast the largest
-// drifts east and south, in metres a second.
+// largest is, the first two of `emissive` are how fast the largest drifts
+// east and south, in metres a second, the third is 1 for a sea whose waves
+// move its surface, and the fourth is how many rows of pixels the picture
+// has.
 #include "mesh-inputs.slang"
 #include "lighting.slang"
 
@@ -32,31 +35,201 @@ struct Corner {
     // this way the GPU's sums treat it like any other corner. Blended across
     // a triangle and then divided, the four give each pixel's own place.
     float4 world;
+    // How far east and south the waves have carried this bit of water from
+    // where it rests on a calm sea. Taken from the pixel's place, it gives
+    // the place the bit rests at, which is what the waves' sums are asked
+    // about. Nothing, on a sea that is not moved.
+    float2 slid;
 };
 
-// The sea has no mesh. Its corners are worked out here from their numbers
-// alone (SV_VertexID: 0, 1, 2 and so on, as display.slang's are): four
-// triangles that meet at the place on the sea under the camera, each
-// reaching out between two of the four ways along the ground, and each of
-// those two corners endlessly far away. Together they cover the whole
-// surface, so the sea ends exactly at the horizon and needs no size.
+// The most trains of waves a frame can hold (gfx::most_sea_waves), and a
+// whole turn in radians.
+static const int MOST_SEA_WAVES = 16;
+static const float TURN = 6.28318530718;
+
+// How the moved sea's fan is cut (gfx::SeaSurface has the same two numbers):
+// how many spokes go round, and how many rings go out.
+static const uint SPOKES = 192u;
+static const uint RINGS = 320u;
+
+// How far the patch of sea a pixel stands for spreads to either side of the
+// pixel's middle, in pixels (wave_slope).
+static const float PATCH_SPREAD = 1.0;
+
+// How far the waves have carried the bit of water that rests at a place:
+// east, up and south, in metres. The same sum as the game's own
+// (sim::carried): each train takes the bit round a circle as it passes, back
+// and down in a trough, forward and up on a crest.
+//
+// Not every train moves the surface everywhere. Two things decide how much
+// of one is left in, and what is left out by either is not lost: the way the
+// surface faces is still worked out for every train at every pixel
+// (wave_slope), so a train left out here is seen as light and shade, or as
+// roughness, on a surface it does not move.
+//
+// The first is the fan's own corners, `spacing` apart at this place. They
+// can only show a wave that is several of them long: a shorter one, moved
+// all the same, would come out as a different wrong shape every time the
+// camera moved and the corners with it. So a train is moved in full where
+// it is more than ten corners long and not at all where it is under three.
+//
+// The second is the pixels. Far off and looked along, one pixel covers a
+// long sliver of sea, and a wave moved inside that sliver could only be seen
+// as flicker. This is the fragment shader's own question (how far through
+// its cycle does the train go across the patch one pixel shows?) with its
+// own answer (wave_slope), so that a train stops moving the surface just
+// where it stops being drawn on it. A vertex shader has no neighbouring
+// pixels to measure the patch by, so it is worked out: `towards` is the way
+// from under the camera to the place, along the sea, `height` how high the
+// camera is over the sea, and `pixel` the angle one pixel sees, in radians.
+// A pixel that far off shows that angle times the distance from side to
+// side, and from near to far as much again times the distance over the
+// height, which is what looking along a surface does.
+float3 wave_move(float2 rest, float spacing, float2 towards, float height, float pixel) {
+    float3 moved = float3(0.0, 0.0, 0.0);
+    const float2 from = rest - frame.sea_waves_around.xy;
+    const float along_sea = length(towards);
+    const float2 outward = along_sea > 1e-4 ? towards / along_sea : float2(1.0, 0.0);
+    const float2 sideways = float2(-outward.y, outward.x);
+    const int trains = min(int(frame.sea_waves_around.z), MOST_SEA_WAVES);
+    // A camera lower than the crests does not look along a flat sea: what
+    // it sees ahead is the faces of the waves, as if from their own height.
+    // Without this a camera at the water's level would be told every pixel
+    // shows the sea all the way to the horizon, and nothing would move.
+    float tallest = 0.0;
+    for (int train = 0; train < trains; ++train) {
+        tallest += abs(frame.sea_waves[2 * train].w);
+    }
+    const float over = max(max(height, tallest), 1e-3);
+    const float away = sqrt(along_sea * along_sea + over * over);
+    const float wide = pixel * away;
+    const float deep = wide * away / over;
+    for (int train = 0; train < trains; ++train) {
+        const float4 shape = frame.sea_waves[2 * train];
+        const float2 along = shape.xy;
+        const float tightness = shape.z;
+        const float across = tightness * dot(along, sideways) * wide;
+        const float down = tightness * dot(along, outward) * deep;
+        const float shown = (1.0 - smoothstep(0.6, 2.0, tightness * spacing)) *
+                            exp(-0.5 * PATCH_SPREAD * PATCH_SPREAD * (across * across + down * down));
+        if (shown > 1e-3) {
+            const float rise = shown * shape.w;
+            const float angle = frame.sea_waves[2 * train + 1].x + tightness * dot(along, from);
+            moved.xz -= along * rise * sin(angle);
+            // The last term lifts the circle's middle, so that the surface
+            // averages the sea's own level (docs/notes/waves.md).
+            moved.y += rise * cos(angle) + 0.5 * tightness * shape.w * rise;
+        }
+    }
+    return moved;
+}
+
+// The sea has no mesh: no list of places is kept for its corners. Each is
+// worked out here from its number alone (SV_VertexID: 0, 1, 2 and so on, as
+// display.slang's are).
+//
+// A sea that is not moved is four triangles that meet at the place on the
+// sea under the camera, each reaching out between two of the four ways along
+// the ground, and each of those two corners endlessly far away. Together
+// they cover the whole surface, so the sea ends exactly at the horizon and
+// needs no size.
+//
+// A sea that is moved needs corners to move, and it needs them where the
+// camera is. So it is a fan round the same place: spokes going out all
+// round, crossed by rings, each ring a little further out than the last by
+// the same share, so that the triangles between them are small under the
+// camera and grow with distance as what they show shrinks on the screen. The
+// last ring is endlessly far away, like the four triangles' corners, so this
+// sea ends at the horizon too. Each corner is put where the waves have
+// carried the bit of water that rests there (wave_move).
+//
+// The fan goes where the camera goes, and so its corners slide over the
+// water. That is why wave_move leaves out what the corners are too far apart
+// to show: what is left looks the same whichever corners happen to show it.
+//
+// Both are wound so that the side seen from above is a triangle's front,
+// which is how the fragment shader knows the top of the water from the
+// underside.
 [shader("vertex")]
 Corner vertex_main(uint corner : SV_VertexID) {
-    static const float2 ways[4] = { float2(1.0, 0.0), float2(0.0, 1.0), float2(-1.0, 0.0),
-                                    float2(0.0, -1.0) };
-    const uint triangle = corner / 3u;
-    const uint which = corner % 3u;
     // On a sea at height 0: the model matrix then lifts it to where it lies,
     // as it places a mesh. Lifting moves a place and leaves a direction as it
     // was, which is what the 1 and the 0 do.
     float4 on_sea = float4(frame.eye.x, 0.0, frame.eye.z, 1.0);
-    if (which != 0u) {
-        const float2 way = ways[(triangle + which - 1u) % 4u];
-        on_sea = float4(way.x, 0.0, way.y, 0.0);
+    float2 slid = float2(0.0, 0.0);
+    if (draw.emissive.z > 0.5) {
+        const float height = abs(frame.eye.y - mul(draw.model, float4(0.0, 0.0, 0.0, 1.0)).y);
+        // The first ring is a fiftieth of the camera's height out, and never
+        // under a quarter of a metre: from high up, corners a hand apart
+        // under the camera would be thousands to a pixel.
+        const float first = max(0.25, 0.02 * height);
+        // The angle one pixel sees. The second row of the camera's matrix
+        // is what turns a place into how far up the picture it is, from -1
+        // to 1: its length is how many of those a thing one metre tall and
+        // one metre off covers, and the picture's rows share them out
+        // (gfx::SeaSurface::draw sends how many rows there are).
+        const float pixel = 2.0 / (length(frame.view_projection[1].xyz) * max(draw.emissive.w, 1.0));
+        // The fan's corners are numbered ring by ring from the middle, and
+        // round each ring spoke by spoke. Which three make each triangle is
+        // a list the program made once (gfx::SeaSurface::fan), so that a
+        // corner six triangles share is worked out here once and not six
+        // times.
+        const uint ring = corner / SPOKES;
+        const uint spoke = corner % SPOKES;
+        const float turned = TURN * float(spoke) / float(SPOKES);
+        const float2 way = float2(cos(turned), sin(turned));
+        if (ring == RINGS) {
+            on_sea = float4(way.x, 0.0, way.y, 0.0);
+        } else if (ring > 0u) {
+            // Each ring after the first is further out by the share that
+            // makes the triangles as long as they are wide. From a deck 3 m
+            // up that puts the last of them 7 km off.
+            const float wider = TURN / float(SPOKES);
+            const float out_by = first * pow(1.0 + wider, float(ring) - 1.0);
+            const float2 rest = frame.eye.xz + way * out_by;
+            // The first ring's triangles reach all the way in to the middle.
+            const float spacing = ring == 1u ? first : out_by * wider;
+            // The last rings before the endless one are moved less and less,
+            // so that the surface is back at its own level where it meets
+            // the flat sea beyond.
+            const float flatter =
+                1.0 - smoothstep(float(RINGS) - 33.0, float(RINGS) - 1.0, float(ring));
+            const float3 moved = flatter * wave_move(rest, spacing, way * out_by, height, pixel);
+            on_sea = float4(rest.x + moved.x, moved.y, rest.y + moved.z, 1.0);
+            slid = moved.xz;
+        } else {
+            const float3 moved =
+                wave_move(frame.eye.xz, first, float2(0.0, 0.0), height, pixel);
+            on_sea = float4(frame.eye.x + moved.x, moved.y, frame.eye.z + moved.z, 1.0);
+            slid = moved.xz;
+        }
+    } else {
+        // The four ways are not the compass's but the camera's own: half
+        // way between ahead and right, between right and behind, and so on.
+        // A way straight across the view is one the camera can neither see
+        // nor call behind it, and a corner endlessly far that way is one
+        // GPUs get wrong: with the compass's four ways, a camera facing due
+        // north and looking a little down had the west half of its sea
+        // drawn flat and in the wrong place. Set like this, no way is ever
+        // across the view, whichever way the camera turns. (The last row of
+        // the camera's matrix is the way it faces: it is what gives a place
+        // its distance ahead.)
+        const float2 facing = frame.view_projection[3].xz;
+        const float2 ahead = dot(facing, facing) > 1e-8 ? normalize(facing) : float2(0.0, -1.0);
+        const float2 right = float2(-ahead.y, ahead.x);
+        const float2 ways[4] = { ahead + right, right - ahead, -ahead - right, ahead - right };
+        const uint triangle = corner / 3u;
+        const uint which = corner % 3u;
+        if (which != 0u) {
+            // The second corner is the way after the third's, going round.
+            const float2 way = ways[(triangle + 2u - which) % 4u];
+            on_sea = float4(way.x, 0.0, way.y, 0.0);
+        }
     }
     Corner output;
     output.world = mul(draw.model, on_sea);
     output.position = mul(frame.view_projection, output.world);
+    output.slid = slid;
     return output;
 }
 
@@ -150,12 +323,6 @@ float2 ripple_slope(float2 place, float steep, float longest, float2 drift, floa
     return slope;
 }
 
-// As many trains of waves as the frame's values have places for
-// (gfx::most_sea_waves).
-static const int MOST_SEA_WAVES = 16;
-// How far the patch of sea a pixel stands for spreads to either side of the
-// pixel's middle, in pixels (wave_slope).
-static const float PATCH_SPREAD = 1.0;
 
 // The slope of the sea's waves at a place: how much the surface climbs to
 // the east and to the south for each metre.
@@ -243,7 +410,7 @@ float2 wave_slope(float2 rest, float2 right, float2 below, out float unseen) {
 static const float FARTHEST = 1e7;
 
 [shader("fragment")]
-float4 fragment_main(Corner input) : SV_Target {
+float4 fragment_main(Corner input, bool from_above : SV_IsFrontFace) : SV_Target {
     // The way from the place to the eye, times the place's fourth number:
     // which leaves the direction as it is, and is still a direction where
     // the fourth number is 0 and the place itself cannot be written.
@@ -252,9 +419,18 @@ float4 fragment_main(Corner input) : SV_Target {
     const float away = min(length(to_eye) / max(input.world.w, 1e-30), FARTHEST);
     const float3 place = frame.eye.xyz - towards_eye * away;
 
-    // It lies flat, so it faces straight up; seen from underneath, straight
-    // down. Shadows are read for the surface as it lies.
-    const float3 lies = float3(0.0, towards_eye.y < 0.0 ? -1.0 : 1.0, 0.0);
+    // It lies level, give or take its waves, so it faces straight up; seen
+    // from underneath, straight down. Which of the two this is the GPU says
+    // (SV_IsFrontFace: whether the triangle's corners go round the way that
+    // was called its front, which the vertex shader made the top). Asking
+    // whether the eye is higher than the place would do for a flat sea and
+    // not for this one: a crest ahead of a camera low in a trough is above
+    // the eye, and is still seen from on top. Shadows are read for the
+    // surface as it lies.
+    const float3 lies = float3(0.0, from_above ? 1.0 : -1.0, 0.0);
+    // Where this bit of water rests on a calm sea: what the waves and the
+    // ripples are asked about, so that both ride with the water they are on.
+    const float2 rest = place.xz - input.slid;
     float3 stretch;
     const float sunlit = sun_reaching(place, lies, input.position.xy, stretch);
 
@@ -296,12 +472,12 @@ float4 fragment_main(Corner input) : SV_Target {
         float unseen = 0.0;
         if (waves) {
             float left_out;
-            slope += wave_slope(place.xz, right, below, left_out);
+            slope += wave_slope(rest, right, below, left_out);
             unseen += left_out;
         }
         if (ripples) {
             float left_out;
-            slope += ripple_slope(place.xz, draw.material.z, max(draw.material.w, 1e-3),
+            slope += ripple_slope(rest, draw.material.z, max(draw.material.w, 1e-3),
                                   draw.emissive.xy, pixel, left_out);
             unseen += left_out;
         }
