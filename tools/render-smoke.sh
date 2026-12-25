@@ -328,8 +328,11 @@ while true; do
         airship[i]=$(pixel "${airship_points[i]}")
         close_to "${airship[i]}" "${expected_airship[i]}" "$square_tolerance" || airship_ok=false
       done
-      if close_to "$sky" "$expected_sky" "$sky_tolerance" && [[ "$panel" != "$expected_sky" &&
-        $square_ok == true && $airship_ok == true ]]; then
+      # Where the panel is missing its point shows the sky, noise and all, so
+      # a colour one step from the sky's is still the sky.
+      if close_to "$sky" "$expected_sky" "$sky_tolerance" &&
+        ! close_to "$panel" "$expected_sky" "$sky_tolerance" &&
+        [[ $square_ok == true && $airship_ok == true ]]; then
         break
       fi
     fi
@@ -338,14 +341,14 @@ while true; do
     [[ $starting_scene == true ]] ||
       fail "the debug panel at $panel_point was $panel, expected $expected_panel"
     fail "the picture is not as expected:
-  sky at $sky_point was $sky, expected $expected_sky
+  sky at $sky_point was $sky, expected $expected_sky give or take $sky_tolerance
 $(for i in "${!square_points[@]}"; do
       echo "  square at ${square_points[i]} was ${square[i]:-nothing}, expected ${expected_square[i]} give or take $square_tolerance"
     done)
 $(for i in "${!airship_points[@]}"; do
       echo "  airship at ${airship_points[i]} was ${airship[i]:-nothing}, expected ${expected_airship[i]} give or take $square_tolerance"
     done)
-  debug panel at $panel_point was $panel, expected anything but the sky colour"
+  debug panel at $panel_point was $panel, expected anything but the sky colour give or take $sky_tolerance"
   fi
   sleep 0.5
 done
