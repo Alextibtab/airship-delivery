@@ -84,6 +84,16 @@ struct FrameConstants {
     // of their tops are, in metres. In z, how many metres of ground a pixel
     // of the clouds' shade is across.
     float4 cloud_heights;
+    // The sea's waves (gfx::View::sea_waves; docs/notes/waves.md). In x and
+    // y, the place on the sea, east and south in metres, that the trains'
+    // angles are worked out for; in z, how many trains there are.
+    float4 sea_waves_around;
+    // Two groups of four for each train, and as many places as
+    // gfx::most_sea_waves. The first: the way it travels, one unit long,
+    // east and south; how many radians of its cycle it goes through in a
+    // metre; and how far its crests rise, in metres. The second: in x, where
+    // in its cycle it is at that place now, in radians.
+    float4 sea_waves[32];
 };
 [[vk::binding(0, 0)]] ConstantBuffer<FrameConstants> frame;
 // The picture of the surroundings, read by direction (a cube map). Its mip

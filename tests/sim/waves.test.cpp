@@ -22,6 +22,12 @@ double lift_of(const Wave &wave) {
   return 0.5 * steepness_of(wave) * static_cast<double>(wave.rise);
 }
 
+// The same angle, counted from -pi up to pi: how far apart two places in a
+// cycle are, whichever side of a whole turn each is written on.
+double wrapped(double angle) {
+  return std::remainder(angle, turn);
+}
+
 // A rough sea, near the steepest that can be made.
 std::vector<Wave> rough(std::uint32_t seed = 3) {
   return make_waves({.seed = seed, .steepness = 0.85F});
@@ -347,4 +353,43 @@ TEST_CASE("Settings that cannot make a sea are refused", "[sim][waves]") {
   CHECK(refused(
       [=](WaveSettings &settings) { settings.longest = std::numeric_limits<float>::infinity(); }));
   CHECK(refused([=](WaveSettings &settings) { settings.steepness = not_a_number; }));
+}
+
+TEST_CASE("A train's place in its cycle is what puts the water where it is", "[sim][waves]") {
+  // A crest at the origin at the start, a trough half a length on, and a
+  // crest again a whole period later.
+  CHECK(place_in_cycle(eastward, {0.0F, 0.0F}, 0.0) == Approx(0.0).margin(1e-12));
+  CHECK(place_in_cycle(eastward, {20.0F, 0.0F}, 0.0) == Approx(0.5 * turn));
+  CHECK(wrapped(place_in_cycle(eastward, {0.0F, 0.0F}, period_of(eastward.length))) ==
+        Approx(0.0).margin(1e-9));
+  // Across its way nothing changes, and behind the origin the angle has
+  // come round from below nothing to just under a whole turn.
+  CHECK(place_in_cycle(eastward, {10.0F, 300.0F}, 0.0) == Approx(0.25 * turn));
+  CHECK(place_in_cycle(eastward, {-10.0F, 0.0F}, 0.0) == Approx(0.75 * turn));
+  CHECK(tightness_of(40.0F) == Approx(turn / 40.0));
+
+  // For any train, place and moment it is from 0 up to a whole turn, and
+  // the water's height is the rise times its cosine, above the middle of
+  // the train's circles: the same angle the sums use. Far out and late on
+  // as well, where a float would have lost it.
+  Dice dice{11};
+  for (int go = 0; go < 200; ++go) {
+    const Wave wave{.towards = dice.place(1.0F),
+                    .length = 2.0F + 80.0F * dice.roll(),
+                    .rise = 0.05F + dice.roll(),
+                    .phase = static_cast<float>(turn) * dice.roll()};
+    const glm::vec2 place = dice.place(go % 2 == 0 ? 100.0F : 200'000.0F);
+    const double seconds = (go % 3 == 0 ? 60.0 : 2'600'000.0) * static_cast<double>(dice.roll());
+    const double angle = place_in_cycle(wave, place, seconds);
+    CAPTURE(go, angle);
+    CHECK(angle >= 0.0);
+    CHECK(angle < turn);
+    const double height = static_cast<double>(carried(std::span{&wave, 1}, place, seconds).y);
+    CHECK(height ==
+          Approx(static_cast<double>(wave.rise) * std::cos(angle) + lift_of(wave)).margin(1e-5));
+  }
+
+  // A train that is no wave is nowhere in a cycle.
+  CHECK(place_in_cycle({.length = 0.0F}, {3.0F, 4.0F}, 5.0) == 0.0);
+  CHECK(place_in_cycle({.towards = {0.0F, 0.0F}}, {3.0F, 4.0F}, 5.0) == 0.0);
 }

@@ -367,6 +367,32 @@ struct Shadows {
   float overlap = 0.2F;
 };
 
+// The most trains of waves a sea is drawn with: as many places as the
+// frame's values have for them (FrameConstants::sea_waves).
+inline constexpr std::size_t most_sea_waves = 16;
+
+// One train of the sea's waves as it stands at one moment: the same wave
+// over and over, travelling one way across the whole sea
+// (docs/notes/waves.md). The game keeps the trains (airship.sim's Wave);
+// this is one of them as a frame is told of it.
+struct SeaWave {
+  // The way it travels, east (+X) and south (+Z). Only the direction is
+  // used.
+  glm::vec2 towards{1.0F, 0.0F};
+  // From one crest to the next, in metres.
+  float length = 40.0F;
+  // How far a crest rises above the middle of the wave, in metres.
+  float rise = 0.5F;
+  // Where in its cycle it is, in radians, at the place the view names
+  // (View::sea_waves_around) at the moment the frame shows: at 0 a crest is
+  // there. Worked out by whoever keeps the trains, in 64-bit numbers
+  // (sim::place_in_cycle): a place far out times a few radians a metre, less
+  // a late hour times a few radians a second, is more than the shader's
+  // 32-bit numbers can hold. The shader adds only the little the angle
+  // changes between that place and each pixel.
+  float angle = 0.0F;
+};
+
 struct View {
   // Takes a position in the world to clip space: a camera's projection matrix
   // multiplied by its view matrix (see airship.scene).
@@ -394,6 +420,15 @@ struct View {
   // The lights at places in the scene, beside the sun. At most
   // most_point_lights are drawn; the rest are left out.
   std::span<const PointLight> lights{};
+  // The sea's waves as they stand at this frame's moment, for a scene whose
+  // sea has waves. At most most_sea_waves are drawn; the rest are left out,
+  // and so is a train that is no wave (no length, no rise, no direction, or
+  // a number that is not one). A scene with no sea draws none of them.
+  std::span<const SeaWave> sea_waves{};
+  // The place on the sea, east and south in metres, that each of those
+  // trains' `angle` was worked out for. Near the camera, so that the shader
+  // has only small distances to multiply.
+  glm::vec2 sea_waves_around{0.0F};
 };
 
 // The way back from the screen for a camera's matrix and the place the camera
@@ -505,6 +540,15 @@ struct FrameConstants {
   // is across; and a number of padding. Where there are no clouds, higher
   // than anything.
   glm::vec4 cloud_heights{1e8F, 2e8F, 1953.125F, 0.0F};
+  // The sea's waves (View::sea_waves). In x and y, the place on the sea,
+  // east and south, that the trains' angles are worked out for; in z, how
+  // many trains there are; and one of padding.
+  glm::vec4 sea_waves_around{0.0F};
+  // Two groups of four for each train. The first: the way it travels, one
+  // unit long, east and south; how many radians of its cycle it goes through
+  // in a metre; and how far its crests rise, in metres. The second: where in
+  // its cycle it is at that place now, in radians, and three of padding.
+  std::array<glm::vec4, most_sea_waves * 2> sea_waves{};
 
   // The constants for a view and a sun, and for the light from the
   // surroundings as a SkyLight made from them gives it. The surroundings are

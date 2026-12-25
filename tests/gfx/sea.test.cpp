@@ -5,6 +5,7 @@ import std;
 import glm;
 import vulkan;
 import airship.gfx;
+import airship.sim;
 import airship.tests.gpu;
 
 using namespace airship::gfx;
@@ -56,6 +57,10 @@ struct Lit {
   // How long whatever is shown has been shown, in seconds: what moves the
   // ripples.
   float seconds = 0.0F;
+  // The sea's waves as they stand, and the place their angles are worked
+  // out for.
+  std::span<const SeaWave> waves{};
+  glm::vec2 waves_around{0.0F};
 };
 
 // What every pixel holds before the sea is drawn. Its last number is 0 and
@@ -165,9 +170,14 @@ struct Water {
                            shadows.source(),
                            (lit.air != nullptr ? *lit.air : no_air).source(),
                            no_shade.source()};
-    FrameConstants constants = FrameConstants::from(
-        {.view_projection = eye.matrix(), .eye = eye.at, .time = lit.seconds, .lights = lit.lights},
-        {.towards = lit.towards_sun, .colour = lit.sun}, sky.numbers());
+    FrameConstants constants =
+        FrameConstants::from({.view_projection = eye.matrix(),
+                              .eye = eye.at,
+                              .time = lit.seconds,
+                              .lights = lit.lights,
+                              .sea_waves = lit.waves,
+                              .sea_waves_around = lit.waves_around},
+                             {.towards = lit.towards_sun, .colour = lit.sun}, sky.numbers());
     constants.air_in_front.x = lit.air_reach;
     uniforms.write(constants);
     run_commands(*device, [&](const vk::raii::CommandBuffer &commands) {
@@ -862,5 +872,251 @@ TEST_CASE("A rippled sea is numbers everywhere it is seen from", "[gfx][sea][rip
       return pixel.r < 0.0F || pixel.g < 0.0F || pixel.b < 0.0F;
     }));
   }
+  CHECK(device->validation_message_count() == 0);
+}
+
+namespace {
+
+namespace sim = airship::sim;
+
+// A camera looking straight down from `height` metres over a place on the
+// sea, north at the top of its picture. It sees a quarter turn each way, so
+// its picture is a square of sea twice its height across, and every pixel
+// covers the same.
+Eye above(glm::vec2 place, float height) {
+  return {
+      .at = {place.x, height, place.y}, .towards = {0.0F, -1.0F, 0.0F}, .up = {0.0F, 0.0F, -1.0F}};
+}
+
+// The place on a sea at height 0 that such a camera shows in the middle of a
+// pixel: east and south.
+glm::vec2 shown_by(const Eye &eye, std::uint32_t across, std::uint32_t down) {
+  const float half = 0.5F * Picture::side;
+  return glm::vec2{eye.at.x, eye.at.z} +
+         eye.at.y * glm::vec2{(static_cast<float>(across) + 0.5F) / half - 1.0F,
+                              (static_cast<float>(down) + 0.5F) / half - 1.0F};
+}
+
+// The game's trains as a frame is told of them at one moment: each one's
+// angle worked out by the game, in its 64-bit numbers, for the place
+// `around`.
+std::vector<SeaWave> as_drawn(std::span<const sim::Wave> waves, glm::vec2 around, double seconds) {
+  std::vector<SeaWave> drawn;
+  for (const sim::Wave &wave : waves) {
+    drawn.push_back({.towards = wave.towards,
+                     .length = wave.length,
+                     .rise = wave.rise,
+                     .angle = static_cast<float>(sim::place_in_cycle(wave, around, seconds))});
+  }
+  return drawn;
+}
+
+// Water that is matt and white: lit by the sun alone it is as bright as the
+// share of the sun's light that falls on it, which is what the way it faces
+// decides.
+constexpr Sea chalk{.colour = glm::vec3{1.0F}, .roughness = 1.0F};
+
+// Three trains crossing each other, none shorter than 6 m: seen from 10 m
+// straight above, where a pixel covers a third of a metre, all are drawn
+// nearly in full (the shortest at 95 parts in 100, the longest at 99).
+// Together about half as steep as a sea can be.
+constexpr std::array<sim::Wave, 3> crossing{
+    sim::Wave{.towards = {1.0F, 0.2F}, .length = 12.0F, .rise = 0.4F, .phase = 0.3F},
+    sim::Wave{.towards = {0.5F, -1.0F}, .length = 8.0F, .rise = 0.2F, .phase = 2.0F},
+    sim::Wave{.towards = {-0.3F, 1.0F}, .length = 6.0F, .rise = 0.12F, .phase = 4.0F},
+};
+
+} // namespace
+
+TEST_CASE("The sea is lit as the game's own waves face, pixel by pixel", "[gfx][sea][waves]") {
+  const auto device = open_device({.validation = Validation::Required});
+  Water water{*device};
+  // Far from the middle of the world and long after the start, where the
+  // shader's own numbers could not hold a wave's place in its cycle.
+  const glm::vec2 over{52'000.0F, -31'000.0F};
+  const double seconds = 90'000.0;
+  const Eye eye = above(over, 10.0F);
+  const std::vector<SeaWave> drawn = as_drawn(crossing, over, seconds);
+  // The sun half way up in the east and a little south: a face that leans
+  // towards it catches more of it than a level one, and one that leans away
+  // less.
+  const glm::vec3 towards_sun = glm::normalize(glm::vec3{1.0F, 1.0F, 0.3F});
+  const Lit calm_light{.sun = glm::vec3{1.0F}, .towards_sun = towards_sun};
+  Lit light = calm_light;
+  light.waves = drawn;
+  light.waves_around = over;
+  const Picture calm = water.draw(chalk, eye, calm_light);
+  const Picture seen = water.draw(chalk, eye, light);
+  REQUIRE(seen.all_numbers());
+  float most = 0.0F;
+  float least = 10.0F;
+  for (std::uint32_t down = 2; down < Picture::side; down += 3) {
+    for (std::uint32_t across = 2; across < Picture::side; across += 3) {
+      // The surface is not moved yet, only tilted, so a pixel shows the bit
+      // of water that rests at its place. The game is asked about the place
+      // that bit has been carried to, which is where it would say the same
+      // bit is.
+      const glm::vec2 rest = shown_by(eye, across, down);
+      const glm::vec3 moved = sim::carried(crossing, rest, seconds);
+      const sim::Water there = sim::water_at(crossing, rest + glm::vec2{moved.x, moved.z}, seconds);
+      const float expected = glm::dot(there.normal, towards_sun) / towards_sun.y;
+      const float found = seen.colour(across, down).r / calm.colour(across, down).r;
+      CAPTURE(across, down, expected, found);
+      // The matt light is nearly all there is; the margin is for the little
+      // that bounces off the top of the water, and for the little of each
+      // train that a pixel a third of a metre across leaves out.
+      CHECK(found == Approx(expected).margin(0.03));
+      most = std::max(most, found);
+      least = std::min(least, found);
+    }
+  }
+  // And that is a real difference from a calm sea, both ways.
+  CAPTURE(most, least);
+  CHECK(most > 1.2F);
+  CHECK(least < 0.8F);
+  // Tilted, and not moved.
+  CHECK(seen.depths == calm.depths);
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("The waves are the same wherever their angles are worked out for", "[gfx][sea][waves]") {
+  const auto device = open_device({.validation = Validation::Required});
+  Water water{*device};
+  const glm::vec2 over{300.0F, 120.0F};
+  const double seconds = 47.0;
+  const Eye eye = above(over, 10.0F);
+  const glm::vec3 towards_sun = glm::normalize(glm::vec3{1.0F, 1.0F, 0.3F});
+  const auto drawn_around = [&](glm::vec2 around) {
+    const std::vector<SeaWave> drawn = as_drawn(crossing, around, seconds);
+    return water.draw(chalk, eye,
+                      {.sun = glm::vec3{1.0F},
+                       .towards_sun = towards_sun,
+                       .waves = drawn,
+                       .waves_around = around});
+  };
+  const Picture under = drawn_around(over);
+  const Picture aside = drawn_around(over + glm::vec2{-35.0F, 60.0F});
+  for (std::size_t pixel = 0; pixel < Water::pixels; pixel += 7) {
+    CAPTURE(pixel);
+    CHECK(aside.colours[pixel].r == Approx(under.colours[pixel].r).epsilon(0.002));
+  }
+  // A moment later the waves have moved on.
+  const std::vector<SeaWave> later = as_drawn(crossing, over, seconds + 0.5);
+  const Picture after = water.draw(
+      chalk, eye,
+      {.sun = glm::vec3{1.0F}, .towards_sun = towards_sun, .waves = later, .waves_around = over});
+  std::size_t changed = 0;
+  for (std::size_t pixel = 0; pixel < Water::pixels; ++pixel) {
+    changed +=
+        std::abs(after.colours[pixel].r - under.colours[pixel].r) > 0.02F * under.colours[pixel].r
+            ? 1U
+            : 0U;
+  }
+  CHECK(changed > Water::pixels / 2);
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("A wave is not drawn where a pixel is longer than it, and the sea is rougher for it",
+          "[gfx][sea][waves]") {
+  const auto device = open_device({.validation = Validation::Required});
+  Water water{*device};
+  // From 10 m up, looking level, the second row under the horizon shows the
+  // sea about 210 m ahead, where a pixel covers 140 m of it from near to
+  // far. A train 30 m long coming towards the camera has several crests in
+  // that: none can be drawn.
+  const sim::Wave train{.towards = {0.0F, 1.0F}, .length = 30.0F, .rise = 1.2F};
+  const auto steep = static_cast<float>(sim::steepness_of(train));
+  const std::vector<SeaWave> now = as_drawn(std::span{&train, 1}, {0.0F, 0.0F}, 0.0);
+  const std::vector<SeaWave> later = as_drawn(std::span{&train, 1}, {0.0F, 0.0F}, 1.5);
+  Lit light = under_a_white_sky;
+  light.waves = now;
+  const Picture seen = water.draw(black, {}, light);
+  light.waves = later;
+  const Picture moved = water.draw(black, {}, light);
+  // What is left is a calm sea as rough as waves too small to see make it:
+  // the square of the roughness, squared again, is the mean of the slope
+  // squared, and the mean of the square of a wave's slope is half the
+  // square of its steepness.
+  Sea rough = black;
+  rough.roughness = std::sqrt(std::sqrt(0.5F * steep * steep));
+  const Picture smooth = water.draw(rough, {}, under_a_white_sky);
+  REQUIRE(seen.all_numbers());
+  for (std::uint32_t across = 0; across < Picture::side; ++across) {
+    CAPTURE(across);
+    CHECK(seen.colour(across, 33).r == Approx(smooth.colour(across, 33).r).epsilon(0.01));
+    // Nothing is left there to move.
+    CHECK(seen.colour(across, 33) == moved.colour(across, 33));
+  }
+  // Nearer the camera, where a pixel is under a metre long, it is drawn, and
+  // it moves.
+  CHECK(unevenness(seen, smooth, 60) > 0.05F);
+  CHECK(seen.colours != moved.colours);
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("Far off, a train running across the view is drawn where one coming at the camera is not",
+          "[gfx][sea][waves]") {
+  const auto device = open_device({.validation = Validation::Required});
+  Water water{*device};
+  // From 10 m up, looking level, the second row under the horizon shows the
+  // sea about 210 m ahead, and each pixel of it stands for a patch of sea 7 m
+  // from side to side and 140 m from near to far: a sliver pointing away
+  // from the camera. In the middle of the row it points north. A train 60 m
+  // long that runs east has nine of those slivers side by side in each wave,
+  // and one that runs south has two waves in a sliver's length.
+  //
+  // Matt white water under a sun half way up in the east: a face that leans
+  // east is brighter than a level one, from wherever it is seen. Both trains
+  // are a quarter of the way through their cycle under the camera, which is
+  // where a wave is steepest, and for the one running east the face there
+  // leans east.
+  const Lit sunny{.sun = glm::vec3{1.0F},
+                  .towards_sun = glm::normalize(glm::vec3{1.0F, 1.0F, 0.0F})};
+  const Picture calm = water.draw(chalk, {}, sunny);
+  const auto drawn_with = [&](glm::vec2 towards) {
+    const sim::Wave train{
+        .towards = towards, .length = 60.0F, .rise = 2.5F, .phase = glm::half_pi<float>()};
+    const std::vector<SeaWave> now = as_drawn(std::span{&train, 1}, {0.0F, 0.0F}, 0.0);
+    Lit light = sunny;
+    light.waves = now;
+    return water.draw(chalk, {}, light);
+  };
+  const auto brighter_by = [&](const Picture &seen, std::uint32_t across, std::uint32_t down) {
+    return seen.colour(across, down).r / calm.colour(across, down).r - 1.0F;
+  };
+  // Running east it goes through under a quarter of a turn from one pixel to
+  // the next, and is drawn at about three quarters of its size. Its
+  // steepness is a quarter, so the face leans about a fifth, and is about
+  // that much brighter.
+  const Picture across = drawn_with({1.0F, 0.0F});
+  REQUIRE(across.all_numbers());
+  for (const std::uint32_t pixel : {31U, 32U}) {
+    CAPTURE(pixel, brighter_by(across, pixel, 33));
+    CHECK(brighter_by(across, pixel, 33) > 0.12F);
+    CHECK(brighter_by(across, pixel, 33) < 0.27F);
+  }
+  // Running south it goes through two whole turns from one row to the next,
+  // and none of it is drawn. Matt water cannot be made rougher, so the row is
+  // the calm sea's.
+  const Picture towards = drawn_with({0.0F, 1.0F});
+  for (std::uint32_t pixel = 0; pixel < Picture::side; ++pixel) {
+    CAPTURE(pixel);
+    CHECK(std::abs(brighter_by(towards, pixel, 33)) < 0.005F);
+  }
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("A sea sent no waves, or only trains that are none, is the sea without them",
+          "[gfx][sea][waves]") {
+  const auto device = open_device({.validation = Validation::Required});
+  Water water{*device};
+  // No length, no way, and no rise: none of them is sent, so the shader has
+  // nothing to work through.
+  const std::array none{SeaWave{.length = 0.0F}, SeaWave{.towards = {0.0F, 0.0F}},
+                        SeaWave{.rise = 0.0F}};
+  Lit light = under_a_white_sky;
+  const Picture plain = water.draw_rippled(rippled, {}, light);
+  light.waves = none;
+  CHECK(water.draw_rippled(rippled, {}, light).colours == plain.colours);
   CHECK(device->validation_message_count() == 0);
 }
