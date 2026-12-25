@@ -32,6 +32,7 @@ export import :sea;
 export import :shader;
 export import :shadow;
 export import :sky;
+export import :solid;
 export import :sky_light;
 export import :sky_picture;
 export import :sun_map;
