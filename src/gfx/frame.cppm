@@ -422,8 +422,8 @@ struct View {
   std::span<const PointLight> lights{};
   // The sea's waves as they stand at this frame's moment, for a scene whose
   // sea has waves. At most most_sea_waves are drawn; the rest are left out,
-  // and so is a train that is no wave (no length, no direction, or a number
-  // that is not one). A scene with no sea draws none of them.
+  // and so is a train that is no wave (no length, no rise, no direction, or
+  // a number that is not one). A scene with no sea draws none of them.
   std::span<const SeaWave> sea_waves{};
   // The place on the sea, east and south in metres, that each of those
   // trains' `angle` was worked out for. Near the camera, so that the shader

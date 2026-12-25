@@ -917,8 +917,9 @@ std::vector<SeaWave> as_drawn(std::span<const sim::Wave> waves, glm::vec2 around
 constexpr Sea chalk{.colour = glm::vec3{1.0F}, .roughness = 1.0F};
 
 // Three trains crossing each other, none shorter than 6 m: seen from 10 m
-// straight above, where a pixel covers a third of a metre, all are drawn in
-// full. Together about half as steep as a sea can be.
+// straight above, where a pixel covers a third of a metre, all are drawn
+// nearly in full (the shortest at 95 parts in 100, the longest at 99).
+// Together about half as steep as a sea can be.
 constexpr std::array<sim::Wave, 3> crossing{
     sim::Wave{.towards = {1.0F, 0.2F}, .length = 12.0F, .rise = 0.4F, .phase = 0.3F},
     sim::Wave{.towards = {0.5F, -1.0F}, .length = 8.0F, .rise = 0.2F, .phase = 2.0F},
@@ -961,8 +962,9 @@ TEST_CASE("The sea is lit as the game's own waves face, pixel by pixel", "[gfx][
       const float expected = glm::dot(there.normal, towards_sun) / towards_sun.y;
       const float found = seen.colour(across, down).r / calm.colour(across, down).r;
       CAPTURE(across, down, expected, found);
-      // The matt light is nearly all there is; the little that bounces off
-      // the top of the water is what the margin is for.
+      // The matt light is nearly all there is; the margin is for the little
+      // that bounces off the top of the water, and for the little of each
+      // train that a pixel a third of a metre across leaves out.
       CHECK(found == Approx(expected).margin(0.03));
       most = std::max(most, found);
       least = std::min(least, found);
