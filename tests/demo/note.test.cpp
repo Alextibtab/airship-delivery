@@ -130,6 +130,8 @@ TEST_CASE("A note is written as lines that can be read by eye", "[demo][note]") 
   CHECK(has_line("time.seconds = 12.34"));
   CHECK(has_line("cycle.running = no"));
   CHECK(has_line("light.1.colour = 4 5 6"));
+  CHECK(has_line("sea.ripples_drawn_from = 24"));
+  CHECK(has_line("sea.waves_drawn_from = 40"));
   CHECK(has_line("display.tone_map = neutral"));
   CHECK(has_line("display.cloud_detail = full"));
   CHECK(has_line("display.smooth_edges = yes"));
@@ -161,6 +163,8 @@ TEST_CASE("A note read back is the note that was written", "[demo][note]") {
   CHECK(read.lights[1].colour == glm::vec3{4.0F, 5.0F, 6.0F});
   CHECK(held(read.cycle).hours == 19.4F);
   CHECK_FALSE(held(read.cycle).running);
+  CHECK(held(read.sun.sea).ripples_drawn_from == 24.0F);
+  CHECK(held(read.sun.sea).waves_drawn_from == 40.0F);
   CHECK(read.display.tone_map == gfx::ToneMap::Neutral);
   CHECK(read.display.cloud_detail == gfx::CloudDetail::Full);
   CHECK(held(read.display.smoothing).cycle == 16);
