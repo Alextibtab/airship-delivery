@@ -11,6 +11,8 @@ every setting carried in as it stood at that frame.
   KEY=DROP    leaves a setting out, for a build that does not know it
   HOLD=1      repeats frame FIRST for every frame: the camera put there and left alone
 
+Frames are counted from 1, as the "--- frame N" lines of a recording do.
+
 A recording lists, for each frame after the first, only the settings that differ from the
 frame before. So this reads the whole file, keeps what every setting is at every frame, and
 writes the stretch out again in the same form.
@@ -34,8 +36,17 @@ def main():
     if len(sys.argv) < 5: sys.exit(__doc__)
     source, out, first, count = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
     changes = dict(a.split("=", 1) for a in sys.argv[5:])
-    hold = changes.pop("HOLD", None)
+    held = changes.pop("HOLD", "0")
+    if held not in ("0", "1"): sys.exit(f"HOLD is 1 to hold frame FIRST, or 0 or left out not to; it was given as '{held}'.")
+    hold = held == "1"
     frames, order = frames_of(open(source).read())
+    if count < 1: sys.exit(f"COUNT is how many frames to write, so at least 1; it was given as {count}.")
+    if not 1 <= first <= len(frames):
+        sys.exit(f"FIRST must be from 1 to {len(frames)}, the recording's last frame; it was given as {first}. "
+                 "Frames are counted from 1, as the recording's '--- frame N' lines do.")
+    if not hold and first + count - 1 > len(frames):
+        sys.exit(f"{count} frames from frame {first} on would end at frame {first + count - 1}, past the recording's last, {len(frames)}. "
+                 "Frames are counted from 1, as the recording's '--- frame N' lines do.")
     order += [key for key in changes if key not in order]      # a setting the recording does not have goes last
     chosen = [dict(frames[first - 1]) for _ in range(count)] if hold else [dict(f) for f in frames[first - 1:first - 1 + count]]
     for frame in chosen:
