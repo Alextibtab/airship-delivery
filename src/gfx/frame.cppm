@@ -640,7 +640,10 @@ public:
   // Points the shaders at the scene in the form a ray is followed through
   // (SolidScene::handle), which must have been built before a draw asks rays
   // of it. Until this is called the set points at none, and no shader that
-  // asks rays may be drawn with it. When it may be called is as for `show`.
+  // asks rays may be drawn with it. Like `show`, it changes the set itself,
+  // so it must come before the set is bound in any commands not yet sent to
+  // the GPU. The renderer calls it at the start of a frame's commands, once
+  // the solids are built and before anything binds the set.
   // Throws Error on a GPU that does not follow rays, whose set has no place
   // for one.
   void show_solids(vk::AccelerationStructureKHR solids);
