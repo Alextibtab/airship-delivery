@@ -17,32 +17,35 @@ std::vector<std::uint32_t> display_shader() {
   return load_spirv(std::filesystem::path{AIRSHIP_SHADER_DIRECTORY} / "display.spv");
 }
 
-// What a test needs to draw a picture through the display shader: the pass,
-// built to draw to plain 8-bit numbers, and the picture it reads.
+// What a test needs to draw a picture through the display shader: the pass and
+// the picture it reads. The pass draws to plain 8-bit numbers unless the test
+// asks for another format.
 struct Through {
-  static constexpr vk::Format format = vk::Format::eR8G8B8A8Unorm;
-
   const Device *device;
+  vk::Format format;
   vk::raii::DescriptorSetLayout layout;
   vk::raii::Sampler sampler;
   ScreenPass pass;
 
-  explicit Through(const Device &gpu, ScreenBlend blend = ScreenBlend::Replace)
-      : device{&gpu}, layout{create_screen_source_layout(gpu)}, sampler{create_screen_sampler(gpu)},
-        pass{gpu,
-             {.code = display_shader(),
-              .target_format = format,
-              .source_layout = *layout,
-              .constants_size = sizeof(DisplayConstants),
-              .blend = blend}} {}
+  explicit Through(const Device &gpu, ScreenBlend blend = ScreenBlend::Replace,
+                   vk::Format target_format = vk::Format::eR8G8B8A8Unorm)
+      : device{&gpu}, format{target_format}, layout{create_screen_source_layout(gpu)},
+        sampler{create_screen_sampler(gpu)}, pass{gpu,
+                                                  {.code = display_shader(),
+                                                   .target_format = target_format,
+                                                   .source_layout = *layout,
+                                                   .constants_size = sizeof(DisplayConstants),
+                                                   .blend = blend}} {}
 
   // Draws `pixels`, a picture of `extent` with four bytes a pixel, through the
   // pass and returns what arrived. The numbers are stored and read as they are
-  // ("linear"), so that no conversion but the shader's comes into it. `over`
-  // is the colour the image holds everywhere before the pass draws, for a
-  // pass that is blended with what is there. `frame` and `encoded` are what
-  // DisplayConstants::from takes: the frame's number, and whether the shader
-  // is to treat the image as an sRGB one.
+  // ("linear"), so that no conversion but the shader's comes into it, unless
+  // `format` is an sRGB one: then the GPU encodes what the shader returns, and
+  // the encoded bytes are what comes back. `over` is the colour the image
+  // holds everywhere before the pass draws, for a pass that is blended with
+  // what is there. `frame` and `encoded` are what DisplayConstants::from
+  // takes: the frame's number, and whether the shader is to treat the image as
+  // an sRGB one.
   [[nodiscard]] std::vector<std::byte> draw(std::span<const std::byte> pixels, vk::Extent2D extent,
                                             const Display &display,
                                             std::optional<std::array<float, 4>> over = std::nullopt,
@@ -196,7 +199,7 @@ TEST_CASE("A full-screen pass builds from the compiled display shader", "[gfx][s
   // layout.
   const Through through{*device};
 
-  CHECK(through.pass.target_format() == Through::format);
+  CHECK(through.pass.target_format() == through.format);
   CHECK(device->validation_message_count() == 0);
 }
 
@@ -261,10 +264,11 @@ TEST_CASE("A pass that reads the frame's values reads a picture as well", "[gfx]
   const auto device = open_device({.validation = Validation::Required});
   const vk::raii::DescriptorSetLayout frame_layout = create_frame_layout(*device);
   const std::vector<std::uint32_t> code = display_shader();
-  CHECK_THROWS_WITH(
-      (ScreenPass{*device,
-                  {.code = code, .target_format = Through::format, .frame_layout = *frame_layout}}),
-      ContainsSubstring("reads a picture as well"));
+  CHECK_THROWS_WITH((ScreenPass{*device,
+                                {.code = code,
+                                 .target_format = vk::Format::eR8G8B8A8Unorm,
+                                 .frame_layout = *frame_layout}}),
+                    ContainsSubstring("reads a picture as well"));
 }
 
 TEST_CASE("With no curve and no exposure the picture arrives pixel for pixel", "[gfx][screen]") {
@@ -339,6 +343,13 @@ TEST_CASE("The noise before rounding reaches the shader with the frame's number"
   CHECK(DisplayConstants::from({}, 7).frame == 7);
   CHECK(DisplayConstants::from({}).encoded == 0);
   CHECK(DisplayConstants::from({}, 0, true).encoded == 1);
+}
+
+TEST_CASE("The usual window formats are known to be sRGB or plain", "[gfx][screen]") {
+  STATIC_CHECK(encodes_srgb(vk::Format::eB8G8R8A8Srgb));
+  STATIC_CHECK(encodes_srgb(vk::Format::eR8G8B8A8Srgb));
+  STATIC_CHECK_FALSE(encodes_srgb(vk::Format::eB8G8R8A8Unorm));
+  STATIC_CHECK_FALSE(encodes_srgb(vk::Format::eR8G8B8A8Unorm));
 }
 
 namespace {
@@ -430,5 +441,42 @@ TEST_CASE("The shader's sRGB encoding and its undoing cancel out", "[gfx][screen
     pixels.push_back(std::byte{255});
   }
   CHECK(through.draw(pixels, extent, {.rounding_noise = 0.001F}, std::nullopt, 0, true) == pixels);
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("Noise for an sRGB image is one step of the encoded number", "[gfx][screen]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const std::vector<std::byte> pixels = one_grey(3);
+
+  // Into an image that keeps the numbers as they are. This near black one
+  // encoded step is about a sixth of a step of the light itself, too little
+  // to move a 3 to a 2 or a 4. Were the noise added to the light and not to
+  // the encoded number, some pixels would be moved.
+  const Through plain{*device};
+  CHECK(plain.draw(pixels, grey_square, {}, std::nullopt, 0, true) == pixels);
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("Drawn into an sRGB image, a dark grey is a mix of neighbouring encoded steps",
+          "[gfx][screen]") {
+  const auto device = open_device({.validation = Validation::Required});
+  // As the game's window is: the GPU encodes what the shader returns, then
+  // rounds it, and the bytes read back are the encoded ones.
+  const Through window{*device, ScreenBlend::Replace, vk::Format::eR8G8B8A8Srgb};
+  const std::vector<int> arrived =
+      colours_of(window.draw(one_grey(3), grey_square, {}, std::nullopt, 0, true));
+
+  // The sRGB encoding of a light of 3 steps in 255, from its published
+  // formula: about 28.2, a quarter of the way from one step to the next.
+  const double encoded = (1.055 * std::pow(3.0 / 255.0, 1.0 / 2.4) - 0.055) * 255.0;
+
+  // One step either way of that, and no more. This is what catches noise
+  // added before the encoding: one step of the light is about six encoded
+  // steps this near black, so bytes from about 22 to 34 would arrive.
+  CHECK(std::ranges::all_of(arrived, [](int colour) { return colour >= 27 && colour <= 29; }));
+  const double mean =
+      std::accumulate(arrived.begin(), arrived.end(), 0.0) / static_cast<double>(arrived.size());
+  CAPTURE(mean, encoded);
+  CHECK(std::abs(mean - encoded) < 0.1);
   CHECK(device->validation_message_count() == 0);
 }

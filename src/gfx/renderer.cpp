@@ -1061,10 +1061,8 @@ void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window, Sce
   });
   // The frame's number only has to differ from its neighbours', so its low
   // 32 bits will do.
-  const vk::Format window_format = m_swapchain.format();
   const DisplayConstants constants = DisplayConstants::from(
-      display, static_cast<std::uint32_t>(m_frames_drawn),
-      window_format == vk::Format::eB8G8R8A8Srgb || window_format == vk::Format::eR8G8B8A8Srgb);
+      display, static_cast<std::uint32_t>(m_frames_drawn), encodes_srgb(m_swapchain.format()));
   to_window.draw(commands, *shown, std::as_bytes(std::span{&constants, 1}));
   // The overlay is drawn last, on top of the finished picture, in the same
   // round of rendering: like the pass before it, it draws to the window's

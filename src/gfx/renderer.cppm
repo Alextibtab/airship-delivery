@@ -134,6 +134,13 @@ struct DisplayConstants {
                                              bool encoded = false);
 };
 
+// Whether an image of this format keeps its colours in the sRGB encoding,
+// which the GPU then applies to what a shader returns: what `encoded` above is
+// to be told. It knows the two usual sRGB formats of a window's images.
+[[nodiscard]] constexpr bool encodes_srgb(vk::Format format) {
+  return format == vk::Format::eB8G8R8A8Srgb || format == vk::Format::eR8G8B8A8Srgb;
+}
+
 // Something that adds its own drawing on top of a frame, such as the debug UI.
 // It is called while the frame is being recorded and is given the command buffer
 // to record into. Rendering to the window's image has already begun.

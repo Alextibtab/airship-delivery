@@ -198,7 +198,7 @@ void each_setting(Io &io, Note &note) {
   io("display.exposure_stops", note.display.exposure_stops);
   io("display.tone_map", note.display.tone_map);
   io("display.cloud_detail", note.display.cloud_detail);
-  io("display.rounding_noise", note.display.rounding_noise);
+  io("display.rounding_noise", note.display.rounding_noise, Limits{.least = 0.0F, .most = 2.0F});
   // Smooth edges are the one thing the panel switches on and off, so the
   // note says which, and reading it switches them to match.
   io.whether("display.smooth_edges", note.display.smoothing);
