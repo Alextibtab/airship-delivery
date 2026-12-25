@@ -2,7 +2,7 @@
 
 `airship.sim` holds the sea's waves as numbers: how high the water is at a place and a time, which way its surface faces there and how it is moving. It draws nothing and imports nothing that does. It is there so that a thing that falls into the sea, or floats on it, meets the same water the picture shows (issues #347 and #348).
 
-Nothing draws these waves yet. The plan is for the sea's shader to work out the same sum, from the same list of waves, so that the two cannot disagree.
+The sea's shader works out the same sums from the same list of trains (`wave_slope` in `shaders/sea.slang`), and a test holds the two together: the sea is drawn with three trains crossing, and each pixel must be lit as the way `water_at` says the surface faces there. So far the shader only tilts the surface by them, as it does for ripples ([sea.md](sea.md)), and does not move it; and no scene sends it any yet.
 
 ![One wave's shape, and a sea of eight seen from above](../images/waves.png)
 
@@ -63,11 +63,17 @@ For eight trains that is a few dozen sines and cosines an answer, so the game ca
 
 A wave's place in its cycle is a distance times a few radians a metre, less a time times a few radians a second. A hundred kilometres out, or a week into a game, both are large numbers whose difference is what matters, and a `float` has no digits left for it. So the sums are done in `double`s, whatever the `float`s that go in and come out. A test asks about a place 200 km away and a moment a month on, and gets the same wave to a hundredth of a millimetre.
 
-A shader has no doubles. When it comes to draw these waves it will be sent each train's place in its cycle already worked out here for a point near the camera, and will only add the small difference from there.
+A shader has no doubles. So it is not sent the time at all: it is sent each train's place in its cycle, worked out here for a point near the camera (`place_in_cycle`, which gives an angle from 0 up to a whole turn), and adds only the little that changes from there to each pixel (`gfx::SeaWave::angle`, `gfx::View::sea_waves_around`). The test above is run 60 km from the middle of the world and a day after the start, and a second one draws the same sea with the angles worked out for a place 70 m to one side and gets the same picture.
+
+## What a frame is sent (`gfx::SeaWave`)
+
+`airship.gfx` does not know about `airship.sim`, so whoever keeps the trains hands a frame its own copy of them (`gfx::View::sea_waves`): each train's way, length and rise, and the angle above. They travel in the frame's values with everything else every draw shares (`FrameConstants::sea_waves`), at most sixteen of them (`gfx::most_sea_waves`). A train that is no wave is left out, as it is here.
+
+A train shorter than a pixel is not drawn, for the reason a ripple is not ([sea.md](sea.md), "Ripples"): it is faded out between eight pixels a wave and two, and what is left out makes the sea rougher there instead. A wave's slope is its steepness times a sine, so the mean of its square, which is what roughness is made of, is half the steepness squared.
 
 ## What is missing
 
-- **The picture.** Nothing draws these yet (issue #347).
+- **The picture.** The shader can tilt the sea by these and no scene asks it to yet; moving the surface comes after that (issue #347).
 - **Shores.** The trains do not know about land: they pass through an island as if it were not there, at full height.
 - **Weather.** A sea is one list of trains for good. Changing the wind means blending from one list to another, which is not written.
 - **Breaking.** The surface never folds or throws spray, however steep.

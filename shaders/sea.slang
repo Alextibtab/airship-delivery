@@ -6,9 +6,11 @@
 // values, and tested against the scene's depths like any mesh: an island
 // hides the sea behind it and the sea hides what is under it.
 //
-// The surface does not move, but it is not smooth: ripples tilt the way it
-// faces from place to place and from moment to moment, which is what breaks
-// the sun's highlight into glitter (ripple_slope, below).
+// The surface does not move, but it is not smooth. Two things tilt the way
+// it faces from place to place and from moment to moment: the sea's waves,
+// which are the trains the game itself keeps (wave_slope, below), and
+// ripples on top of them, which break the sun's highlight into glitter
+// (ripple_slope).
 
 // The frame's values, and the values sent with a draw (DrawConstants), which
 // the sea is sent as a mesh is: its colour, how rough it is, and in the
@@ -148,6 +150,71 @@ float2 ripple_slope(float2 place, float steep, float longest, float2 drift, floa
     return slope;
 }
 
+// As many trains of waves as the frame's values have places for
+// (gfx::most_sea_waves).
+static const int MOST_SEA_WAVES = 16;
+static const float TURN = 6.283185307;
+
+// The slope of the sea's waves at a place: how much the surface climbs to
+// the east and to the south for each metre.
+//
+// The waves are a handful of plain trains added up, the very ones the game
+// asks about when something falls into the sea (airship.sim's waves;
+// docs/notes/waves.md), and the sums here are that file's, so that what is
+// seen and what floats agree. Each bit of water goes round a circle as a
+// train passes: `rest` is where the bit is on a calm sea. Five sums say how
+// where it ends up changes as `rest` moves a little east or south, and the
+// surface faces at right angles to both of those moves.
+//
+// Where a train is in its cycle at `rest` is its angle at a place near the
+// camera, worked out by the program in 64-bit numbers, plus the little it
+// changes from there to here: the whole sum, a place far out times a few
+// radians a metre, less a late hour times a few radians a second, would
+// leave a 32-bit number no digits for the part that matters.
+//
+// A train shorter than a pixel is faded out and handed to `unseen`, as a
+// ripple is (ripple_slope). A train's slope is its steepness times a sine,
+// and the mean of a sine squared is a half.
+float2 wave_slope(float2 rest, float pixel, out float unseen) {
+    unseen = 0.0;
+    float east_east = 0.0;
+    float east_south = 0.0;
+    float south_south = 0.0;
+    float up_east = 0.0;
+    float up_south = 0.0;
+    const float2 from = rest - frame.sea_waves_around.xy;
+    const int trains = min(int(frame.sea_waves_around.z), MOST_SEA_WAVES);
+    for (int train = 0; train < trains; ++train) {
+        const float4 shape = frame.sea_waves[2 * train];
+        const float2 along = shape.xy;
+        const float tightness = shape.z;
+        const float steep = tightness * shape.w;
+        // All there while a wave is eight pixels long or more, and gone by
+        // the time it is two.
+        const float shown = 1.0 - smoothstep(0.125, 0.5, pixel * tightness / TURN);
+        unseen += 0.5 * steep * steep * (1.0 - shown * shown);
+        if (shown > 0.0) {
+            const float angle = frame.sea_waves[2 * train + 1].x + tightness * dot(along, from);
+            const float squeeze = shown * steep * cos(angle);
+            const float tilt = shown * steep * sin(angle);
+            east_east -= along.x * along.x * squeeze;
+            east_south -= along.x * along.y * squeeze;
+            south_south -= along.y * along.y * squeeze;
+            up_east -= along.x * tilt;
+            up_south -= along.y * tilt;
+        }
+    }
+    // Where the water goes as its resting place moves east, and south, and
+    // the way that is at right angles to both: the way the surface faces.
+    const float3 eastward = float3(1.0 + east_east, up_east, east_south);
+    const float3 southward = float3(east_south, up_south, 1.0 + south_south);
+    const float3 faces = cross(southward, eastward);
+    // A surface that faces a little west climbs to the east. Its upward part
+    // is next to nothing only where a sea is steep enough to fold over
+    // itself, which the program does not make.
+    return -faces.xz / max(faces.y, 1e-3);
+}
+
 // No further away than this is the sea lit as being, in metres: a pixel on
 // the horizon is endlessly far away, and sums with endless numbers in them
 // give answers that are not numbers. Ten thousand kilometres is beyond
@@ -170,7 +237,7 @@ float4 fragment_main(Corner input) : SV_Target {
     float3 stretch;
     const float sunlit = sun_reaching(place, lies, input.position.xy, stretch);
 
-    // Ripples tilt the way it faces. How much sea a pixel covers is found
+    // Waves and ripples tilt the way it faces. How much sea a pixel covers is found
     // from how far `place` moves between this pixel and its neighbours to
     // the right and below (ddx and ddy, which the GPU works out for any
     // number in a fragment shader): the two moves span a patch of sea.
@@ -192,7 +259,9 @@ float4 fragment_main(Corner input) : SV_Target {
     float3 shiny = lies;
     float kept = 1.0;
     float roughness = draw.material.y;
-    if (draw.material.z > 0.0) {
+    const bool waves = frame.sea_waves_around.z > 0.5;
+    const bool ripples = draw.material.z > 0.0;
+    if (waves || ripples) {
         const float2 right = ddx(place.xz);
         const float2 below = ddy(place.xz);
         const float across = dot(right, right);
@@ -200,12 +269,24 @@ float4 fragment_main(Corner input) : SV_Target {
         const float both = dot(right, below);
         const float pixel =
             sqrt(0.5 * (across + down) + sqrt(0.25 * (across - down) * (across - down) + both * both));
-        float unseen;
-        const float2 slope = ripple_slope(place.xz, draw.material.z, max(draw.material.w, 1e-3),
-                                          draw.emissive.xy, pixel, unseen);
+        // The slopes of the two add up, and so does what of each is too
+        // small to draw.
+        float2 slope = float2(0.0, 0.0);
+        float unseen = 0.0;
+        if (waves) {
+            float left_out;
+            slope += wave_slope(place.xz, pixel, left_out);
+            unseen += left_out;
+        }
+        if (ripples) {
+            float left_out;
+            slope += ripple_slope(place.xz, draw.material.z, max(draw.material.w, 1e-3),
+                                  draw.emissive.xy, pixel, left_out);
+            unseen += left_out;
+        }
         // A surface that climbs to the east leans its face to the west.
         normal = lies.y * normalize(float3(-slope.x, 1.0, -slope.y));
-        // Ripples too small to draw make it rougher. A surface's roughness,
+        // Waves and ripples too small to draw make it rougher. A surface's roughness,
         // squared, is the spread of the ways its tiny facets face
         // (lighting.slang), and that spread squared is the mean of the
         // square of the facets' slope: so that is where the two add up.

@@ -20,11 +20,19 @@ TEST_CASE("The frame constants are laid out as the shader declares them", "[gfx]
   // Then the point lights' count, the second light (two groups of four),
   // and two groups of four for each point light.
   // Then the surroundings' tint, the reach of the air in front, and the
-  // camera's matrix turned round. And last, two groups of four for the
-  // clouds' shade.
-  STATIC_CHECK(sizeof(FrameConstants) == (16 + 15 * 4 + 4 * 16 + 5 * 4 + 16 + 4 + 8 +
-                                          most_point_lights * 8 + 4 + 4 + 16 + 8) *
-                                             sizeof(float));
+  // camera's matrix turned round. Then two groups of four for the clouds'
+  // shade. And last the sea's waves: one group of four, and two for each
+  // train.
+  STATIC_CHECK(sizeof(FrameConstants) ==
+               (16 + 15 * 4 + 4 * 16 + 5 * 4 + 16 + 4 + 8 + most_point_lights * 8 + 4 + 4 + 16 + 8 +
+                4 + most_sea_waves * 8) *
+                   sizeof(float));
+  STATIC_CHECK(offsetof(FrameConstants, sea_waves_around) ==
+               (220 + most_point_lights * 8) * sizeof(float));
+  STATIC_CHECK(offsetof(FrameConstants, sea_waves) ==
+               (224 + most_point_lights * 8) * sizeof(float));
+  // The shader's own list has thirty-two places (shaders/frame-inputs.slang).
+  STATIC_CHECK(most_sea_waves == 16);
   STATIC_CHECK(offsetof(FrameConstants, cloud_shade) ==
                (212 + most_point_lights * 8) * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, from_screen) ==
@@ -74,6 +82,45 @@ TEST_CASE("The sun's direction is made one unit long for the shader", "[gfx][fra
   CHECK(constants.view_projection == glm::mat4{2.0F});
   CHECK(glm::distance(constants.towards_sun, glm::vec4{0.0F, 0.6F, 0.8F, 0.0F}) < 1e-6F);
   CHECK(constants.sun_colour == glm::vec4{0.5F, 0.6F, 0.7F, 0.0F});
+}
+
+TEST_CASE("The sea's waves are sent as a way, a tightness, a rise and an angle",
+          "[gfx][frame][waves]") {
+  const std::array waves{
+      // Going south-east, however long its way is written.
+      SeaWave{.towards = {3.0F, 3.0F}, .length = 20.0F, .rise = 0.75F, .angle = 1.5F},
+      // No wave at all: no length, no way, and numbers that are not numbers.
+      SeaWave{.length = 0.0F},
+      SeaWave{.towards = {0.0F, 0.0F}},
+      SeaWave{.length = std::numeric_limits<float>::quiet_NaN()},
+      SeaWave{.rise = std::numeric_limits<float>::infinity()},
+      SeaWave{.angle = std::numeric_limits<float>::quiet_NaN()},
+      // Going west, with a rise below nothing: a trough where a crest was.
+      SeaWave{.towards = {-1.0F, 0.0F}, .length = 5.0F, .rise = -0.1F, .angle = 0.25F},
+  };
+  const FrameConstants sent =
+      FrameConstants::from({.sea_waves = waves, .sea_waves_around = {40.0F, -70.0F}}, Sun{});
+  CHECK(sent.sea_waves_around == glm::vec4{40.0F, -70.0F, 2.0F, 0.0F});
+  const float half = std::sqrt(0.5F);
+  CHECK(glm::distance(sent.sea_waves[0],
+                      glm::vec4{half, half, glm::two_pi<float>() / 20.0F, 0.75F}) < 1e-6F);
+  CHECK(sent.sea_waves[1] == glm::vec4{1.5F, 0.0F, 0.0F, 0.0F});
+  CHECK(glm::distance(sent.sea_waves[2],
+                      glm::vec4{-1.0F, 0.0F, glm::two_pi<float>() / 5.0F, -0.1F}) < 1e-6F);
+  CHECK(sent.sea_waves[3] == glm::vec4{0.25F, 0.0F, 0.0F, 0.0F});
+  CHECK(sent.sea_waves[4] == glm::vec4{0.0F});
+
+  // No more than there is room for, the first ones given.
+  std::vector<SeaWave> many(most_sea_waves + 3);
+  for (std::size_t train = 0; train < many.size(); ++train) {
+    many[train].angle = static_cast<float>(train);
+  }
+  const FrameConstants full = FrameConstants::from({.sea_waves = many}, Sun{});
+  CHECK(full.sea_waves_around.z == static_cast<float>(most_sea_waves));
+  CHECK(full.sea_waves[2 * most_sea_waves - 1].x == static_cast<float>(most_sea_waves - 1));
+
+  // And none where none are given.
+  CHECK(FrameConstants::from({}, Sun{}).sea_waves_around == glm::vec4{0.0F});
 }
 
 TEST_CASE("The sun's direction may be very long or very short", "[gfx][frame]") {

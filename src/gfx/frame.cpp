@@ -244,6 +244,24 @@ FrameConstants FrameConstants::from(const View &view, const Sun &sun, const SkyN
         glm::vec4{glm::max(light.colour, glm::vec3{0.0F}), std::max(light.size, 1e-3F)};
   }
   const ShadePlace shade = shade_place(sun, view.eye);
+  std::array<glm::vec4, most_sea_waves * 2> sea_waves{};
+  std::size_t trains = 0;
+  for (const SeaWave &wave : view.sea_waves) {
+    if (trains == most_sea_waves) {
+      break;
+    }
+    const std::optional<glm::vec3> way =
+        one_unit_long(glm::vec3{wave.towards.x, 0.0F, wave.towards.y});
+    // Written so that a number that is not one fails it too.
+    if (!way || !(wave.length > 0.0F) || !std::isfinite(wave.length) || !std::isfinite(wave.rise) ||
+        !std::isfinite(wave.angle)) {
+      continue;
+    }
+    sea_waves.at(2 * trains) =
+        glm::vec4{way->x, way->z, glm::two_pi<float>() / wave.length, wave.rise};
+    sea_waves.at(2 * trains + 1) = glm::vec4{wave.angle, 0.0F, 0.0F, 0.0F};
+    ++trains;
+  }
   return {
       .view_projection = view.view_projection,
       .towards_sun = glm::vec4{*towards, 0.0F},
@@ -263,6 +281,8 @@ FrameConstants FrameConstants::from(const View &view, const Sun &sun, const SkyN
       .from_screen = from_screen_about(view.view_projection, view.eye),
       .cloud_shade = shade.shade,
       .cloud_heights = shade.heights,
+      .sea_waves_around = glm::vec4{view.sea_waves_around, static_cast<float>(trains), 0.0F},
+      .sea_waves = sea_waves,
   };
 }
 
