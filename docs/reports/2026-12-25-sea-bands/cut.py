@@ -36,6 +36,7 @@ def main():
     changes = dict(a.split("=", 1) for a in sys.argv[5:])
     hold = changes.pop("HOLD", None)
     frames, order = frames_of(open(source).read())
+    order += [key for key in changes if key not in order]      # a setting the recording does not have goes last
     chosen = [dict(frames[first - 1]) for _ in range(count)] if hold else [dict(f) for f in frames[first - 1:first - 1 + count]]
     for frame in chosen:
         frame.update(changes)
