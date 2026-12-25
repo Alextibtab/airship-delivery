@@ -69,7 +69,11 @@ A shader has no doubles. So it is not sent the time at all: it is sent each trai
 
 `airship.gfx` does not know about `airship.sim`, so whoever keeps the trains hands a frame its own copy of them (`gfx::View::sea_waves`): each train's way, length and rise, and the angle above. They travel in the frame's values with everything else every draw shares (`FrameConstants::sea_waves`), at most sixteen of them (`gfx::most_sea_waves`). A train that is no wave is left out, as it is here.
 
-A train shorter than a pixel is not drawn, for the reason a ripple is not ([sea.md](sea.md), "Ripples"): it is faded out between eight pixels a wave and two, and what is left out makes the sea rougher there instead. A wave's slope is its steepness times a sine, so the mean of its square, which is what roughness is made of, is half the steepness squared.
+A train too short for the pixels to show is not drawn, for the reason a ripple is not ([sea.md](sea.md), "Ripples"), but how much of it to leave out is worked out and not guessed. A pixel stands for a patch of sea, and what it should show is the patch's average. A train is one sine, and a sine averaged over a patch is the same sine made smaller, by an amount that depends only on how far through its cycle the train goes from one side of the patch to the other. So each train is drawn at that share of its size: three quarters when it is eight pixels long, a third at four, nothing at two. The measure is taken along the train's own way. Far off, a patch is a sliver many times longer than it is wide, pointing away from the camera, and a train whose crests lie along the sliver is still drawn where one whose crests cross it has long gone.
+
+What is left out makes the sea rougher there instead. A wave's slope is its steepness times a sine, so the mean of its square, which is what roughness is made of, is half the steepness squared.
+
+Fading every train by the long side of the patch, as ripples are, was tried first. It was steady too, but with the camera tilting it left the middle distance a little less so: from one frame to the next, with the tilt taken out, the water there changed by 0.08 levels of 255 on average, against 0.05 this way and 0.02 for a sea with no waves.
 
 ## What is missing
 

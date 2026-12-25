@@ -153,7 +153,9 @@ float2 ripple_slope(float2 place, float steep, float longest, float2 drift, floa
 // As many trains of waves as the frame's values have places for
 // (gfx::most_sea_waves).
 static const int MOST_SEA_WAVES = 16;
-static const float TURN = 6.283185307;
+// How far the patch of sea a pixel stands for spreads to either side of the
+// pixel's middle, in pixels (wave_slope).
+static const float PATCH_SPREAD = 1.0;
 
 // The slope of the sea's waves at a place: how much the surface climbs to
 // the east and to the south for each metre.
@@ -172,10 +174,29 @@ static const float TURN = 6.283185307;
 // radians a metre, less a late hour times a few radians a second, would
 // leave a 32-bit number no digits for the part that matters.
 //
-// A train shorter than a pixel is faded out and handed to `unseen`, as a
-// ripple is (ripple_slope). A train's slope is its steepness times a sine,
-// and the mean of a sine squared is a half.
-float2 wave_slope(float2 rest, float pixel, out float unseen) {
+// A train too short for the pixels to show is faded out and handed to
+// `unseen`, as a ripple is (ripple_slope), but by a rule of its own. A pixel
+// stands for a patch of sea, and what it ought to show is the patch's
+// average. For a ripple that can only be guessed at. For a train it can be
+// worked out, since a train is one sine: averaged over a patch, a sine is
+// the same sine made smaller, by an amount that depends only on how far
+// through its cycle the train goes from one side of the patch to the other.
+// `right` and `below` are how far the place on the sea moves from this pixel
+// to the next one across and the next one down; along the train's way, times
+// its radians a metre, those are that many radians. The patch is taken as
+// soft-edged and about two pixels wide (a bell curve one pixel in spread),
+// which leaves a train eight pixels long at three quarters of its size, one
+// four pixels long at a third, and nothing of one two pixels long, the
+// shortest the pixels could show at all.
+//
+// So what matters is not how long the patch is but how long it is along the
+// train's way. Far off a patch is a sliver many times longer than it is
+// wide, pointing away from the camera, and a train whose crests lie along
+// the sliver is still drawn where one whose crests cross it has long gone.
+//
+// A train's slope is its steepness times a sine, and the mean of a sine
+// squared is a half: that is what a train faded out adds to the roughness.
+float2 wave_slope(float2 rest, float2 right, float2 below, out float unseen) {
     unseen = 0.0;
     float east_east = 0.0;
     float east_south = 0.0;
@@ -189,11 +210,11 @@ float2 wave_slope(float2 rest, float pixel, out float unseen) {
         const float2 along = shape.xy;
         const float tightness = shape.z;
         const float steep = tightness * shape.w;
-        // All there while a wave is eight pixels long or more, and gone by
-        // the time it is two.
-        const float shown = 1.0 - smoothstep(0.125, 0.5, pixel * tightness / TURN);
+        const float across = tightness * dot(along, right);
+        const float down = tightness * dot(along, below);
+        const float shown = exp(-0.5 * PATCH_SPREAD * PATCH_SPREAD * (across * across + down * down));
         unseen += 0.5 * steep * steep * (1.0 - shown * shown);
-        if (shown > 0.0) {
+        if (shown > 1e-3) {
             const float angle = frame.sea_waves[2 * train + 1].x + tightness * dot(along, from);
             const float squeeze = shown * steep * cos(angle);
             const float tilt = shown * steep * sin(angle);
@@ -275,7 +296,7 @@ float4 fragment_main(Corner input) : SV_Target {
         float unseen = 0.0;
         if (waves) {
             float left_out;
-            slope += wave_slope(place.xz, pixel, left_out);
+            slope += wave_slope(place.xz, right, below, left_out);
             unseen += left_out;
         }
         if (ripples) {

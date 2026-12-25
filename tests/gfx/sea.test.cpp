@@ -1052,6 +1052,58 @@ TEST_CASE("A wave is not drawn where a pixel is longer than it, and the sea is r
   CHECK(device->validation_message_count() == 0);
 }
 
+TEST_CASE("Far off, a train running across the view is drawn where one coming at the camera is not",
+          "[gfx][sea][waves]") {
+  const auto device = open_device({.validation = Validation::Required});
+  Water water{*device};
+  // From 10 m up, looking level, the second row under the horizon shows the
+  // sea about 210 m ahead, and each pixel of it stands for a patch of sea 7 m
+  // from side to side and 140 m from near to far: a sliver pointing away
+  // from the camera. In the middle of the row it points north. A train 60 m
+  // long that runs east has nine of those slivers side by side in each wave,
+  // and one that runs south has two waves in a sliver's length.
+  //
+  // Matt white water under a sun half way up in the east: a face that leans
+  // east is brighter than a level one, from wherever it is seen. Both trains
+  // are a quarter of the way through their cycle under the camera, which is
+  // where a wave is steepest, and for the one running east the face there
+  // leans east.
+  const Lit sunny{.sun = glm::vec3{1.0F},
+                  .towards_sun = glm::normalize(glm::vec3{1.0F, 1.0F, 0.0F})};
+  const Picture calm = water.draw(chalk, {}, sunny);
+  const auto drawn_with = [&](glm::vec2 towards) {
+    const sim::Wave train{
+        .towards = towards, .length = 60.0F, .rise = 2.5F, .phase = glm::half_pi<float>()};
+    const std::vector<SeaWave> now = as_drawn(std::span{&train, 1}, {0.0F, 0.0F}, 0.0);
+    Lit light = sunny;
+    light.waves = now;
+    return water.draw(chalk, {}, light);
+  };
+  const auto brighter_by = [&](const Picture &seen, std::uint32_t across, std::uint32_t down) {
+    return seen.colour(across, down).r / calm.colour(across, down).r - 1.0F;
+  };
+  // Running east it goes through under a quarter of a turn from one pixel to
+  // the next, and is drawn at about three quarters of its size. Its
+  // steepness is a quarter, so the face leans about a fifth, and is about
+  // that much brighter.
+  const Picture across = drawn_with({1.0F, 0.0F});
+  REQUIRE(across.all_numbers());
+  for (const std::uint32_t pixel : {31U, 32U}) {
+    CAPTURE(pixel, brighter_by(across, pixel, 33));
+    CHECK(brighter_by(across, pixel, 33) > 0.12F);
+    CHECK(brighter_by(across, pixel, 33) < 0.27F);
+  }
+  // Running south it goes through two whole turns from one row to the next,
+  // and none of it is drawn. Matt water cannot be made rougher, so the row is
+  // the calm sea's.
+  const Picture towards = drawn_with({0.0F, 1.0F});
+  for (std::uint32_t pixel = 0; pixel < Picture::side; ++pixel) {
+    CAPTURE(pixel);
+    CHECK(std::abs(brighter_by(towards, pixel, 33)) < 0.005F);
+  }
+  CHECK(device->validation_message_count() == 0);
+}
+
 TEST_CASE("A sea sent no waves, or only trains that are none, is the sea without them",
           "[gfx][sea][waves]") {
   const auto device = open_device({.validation = Validation::Required});
