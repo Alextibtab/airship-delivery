@@ -13,8 +13,8 @@ import :mesh;
 //
 // - A Solid is one mesh's triangles, sorted into boxes inside boxes so that
 //   a line is tested against a handful of them and not all. Vulkan's name is
-//   a "bottom-level acceleration structure". It is built once, when the mesh
-//   is made, in the mesh's own space.
+//   a "bottom-level acceleration structure". It is built once, from a mesh,
+//   in the mesh's own space.
 // - A SolidScene is a list of solids, each with the matrix that places it in
 //   the world, sorted the same way. Vulkan's name is "top-level". It is what
 //   a shader's ray query is asked of. It is cheap to build, and is built

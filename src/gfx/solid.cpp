@@ -110,7 +110,10 @@ scene_build(const vk::AccelerationStructureGeometryKHR &solids) {
 // fourth is always 0 0 0 1), row by row where glm keeps columns, and the
 // solid's address.
 vk::AccelerationStructureInstanceKHR as_vulkan_reads(const PlacedSolid &placed) {
-  vk::AccelerationStructureInstanceKHR instance;
+  // The braces matter: without them the fields not set below (a number of
+  // the caller's own for each solid, and which shaders a hit would run)
+  // would hold whatever was in memory.
+  vk::AccelerationStructureInstanceKHR instance{};
   for (std::uint32_t row = 0; row < 3; ++row) {
     for (std::uint32_t column = 0; column < 4; ++column) {
       instance.transform.matrix[row][column] =
