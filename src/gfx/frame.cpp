@@ -287,7 +287,13 @@ FrameConstants FrameConstants::from(const View &view, const Sun &sun, const SkyN
       .from_screen = from_screen_about(view.view_projection, view.eye),
       .cloud_shade = shade.shade,
       .cloud_heights = shade.heights,
-      .sea_waves_around = glm::vec4{view.sea_waves_around, static_cast<float>(trains), 0.0F},
+      // The fourth is how far the patch of sea a pixel stands for is taken
+      // to spread, in pixels: 1 for a train drawn from eight pixels long.
+      .sea_waves_around = glm::vec4{view.sea_waves_around, static_cast<float>(trains),
+                                    sun.sea ? std::clamp(sun.sea->waves_drawn_from,
+                                                         Sea::finest_drawn, Sea::coarsest_drawn) /
+                                                  Sea::finest_drawn
+                                            : 1.0F},
       .sea_waves = sea_waves,
   };
 }

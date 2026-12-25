@@ -102,7 +102,21 @@ TEST_CASE("The sea's waves are sent as a way, a tightness, a rise and an angle",
   };
   const FrameConstants sent =
       FrameConstants::from({.sea_waves = waves, .sea_waves_around = {40.0F, -70.0F}}, Sun{});
-  CHECK(sent.sea_waves_around == glm::vec4{40.0F, -70.0F, 2.0F, 0.0F});
+  // With no sea to say otherwise, the patch a pixel stands for is one pixel
+  // in spread.
+  CHECK(sent.sea_waves_around == glm::vec4{40.0F, -70.0F, 2.0F, 1.0F});
+  // A sea's trains are whole from so many pixels long, and the spread is an
+  // eighth of that, held between 1 and 16.
+  const auto spread_for = [&](float drawn_from) {
+    return FrameConstants::from({.sea_waves = waves},
+                                Sun{.sea = Sea{.waves_drawn_from = drawn_from}})
+        .sea_waves_around.w;
+  };
+  CHECK(spread_for(8.0F) == 1.0F);
+  CHECK(spread_for(32.0F) == 4.0F);
+  CHECK(spread_for(1.0F) == 1.0F);
+  CHECK(spread_for(4000.0F) == 16.0F);
+  CHECK(FrameConstants::from({.sea_waves = waves}, Sun{.sea = Sea{}}).sea_waves_around.w == 4.0F);
   const float half = std::sqrt(0.5F);
   CHECK(glm::distance(sent.sea_waves[0],
                       glm::vec4{half, half, glm::two_pi<float>() / 20.0F, 0.75F}) < 1e-6F);
@@ -121,8 +135,8 @@ TEST_CASE("The sea's waves are sent as a way, a tightness, a rise and an angle",
   CHECK(full.sea_waves_around.z == static_cast<float>(most_sea_waves));
   CHECK(full.sea_waves[2 * most_sea_waves - 1].x == static_cast<float>(most_sea_waves - 1));
 
-  // And none where none are given.
-  CHECK(FrameConstants::from({}, Sun{}).sea_waves_around == glm::vec4{0.0F});
+  // And none where none are given: only the patch's spread is left.
+  CHECK(FrameConstants::from({}, Sun{}).sea_waves_around == glm::vec4{0.0F, 0.0F, 0.0F, 1.0F});
 }
 
 TEST_CASE("The sun's direction may be very long or very short", "[gfx][frame]") {

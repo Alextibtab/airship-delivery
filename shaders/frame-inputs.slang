@@ -86,7 +86,9 @@ struct FrameConstants {
     float4 cloud_heights;
     // The sea's waves (gfx::View::sea_waves; docs/notes/waves.md). In x and
     // y, the place on the sea, east and south in metres, that the trains'
-    // angles are worked out for; in z, how many trains there are.
+    // angles are worked out for; in z, how many trains there are; in w, how
+    // far the patch of sea a pixel stands for spreads, in pixels
+    // (gfx::Sea::waves_drawn_from over 8).
     float4 sea_waves_around;
     // Two groups of four for each train, and as many places as
     // gfx::most_sea_waves. The first: the way it travels, one unit long,

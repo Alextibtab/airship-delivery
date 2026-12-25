@@ -52,8 +52,9 @@ static const float TURN = 6.28318530718;
 static const uint SPOKES = 192u;
 static const uint RINGS = 320u;
 
-// How far the patch of sea a pixel stands for spreads to either side of the
-// pixel's middle, in pixels (wave_slope).
+// How far the patch of sea a corner of the moved surface stands for spreads
+// to either side of it, in the mesh's own spacings (wave_rise). For a pixel
+// the spread is a setting, frame.sea_waves_around.w (wave_slope).
 static const float PATCH_SPREAD = 1.0;
 
 // How far the waves have carried the bit of water that rests at a place:
@@ -286,20 +287,23 @@ static const float NOISE_SLOPE_SQUARED = 0.374;
 //
 // A ripple shorter than a pixel cannot be drawn: tried, it comes out as
 // sparkle that changes with every frame. `pixel` is how many metres of sea
-// a pixel covers the long way, and a size is faded out as it nears that. What is faded
+// a pixel covers the long way, and a size is faded out as it nears that:
+// all there while it is `whole` pixels long and gone at a quarter of that
+// (gfx::Sea::ripples_drawn_from). What is faded
 // is not lost: `unseen` is given the square of the slope that was left out,
 // and the surface is drawn that much rougher instead, which is what ripples
 // too small to see do to water.
 float2 ripple_slope(float2 place, float steep, float longest, float2 drift, float pixel,
-                    out float unseen) {
+                    float whole, out float unseen) {
     unseen = 0.0;
     float2 slope = float2(0.0, 0.0);
     const float each = steep * steep / float(RIPPLE_SIZES);
     float length_of = longest;
     for (int size = 0; size < RIPPLE_SIZES; ++size) {
-        // All there while a ripple is eight pixels long or more, and gone
-        // by the time it is two: the fewest that can show one at all.
-        const float shown = 1.0 - smoothstep(0.125, 0.5, pixel / length_of);
+        // With `whole` at 8: all there while a ripple is eight pixels long
+        // or more, and gone by the time it is two, the fewest that can show
+        // one at all.
+        const float shown = 1.0 - smoothstep(1.0 / whole, 4.0 / whole, pixel / length_of);
         unseen += each * (1.0 - shown * shown);
         if (shown > 0.0) {
             // Turned by a little under a radian more for each size, and its
@@ -351,10 +355,15 @@ float2 ripple_slope(float2 place, float steep, float longest, float2 drift, floa
 // `right` and `below` are how far the place on the sea moves from this pixel
 // to the next one across and the next one down; along the train's way, times
 // its radians a metre, those are that many radians. The patch is taken as
-// soft-edged and about two pixels wide (a bell curve one pixel in spread),
-// which leaves a train eight pixels long at three quarters of its size, one
-// four pixels long at a third, and nothing of one two pixels long, the
-// shortest the pixels could show at all.
+// soft-edged, a bell curve. With one pixel of spread it is about two pixels
+// wide, which leaves a train eight pixels long at three quarters of its
+// size, one four pixels long at a third, and nothing of one two pixels long,
+// the shortest the pixels could show at all. That is every train the pixels
+// can hold, and the smallest of them are what flicker when the camera
+// tilts: stripes a few rows apart land on their own gaps when the picture
+// jumps a few rows (docs/reports/2026-12-25-sea-bands.pdf). So the spread is
+// a setting (gfx::Sea::waves_drawn_from): with four pixels of it the train
+// at three quarters is 32 pixels long.
 //
 // So what matters is not how long the patch is but how long it is along the
 // train's way. Far off a patch is a sliver many times longer than it is
@@ -372,6 +381,7 @@ float2 wave_slope(float2 rest, float2 right, float2 below, out float unseen) {
     float up_south = 0.0;
     const float2 from = rest - frame.sea_waves_around.xy;
     const int trains = min(int(frame.sea_waves_around.z), MOST_SEA_WAVES);
+    const float spread = max(frame.sea_waves_around.w, 1.0);
     for (int train = 0; train < trains; ++train) {
         const float4 shape = frame.sea_waves[2 * train];
         const float2 along = shape.xy;
@@ -379,7 +389,7 @@ float2 wave_slope(float2 rest, float2 right, float2 below, out float unseen) {
         const float steep = tightness * shape.w;
         const float across = tightness * dot(along, right);
         const float down = tightness * dot(along, below);
-        const float shown = exp(-0.5 * PATCH_SPREAD * PATCH_SPREAD * (across * across + down * down));
+        const float shown = exp(-0.5 * spread * spread * (across * across + down * down));
         unseen += 0.5 * steep * steep * (1.0 - shown * shown);
         if (shown > 1e-3) {
             const float angle = frame.sea_waves[2 * train + 1].x + tightness * dot(along, from);
@@ -478,7 +488,7 @@ float4 fragment_main(Corner input, bool from_above : SV_IsFrontFace) : SV_Target
         if (ripples) {
             float left_out;
             slope += ripple_slope(rest, draw.material.z, max(draw.material.w, 1e-3),
-                                  draw.emissive.xy, pixel, left_out);
+                                  draw.emissive.xy, pixel, max(draw.colour.a, 8.0), left_out);
             unseen += left_out;
         }
         // A surface that climbs to the east leans its face to the west.

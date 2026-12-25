@@ -278,7 +278,11 @@ TEST_CASE("A sea's numbers are held to what can be drawn", "[gfx][sea]") {
   // Lifted to its level, and nothing else done to it.
   CHECK(sent.model * glm::vec4{3.0F, 0.0F, -5.0F, 1.0F} == glm::vec4{3.0F, 12.0F, -5.0F, 1.0F});
   CHECK(sent.model * glm::vec4{1.0F, 0.0F, 0.0F, 0.0F} == glm::vec4{1.0F, 0.0F, 0.0F, 0.0F});
-  CHECK(sent.colour == glm::vec4{0.1F, 0.0F, 0.3F, 1.0F});
+  // The fourth number is how many pixels long a ripple is whole from.
+  CHECK(sent.colour == glm::vec4{0.1F, 0.0F, 0.3F, 16.0F});
+  CHECK(SeaSurface::constants_for({.ripples_drawn_from = 40.0F}).colour.a == 40.0F);
+  CHECK(SeaSurface::constants_for({.ripples_drawn_from = 1.0F}).colour.a == Sea::finest_drawn);
+  CHECK(SeaSurface::constants_for({.ripples_drawn_from = 1e6F}).colour.a == Sea::coarsest_drawn);
   // Not metal, and no rougher than rough.
   CHECK(sent.material.x == 0.0F);
   CHECK(sent.material.y == 1.0F);
@@ -614,9 +618,13 @@ namespace {
 
 // A sea that mirrors and gives back nothing of its own, with ripples: what
 // is seen of it is the sky, more of it the flatter each ripple is looked
-// along.
-constexpr Sea rippled{
-    .colour = glm::vec3{0.0F}, .roughness = 0.0F, .ripples = 0.15F, .ripple_size = 8.0F};
+// along. Every ripple the pixels can show is drawn, so that these tests are
+// of the ripples and not of how soon the sea leaves them out.
+constexpr Sea rippled{.colour = glm::vec3{0.0F},
+                      .roughness = 0.0F,
+                      .ripples = 0.15F,
+                      .ripple_size = 8.0F,
+                      .ripples_drawn_from = Sea::finest_drawn};
 constexpr Lit under_a_white_sky{.sky = glm::vec3{1.0F}};
 
 // How far a row of a rippled sea's picture is from the same row of the calm
@@ -826,6 +834,36 @@ TEST_CASE("Longer ripples are fewer across the picture", "[gfx][sea][ripples]") 
   const int short_ones = turns(10.0F);
   CAPTURE(long_ones, short_ones);
   CHECK(short_ones > 2 * long_ones);
+}
+
+TEST_CASE("Ripples small on the screen are left out from the length the sea says",
+          "[gfx][sea][ripples]") {
+  const auto device = open_device({.validation = Validation::Required});
+  Water water{*device};
+  // Straight down from 10 m again, a pixel 30 cm of sea. The five sizes of a
+  // 10 m ripple are 33, 17, 8, 4 and 2 pixels long.
+  const Eye down{
+      .at = {0.0F, 10.0F, 0.0F}, .towards = {0.0F, -1.0F, 0.0F}, .up = {0.0F, 0.0F, -1.0F}};
+  const auto turns = [&](float drawn_from) {
+    Sea sea = rippled;
+    sea.ripple_size = 10.0F;
+    sea.ripples_drawn_from = drawn_from;
+    const Picture seen = water.draw_rippled(sea, down, under_a_white_sky);
+    int count = 0;
+    for (std::uint32_t row = 8; row < Picture::side; row += 8) {
+      count += crossings(seen, row);
+    }
+    return count;
+  };
+  // Whole from 8 pixels, the three largest sizes are all there. Whole from
+  // 64, only the largest is left, and most of that: the sea turns over
+  // about half as often across the picture (14 times against 27 on the GPU
+  // this was written on), and fewer than two thirds as often is asked for.
+  const int every = turns(Sea::finest_drawn);
+  const int largest = turns(64.0F);
+  CAPTURE(every, largest);
+  CHECK(largest > 0);
+  CHECK(3 * largest < 2 * every);
 }
 
 TEST_CASE("Far off, ripples become roughness and not sparkle", "[gfx][sea][ripples]") {

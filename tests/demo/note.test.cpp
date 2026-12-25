@@ -55,7 +55,9 @@ demo::Note full_note() {
                           .ripples = 0.21F,
                           .ripple_size = 9.5F,
                           .ripple_towards = 2.5F,
-                          .ripple_speed = 0.7F};
+                          .ripple_speed = 0.7F,
+                          .ripples_drawn_from = 24.0F,
+                          .waves_drawn_from = 40.0F};
   note.lights = {gfx::PointLight{.place = {1.0F, 2.0F, 3.0F}, .reach = 14.0F},
                  gfx::PointLight{.colour = {4.0F, 5.0F, 6.0F}, .size = 0.3F}};
   note.cycle = gfx::DayCycle{.hours = 19.4F, .running = false, .moon_age = 3.0F};
