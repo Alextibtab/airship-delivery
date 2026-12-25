@@ -1,0 +1,22 @@
+diff --git a/shaders/sea.slang b/shaders/sea.slang
+index 6f3f3f8..601f705 100644
+--- a/shaders/sea.slang
++++ b/shaders/sea.slang
+@@ -54,7 +54,7 @@ static const uint RINGS = 320u;
+ 
+ // How far the patch of sea a pixel stands for spreads to either side of the
+ // pixel's middle, in pixels (wave_slope).
+-static const float PATCH_SPREAD = 1.0;
++static const float PATCH_SPREAD = 4.0;
+ 
+ // How far the waves have carried the bit of water that rests at a place:
+ // east, up and south, in metres. The same sum as the game's own
+@@ -299,7 +299,7 @@ float2 ripple_slope(float2 place, float steep, float longest, float2 drift, floa
+     for (int size = 0; size < RIPPLE_SIZES; ++size) {
+         // All there while a ripple is eight pixels long or more, and gone
+         // by the time it is two: the fewest that can show one at all.
+-        const float shown = 1.0 - smoothstep(0.125, 0.5, pixel / length_of);
++        const float shown = 1.0 - smoothstep(0.03125, 0.125, pixel / length_of);
+         unseen += each * (1.0 - shown * shown);
+         if (shown > 0.0) {
+             // Turned by a little under a radian more for each size, and its

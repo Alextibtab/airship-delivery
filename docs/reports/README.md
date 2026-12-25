@@ -9,6 +9,7 @@ Each report is a PDF named by its date and subject. What it was made from sits i
 | 22 December 2026 | [Shadow edges, still and moving](2026-12-22-shadow-edges.pdf) | The soft edge of a shadow is clean when nothing moves and noisy while the shadow moves. Measured frame by frame from a recording of 977 frames. | Open: [#302](https://github.com/Alextibtab/airship-delivery/issues/302). Nothing planned yet. |
 | 24 December 2026 | [Stripes in the far clouds](2026-12-24-cloud-stripes.pdf) | Far clouds are covered in level stripes, and from inside the cloud layer a level line splits each one into a striped part and a falsely smooth part. The cloud walk's steps are hundreds of metres long at that distance. Measured frame by frame from a recording of 2,791 frames. | Fixed: four times the steps is how a layer of clouds now comes ([#375](https://github.com/Alextibtab/airship-delivery/issues/375)), with a dial for it on the debug panel's Clouds page. That cures it seen from below the layer and from inside it; seen from above, the stripes are halved and some remain. To see the fault as the report shows it, set the step rate to 1. |
 | 24 December 2026 | [Clouds that shake when the camera is high](2026-12-24-cloud-shake.pdf) | With the camera standing still 5,378 m up, the whole cloud picture sits up to 10 pixels higher or lower from one frame to the next, and every frame's far clouds are drawn in level slabs. The line of sight is worked out by taking the camera's place from a point 20 cm in front of it, and at that height the numbers have lost the digits that matter. The sky does the same sum and draws a square sun. Measured from a recording of 470 frames. | Fixed ([#381](https://github.com/Alextibtab/airship-delivery/issues/381)): the sky, the clouds and the haze now find a pixel's line of sight without the camera's place in the sum, which is the tidier form of the cure the report suggests ([maths.md](../notes/maths.md), "Far from the middle of the world"). To see the fault as the report shows it, build `main` as it was when the report went in, at 76b68ff. |
+| 25 December 2026 | [Bands on the sea when the camera tilts](2026-12-25-sea-bands.pdf) | Tilting the camera from 1,374 m up brings level bands onto the sea. No frame has them in it: the sea is drawn with faint level stripes 5 to 10 rows apart (the crests of the smallest waves and ripples still drawn and, fainter, the edges between one 8-bit colour and the next), and each report of the mouse moves the picture about half that, so the stripes of one frame land on the gaps of the last. Measured from a recording of 1,926 frames. It also times the earlier far-sea fix ([#402](https://github.com/Alextibtab/airship-delivery/issues/402)), which cured a different fault and costs nothing measurable. | Open: [#426](https://github.com/Alextibtab/airship-delivery/issues/426). The report tries three remedies in scratch shaders: wave trains and ripples faded sooner, and noise before the picture is rounded to 8 bits. Measured, and not yet seen moving by the owner. |
 
 ## Adding one
 
@@ -112,3 +113,50 @@ python3 moves.py climb climb.csv --first 8 --count 104 --busiest
 `python3 model.py` prints the table on the report's fifth page. Its eight answers are not the game's eight, only the same size, for two reasons. It turns the matrix inside out in a plain order of its own, where the game uses glm's, and the order changes the rounding: `python3 model.py --glm-order` follows glm's sum for sum and gives a swing of 12.5 pixels where the table has 8.9 (the playback measured 8 to 10). And a graphics card rounds the shader's part of the sums in its own way.
 
 The sun's pictures are the recording's first frame with `camera.orientation = 0.673087 0.108866 -0.722122 0.116797`, which faces the note's `sun.towards`.
+
+## Bands on the sea when the camera tilts, 25 December 2026
+
+In [`2026-12-25-sea-bands/`](2026-12-25-sea-bands/):
+
+- `sea-lines-stripes-when-moving-camera.note`, the recording as the owner saved it.
+- `cut.py`, which cuts a stretch out of a recording, with settings changed or the first frame held if asked. Its opening comment says how.
+- `flips.py`, which says whether the sea's fine pattern in one frame lands on itself in the next or on its own gaps, and how much of it. Its opening comment says how. It needs numpy and Pillow.
+- `noise.patch` and `fade.patch`: the changes the report tried, to `shaders/display.slang` and to two lines of `shaders/sea.slang` (one for the wave trains and one for the ripples). Neither is in the game.
+
+The recording has the sea's waves in it, which are not in `main` yet: it was saved from, and every playback was made with, the branch `feat/sea-boxes` at 66e871b, and the patches are written for the shaders as they are there.
+
+To get the report's numbers again, cut the stretch out, play it with every frame written out, and measure. The pictures were 3840 by 2160 and the numbers are in those pixels and rows. The tilt is frames 230 to 289 and the climb 1180 to 1269; the two frames compared are the 44th and 45th of each (`--first 43`, which is what `flips.py` does unasked).
+
+```sh
+python3 cut.py sea-lines-stripes-when-moving-camera.note tilt.note 230 60
+mkdir tilt
+airship-delivery --note tilt.note --save-frames tilt --frames 60
+python3 flips.py tilt
+```
+
+It should say the match is -0.39 on average and -0.57 in the worst band, that 0.49 of a step lands on its own gaps (0.69 in the worst band), and that the far sea's pattern is 0.62 of a step in one frame, 60% of that with two frames added and 48% with four.
+
+The other playbacks are the same stretch with something changed, each played and measured the same way:
+
+```sh
+python3 cut.py sea-lines-stripes-when-moving-camera.note rest.note 274 45 HOLD=1
+python3 cut.py sea-lines-stripes-when-moving-camera.note climb.note 1180 90
+python3 cut.py sea-lines-stripes-when-moving-camera.note smooth-off.note 230 60 display.smooth_edges=no
+python3 cut.py sea-lines-stripes-when-moving-camera.note clouds-off.note 230 60 clouds.cover=0
+python3 cut.py sea-lines-stripes-when-moving-camera.note not-moved.note 230 60 sea.moved_by_waves=no
+python3 cut.py sea-lines-stripes-when-moving-camera.note plain.note 230 60 clouds.cover=0 display.smooth_edges=no sea.ripples=0 waves.steepness=0
+```
+
+`rest.note` is frame 274 held for 45 frames, the view "at rest"; play it with `--frames 45`. With smooth edges off in both (`display.smooth_edges=no` on that line too), the 45th frame of the tilt and the last frame of the view at rest are the same picture over the sea, pixel for pixel.
+
+The remedies' numbers are the tilt played from a build with a patch applied. `fade.patch` is both fades at four times as early; for one fade alone leave the other line as it was, and for twice as early use `PATCH_SPREAD = 2.0` and `smoothstep(0.0625, 0.25, ...)`. The trial noise of `noise.patch` is the same in every frame, which makes any two frames look more alike than they would with a noise that changes. So it was played twice, the second time with 1931 added to `at` as the patch's comment says, and the two taken turn about:
+
+```sh
+python3 flips.py noise-a --odd-from noise-b
+```
+
+With both patches that should say that 0.00 of a step lands on its own gaps, and 0.04 in the worst band.
+
+The low view is the sea scene's own (`scene = sea`, `time.seconds = 12`, played with `--still --frames 40`), and the pieces shown are columns 1000 to 2000 and rows 960 to 1560 of its last frame.
+
+The sea pass's times are the "Sea" row of the debug panel's pass-by-pass list, averaged over 600 frames of the view held, by a scratch build that printed the average on leaving. They compare `main`'s `sea.spv` with the one from `fix/sea-far-streaks` in the same build, three runs each, turn about.
