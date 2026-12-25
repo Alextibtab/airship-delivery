@@ -430,7 +430,10 @@ struct Lit {
       uniforms.show_solids(with.solids->handle());
       constants.shadow_rays.x = with.ask_rays ? 1.0F : 0.0F;
     }
-    const Pipeline &drawn_with = with.solids != nullptr ? by_rays.value() : pipeline;
+    // Naming the solids on a GPU that does not follow rays is a slip in the
+    // test, and is caught by the frame's values above, which refuse them.
+    const Pipeline &drawn_with =
+        with.solids != nullptr && by_rays.has_value() ? *by_rays : pipeline;
     uniforms.write(constants);
     run_commands(*device, [&](const vk::raii::CommandBuffer &commands) {
       const auto change_layout =
