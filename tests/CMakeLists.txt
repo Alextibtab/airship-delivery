@@ -21,7 +21,7 @@ airship_add_test(
   SOURCES core/language_mode.test.cpp core/recent.test.cpp core/time.test.cpp core/values.test.cpp
   LIBRARIES airship::core
 )
-airship_add_test(sim_tests SOURCES sim/waves.test.cpp LIBRARIES airship::sim)
+airship_add_test(sim_tests SOURCES sim/floating.test.cpp sim/waves.test.cpp LIBRARIES airship::sim)
 airship_add_test(
   assets_tests
   SOURCES assets/airship.test.cpp assets/image.test.cpp assets/model.test.cpp
@@ -36,7 +36,12 @@ add_dependencies(assets_tests airship_assets_files)
 
 airship_add_test(
   demo_tests
-  SOURCES demo/demo.test.cpp demo/ground.test.cpp demo/note.test.cpp demo/surfaces.test.cpp
+  SOURCES
+    demo/afloat.test.cpp
+    demo/demo.test.cpp
+    demo/ground.test.cpp
+    demo/note.test.cpp
+    demo/surfaces.test.cpp
   LIBRARIES airship::demo
 )
 target_compile_definitions(demo_tests PRIVATE AIRSHIP_ASSET_DIRECTORY="${AIRSHIP_ASSET_DIRECTORY}")

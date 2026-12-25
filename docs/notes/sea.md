@@ -88,7 +88,7 @@ The `sea` scene ([scenes.md](scenes.md)) is where to look at it.
 
 In the order they are planned (issue #347):
 
-1. Something that asks: the simulation can say how high the water is at a place (`sim::water_at`), and nothing falls into it or floats on it yet.
+1. A splash. Boxes fall into the sea and float on it now ([floating.md](floating.md)), and the sea does not notice: no splash, no ring, no foam.
 2. Where the sea meets an island: paler water over the shallows, waves that calm and foam at the shore, from a picture of the sea bed's depth. Until then a wave goes through an island at full height, and the waterline on a shore rises and falls with nothing to mark it.
 3. Seeing into the water near the surface.
 4. Finer waves on top of the simple ones, if those look too regular, as detail only: what the simulation asks about stays the simple ones.

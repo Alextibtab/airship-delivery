@@ -9,6 +9,7 @@ import glm;
 import airship.assets;
 import airship.gfx;
 import airship.sim;
+export import :afloat;
 export import :ground;
 export import :note;
 export import :surfaces;
@@ -63,6 +64,10 @@ struct Setup {
   // (sim::make_waves, docs/notes/waves.md). The debug panel can change them.
   // They do nothing in a scene with no sea.
   std::optional<sim::WaveSettings> waves;
+  // For a scene with boxes in its sea: each box as it starts, and which of
+  // content.items is drawn as it (Floating). The simulation moves them, a
+  // step at a time, and they do nothing in a scene with no sea.
+  std::vector<Floating> floats;
   // How the picture is brought to the screen: the exposure, and the curve
   // that deals with light brighter than a screen's white.
   gfx::Display display;
