@@ -71,7 +71,7 @@ A shader has no doubles. When it comes to draw these waves it will be sent each 
 - **Shores.** The trains do not know about land: they pass through an island as if it were not there, at full height.
 - **Weather.** A sea is one list of trains for good. Changing the wind means blending from one list to another, which is not written.
 - **Breaking.** The surface never folds or throws spray, however steep.
-- **Floating.** `water_at` is what floating needs, not floating itself: nothing here has weight yet.
+- **Floating** is its own note ([floating.md](floating.md)): a box that asks `water_at` where the sea is at every step.
 
 ## Where it comes from
 

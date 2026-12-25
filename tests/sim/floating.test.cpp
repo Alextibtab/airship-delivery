@@ -1,0 +1,308 @@
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+import std;
+import glm;
+import airship.sim;
+
+using namespace airship::sim;
+using Catch::Approx;
+
+namespace {
+
+// The game's fixed step.
+constexpr float step = 1.0F / 60.0F;
+
+// A sea with no waves.
+constexpr std::span<const Wave> calm{};
+
+// A raft: wide and low, a quarter the weight of the water it would push
+// aside wholly under. A shape like this floats flat. (A cube between a fifth
+// and four fifths of water's weight does not: it settles corner up, as a
+// real one does.)
+constexpr Box raft{.size = {2.0F, 0.4F, 2.0F}, .mass = 400.0F};
+
+// Moves a box on through `seconds` of the sea's time, a step at a time, and
+// says when it ended.
+double run(Box &box, std::span<const Wave> waves, float level, double from, double seconds) {
+  const int steps = static_cast<int>(std::lround(seconds / static_cast<double>(step)));
+  for (int taken = 0; taken < steps; ++taken) {
+    move(box, waves, level, from + static_cast<double>(taken) * static_cast<double>(step), step);
+  }
+  return from + static_cast<double>(steps) * static_cast<double>(step);
+}
+
+// Which way the box's own top faces, in the world.
+glm::vec3 top_of(const Box &box) {
+  return box.turned * glm::vec3{0.0F, 1.0F, 0.0F};
+}
+
+bool all_numbers(const Box &box) {
+  const auto finite = [](glm::vec3 numbers) {
+    return std::isfinite(numbers.x) && std::isfinite(numbers.y) && std::isfinite(numbers.z);
+  };
+  return finite(box.at) && finite(box.velocity) && finite(box.spin) &&
+         std::isfinite(box.turned.w) && finite({box.turned.x, box.turned.y, box.turned.z});
+}
+
+} // namespace
+
+TEST_CASE("Clear of the sea a box falls as anything does", "[sim][floating]") {
+  Box box = raft;
+  box.at = {3.0F, 100.0F, -2.0F};
+  run(box, calm, 0.0F, 0.0, 1.0);
+  // A second of falling: 9.81 m/s, and half that many metres.
+  CHECK(box.velocity.y == Approx(-9.81).margin(1e-3));
+  CHECK(box.velocity.x == 0.0F);
+  CHECK(box.velocity.z == 0.0F);
+  // Sixty steps and not endlessly many small ones, which puts it a twelfth
+  // of a metre lower than the formula.
+  CHECK(box.at.y == Approx(100.0 - 0.5 * 9.81).margin(0.1));
+  CHECK(box.at.x == 3.0F);
+  CHECK(box.at.z == -2.0F);
+  CHECK(glm::length(box.spin) == 0.0F);
+  CHECK(share_under(box, calm, 0.0F, 1.0) == 0.0F);
+}
+
+TEST_CASE("At rest on a calm sea a box has pushed aside its own weight of water",
+          "[sim][floating]") {
+  // Wherever the calm sea lies.
+  for (const float level : {0.0F, -3.0F, 250.0F}) {
+    CAPTURE(level);
+    Box box = raft;
+    box.at = {0.0F, level + 0.5F, 0.0F};
+    run(box, calm, level, 0.0, 30.0);
+    CHECK(glm::length(box.velocity) < 1e-3F);
+    CHECK(glm::length(box.spin) < 1e-3F);
+    // 400 kg is 0.4 cubic metres of water, a quarter of the raft: with 4
+    // square metres of bottom, it sits 10 cm deep.
+    CHECK(share_under(box, calm, level, 30.0) == Approx(0.25).margin(0.002));
+    CHECK(box.at.y - 0.2F == Approx(level - 0.1F).margin(0.002));
+    CHECK(top_of(box).y > 0.9999F);
+  }
+}
+
+TEST_CASE("A box heavier than its size of water sinks, and no faster than the water lets it",
+          "[sim][floating]") {
+  // A cubic metre weighing a tonne and a half.
+  Box box{.size = glm::vec3{1.0F}, .mass = 1500.0F, .at = {0.0F, -2.0F, 0.0F}};
+  run(box, calm, 0.0F, 0.0, 10.0);
+  CHECK(share_under(box, calm, 0.0F, 10.0) == 1.0F);
+  CHECK(box.at.y < -15.0F);
+  // Half a tonne more than the water holds up pulls it down. Two things
+  // hold it back: the water's steady grip on a tonne of water pushed aside,
+  // lost in `water_slows_in` seconds, and the shove of a front of one
+  // square metre through water, which grows with the square of the speed.
+  // They are even with the pull at the speed that solves
+  //   blunt * speed^2 + steady * speed = pull.
+  const double pull = 500.0 * gravity;
+  const double steady = 1000.0 / static_cast<double>(water_slows_in);
+  const double blunt = 0.5 * 1000.0 * static_cast<double>(bluntness) * 1.0;
+  const double sinking =
+      (-steady + std::sqrt(steady * steady + 4.0 * blunt * pull)) / (2.0 * blunt);
+  CHECK(sinking == Approx(1.88).margin(0.01));
+  CHECK(box.velocity.y == Approx(-sinking).epsilon(0.001));
+}
+
+TEST_CASE("Dropped from a height, a box goes under, comes up and floats", "[sim][floating]") {
+  Box box = raft;
+  box.at = {0.0F, 20.0F, 0.0F};
+  float deepest = 100.0F;
+  float most_under = 0.0F;
+  float highest_after = -100.0F;
+  bool wet = false;
+  double now = 0.0;
+  for (int taken = 0; taken < 60 * 40; ++taken) {
+    move(box, calm, 0.0F, now, step);
+    now += static_cast<double>(step);
+    REQUIRE(all_numbers(box));
+    const float under = share_under(box, calm, 0.0F, now);
+    most_under = std::max(most_under, under);
+    deepest = std::min(deepest, box.at.y);
+    if (wet && under == 0.0F) {
+      highest_after = std::max(highest_after, box.at.y);
+    }
+    wet = wet || under > 0.0F;
+  }
+  // It hit the water at nearly 20 m/s and went right under.
+  CHECK(most_under == 1.0F);
+  CHECK(deepest < -0.5F);
+  // It came back out, as a light thing pushed under does, but no higher
+  // than a tenth of what it fell.
+  CHECK(highest_after < 2.0F);
+  // And ended as a raft set down gently does.
+  CHECK(glm::length(box.velocity) < 1e-3F);
+  CHECK(share_under(box, calm, 0.0F, now) == Approx(0.25).margin(0.002));
+  CHECK(top_of(box).y > 0.9999F);
+}
+
+TEST_CASE("A box turned on its side is as far under as the same box made that way round",
+          "[sim][floating]") {
+  // The raft stood on its edge by a quarter turn, and a box made tall and
+  // thin to begin with: the same shape in the same place, so the same share
+  // of each is under water at every height.
+  Box turned = raft;
+  turned.turned = glm::angleAxis(glm::radians(90.0F), glm::vec3{0.0F, 0.0F, 1.0F});
+  Box made{.size = {0.4F, 2.0F, 2.0F}, .mass = 400.0F};
+  for (int tenths = -13; tenths <= 13; ++tenths) {
+    const float height = 0.1F * static_cast<float>(tenths);
+    CAPTURE(height);
+    turned.at.y = height;
+    made.at.y = height;
+    const float under = share_under(made, calm, 0.0F, 0.0);
+    CHECK(share_under(turned, calm, 0.0F, 0.0) == Approx(under).margin(1e-4));
+    // 2 m tall, so half of it is under with its middle at the water, and
+    // a tenth more for every 20 cm lower.
+    CHECK(under == Approx(std::clamp(0.5F - height / 2.0F, 0.0F, 1.0F)).margin(1e-4));
+  }
+  // However a box is turned, the lower it is the more of it is under, from
+  // none to all.
+  Box box{.size = {1.2F, 0.8F, 0.6F}, .mass = 200.0F};
+  box.turned = glm::angleAxis(1.1F, glm::normalize(glm::vec3{0.3F, 0.5F, 1.0F}));
+  float before = 0.0F;
+  for (int twentieths = 24; twentieths >= -24; --twentieths) {
+    const float height = 0.05F * static_cast<float>(twentieths);
+    box.at.y = height;
+    const float under = share_under(box, calm, 0.0F, 0.0);
+    CAPTURE(height, under, before);
+    CHECK(under >= before);
+    before = under;
+  }
+  box.at.y = 1.2F;
+  CHECK(share_under(box, calm, 0.0F, 0.0) == 0.0F);
+  CHECK(before == 1.0F);
+}
+
+TEST_CASE("A raft set down tilted comes level", "[sim][floating]") {
+  Box box = raft;
+  box.at = {0.0F, 0.2F, 0.0F};
+  box.turned = glm::angleAxis(glm::radians(35.0F), glm::normalize(glm::vec3{1.0F, 0.0F, 0.4F}));
+  REQUIRE(top_of(box).y < 0.85F);
+  run(box, calm, 0.0F, 0.0, 30.0);
+  CHECK(top_of(box).y > 0.9999F);
+  CHECK(glm::length(box.spin) < 1e-3F);
+  CHECK(share_under(box, calm, 0.0F, 30.0) == Approx(0.25).margin(0.002));
+}
+
+TEST_CASE("A raft set rocking rocks as fast as its size and weight say", "[sim][floating]") {
+  // Floating level and at rest, then tipped 4 degrees about the line running
+  // south through its middle, and let go.
+  Box box = raft;
+  box.at = {0.0F, 0.1F, 0.0F};
+  run(box, calm, 0.0F, 0.0, 20.0);
+  box.turned = glm::angleAxis(glm::radians(4.0F), glm::vec3{0.0F, 0.0F, 1.0F});
+  // Its top leans east or west of straight up, and each time it passes
+  // through level the lean changes side. Two such passes are one whole rock.
+  std::vector<double> level_at;
+  double now = 0.0;
+  float lean = top_of(box).x;
+  for (int taken = 0; taken < 60 * 4 && level_at.size() < 5; ++taken) {
+    move(box, calm, 0.0F, now, step);
+    now += static_cast<double>(step);
+    const float leans = top_of(box).x;
+    if ((leans < 0.0F) != (lean < 0.0F)) {
+      // Where between the two steps it was level.
+      const double part = static_cast<double>(lean) / static_cast<double>(lean - leans);
+      level_at.push_back(now - static_cast<double>(step) * (1.0 - part));
+    }
+    lean = leans;
+  }
+  REQUIRE(level_at.size() == 5);
+  const double rock = 0.5 * (level_at[4] - level_at[0]);
+  // What tips a raft back is the water under its low side: a push for every
+  // radian of tip of the water's weight times g times its bottom's
+  // "second moment" (its width cubed times its length, over 12), less a
+  // little for its weight sitting above the middle of the water it pushes
+  // aside (0.15 m here). What resists is how hard it is to turn: a twelfth
+  // of its weight times the squares of the two sides that swing.
+  const double tips_back =
+      1000.0 * gravity * (2.0 * 2.0 * 2.0 * 2.0 / 12.0) - 400.0 * gravity * 0.15;
+  const double hard_to_turn = 400.0 / 12.0 * (2.0 * 2.0 + 0.4 * 0.4);
+  const double worked_out = 2.0 * std::numbers::pi / std::sqrt(tips_back / hard_to_turn);
+  CHECK(worked_out == Approx(0.66).margin(0.01));
+  // Within a tenth of that: the box is worked out in 64 pieces, which see
+  // a tipped raft's shape under the water a little coarsely.
+  CHECK(rock == Approx(worked_out).epsilon(0.1));
+}
+
+TEST_CASE("A box rides a swell: up and down with it, tilted as it slopes, and carried by it",
+          "[sim][floating]") {
+  // A swell 60 m long and 3 m from trough to crest, going east and a little
+  // south, on a sea whose calm level is 3 m under the world's.
+  constexpr std::array swell{Wave{.towards = {1.0F, 0.3F}, .length = 60.0F, .rise = 1.5F}};
+  const float level = -3.0F;
+  Box box = raft;
+  box.at = {10.0F, level, 5.0F};
+  // Let it settle into the swell, then watch it through three waves.
+  double now = run(box, swell, level, 0.0, 20.0);
+  const glm::vec3 began = box.at;
+  float highest = -100.0F;
+  float lowest = 100.0F;
+  for (int taken = 0; taken < 60 * 20; ++taken) {
+    move(box, swell, level, now, step);
+    now += static_cast<double>(step);
+    const Water water = water_at(swell, {box.at.x, box.at.z}, now);
+    CAPTURE(now, box.at.y, water.height);
+    // Its bottom is 10 cm under the water wherever the water is, as on a
+    // calm sea, give or take the little it lags behind.
+    CHECK(box.at.y - 0.2F == Approx(level + water.height - 0.1F).margin(0.05));
+    // Its top faces the way the water's surface does.
+    CHECK(glm::dot(top_of(box), water.normal) > 0.998F);
+    // And it moves as the water under it moves.
+    CHECK(glm::length(box.velocity - water.velocity) < 0.15F);
+    highest = std::max(highest, box.at.y);
+    lowest = std::min(lowest, box.at.y);
+  }
+  // That was a real ride.
+  CHECK(highest - lowest > 2.8F);
+  // The water of such a wave goes round in circles and ends where it began,
+  // and so does what floats in it: it has not been swept off.
+  CHECK(glm::length(glm::vec2{box.at.x - began.x, box.at.z - began.z}) < 4.0F);
+}
+
+TEST_CASE("The lightest box does not bounce out of the sea", "[sim][floating]") {
+  // A block of foam a hand across, a fiftieth of water's weight: the water
+  // pushes it fifty times harder than its weight pulls, which is what a step
+  // of a sixtieth of a second is worst at.
+  Box box{.size = glm::vec3{0.2F}, .mass = 0.16F, .at = {0.0F, 2.0F, 0.0F}};
+  bool wet = false;
+  float highest_after = -100.0F;
+  double now = 0.0;
+  for (int taken = 0; taken < 60 * 30; ++taken) {
+    move(box, calm, 0.0F, now, step);
+    now += static_cast<double>(step);
+    REQUIRE(all_numbers(box));
+    wet = wet || share_under(box, calm, 0.0F, now) > 0.0F;
+    if (wet) {
+      highest_after = std::max(highest_after, box.at.y);
+    }
+  }
+  REQUIRE(wet);
+  CHECK(highest_after < 0.5F);
+  CHECK(glm::length(box.velocity) < 1e-2F);
+  CHECK(share_under(box, calm, 0.0F, now) == Approx(0.02).margin(0.005));
+}
+
+TEST_CASE("A box that cannot be is left as it is", "[sim][floating]") {
+  const float not_a_number = std::numeric_limits<float>::quiet_NaN();
+  for (Box box : {Box{.mass = 0.0F}, Box{.mass = -5.0F}, Box{.mass = not_a_number},
+                  Box{.size = {1.0F, 0.0F, 1.0F}}, Box{.size = {-1.0F, 1.0F, 1.0F}},
+                  Box{.at = {0.0F, not_a_number, 0.0F}},
+                  Box{.velocity = {std::numeric_limits<float>::infinity(), 0.0F, 0.0F}}}) {
+    box.at.x = 7.0F;
+    const Box before = box;
+    move(box, calm, 0.0F, 0.0, step);
+    CHECK(box.at.x == before.at.x);
+    CHECK(box.velocity.x == before.velocity.x);
+    CHECK(box.velocity.z == before.velocity.z);
+    CHECK(share_under(box, calm, 0.0F, 0.0) == 0.0F);
+  }
+  // Nor does a step of no time, or of time going backwards, move one.
+  Box box = raft;
+  box.at = {0.0F, 10.0F, 0.0F};
+  for (const float bad : {0.0F, -step, not_a_number}) {
+    move(box, calm, 0.0F, 0.0, bad);
+    CHECK(box.at.y == 10.0F);
+    CHECK(box.velocity.y == 0.0F);
+  }
+}
