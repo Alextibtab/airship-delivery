@@ -1108,18 +1108,13 @@ TEST_CASE("A sea sent no waves, or only trains that are none, is the sea without
           "[gfx][sea][waves]") {
   const auto device = open_device({.validation = Validation::Required});
   Water water{*device};
-  const std::array none{SeaWave{.length = 0.0F}, SeaWave{.towards = {0.0F, 0.0F}}};
-  const std::array flat{SeaWave{.rise = 0.0F}};
+  // No length, no way, and no rise: none of them is sent, so the shader has
+  // nothing to work through.
+  const std::array none{SeaWave{.length = 0.0F}, SeaWave{.towards = {0.0F, 0.0F}},
+                        SeaWave{.rise = 0.0F}};
   Lit light = under_a_white_sky;
   const Picture plain = water.draw_rippled(rippled, {}, light);
   light.waves = none;
   CHECK(water.draw_rippled(rippled, {}, light).colours == plain.colours);
-  // A train that rises nothing tilts nothing.
-  light.waves = flat;
-  const Picture level = water.draw_rippled(rippled, {}, light);
-  for (std::size_t pixel = 0; pixel < Water::pixels; pixel += 5) {
-    CAPTURE(pixel);
-    CHECK(level.colours[pixel].r == Approx(plain.colours[pixel].r).epsilon(1e-4));
-  }
   CHECK(device->validation_message_count() == 0);
 }

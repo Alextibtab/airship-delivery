@@ -252,9 +252,11 @@ FrameConstants FrameConstants::from(const View &view, const Sun &sun, const SkyN
     }
     const std::optional<glm::vec3> way =
         one_unit_long(glm::vec3{wave.towards.x, 0.0F, wave.towards.y});
-    // Written so that a number that is not one fails it too.
+    // Written so that a number that is not one fails it too. A train that
+    // rises nothing is left out with them: it would tilt nothing, and the
+    // shader would still work through it at every pixel of the sea.
     if (!way || !(wave.length > 0.0F) || !std::isfinite(wave.length) || !std::isfinite(wave.rise) ||
-        !std::isfinite(wave.angle)) {
+        wave.rise == 0.0F || !std::isfinite(wave.angle)) {
       continue;
     }
     sea_waves.at(2 * trains) =

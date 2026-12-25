@@ -89,8 +89,10 @@ TEST_CASE("The sea's waves are sent as a way, a tightness, a rise and an angle",
   const std::array waves{
       // Going south-east, however long its way is written.
       SeaWave{.towards = {3.0F, 3.0F}, .length = 20.0F, .rise = 0.75F, .angle = 1.5F},
-      // No wave at all: no length, no way, and numbers that are not numbers.
+      // No wave at all: no length, no rise, no way, and numbers that are not
+      // numbers.
       SeaWave{.length = 0.0F},
+      SeaWave{.rise = 0.0F},
       SeaWave{.towards = {0.0F, 0.0F}},
       SeaWave{.length = std::numeric_limits<float>::quiet_NaN()},
       SeaWave{.rise = std::numeric_limits<float>::infinity()},
