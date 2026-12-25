@@ -1,0 +1,35 @@
+diff --git a/shaders/display.slang b/shaders/display.slang
+index 098c36c..fc51b21 100644
+--- a/shaders/display.slang
++++ b/shaders/display.slang
+@@ -112,6 +112,12 @@ float3 neutral(float3 light) {
+     return lerp(light, float3(new_peak), fade);
+ }
+ 
++float trial_hash(float2 p) {
++    float3 p3 = frac(float3(p.xyx) * 0.1031);
++    p3 += dot(p3, p3.yzx + 33.33);
++    return frac((p3.x + p3.y) * p3.z);
++}
++
+ [shader("fragment")]
+ float4 fragment_main(VertexOutput input) : SV_Target {
+     const float3 light = scene.Sample(input.uv).rgb * display.exposure;
+@@ -132,5 +138,17 @@ float4 fragment_main(VertexOutput input) : SV_Target {
+         colour = saturate(light);
+         break;
+     }
++    // TRIAL ONLY: a little noise, one step of the screen's 8 bits either way,
++    // added in the screen's own (sRGB) numbers before they are rounded. It is
++    // the same in every frame, which a real one must not be: for the second
++    // playback, add 1931.0 to `at`.
++    const float2 at = input.position.xy;
++    const float3 noise = float3(trial_hash(at) + trial_hash(at + 59.7) - 1.0,
++                                trial_hash(at + 113.3) + trial_hash(at + 171.9) - 1.0,
++                                trial_hash(at + 227.1) + trial_hash(at + 283.3) - 1.0);
++    const float3 coded = lerp(colour * 12.92, 1.055 * pow(max(colour, 1e-6), 1.0 / 2.4) - 0.055,
++                              step(0.0031308, colour));
++    const float3 nudged = saturate(coded + noise / 255.0);
++    colour = lerp(nudged / 12.92, pow((nudged + 0.055) / 1.055, 2.4), step(0.04045, nudged));
+     return float4(colour, 1.0);
+ }
