@@ -85,10 +85,11 @@ struct ModelSurroundings {
 // have finished any work that uses it before it is destroyed.
 class Model {
 public:
-  // Copies everything in `source` to the GPU, waiting for it. Throws Error if
-  // a part names a mesh, or a mesh a texture, that is not there; if a mesh
-  // uses a texture of colours for numbers or one of numbers for colours; or
-  // if a mesh or texture cannot be made (see Mesh and Texture).
+  // Copies everything in `source` to the GPU, waiting for it, and on a GPU
+  // that follows rays builds each mesh's solid there. Throws Error if a part
+  // names a mesh, or a mesh a texture, that is not there; if a mesh uses a
+  // texture of colours for numbers or one of numbers for colours; or if a
+  // mesh, a texture or a solid cannot be made (see Mesh, Texture and Solid).
   Model(const Device &device, const ModelSource &source, const ModelSurroundings &surroundings);
 
   [[nodiscard]] std::size_t mesh_count() const { return m_meshes.size(); }
