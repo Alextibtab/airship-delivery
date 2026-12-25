@@ -5,6 +5,7 @@ import glm;
 import vulkan;
 import :device;
 import :frame;
+import :memory;
 import :pipeline;
 
 export namespace airship::gfx {
@@ -35,6 +36,22 @@ class SeaSurface {
 public:
   // How many corners the shader makes: four triangles.
   static constexpr std::uint32_t corners = 12;
+  // A sea its waves move is a fan of triangles round the place under the
+  // camera, so that there are corners to move: this many spokes going round
+  // and this many rings going out, the last of them endlessly far away (the
+  // shader has the same two numbers and says how they are spaced). Two
+  // triangles lie between each pair of spokes and each pair of rings.
+  static constexpr std::uint32_t spokes = 192;
+  static constexpr std::uint32_t rings = 320;
+
+  // Which corners make each of the fan's triangles, three numbers a
+  // triangle. Corners are numbered ring by ring from the middle and round
+  // each ring spoke by spoke, so corner `ring * spokes + spoke` is on that
+  // ring and that spoke; ring 0 is the middle itself, whatever the spoke,
+  // and ring `rings` is the endless one. Every triangle goes round the same
+  // way, anticlockwise seen from above with north at the top, as the four
+  // triangles of a sea that is not moved do.
+  [[nodiscard]] static std::vector<std::uint32_t> fan();
   // The steepest ripples drawn, as a slope: beyond it the surface would be
   // tilted further than a sea of ripples is, and waves that move the
   // surface are what is wanted. And the shortest "largest ripple", in
@@ -56,11 +73,20 @@ public:
   // and its depths, after the scene: the sea is then worked out only where
   // nothing nearer was drawn. The viewport and the scissor must have been
   // set, and `frame` written with this frame's values.
-  void draw(const vk::raii::CommandBuffer &commands, const FrameUniforms &frame,
-            const Sea &sea) const;
+  // `waves` is whether the frame was sent any: a sea with none has nothing
+  // to be moved by, and is drawn as its four triangles whatever it asks.
+  // `rows` is how many rows of pixels the picture has. With the camera's
+  // matrix that says how much sea one pixel shows, and a wave is not moved
+  // where it is too small for the pixels to show.
+  void draw(const vk::raii::CommandBuffer &commands, const FrameUniforms &frame, const Sea &sea,
+            bool waves, std::uint32_t rows) const;
 
 private:
   Pipeline m_pipeline;
+  // The fan's list of triangles, as the GPU reads it, and how many numbers
+  // are in it.
+  Buffer m_fan;
+  std::uint32_t m_fan_count;
 };
 
 } // namespace airship::gfx

@@ -1083,8 +1083,9 @@ void cloud_layer_page(const Look &look, gfx::CloudLayer &clouds) {
 
 // The dials the sea's waves are made from (sim::WaveSettings,
 // docs/notes/waves.md).
-void waves_dials(const Look &look, sim::WaveSettings &waves) {
+void waves_dials(const Look &look, sim::WaveSettings &waves, bool &move_the_surface) {
   heading(look, "Waves");
+  tick("Move the surface", move_the_surface);
   number_slider(look, "How steep", waves.steepness, 0.0F, sim::steepest, "%.2f");
   number_slider(look, "Longest", waves.longest, 5.0F, 400.0F, "%.0f m");
   float shorter = 100.0F * waves.shorter;
@@ -1107,7 +1108,8 @@ void waves_dials(const Look &look, sim::WaveSettings &waves) {
   note(look, "Waves are a few plain trains added up, the same ones the game asks about when "
              "something falls into the sea. Steepness is all of them together: 0.1 is a calm "
              "day, 0.35 a breezy one, 0.7 rough. Each train is a share as long as the one "
-             "before, and the longest keep nearest the wind.");
+             "before, and the longest keep nearest the wind. Without the tick the sea is a flat "
+             "sheet lit as if it had these waves.");
 }
 
 // The sea's dials (gfx::Sea, docs/notes/sea.md).
@@ -1616,7 +1618,7 @@ void Overlay::debug_panel(const DebugStats &stats, CameraDials &camera, gfx::Sun
         if (sun.sea) {
           sea_page(look, *sun.sea);
           if (waves) {
-            waves_dials(look, *waves);
+            waves_dials(look, *waves, sun.sea->moved_by_waves);
           }
         } else {
           note(look, "This scene has no sea.");

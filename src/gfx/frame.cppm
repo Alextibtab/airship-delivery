@@ -202,6 +202,12 @@ struct Sea {
   // slower and go a little to either side.
   float ripple_towards = 1.2F;
   float ripple_speed = 1.6F;
+  // Whether the waves a frame is sent (View::sea_waves) move the surface as
+  // well as tilt the way it faces. Moved, a crest hides the trough behind it
+  // and the water is where the game says it is; not moved, the sea is a
+  // flat sheet lit as if it had waves, which is cheaper and is there to
+  // compare with.
+  bool moved_by_waves = true;
 };
 
 // The stars, drawn in the sky behind everything (docs/notes/night.md). They
@@ -392,6 +398,11 @@ struct SeaWave {
   // changes between that place and each pixel.
   float angle = 0.0F;
 };
+
+// Whether a train is a wave at all: it has a way to go, a length and a rise,
+// and every number of it is a number. One that is not is never sent to a
+// shader, which would work through it at every pixel of the sea for nothing.
+[[nodiscard]] bool is_a_wave(const SeaWave &wave);
 
 struct View {
   // Takes a position in the world to clip space: a camera's projection matrix

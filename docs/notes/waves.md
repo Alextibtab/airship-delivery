@@ -73,11 +73,12 @@ A train too short for the pixels to show is not drawn, for the reason a ripple i
 
 What is left out makes the sea rougher there instead. A wave's slope is its steepness times a sine, so the mean of its square, which is what roughness is made of, is half the steepness squared.
 
+The same share decides how much of a train moves the surface ([sea.md](sea.md), "Waves"), so that a train stops lifting the water just where it stops being drawn on it. There it is worked out from the camera's height and the distance, for a flat sea, since what moves the surface is a corner of a triangle and has no pixels of its own.
+
 Fading every train by the long side of the patch, as ripples are, was tried first. It was steady too, but with the camera tilting it left the middle distance a little less so: from one frame to the next, with the tilt taken out, the water there changed by 0.08 levels of 255 on average, against 0.05 this way and 0.02 for a sea with no waves.
 
 ## What is missing
 
-- **A surface that moves.** The `sea` scene's water is tilted by these ([sea.md](sea.md), "Waves") and stays flat: a place the simulation says is 2 m up is drawn at the sea's level. Moving the surface comes next (issue #347).
 - **Shores.** The trains do not know about land: they pass through an island as if it were not there, at full height.
 - **Weather.** A sea is one list of trains for good. Changing the wind means blending from one list to another, which is not written.
 - **Breaking.** The surface never folds or throws spray, however steep.
