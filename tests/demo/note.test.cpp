@@ -60,7 +60,8 @@ demo::Note full_note() {
   note.cycle = gfx::DayCycle{.hours = 19.4F, .running = false, .moon_age = 3.0F};
   note.display = {.tone_map = gfx::ToneMap::Neutral,
                   .smoothing = gfx::Smoothing{.cycle = 16, .fresh_share = 0.07F, .spread = 1.25F},
-                  .cloud_detail = gfx::CloudDetail::Full};
+                  .cloud_detail = gfx::CloudDetail::Full,
+                  .rounding_noise = 0.5F};
   note.bump_strength = 0.6F;
   note.colour_stretches = true;
   // As the game does every frame, and so as every note it writes has them:
@@ -121,6 +122,7 @@ TEST_CASE("A note is written as lines that can be read by eye", "[demo][note]") 
   CHECK(has_line("light.1.colour = 4 5 6"));
   CHECK(has_line("display.tone_map = neutral"));
   CHECK(has_line("display.cloud_detail = full"));
+  CHECK(has_line("display.rounding_noise = 0.5"));
   CHECK(has_line("display.smooth_edges = yes"));
   CHECK(has_line("smoothing.cycle = 16"));
   CHECK(has_line("shadows.colour_stretches = yes"));
@@ -149,6 +151,7 @@ TEST_CASE("A note read back is the note that was written", "[demo][note]") {
   CHECK_FALSE(held(read.cycle).running);
   CHECK(read.display.tone_map == gfx::ToneMap::Neutral);
   CHECK(read.display.cloud_detail == gfx::CloudDetail::Full);
+  CHECK(read.display.rounding_noise == 0.5F);
   CHECK(held(read.display.smoothing).cycle == 16);
 }
 
@@ -231,6 +234,7 @@ TEST_CASE("A number the game could not draw with is refused and said", "[demo][n
            "air.mie_asymmetry = 1",
            "air.ground_albedo = 1.5",
            "surfaces.bump_strength = -1",
+           "display.rounding_noise = -1",
            "cycle.moon_age = 1e38",
            // Lower than a sea may lie (gfx::Sea::lowest_level).
            "sea.level = -10.5",

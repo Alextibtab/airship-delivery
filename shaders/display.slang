@@ -23,6 +23,16 @@ struct DisplayConstants {
     // Which curve brings the light into range: one of the TONE_MAP numbers
     // below, which are gfx::ToneMap's.
     uint tone_map;
+    // How much noise is added just before the colour is rounded to the
+    // window's 8 bits, in steps of those 8 bits either way. 0 adds none.
+    float rounding_noise;
+    // The frame's number, so that the noise is another pattern in every
+    // frame.
+    uint frame;
+    // 1 if the image drawn to keeps its colours in the sRGB encoding, which
+    // the GPU then applies to what this shader returns; 0 if it keeps the
+    // numbers as they are.
+    uint encoded;
 };
 [[vk::push_constant]] DisplayConstants display;
 
@@ -112,6 +122,62 @@ float3 neutral(float3 light) {
     return lerp(light, float3(new_peak), fade);
 }
 
+// Three numbers from 0 to 1 that look random, from three whole numbers: Mark
+// Jarzynski and Marc Olano's "pcg3d" ("Hash Functions for GPU Rendering",
+// Journal of Computer Graphics Techniques, 2020). Each whole number is
+// multiplied and added to until its bits are thoroughly mixed with the other
+// two's, so that neighbouring pixels and neighbouring frames get numbers
+// that have nothing to do with each other.
+float3 scattered(uint3 from) {
+    uint3 mixed = from * 1664525u + 1013904223u;
+    mixed.x += mixed.y * mixed.z;
+    mixed.y += mixed.z * mixed.x;
+    mixed.z += mixed.x * mixed.y;
+    mixed ^= mixed >> 16u;
+    mixed.x += mixed.y * mixed.z;
+    mixed.y += mixed.z * mixed.x;
+    mixed.z += mixed.x * mixed.y;
+    return float3(mixed) * (1.0 / 4294967296.0);
+}
+
+// The sRGB encoding and its undoing, as the standard gives them: a straight
+// line near black and a power curve above it. The GPU does the first by
+// itself when it writes to an sRGB image; they are here because the noise
+// below has to be added to the encoded number, the one that gets rounded.
+float3 to_srgb(float3 colour) {
+    return lerp(colour * 12.92, 1.055 * pow(max(colour, 1e-6), 1.0 / 2.4) - 0.055,
+                step(0.0031308, colour));
+}
+
+float3 from_srgb(float3 encoded) {
+    return lerp(encoded / 12.92, pow((encoded + 0.055) / 1.055, 2.4), step(0.04045, encoded));
+}
+
+// The window's image keeps each of red, green and blue as one of 256 steps,
+// and the GPU rounds to the nearest. Across a slow change of colour (the sky,
+// the far sea) each step is then a band many pixels wide with a visible edge.
+// Adding a little noise first makes a colour that lies between two steps come
+// out as a mix of both, more of the nearer one, and the edge becomes a grain
+// too fine to see. This is called dithering (docs/notes/tone-mapping.md,
+// "Rounding to the window's 8 bits").
+//
+// The noise is two random numbers added together, which makes small nudges
+// likelier than large ones (a triangle, not a flat spread): with that shape
+// the grain is equally strong whatever the colour beneath it, so it does
+// not come and go across the picture. It is a different pattern in every
+// frame, or it would sit on the glass like dirt.
+float3 before_rounding(float3 colour, float2 pixel) {
+    const uint3 here = uint3(uint2(pixel), 2u * display.frame);
+    const float3 either_way = scattered(here) + scattered(here + uint3(0u, 0u, 1u)) - 1.0;
+    const bool encoded = display.encoded != 0u;
+    const float3 kept = encoded ? to_srgb(colour) : colour;
+    // No noise at black and at white, and less within half a step of them:
+    // there is nothing beyond either to mix with, and black should stay black.
+    const float3 room = saturate(2.0 * 255.0 * min(kept, 1.0 - kept));
+    const float3 nudged = saturate(kept + display.rounding_noise * room * either_way / 255.0);
+    return encoded ? from_srgb(nudged) : nudged;
+}
+
 [shader("fragment")]
 float4 fragment_main(VertexOutput input) : SV_Target {
     const float3 light = scene.Sample(input.uv).rgb * display.exposure;
@@ -131,6 +197,11 @@ float4 fragment_main(VertexOutput input) : SV_Target {
         // the window's image would do to it anyway.
         colour = saturate(light);
         break;
+    }
+    if (display.rounding_noise > 0.0) {
+        // SV_Position in a fragment shader is the pixel's own place on the
+        // image, counted in pixels from the top left.
+        colour = before_rounding(saturate(colour), input.position.xy);
     }
     return float4(colour, 1.0);
 }

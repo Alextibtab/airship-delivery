@@ -102,11 +102,14 @@ Colour Colour::from_srgb(std::uint8_t red, std::uint8_t green, std::uint8_t blue
   return {.red = srgb_to_linear(red), .green = srgb_to_linear(green), .blue = srgb_to_linear(blue)};
 }
 
-DisplayConstants DisplayConstants::from(const Display &display) {
+DisplayConstants DisplayConstants::from(const Display &display, std::uint32_t frame, bool encoded) {
   return {
       // A stop is a doubling, so so many stops is two to that power.
       .exposure = std::exp2(display.exposure_stops),
       .tone_map = std::to_underlying(display.tone_map),
+      .rounding_noise = std::max(display.rounding_noise, 0.0F),
+      .frame = frame,
+      .encoded = encoded ? 1U : 0U,
   };
 }
 
@@ -1056,7 +1059,10 @@ void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window, Sce
       .colorAttachmentCount = 1,
       .pColorAttachments = &window_attachment,
   });
-  const DisplayConstants constants = DisplayConstants::from(display);
+  // The frame's number only has to differ from its neighbours', so its low
+  // 32 bits will do.
+  const DisplayConstants constants = DisplayConstants::from(
+      display, static_cast<std::uint32_t>(m_frames_drawn), encodes_srgb(m_swapchain.format()));
   to_window.draw(commands, *shown, std::as_bytes(std::span{&constants, 1}));
   // The overlay is drawn last, on top of the finished picture, in the same
   // round of rendering: like the pass before it, it draws to the window's
