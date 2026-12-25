@@ -304,6 +304,54 @@ TEST_CASE("The sea reaches the horizon, and no higher", "[gfx][sea]") {
   CHECK(device->validation_message_count() == 0);
 }
 
+// The ways a camera is turned for the test of the sea from every side: each
+// compass point and the ways half way between them, which are the ones a
+// corner of the sea can lie exactly across, and one way that is neither.
+// Degrees clockwise from north.
+constexpr std::array headings{0.0F, 45.0F, 90.0F, 135.0F, 180.0F, 225.0F, 270.0F, 315.0F, 17.0F};
+
+// A camera 3 m over the sea, turned that way and looking that many degrees
+// below level.
+Eye facing(float turned, float down_by) {
+  const float round = glm::radians(turned);
+  const float tilt = glm::radians(down_by);
+  return {.at = {0.0F, 3.0F, -300.0F},
+          .towards = {std::sin(round) * std::cos(tilt), -std::sin(tilt),
+                      -std::cos(round) * std::cos(tilt)}};
+}
+
+TEST_CASE("The sea is whole whichever way the camera faces", "[gfx][sea]") {
+  const auto device = open_device({.validation = Validation::Required});
+  Water water{*device};
+  // A calm sea under an even sky looks the same on the left of the picture
+  // as on the right, from a camera that is not tipped to one side. With the
+  // sea's far corners set by the compass, a camera facing due north and
+  // looking two degrees down or more had the west half of its sea drawn flat
+  // and dark, and not up to the horizon.
+  for (const float turned : headings) {
+    for (const float down_by : {-60.0F, 0.0F, 2.0F, 4.0F, 5.0F, 30.0F, 89.0F}) {
+      CAPTURE(turned, down_by);
+      const Picture seen = water.draw({}, facing(turned, down_by), {.sky = glm::vec3{1.0F}});
+      REQUIRE(seen.all_numbers());
+      int unlike = 0;
+      for (std::uint32_t down = 0; down < Picture::side; ++down) {
+        for (std::uint32_t across = 0; across < Picture::side / 2; ++across) {
+          const std::uint32_t mirrored = Picture::side - 1 - across;
+          if (seen.sea(across, down) != seen.sea(mirrored, down) ||
+              std::abs(seen.colour(across, down).r - seen.colour(mirrored, down).r) > 2e-3F) {
+            ++unlike;
+          }
+        }
+      }
+      CHECK(unlike == 0);
+      // Looking level or down there is sea at the foot of the picture, and
+      // looking well up there is none.
+      CHECK(seen.sea(32, 63) == (down_by >= 0.0F));
+    }
+  }
+  CHECK(device->validation_message_count() == 0);
+}
+
 TEST_CASE("The sea's depths are those of a flat surface at its height", "[gfx][sea]") {
   const auto device = open_device({.validation = Validation::Required});
   Water water{*device};
