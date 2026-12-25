@@ -1132,6 +1132,16 @@ void sea_page(const Look &look, gfx::Sea &sea) {
   note(look, "Ripples tilt the surface and do not move it. Steepness is a slope: 0 is glass, "
              "0.1 a light breeze, 0.2 a fresh one. Far off, where they are smaller than a "
              "pixel, they are drawn as roughness. The bearing is clockwise from north.");
+
+  heading(look, "Small on the screen");
+  number_slider(look, "Ripples whole from", sea.ripples_drawn_from, gfx::Sea::finest_drawn,
+                gfx::Sea::coarsest_drawn, "%.0f pixels long");
+  number_slider(look, "Waves whole from", sea.waves_drawn_from, gfx::Sea::finest_drawn,
+                gfx::Sea::coarsest_drawn, "%.0f pixels long");
+  note(look, "A ripple or a wave shorter than this on the screen is faded into roughness. At 8 "
+             "everything the pixels can hold is drawn, and from high up the smallest of it "
+             "flickers into level bands when the camera tilts. More is steadier from the air "
+             "and softer from the deck.");
   if (action("Sea as it began")) {
     const float level = sea.level;
     sea = gfx::Sea{};

@@ -208,6 +208,20 @@ struct Sea {
   // flat sheet lit as if it had waves, which is cheaper and is there to
   // compare with.
   bool moved_by_waves = true;
+  // How long on the screen, in pixels, a ripple has to be to be drawn in
+  // full. Shorter than that it fades, and at a quarter of it it is gone and
+  // drawn as roughness. finest_drawn (8) keeps every ripple the pixels can
+  // show, and those are what flicker when the camera tilts: a pattern a few
+  // rows deep lands on its own gaps each time the picture jumps a few rows
+  // (docs/reports/2026-12-25-sea-bands.pdf). More is a steadier sea seen
+  // from high up and a softer one seen from close by.
+  float ripples_drawn_from = 16.0F;
+  // The same for the waves' trains (View::sea_waves), which are faded by a
+  // rule of their own (docs/notes/waves.md, "What a frame is sent"): this is
+  // the length at which a train is still three quarters there.
+  float waves_drawn_from = 32.0F;
+  static constexpr float finest_drawn = 8.0F;
+  static constexpr float coarsest_drawn = 128.0F;
 };
 
 // The stars, drawn in the sky behind everything (docs/notes/night.md). They

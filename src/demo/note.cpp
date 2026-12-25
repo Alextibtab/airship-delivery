@@ -28,7 +28,7 @@ static_assert(floats_in<gfx::PointLight> == 8);
 static_assert(floats_in<gfx::DayCycle> == 18);
 static_assert(floats_in<gfx::Smoothing> == 3);
 static_assert(floats_in<gfx::Surroundings> == 9);
-static_assert(floats_in<gfx::Sea> == 10);
+static_assert(floats_in<gfx::Sea> == 12);
 
 // The sun and the display are not all floats, so they cannot be counted that
 // way. Each is checked to be exactly as big as the members the list below
@@ -187,6 +187,9 @@ void each_setting(Io &io, Note &note) {
     io("sea.ripple_towards", note.sun.sea->ripple_towards);
     io("sea.ripple_speed", note.sun.sea->ripple_speed, not_below_nothing);
     io("sea.moved_by_waves", note.sun.sea->moved_by_waves);
+    const Limits drawn{.least = gfx::Sea::finest_drawn, .most = gfx::Sea::coarsest_drawn};
+    io("sea.ripples_drawn_from", note.sun.sea->ripples_drawn_from, drawn);
+    io("sea.waves_drawn_from", note.sun.sea->waves_drawn_from, drawn);
   }
   if (note.waves) {
     // Each within what sim::make_waves will make a sea from, and no more
