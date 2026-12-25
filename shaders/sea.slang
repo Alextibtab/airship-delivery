@@ -38,10 +38,23 @@ struct Corner {
 // reaching out between two of the four ways along the ground, and each of
 // those two corners endlessly far away. Together they cover the whole
 // surface, so the sea ends exactly at the horizon and needs no size.
+//
+// The four ways are not the compass's but the camera's own: half way between
+// ahead and right, between right and behind, and so on. A way straight
+// across the view is one the camera can neither see nor call behind it, and
+// a corner endlessly far that way is one GPUs get wrong: with the compass's
+// four ways, a camera facing due north and looking a little down had the
+// west half of its sea drawn flat and in the wrong place. Set like this, no
+// way is ever across the view, whichever way the camera turns.
 [shader("vertex")]
 Corner vertex_main(uint corner : SV_VertexID) {
-    static const float2 ways[4] = { float2(1.0, 0.0), float2(0.0, 1.0), float2(-1.0, 0.0),
-                                    float2(0.0, -1.0) };
+    // The last row of the camera's matrix is the way the camera faces: it is
+    // what gives a place its distance ahead. Looking straight down or up it
+    // has no way along the sea, and any will do.
+    const float2 facing = frame.view_projection[3].xz;
+    const float2 ahead = dot(facing, facing) > 1e-8 ? normalize(facing) : float2(0.0, -1.0);
+    const float2 right = float2(-ahead.y, ahead.x);
+    const float2 ways[4] = { ahead + right, right - ahead, -ahead - right, ahead - right };
     const uint triangle = corner / 3u;
     const uint which = corner % 3u;
     // On a sea at height 0: the model matrix then lifts it to where it lies,
