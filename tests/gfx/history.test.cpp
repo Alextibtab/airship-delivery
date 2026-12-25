@@ -363,7 +363,7 @@ struct Frames {
         {.extent = extent, .colour_space = ColourSpace::Linear, .mipmaps = false}};
     const ScreenSource source{*device, *one_picture, picture.view(), *sampler};
     const Buffer out{*device, drawn.bytes.size(), vk::BufferUsageFlagBits::eTransferDst};
-    const DisplayConstants as_it_is = DisplayConstants::from(Display{});
+    const DisplayConstants as_it_is = DisplayConstants::from(Display{.rounding_noise = 0.0F});
 
     run_commands(*device, [&](const vk::raii::CommandBuffer &commands) {
       const auto change_layout =

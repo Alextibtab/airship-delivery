@@ -43,7 +43,8 @@ static_assert(sizeof(gfx::Sun) == sizeof(gfx::Sun::towards) + sizeof(gfx::Sun::c
                                       sizeof(gfx::Sun::surroundings_tint));
 static_assert(sizeof(gfx::Display) ==
               sizeof(gfx::Display::exposure_stops) + sizeof(gfx::Display::tone_map) +
-                  sizeof(gfx::Display::smoothing) + sizeof(gfx::Display::cloud_detail));
+                  sizeof(gfx::Display::smoothing) + sizeof(gfx::Display::cloud_detail) +
+                  sizeof(gfx::Display::rounding_noise));
 
 // The tone-mapping curves by name, in the order of gfx::ToneMap's numbers.
 constexpr std::array<std::string_view, 4> tone_map_names{"clamp", "reinhard", "aces", "neutral"};
@@ -218,6 +219,7 @@ void each_setting(Io &io, Note &note) {
   io("display.exposure_stops", note.display.exposure_stops);
   io("display.tone_map", note.display.tone_map);
   io("display.cloud_detail", note.display.cloud_detail);
+  io("display.rounding_noise", note.display.rounding_noise);
   // Smooth edges are the one thing the panel switches on and off, so the
   // note says which, and reading it switches them to match.
   io.whether("display.smooth_edges", note.display.smoothing);

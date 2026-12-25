@@ -871,6 +871,9 @@ void display_page(const Look &look, gfx::Display &display) {
     display.tone_map = static_cast<gfx::ToneMap>(chosen);
   }
   ImGui::PopStyleColor();
+  number_slider(look, "Rounding noise", display.rounding_noise, 0.0F, 2.0F, "%.1f steps");
+  note(look, "Added before the picture is rounded to the screen's 8 bits. 1 hides the "
+             "edges between one shade and the next; 0 shows them.");
 
   heading(look, "Smooth edges");
   bool smooth = display.smoothing.has_value();
