@@ -84,6 +84,10 @@ struct FrameConstants {
     // of their tops are, in metres. In z, how many metres of ground a pixel
     // of the clouds' shade is across.
     float4 cloud_heights;
+    // In x, 1 if the sun's shadows are found in this frame by following a
+    // ray from each place towards the sun, and 0 if they are read from the
+    // sun's maps or there are none (gfx::Shadows::by_rays). Three of padding.
+    float4 shadow_rays;
 };
 [[vk::binding(0, 0)]] ConstantBuffer<FrameConstants> frame;
 // The picture of the surroundings, read by direction (a cube map). Its mip
@@ -110,6 +114,14 @@ struct FrameConstants {
 // serves a low sun as well as a high one. Where there are no clouds it is
 // 1 everywhere (gfx::PlainShade is such a picture).
 [[vk::binding(4, 0)]] Sampler2D cloud_shade;
+
+#ifdef TRACED_SHADOWS
+// Everything in the scene that casts a shadow, sorted so that a line can be
+// followed through it (gfx::SolidScene; docs/notes/vulkan.md, "Following
+// rays"). Only in the shaders compiled for a GPU that follows rays
+// (TRACED_SOURCES in shaders/CMakeLists.txt), whose set alone has this place.
+[[vk::binding(5, 0)]] RaytracingAccelerationStructure solids;
+#endif
 
 // The lowest the sun is taken to stand for the clouds' shade, as the height
 // of a line towards it one unit long: about six degrees. Nearer the horizon

@@ -31,7 +31,7 @@ airship_compile_shaders(
 
 Each `name.slang` becomes `name.spv`. One file can hold several shaders ("entry points"); `mesh.spv` holds both `vertex_main` and `fragment_main`. Warnings are errors, as in the C++ build. A shader is recompiled when it changes, and also when a file it imports changes: the compiler writes the list of files it read, and Ninja reads that list back.
 
-To add a shader, create `shaders/<name>.slang` and add it to the `SOURCES` list. Then check it on its own, without building the game:
+To add a shader, create `shaders/<name>.slang` and add it to the `SOURCES` list. (A file under `TRACED_SOURCES` is compiled a second time, to `<name>-traced.spv`, for GPUs that follow rays: [shadows.md](shadows.md), "Following a ray to the sun".) Then check it on its own, without building the game:
 
 ```sh
 tools/check-shader.sh <name>.slang

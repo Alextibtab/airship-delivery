@@ -15,7 +15,7 @@ The renderer is explained in notes kept beside the code, under [`docs/notes`](ht
 | [Materials](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/materials.md) | How a surface is lit: metal, roughness and bumps, by the sun and by its surroundings |
 | [Lights](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/lights.md) | Lamps and glowing things beside the sun |
 | [Tone mapping](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/tone-mapping.md) | Light kept as bright as it really is, and squeezed onto a screen at the last step |
-| [Shadows](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/shadows.md) | The sun's shadow maps: several at once, sharp near the camera and far reaching |
+| [Shadows](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/shadows.md) | The sun's shadows: found by following a ray to the sun where the GPU can, and read from shadow maps where it cannot |
 | [Smooth edges](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/anti-aliasing.md) | Why edges are stepped, and the mixing of frames that smooths them |
 | [Sky](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/sky.md) | Sunlight scattered by air, by Hillaire's 2020 method, with the time of day |
 | [Night](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/night.md) | The moon and the stars |

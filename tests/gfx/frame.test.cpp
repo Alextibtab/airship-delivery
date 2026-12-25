@@ -21,10 +21,12 @@ TEST_CASE("The frame constants are laid out as the shader declares them", "[gfx]
   // and two groups of four for each point light.
   // Then the surroundings' tint, the reach of the air in front, and the
   // camera's matrix turned round. And last, two groups of four for the
-  // clouds' shade.
+  // clouds' shade and one for whether shadows are found by rays.
   STATIC_CHECK(sizeof(FrameConstants) == (16 + 15 * 4 + 4 * 16 + 5 * 4 + 16 + 4 + 8 +
-                                          most_point_lights * 8 + 4 + 4 + 16 + 8) *
+                                          most_point_lights * 8 + 4 + 4 + 16 + 8 + 4) *
                                              sizeof(float));
+  STATIC_CHECK(offsetof(FrameConstants, shadow_rays) ==
+               (220 + most_point_lights * 8) * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, cloud_shade) ==
                (212 + most_point_lights * 8) * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, from_screen) ==

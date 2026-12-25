@@ -75,7 +75,11 @@ std::array<Pipeline, look_count> scene_pipelines(const Device &device,
                                                  const std::filesystem::path &shader_directory,
                                                  vk::DescriptorSetLayout frame_layout,
                                                  vk::DescriptorSetLayout material_layout) {
-  const std::vector<std::uint32_t> mesh = load_spirv(shader_directory / "mesh.spv");
+  // On a GPU that follows rays, the shader that can ask them
+  // (TRACED_SOURCES in shaders/CMakeLists.txt). It still reads the sun's
+  // maps in a frame that says to.
+  const std::vector<std::uint32_t> mesh =
+      load_spirv(shader_directory / (device.traces_rays() ? "mesh-traced.spv" : "mesh.spv"));
   const std::vector<std::uint32_t> effects = load_spirv(shader_directory / "effects.spv");
   // Only the shaders that light surfaces apply pictures of bumps, and so
   // only they read tangents.
@@ -165,7 +169,8 @@ Renderer::Renderer(const Device &device, core::Extent size,
                     {.code = load_spirv(shader_directory / "cloud-shade.spv"),
                      .frame_layout = *m_frame_layout}},
       m_sea{device,
-            {.code = load_spirv(shader_directory / "sea.spv"),
+            {.code = load_spirv(shader_directory /
+                                (device.traces_rays() ? "sea-traced.spv" : "sea.spv")),
              .target_format = scene_colour_format,
              .frame_layout = *m_frame_layout,
              .material_layout = *m_material_layout}},
@@ -403,7 +408,12 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     // and drawn with the same values but for the matrix, which is the sun's.
     // The scene's own values are told where the map is, to read it by.
     std::size_t maps_drawn = 0;
-    if (view.shadows.has_value()) {
+    // Or no map at all: where the GPU follows rays and the view asks for
+    // it, each place asks for itself whether anything stands between it and
+    // the sun, of the scene's solids that this frame builds (record).
+    if (view.shadows.has_value() && view.shadows->by_rays && m_device->traces_rays()) {
+      constants.shadow_rays.x = 1.0F;
+    } else if (view.shadows.has_value()) {
       std::vector<Cascade> maps = cascades(view, *view.shadows, lit.towards, m_sun_map.pixels());
       // With smooth edges, each map is moved a fraction of its own pixel each
       // frame, as the picture is moved a fraction of its pixel. A shadow's
