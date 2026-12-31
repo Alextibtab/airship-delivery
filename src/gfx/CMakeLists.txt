@@ -39,6 +39,7 @@ target_sources(
         sky.cppm
         sky_light.cppm
         sky_picture.cppm
+        solid.cppm
         sun_map.cppm
         swapchain.cppm
         texture.cppm
@@ -75,6 +76,7 @@ target_sources(
     sky.cpp
     sky_light.cpp
     sky_picture.cpp
+    solid.cpp
     sun_map.cpp
     swapchain.cpp
     texture.cpp

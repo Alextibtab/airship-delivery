@@ -34,6 +34,7 @@ export import :shadow;
 export import :sky;
 export import :sky_light;
 export import :sky_picture;
+export import :solid;
 export import :sun_map;
 export import :swapchain;
 export import :texture;
