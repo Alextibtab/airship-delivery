@@ -431,7 +431,7 @@ struct Lit {
       constants.shadow_rays.x = with.ask_rays ? 1.0F : 0.0F;
     }
     // Naming the solids on a GPU that does not follow rays is a slip in the
-    // test, and is caught by the frame's values above, which refuse them.
+    // test, and never gets this far: show_solids, above, throws.
     const Pipeline &drawn_with =
         with.solids != nullptr && by_rays.has_value() ? *by_rays : pipeline;
     uniforms.write(constants);
@@ -1872,6 +1872,26 @@ TEST_CASE("A ray followed towards the sun finds what stands in the way, and noth
   CHECK(close(among({{shaded.itself, cover(-3.0F)}}, {10.0F, 0.0F, 0.0F}), shaded.in_the_sun));
   // And a frame that does not say to ask rays asks none.
   CHECK(close(among({{shaded.itself, cover(-3.0F)}}, glm::vec3{0.0F}, false), shaded.in_the_sun));
+
+  // Such a frame reads the sun's map, with the same shader: the debug panel's
+  // switch between the two. The solids and the map are given different
+  // scenes, one with the sheet over the place and one without, so that which
+  // of them was asked shows in the answer.
+  const SunView sun = sun_view({.centre = glm::dvec3{seen}, .radius = 2.0},
+                               shaded.surface.sun.towards, Lit::shadow_pixels, 5.0F);
+  const Scene open{*device, sheets({{shaded.itself}}), lit.model_surroundings()};
+  const Scene covered{*device, sheets({{shaded.itself, cover(-3.0F)}}), lit.model_surroundings()};
+  const auto with_both = [&](const Scene &for_rays, const Scene &for_the_map, bool ask_rays) {
+    run_commands(*device, [&](const vk::raii::CommandBuffer &commands) {
+      solids.build(commands, for_rays.placed_solids());
+    });
+    static_cast<void>(lit.cast(for_the_map, sun));
+    return lit.draw(shaded.surface, {.shadows = &sun, .solids = &solids, .ask_rays = ask_rays});
+  };
+  CHECK(close(with_both(open, covered, false), shaded.in_shadow));
+  CHECK(close(with_both(covered, open, false), shaded.in_the_sun));
+  CHECK(close(with_both(open, covered, true), shaded.in_the_sun));
+  CHECK(close(with_both(covered, open, true), shaded.in_shadow));
 
   device->retired().flush();
   CHECK(device->validation_message_count() == 0);

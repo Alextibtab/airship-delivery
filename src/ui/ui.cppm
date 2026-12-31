@@ -52,8 +52,9 @@ struct DebugStats {
   std::span<const vk::ImageView> sun_maps;
 };
 
-// Ways of looking at the sun's shadow maps, from the debug panel
-// (docs/notes/shadows.md, "Seeing the maps").
+// How the sun's shadows are found and ways of looking at its maps, from the
+// debug panel (docs/notes/shadows.md, "Seeing the maps"). The first two do
+// nothing while `by_rays` has the shadows found without maps.
 struct ShadowViews {
   // Colour what is lit by which map it was read from (gfx::View::colour_stretches).
   bool colour_stretches = false;

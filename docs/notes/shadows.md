@@ -133,7 +133,7 @@ What it costs was measured in one place only: the day-and-night test scene at 25
 
 ## Seeing the maps
 
-The debug panel's "Shadow maps" page has ways of looking at how the shadows are made.
+The debug panel's "Shadows" page has the switch between rays and maps, on a GPU that follows rays, and two ways of looking at the maps. With rays on no map is drawn, so the two are greyed out until it is turned off.
 
 **Colour by map** tints everything lit by which map it was read from: red for the nearest, then green, blue and yellow (`gfx::View::colour_stretches`, and `stretch_colours` in `shaders/lighting.slang`). Where one map hands over to the next the colours mix, as the maps do. It shows where each map's stretch begins and ends, how much of the view each covers, and where a shadow's edge gets softer because it is read from a further map.
 

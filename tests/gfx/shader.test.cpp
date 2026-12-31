@@ -96,7 +96,8 @@ TEST_CASE("A file that is plainly not SPIR-V is rejected", "[gfx][shader]") {
 
 // Every .spv file in the build's shader folder, so a new shader is covered
 // without a change here. This is where a shader that uses a GPU feature the
-// device has not switched on is caught: the validation layers report it.
+// device has not switched on is caught: the validation layers report it. The
+// shaders that ask rays are left out on a GPU that does not follow them.
 TEST_CASE("The GPU driver accepts every compiled shader", "[gfx][shader]") {
   const auto device = open_device({.validation = Validation::Required});
 

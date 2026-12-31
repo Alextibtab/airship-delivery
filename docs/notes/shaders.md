@@ -19,19 +19,20 @@ Vulkan drivers do not read shader source. They take **SPIR-V**, a compact binary
 
 The Slang compiler, `slangc`, comes from vcpkg (`shader-slang` in `vcpkg.json`, marked as a host tool because it runs on the build machine and is not part of the game).
 
-`cmake/CompileShaders.cmake` provides one function, used in `shaders/CMakeLists.txt`:
+`cmake/CompileShaders.cmake` provides `airship_compile_shaders`, used in `shaders/CMakeLists.txt`:
 
 ```cmake
 airship_compile_shaders(
   airship_shaders
   OUTPUT_DIRECTORY "${AIRSHIP_SHADER_DIRECTORY}"
   SOURCES display.slang mesh.slang
+  TRACED_SOURCES mesh.slang
 )
 ```
 
 Each `name.slang` becomes `name.spv`. One file can hold several shaders ("entry points"); `mesh.spv` holds both `vertex_main` and `fragment_main`. Warnings are errors, as in the C++ build. A shader is recompiled when it changes, and also when a file it imports changes: the compiler writes the list of files it read, and Ninja reads that list back.
 
-To add a shader, create `shaders/<name>.slang` and add it to the `SOURCES` list. (A file under `TRACED_SOURCES` is compiled a second time, to `<name>-traced.spv`, for GPUs that follow rays: [shadows.md](shadows.md), "Following a ray to the sun".) Then check it on its own, without building the game:
+To add a shader, create `shaders/<name>.slang` and add it to the `SOURCES` list. A shader that asks rays where the GPU can goes under `TRACED_SOURCES` as well. It is then compiled a second time, to `<name>-traced.spv`, with `TRACED_SHADOWS` defined and the compiler told that rays may be asked (`-capability spvRayQueryKHR`): [shadows.md](shadows.md), "Following a ray to the sun", says why it is a second file. Then check it on its own, without building the game:
 
 ```sh
 tools/check-shader.sh <name>.slang
@@ -45,7 +46,7 @@ In a folder called `shaders` next to the game's executable: `build/<preset>/app/
 
 ## Loading them
 
-`gfx::load_spirv(path)` reads a `.spv` file into 32-bit words. It rejects a file that is plainly something else: one whose size cannot be a SPIR-V file's, or that does not start with the SPIR-V marker. It does not check the rest, so it will not notice a shader file that was cut short or damaged. `gfx::create_shader_module(device, words)` hands the words to the driver, which is entitled to assume they are valid SPIR-V; the only files we give it are the ones the build compiled. The tests in `tests/gfx/shader.test.cpp` do exactly this with every compiled shader in the folder, with the validation layers on, so a shader that uses something the device has not switched on fails a test. That is how we found that Slang's output needs the "shader draw parameters" feature (see `vulkan.md`).
+`gfx::load_spirv(path)` reads a `.spv` file into 32-bit words. It rejects a file that is plainly something else: one whose size cannot be a SPIR-V file's, or that does not start with the SPIR-V marker. It does not check the rest, so it will not notice a shader file that was cut short or damaged. `gfx::create_shader_module(device, words)` hands the words to the driver, which is entitled to assume they are valid SPIR-V; the only files we give it are the ones the build compiled. The tests in `tests/gfx/shader.test.cpp` do exactly this with every compiled shader in the folder, with the validation layers on, so a shader that uses something the device has not switched on fails a test. The one exception is a `-traced` shader on a GPU that does not follow rays: the game never loads one there, so the test passes over it. That is how we found that Slang's output needs the "shader draw parameters" feature (see `vulkan.md`).
 
 ## Sharing between files, and more than one look
 

@@ -692,7 +692,7 @@ constexpr std::array page_list{
     PageEntry{.page = Page::Sea, .title = "Sea", .starts_group = false},
     PageEntry{.page = Page::Lights, .title = "Lights", .starts_group = true},
     PageEntry{.page = Page::Surfaces, .title = "Surfaces", .starts_group = false},
-    PageEntry{.page = Page::Shadows, .title = "Shadow maps", .starts_group = true},
+    PageEntry{.page = Page::Shadows, .title = "Shadows", .starts_group = true},
     PageEntry{.page = Page::Note, .title = "Note", .starts_group = true},
 };
 
@@ -1240,17 +1240,33 @@ void note_page(const Look &look, NoteForm &form) {
   }
 }
 
-// Ways of looking at the sun's maps (docs/notes/shadows.md).
-void shadows_page(const Look &look, ShadowViews &shadows) {
+// Whether the sun's shadows are being found by following rays, in which case
+// its maps are not drawn: asked for here, and possible on this GPU.
+bool found_by_rays(const gfx::Device &device, const ShadowViews &shadows) {
+  return shadows.by_rays && device.traces_rays();
+}
+
+// How the sun's shadows are found, and ways of looking at its maps
+// (docs/notes/shadows.md).
+void shadows_page(const Look &look, const gfx::Device &device, ShadowViews &shadows) {
   tick("Follow rays to the sun", shadows.by_rays);
   note(look, "Finds each shadow by following a line from the place to the sun and asking the "
              "GPU what is in the way. With this off, or on a GPU that cannot do it, shadows are "
-             "read from the sun's maps, which the two below are for looking at.");
+             "read from the sun's maps.");
+  // The rest are for looking at the maps, and there are none to look at while
+  // rays are followed, so they are greyed out then and keep their settings.
+  const bool no_maps = found_by_rays(device, shadows);
+  heading(look, "The sun's maps");
+  if (no_maps) {
+    note(look, "Not drawn while rays are followed. Turn that off to look at them.");
+  }
+  ImGui::BeginDisabled(no_maps);
   tick("Colour by map", shadows.colour_stretches);
   note(look, "Colours what is lit by the map its shadow was read from: red is the nearest map, "
              "then green, blue and yellow. Where two mix, so do their colours.");
   tick("Show the maps", shadows.show_maps);
   note(look, "In a window of their own.");
+  ImGui::EndDisabled();
 }
 
 // How many sets of vertex buffers ImGui keeps and takes turns with, so that it
@@ -1603,7 +1619,7 @@ void Overlay::debug_panel(const DebugStats &stats, CameraDials &camera, gfx::Sun
         surfaces_page(look, bump_strength);
         break;
       case Page::Shadows:
-        shadows_page(look, shadows);
+        shadows_page(look, *m_device, shadows);
         break;
       case Page::Note:
         note_page(look, note_form);
@@ -1616,8 +1632,10 @@ void Overlay::debug_panel(const DebugStats &stats, CameraDials &camera, gfx::Sun
   }
   // End is called whether or not Begin returned true; that is ImGui's rule.
   ImGui::End();
-  // The maps' window is a window of its own, after the panel's.
-  if (shadows.show_maps) {
+  // The maps' window is a window of its own, after the panel's. While rays are
+  // followed it is put away: its pictures would be of whenever a map was last
+  // drawn.
+  if (shadows.show_maps && !found_by_rays(*m_device, shadows)) {
     sun_map_window(stats.sun_maps, shadows.show_maps);
   }
 }

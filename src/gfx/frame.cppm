@@ -368,9 +368,10 @@ struct Shadows {
   // Where the GPU follows rays (Device::traces_rays), find the shadows by
   // following a ray from each place towards the sun, and leave the maps
   // undrawn (docs/notes/shadows.md, "Following a ray to the sun"). Then
-  // nothing above but `nearest` matters: such shadows are as sharp far away
-  // as near, and reach as far as the scene does. Where the GPU does not
-  // follow rays this changes nothing, and the maps are used.
+  // nothing above is read, nor checked to make sense, since all of it is
+  // about the maps: such shadows are as sharp far away as near, and reach as
+  // far as the scene does. Where the GPU does not follow rays this changes
+  // nothing, and the maps are used.
   bool by_rays = true;
 };
 
