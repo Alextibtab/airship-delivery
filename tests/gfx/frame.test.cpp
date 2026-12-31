@@ -315,6 +315,23 @@ TEST_CASE("The sea's waves are sent as a way, a tightness, a rise and an angle",
   CHECK(full.sea_waves_around.z == static_cast<float>(most_sea_waves));
   CHECK(full.sea_waves[2 * most_sea_waves - 1].x == static_cast<float>(most_sea_waves - 1));
 
+  // Trains that are no wave take up none of that room: a wave after a whole
+  // frame's worth of them is still sent. So a frame is sent some waves
+  // exactly when is_a_wave is true of any train, which is what the renderer
+  // asks to choose how the sea is drawn.
+  std::vector<SeaWave> late(most_sea_waves + 1, SeaWave{.rise = 0.0F});
+  late.back() = SeaWave{.length = 9.0F};
+  CHECK(std::ranges::none_of(late | std::views::take(most_sea_waves), is_a_wave));
+  CHECK(is_a_wave(late.back()));
+  CHECK(FrameConstants::from({.sea_waves = late}, Sun{}).sea_waves_around.z == 1.0F);
+  // And each of the trains above that was not sent is no wave.
+  for (std::size_t train = 1; train + 1 < waves.size(); ++train) {
+    CAPTURE(train);
+    CHECK_FALSE(is_a_wave(waves[train]));
+  }
+  CHECK(is_a_wave(waves.front()));
+  CHECK(is_a_wave(waves.back()));
+
   // And none where none are given.
   CHECK(FrameConstants::from({}, Sun{}).sea_waves_around == glm::vec4{0.0F});
 }
