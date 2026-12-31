@@ -22,6 +22,11 @@ import :mesh;
 //
 // Both need a GPU that follows rays (Device::traces_rays), and throw Error
 // on one that does not.
+//
+// Like a Buffer, neither may be destroyed until the GPU has finished with
+// every frame that uses it. A solid is used by each frame whose scene lists
+// it. Either can be handed to the device's queue instead, which waits for
+// those frames (Device::retired).
 export namespace airship::gfx {
 
 class Solid {
