@@ -1001,6 +1001,11 @@ TEST_CASE("The clouds' shade is drawn whole when what is there is no longer righ
     // Twenty minutes on, the camera is under clouds 9.6 km from those.
     CHECK(watch.next(sun, eye, seconds + 1200.0F) == std::nullopt);
     CHECK(watch.next(sun, eye, seconds + 1200.0F) == 0);
+    // And 5000 s after that the wind has carried the layer one whole width
+    // of the picture. The drift the shaders are handed is where it was, but
+    // the clouds overhead are those from 40 km upwind, which are others.
+    CHECK(watch.next(sun, eye, seconds + 6200.0F) == std::nullopt);
+    CHECK(watch.next(sun, eye, seconds + 6200.0F) == 0);
   }
   SECTION("when the camera jumps, and not when it flies") {
     // Quicker than anything flies, and up, which moves no shade.

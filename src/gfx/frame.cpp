@@ -122,8 +122,8 @@ glm::vec2 drift_of(const CloudLayer &layer) {
 ShadePlace shade_place(const Sun &sun, glm::vec3 eye, float seconds) {
   // The ground the picture covers is what is around the camera. Which pixel
   // a place is kept in does not depend on this (a pixel is a fixed piece of
-  // ground), so the middle follows the camera exactly and no shadow's edge
-  // moves when it does.
+  // the clouds' pattern, read by the ground below it now), so the middle
+  // follows the camera exactly and no shadow's edge moves when it does.
   const float pixel = cloud_shade_across / static_cast<float>(cloud_shade_size);
   const glm::vec2 over{eye.x, eye.z};
   const glm::vec2 middle = std::isfinite(over.x) && std::isfinite(over.y) ? over : glm::vec2{0.0F};
@@ -177,7 +177,6 @@ ShadePlace shade_place(const Sun &sun, glm::vec3 eye, float seconds) {
 std::optional<std::uint32_t> ShadeWatch::next(const Sun &sun, glm::vec3 eye, float seconds) {
   const ShadePlace place = shade_place(sun, eye, seconds);
   const glm::vec2 middle{place.shade.x, place.shade.y};
-  const glm::vec2 carried{place.drift.x, place.drift.y};
   // How far along the ground a line to the sun goes for each metre it
   // climbs, as sun_lean in shaders/frame-inputs.slang has it.
   const glm::vec3 towards = one_unit_long(sun.towards).value_or(glm::vec3{0.0F, 1.0F, 0.0F});
@@ -194,10 +193,18 @@ std::optional<std::uint32_t> ShadeWatch::next(const Sun &sun, glm::vec3 eye, flo
   // flown but been put somewhere else. It is how far the camera has moved
   // over the clouds that counts, since the picture goes with them: a clock
   // put forward an hour leaves the camera under another part of the sky.
-  // The drift has whole widths of the picture taken off it, so the shorter
-  // way round between two of them is the one meant.
-  glm::vec2 drifted = carried - m_carried;
-  drifted -= cloud_shade_across * glm::round(drifted / cloud_shade_across);
+  // How far the layer went in between is its speed times the time, and not
+  // the change in the drift the shaders are handed: that has whole widths of
+  // the picture taken off it, and a clock put forward by just the time the
+  // wind takes to cross the picture (83 minutes at 8 m/s) would look like no
+  // change at all, though the clouds overhead are others, since their
+  // pattern does not come round again with the picture. A time that is not
+  // a number counts as the start, as shade_place has it. Clouds that are
+  // not the last frame's draw the picture whole in any case (below).
+  const double now = std::isfinite(seconds) ? double{seconds} : 0.0;
+  const glm::vec2 drifted = sun.clouds
+                                ? glm::vec2{glm::dvec2{drift_of(*sun.clouds)} * (now - m_seconds)}
+                                : glm::vec2{0.0F};
   const bool camera_jumped =
       glm::distance(middle - m_middle, drifted) > cloud_shade_across * a_strip;
   // Clouds that have come, gone or been made different: another sky from the
@@ -210,7 +217,7 @@ std::optional<std::uint32_t> ShadeWatch::next(const Sun &sun, glm::vec3 eye, flo
   m_cloud = sun.cloud;
   m_lean = lean;
   m_middle = middle;
-  m_carried = carried;
+  m_seconds = now;
   if (whole) {
     m_part = 0;
     return std::nullopt;

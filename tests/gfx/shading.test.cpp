@@ -2510,8 +2510,9 @@ TEST_CASE("The clouds' shade is read where a place's line to the sun meets the g
   Lit open{*device};
   Lit shaded{*device, ShadeSource{.picture = columns.view(), .sampler = plain.source().sampler}};
 
-  // The sun is to the east, as far along as it is up. A place 5 km up is
-  // shaded as the ground 5 km west of it.
+  // The sun is to the east and to the south, as far along each as it is up.
+  // A place 5 km up is shaded as the ground 5 km west and 5 km north of it.
+  // The picture's columns run north to south, so only the 5 km west shows.
   // `seconds` on, under a layer of clouds that an east wind carries 100 m
   // a second (there is no such layer in the picture, which is the eight
   // columns whatever the sky is said to be; only its drift is used here).
