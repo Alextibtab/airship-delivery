@@ -487,7 +487,8 @@ float sun_through_clouds(float3 place) {
         lerp(shade_at(shade_place(on_ground)), frame.cloud_shade.w, beyond);
     // The picture is right for whatever is below the clouds. Above them
     // nothing is in the way, and on the way up through them less and less
-    // is, which is taken as an even change from their bases to their tops.
+    // is, which is taken as a smooth change from their bases to their tops:
+    // slow at each end and quickest half way, where half the shade is left.
     const float clear_of = smoothstep(frame.cloud_heights.x, frame.cloud_heights.y, place.y);
     return lerp(through, 1.0, clear_of);
 }

@@ -156,8 +156,8 @@ A strip is not an eighth of the whole's time, but near a quarter. A weaker card 
 What it does not do:
 
 - **The sky's own light is not dimmed** by the clouds above a place, only the sun's or the moon's. Under a sky that is all cloud the ground is lit by a clear blue sky and no sun.
-- **Past 20 km there are no shadows**, only their average. Over the last fifth of the way to the picture's edge the shade gives way to the share of the sky that is not cloud (1 - `cover`), so there is no line where it stops, and beyond it the sunlight is evenly that much dimmer. What counts is where a place's line to the sun meets the ground, so a place high up under a low sun runs out of picture sooner.
-- **Between the clouds' base and top it is not worked out.** Something flying there is taken out of the shade evenly on the way up, from all of it at the lowest base to none at the highest top, whichever clouds are really over it.
+- **Past 20 km east, west, north or south there are no shadows**, only their average: the picture is a square, so along its diagonals they reach 28 km. Over the last fifth of the way to the picture's edge the shade gives way to the share of the sky that is not cloud (1 - `cover`), so there is no line where it stops, and beyond it the sunlight is evenly that much dimmer. What counts is where a place's line to the sun meets the ground, so a place high up under a low sun runs out of picture sooner.
+- **Between the clouds' base and top it is not worked out.** Something flying there is taken out of the shade smoothly on the way up (slowly at first, quickest half way, slowly again), from all of it at the lowest base to none at the highest top, whichever clouds are really over it.
 - **The air is not shaded**: there are no shafts of light between the clouds.
 
 **Not yet.** The clouds do not dim the sky's light under them; the game cannot ask whether a place is in cloud, though the map is made on the CPU so that it will be able to (the pattern's code is in `airship.gfx`, which the simulation may not import, so it moves to a module that runs headless first); and close up a cloud is soft and blank.
