@@ -243,39 +243,55 @@ float thinning_along(float from, float climb, float km, float bend, float scale_
     return half_bell * (2.0 * exp(-lowest / scale) - here * bell_tail(-start) - there * bell_tail(max(end, 0.0)));
 }
 
-// The height of that line above a level, added up from the camera to `km`
-// along it: `start` is how far above the level it begins.
-float summed_above(float start, float climb, float bend, float km) {
-    return ((bend * km / 3.0 + 0.5 * climb) * km + start) * km;
-}
-// The same, counting only the stretches where the line is above the level.
-// It is below between the two places where its height crosses the level, if
-// it crosses at all, and those are the answers of a quadratic equation,
-// found the way that keeps their digits (one by division, one by product).
-float summed_over(float from, float climb, float km, float bend, float level) {
+// Where along that line it is under a level: from .x to .y km along it,
+// and never before the camera or past `km`. The line's height is a curve
+// that opens upwards, so it is under a level between the two places where it
+// crosses it, and those are the answers of a quadratic equation, found the
+// way that keeps their digits (one by division, one by product). A line that
+// never comes down to the level is under it for no distance, at its lowest
+// point.
+float2 under(float from, float climb, float km, float bend, float level) {
     const float start = from - level;
-    const float whole = summed_above(start, climb, bend, km);
     const float inside = climb * climb - 4.0 * bend * start;
     if (inside <= 0.0) {
-        return whole;
+        return float2(clamp(-climb / (2.0 * bend), 0.0, km));
     }
     const float t = -0.5 * (climb + (climb >= 0.0 ? 1.0 : -1.0) * sqrt(inside));
     const float one = t / bend;
     const float other = t != 0.0 ? start / t : one;
-    const float goes_under = clamp(min(one, other), 0.0, km);
-    const float comes_out = clamp(max(one, other), 0.0, km);
-    return whole - (summed_above(start, climb, bend, comes_out) - summed_above(start, climb, bend, goes_under));
+    return float2(clamp(min(one, other), 0.0, km), clamp(max(one, other), 0.0, km));
+}
+// The line's height above a level, added up from `begin` to `end` km along
+// it. Counted from `begin` and not from the camera: the stretches this is
+// asked for are short and may be far off, and the difference of two long
+// sums from the camera that nearly agree would have few digits left.
+float above_between(float from, float climb, float bend, float level, float begin, float end) {
+    const float length = max(end - begin, 0.0);
+    const float at_begin = from - level + (climb + bend * begin) * begin;
+    const float slope = climb + 2.0 * bend * begin;
+    return ((bend * length / 3.0 + 0.5 * slope) * length + at_begin) * length;
 }
 // The ozone is a layer: most at its middle, none `half_width` above or below
 // it, and a straight line between (a tent). How much of it there is along
-// the line, as so many km of the layer's middle. A tent is three ramps added
-// together, one starting at its foot, one twice as steep going down from its
-// top, and one from its far foot that levels it off; each ramp along the
-// line is summed_over.
+// the line, as so many km of the layer's middle.
+//
+// Only the stretches of the line that are inside the layer are added up, so
+// a line that never enters it gets exactly nothing. There are at most four:
+// down through the upper half, down through the lower half, and up through
+// each again. In the lower half the ozone is the height above the layer's
+// foot, and in the upper half the depth below its top, each over the half
+// width.
 float layer_along(float from, float climb, float km, float bend, float centre, float half_width) {
     const float width = max(half_width, 1e-6);
-    return max(summed_over(from, climb, km, bend, centre - width) - 2.0 * summed_over(from, climb, km, bend, centre) +
-                   summed_over(from, climb, km, bend, centre + width),
+    const float foot = centre - width;
+    const float top = centre + width;
+    const float2 under_top = under(from, climb, km, bend, top);
+    const float2 under_middle = under(from, climb, km, bend, centre);
+    const float2 under_foot = under(from, climb, km, bend, foot);
+    return max(above_between(from, climb, bend, foot, under_middle.x, under_foot.x) +
+                   above_between(from, climb, bend, foot, under_foot.y, under_middle.y) -
+                   above_between(from, climb, bend, top, under_top.x, under_middle.x) -
+                   above_between(from, climb, bend, top, under_middle.y, under_top.y),
                0.0) /
            width;
 }

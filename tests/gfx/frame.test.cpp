@@ -131,6 +131,57 @@ glm::dvec3 stepped_through(const Atmosphere &air, float from_height, float to_he
 
 } // namespace
 
+TEST_CASE("A thin layer of ozone takes only from the lines of sight that pass through it",
+          "[gfx][frame][air]") {
+  using Catch::Matchers::WithinAbs;
+  // Nothing in the air but ozone, in a layer 20 m thick with its middle 25
+  // km up: the thinnest an atmosphere may have. Each colour is taken ten
+  // times less than the one before, so that a sum that is out by much or by
+  // little both show.
+  Atmosphere thin{};
+  thin.rayleigh_scattering = glm::vec3{0.0F};
+  thin.mie_scattering = 0.0F;
+  thin.mie_absorption = 0.0F;
+  thin.ozone_absorption = {1.0F, 0.1F, 0.01F};
+  thin.ozone_half_width = 0.01F;
+
+  // A line that never enters the layer loses exactly nothing, however long
+  // it is: one that starts above it and rises, and one that stays under it.
+  // Added up as the difference of long sums from the camera, the first of
+  // these came to a third of a kilometre of ozone that was not there.
+  CHECK(air_lets_through(thin, 50'000.0F, 50'000.0F, 750'000.0F) == glm::vec3{1.0F});
+  CHECK(air_lets_through(thin, 50'000.0F, 80'000.0F, 600'000.0F) == glm::vec3{1.0F});
+  CHECK(air_lets_through(thin, 0.0F, 0.0F, 100'000.0F) == glm::vec3{1.0F});
+  CHECK(air_lets_through(thin, 1400.0F, 0.0F, 45'000.0F) == glm::vec3{1.0F});
+
+  // Up through it, down through it, level from the ground until the ground
+  // has curved away 28 km beneath, along its middle, and in from above to
+  // end inside it (over those 20 km the ground curves away 31 m, so the far
+  // end is 1 m above the layer's middle).
+  struct Sight {
+    float from;
+    float to;
+    float distance;
+  };
+  const std::array sights{
+      Sight{.from = 20'000.0F, .to = 30'000.0F, .distance = 100'000.0F},
+      Sight{.from = 30'000.0F, .to = 20'000.0F, .distance = 60'000.0F},
+      Sight{.from = 0.0F, .to = 0.0F, .distance = 600'000.0F},
+      Sight{.from = 25'000.0F, .to = 25'000.0F, .distance = 100'000.0F},
+      Sight{.from = 26'000.0F, .to = 24'970.0F, .distance = 20'000.0F},
+  };
+  for (const Sight &sight : sights) {
+    CAPTURE(sight.from, sight.to, sight.distance);
+    const glm::vec3 worked_out = air_lets_through(thin, sight.from, sight.to, sight.distance);
+    const glm::dvec3 stepped = stepped_through(thin, sight.from, sight.to, sight.distance);
+    CHECK(worked_out.r < 0.999F);
+    for (int colour = 0; colour < 3; ++colour) {
+      CAPTURE(colour);
+      CHECK_THAT(worked_out[colour], WithinAbs(stepped[colour], 2e-3));
+    }
+  }
+}
+
 TEST_CASE("What gets through the air is the sum along the line of sight, without the steps",
           "[gfx][frame][air]") {
   using Catch::Matchers::WithinAbs;

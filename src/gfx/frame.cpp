@@ -302,7 +302,7 @@ FrameConstants FrameConstants::from(const View &view, const Sun &sun, const SkyN
 
 namespace {
 
-// The four functions below are thinning_along, layer_along and what they
+// The functions below are thinning_along, layer_along and what they
 // call in shaders/frame-inputs.slang, which explains them: the same sums in
 // the same order, so that the two give the same numbers.
 
@@ -347,36 +347,48 @@ float thinning_along(float from, float climb, float km, float bend, float scale_
                       there * bell_tail(std::max(end, 0.0F)));
 }
 
-float summed_above(float start, float climb, float bend, float km) {
-  return ((bend * km / 3.0F + 0.5F * climb) * km + start) * km;
-}
-
-float summed_over(float from, float climb, float km, float bend, float level) {
+// Where along the line it is under a level: from `first` to `second` km
+// along it.
+std::pair<float, float> under(float from, float climb, float km, float bend, float level) {
   const float start = from - level;
-  const float whole = summed_above(start, climb, bend, km);
   const float inside = climb * climb - 4.0F * bend * start;
   if (inside <= 0.0F) {
-    return whole;
+    const float lowest_at = std::clamp(-climb / (2.0F * bend), 0.0F, km);
+    return {lowest_at, lowest_at};
   }
   const float t = -0.5F * (climb + (climb >= 0.0F ? 1.0F : -1.0F) * std::sqrt(inside));
   const float one = t / bend;
   const float other = t != 0.0F ? start / t : one;
-  const float goes_under = std::clamp(std::min(one, other), 0.0F, km);
-  const float comes_out = std::clamp(std::max(one, other), 0.0F, km);
-  return whole - (summed_above(start, climb, bend, comes_out) -
-                  summed_above(start, climb, bend, goes_under));
+  return {std::clamp(std::min(one, other), 0.0F, km), std::clamp(std::max(one, other), 0.0F, km)};
+}
+
+// The line's height above a level, added up from `begin` to `end` km along
+// it, and counted from `begin`.
+float above_between(float from, float climb, float bend, float level, float begin, float end) {
+  const float length = std::max(end - begin, 0.0F);
+  const float at_begin = from - level + (climb + bend * begin) * begin;
+  const float slope = climb + 2.0F * bend * begin;
+  return ((bend * length / 3.0F + 0.5F * slope) * length + at_begin) * length;
 }
 
 // How much of the ozone's layer there is along the line, as so many km of
 // the layer's middle: the layer is thickest there and has straight sides
 // down to nothing `half_width` above and below (extinction in
-// shaders/atmosphere.slang).
+// shaders/atmosphere.slang). Only the stretches inside the layer are added
+// up.
 float layer_along(float from, float climb, float km, float bend, float centre, float half_width) {
   const float width = std::max(half_width, 1e-6F);
-  return std::max(summed_over(from, climb, km, bend, centre - width) -
-                      2.0F * summed_over(from, climb, km, bend, centre) +
-                      summed_over(from, climb, km, bend, centre + width),
-                  0.0F) /
+  const float foot = centre - width;
+  const float top = centre + width;
+  const auto under_top = under(from, climb, km, bend, top);
+  const auto under_middle = under(from, climb, km, bend, centre);
+  const auto under_foot = under(from, climb, km, bend, foot);
+  return std::max(
+             above_between(from, climb, bend, foot, under_middle.first, under_foot.first) +
+                 above_between(from, climb, bend, foot, under_foot.second, under_middle.second) -
+                 above_between(from, climb, bend, top, under_top.first, under_middle.first) -
+                 above_between(from, climb, bend, top, under_middle.second, under_top.second),
+             0.0F) /
          width;
 }
 

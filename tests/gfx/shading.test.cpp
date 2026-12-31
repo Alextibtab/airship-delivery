@@ -2249,6 +2249,33 @@ TEST_CASE("A surface is seen through the air in front of it", "[gfx][shading][ai
     CHECK(close(arrived, dimmed * unhazed + (1.0F - got_through) * glow));
   }
 
+  SECTION("a long level line climbs into the ozone, and that is counted") {
+    // Nothing in the air but the Earth's ozone, which lies from 10 to 40 km
+    // up. The surface is at the eye's height and taken to be 600 km off, by
+    // which distance a round planet's ground has curved away 28 km beneath
+    // the line: the last 240 km of it are inside the layer.
+    Surface level = surface;
+    Atmosphere ozone{};
+    ozone.rayleigh_scattering = glm::vec3{0.0F};
+    ozone.mie_scattering = 0.0F;
+    ozone.mie_absorption = 0.0F;
+    level.sun.air = ozone;
+    level.sun.style.air_distance = 0.0F;
+    const glm::vec3 unhazed = drawing.draw(level);
+    level.sun.style.air_distance = 600'000.0F / away;
+    const glm::vec3 glow{0.5F, 1.0F, 1.5F};
+    const std::array haze{glm::vec4{glow, 0.0F}};
+    const PlainAir air{*device, haze};
+    const glm::vec3 arrived = drawing.draw(level, {.air = &air, .air_reach = 1024.0F});
+    const glm::vec3 got_through = air_lets_through(ozone, level.eye.y, level.seen().y, 600'000.0F);
+    // Ozone takes the green most.
+    CHECK(got_through.g < 0.9F);
+    CHECK(got_through.g > 0.5F);
+    CHECK(got_through.b > got_through.g + 0.1F);
+    const float dimmed = (got_through.r + got_through.g + got_through.b) / 3.0F;
+    CHECK(close(arrived, dimmed * unhazed + (1.0F - got_through) * glow));
+  }
+
   SECTION("the slice is the one the distance says, or a blend of two") {
     // Each slice says the air is twice its own number bright, in tenths.
     // Drawn through air that hides half, the light added is the slice's
