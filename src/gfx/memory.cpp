@@ -41,7 +41,8 @@ VmaAllocation as_allocation(void *allocation) {
 } // namespace
 
 void *create_allocator(const vk::raii::Instance &instance, const vk::raii::PhysicalDevice &gpu,
-                       const vk::raii::Device &device, std::uint32_t api_version) {
+                       const vk::raii::Device &device, std::uint32_t api_version,
+                       bool buffer_addresses) {
   // VMA's structs are plain C ones with no defaults, so each is zeroed with {}
   // and then has the fields that matter assigned.
   VmaVulkanFunctions functions{};
@@ -53,6 +54,10 @@ void *create_allocator(const vk::raii::Instance &instance, const vk::raii::Physi
   create.pVulkanFunctions = &functions;
   create.instance = static_cast<VkInstance>(*instance);
   create.vulkanApiVersion = api_version;
+  // A buffer's address on the GPU may only be asked for if its memory was
+  // set aside with that in mind, which the allocator does when told the
+  // device has the feature (Device::traces_rays is what needs addresses).
+  create.flags = buffer_addresses ? VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT : 0;
   VmaAllocator allocator = nullptr;
   check(vmaCreateAllocator(&create, &allocator), "setting up GPU memory");
   return allocator;
