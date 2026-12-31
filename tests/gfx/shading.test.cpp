@@ -2226,6 +2226,29 @@ TEST_CASE("A surface is seen through the air in front of it", "[gfx][shading][ai
     CHECK(close(arrived, dimmed * unhazed + (1.0F - got_through) * glow));
   }
 
+  SECTION("a thing looked down at and taken to be further off is still at its own height") {
+    // The eye is 3 m above the place it looks at, and the place is taken to
+    // be ten thousand times as far off as it is. The line through the air
+    // is that long and still comes down only 3 m: were it to keep its real
+    // slope for that length, it would end 30 km under the ground, where the
+    // sums find air without end and nothing would get through.
+    Surface below = surface;
+    below.eye = surface.seen() + glm::vec3{0.0F, 3.0F, 4.0F};
+    below.sun.air = Atmosphere{};
+    below.sun.style.air_distance = 0.0F;
+    const glm::vec3 unhazed = drawing.draw(below);
+    below.sun.style.air_distance = 10'000.0F;
+    const glm::vec3 glow{0.5F, 1.0F, 1.5F};
+    const std::array haze{glm::vec4{glow, 0.0F}};
+    const PlainAir air{*device, haze};
+    const glm::vec3 arrived = drawing.draw(below, {.air = &air, .air_reach = 1024.0F});
+    const glm::vec3 got_through =
+        air_lets_through(*below.sun.air, below.eye.y, below.seen().y, 10'000.0F * 5.0F);
+    CHECK(got_through.b > 0.05F);
+    const float dimmed = (got_through.r + got_through.g + got_through.b) / 3.0F;
+    CHECK(close(arrived, dimmed * unhazed + (1.0F - got_through) * glow));
+  }
+
   SECTION("the slice is the one the distance says, or a blend of two") {
     // Each slice says the air is twice its own number bright, in tenths.
     // Drawn through air that hides half, the light added is the slice's
