@@ -183,6 +183,10 @@ struct With {
   // table reaches (AirInFrontView::reach).
   const PlainAir *air = nullptr;
   float air_reach = 1.0F;
+  // What the air takes out of a ray in a kilometre, alike for every colour
+  // and at every height, in place of what the sun's air says
+  // (FrameConstants::air_takes). Nothing leaves that as it is.
+  float air_takes = 0.0F;
   // For a frame with shadows: the sun's view the map was last drawn with
   // (Lit::cast), and how far from the eye shadows reach.
   const SunView *shadows = nullptr;
@@ -194,6 +198,11 @@ struct With {
   // `reach`: the stretch each covers and the sun's view each was last drawn
   // with (Lit::cast_each).
   std::span<const Cascade> maps{};
+  // For a draw with the shader that can follow rays towards the sun
+  // (mesh-traced.spv), on a GPU that follows them: what the rays are asked
+  // of. `ask_rays` is whether the frame says to ask (Shadows::by_rays).
+  const SolidScene *solids = nullptr;
+  bool ask_rays = true;
 };
 
 // Draws a Surface with the mesh shader to a picture of one pixel and reads the
@@ -212,6 +221,9 @@ struct Lit {
   Texture pixel;
   Material plain;
   Pipeline pipeline;
+  // The same with the shader that can follow rays, on a GPU that follows
+  // them. A draw is given it by naming the solids (With::solids).
+  std::optional<Pipeline> by_rays;
   // The sky made from the surroundings of the surface drawn last.
   Surroundings surroundings;
   SkyLight sky;
@@ -248,6 +260,16 @@ struct Lit {
                   .target_format = format,
                   .frame_layout = *frame_layout,
                   .material_layout = *material_layout}},
+        by_rays{gpu.traces_rays()
+                    ? std::optional<Pipeline>{std::in_place, gpu,
+                                              PipelineOptions{
+                                                  .code = load_spirv(std::filesystem::path{
+                                                                         AIRSHIP_SHADER_DIRECTORY} /
+                                                                     "mesh-traced.spv"),
+                                                  .target_format = format,
+                                                  .frame_layout = *frame_layout,
+                                                  .material_layout = *material_layout}}
+                    : std::nullopt},
         sky{gpu, surroundings},
         shadows{gpu,
                 {.code = load_spirv(std::filesystem::path{AIRSHIP_SHADER_DIRECTORY} / "shadow.spv"),
@@ -414,6 +436,20 @@ struct Lit {
     }
     uniforms.show_air((with.air != nullptr ? *with.air : no_air).source());
     constants.air_in_front.x = with.air_reach;
+    if (with.solids != nullptr) {
+      uniforms.show_solids(with.solids->handle());
+      constants.shadow_rays.x = with.ask_rays ? 1.0F : 0.0F;
+    }
+    if (with.air_takes > 0.0F) {
+      // A height so great that the air is as thick at every height there is.
+      constants.air_takes = {glm::vec3{with.air_takes}, 1e9F};
+      constants.haze_takes = {0.0F, 1.0F, 1.0F, 6360.0F};
+      constants.ozone_takes = glm::vec4{0.0F};
+    }
+    // Naming the solids on a GPU that does not follow rays is a slip in the
+    // test, and never gets this far: show_solids, above, throws.
+    const Pipeline &drawn_with =
+        with.solids != nullptr && by_rays.has_value() ? *by_rays : pipeline;
     uniforms.write(constants);
     run_commands(*device, [&](const vk::raii::CommandBuffer &commands) {
       const auto change_layout =
@@ -467,20 +503,20 @@ struct Lit {
       });
       commands.setViewport(0, vk::Viewport{.width = 1.0F, .height = 1.0F, .maxDepth = 1.0F});
       commands.setScissor(0, vk::Rect2D{.extent = extent});
-      pipeline.bind(commands);
-      uniforms.bind(commands, pipeline.layout());
+      drawn_with.bind(commands);
+      uniforms.bind(commands, drawn_with.layout());
       if (with.model != nullptr) {
         // Told that some other look is bound, the model binds its own
         // pipeline for this one, as it would in the middle of a scene.
         Look bound = Look::Rings;
         with.model->draw(commands, *with.pipelines, bound, surface.turned);
       } else {
-        pipeline.push(commands,
-                      {.model = surface.turned,
-                       .colour = glm::vec4{surface.base, 1.0F},
-                       .material = {surface.metallic, surface.roughness, surface.bumps, 0.0F},
-                       .emissive = glm::vec4{surface.emissive, 0.0F}});
-        (with.material != nullptr ? *with.material : plain).bind(commands, pipeline.layout());
+        drawn_with.push(commands,
+                        {.model = surface.turned,
+                         .colour = glm::vec4{surface.base, 1.0F},
+                         .material = {surface.metallic, surface.roughness, surface.bumps, 0.0F},
+                         .emissive = glm::vec4{surface.emissive, 0.0F}});
+        (with.material != nullptr ? *with.material : plain).bind(commands, drawn_with.layout());
         (with.square != nullptr ? *with.square : square).draw(commands);
       }
       commands.endRendering();
@@ -1800,6 +1836,83 @@ TEST_CASE("A surface in the sun's map does not shade itself", "[gfx][shading][sh
   CHECK(device->validation_message_count() == 0);
 }
 
+TEST_CASE("A ray followed towards the sun finds what stands in the way, and nothing else",
+          "[gfx][shading][shadow][solid]") {
+  const auto device = open_device({.validation = Validation::Required});
+  if (!device->traces_rays()) {
+    SKIP("This GPU does not follow rays.");
+  }
+  Lit lit{*device};
+  const Shaded shaded{lit};
+  // The sun is well off the way the surface faces, which is where a ray
+  // leaves its own surface most nearly along it.
+  REQUIRE(glm::dot(shaded.sunward, faces) < 0.5F);
+  REQUIRE_FALSE(close(shaded.in_the_sun, shaded.in_shadow));
+
+  SolidScene solids{*device};
+  // The light on the place looked at, among these sheets, moved if asked.
+  const auto among = [&](std::span<const Sheet> all, glm::vec3 moved = glm::vec3{0.0F},
+                         bool ask_rays = true) {
+    Scene scene{*device, sheets(all), lit.model_surroundings()};
+    scene.place(0, glm::translate(glm::mat4{1.0F}, moved));
+    run_commands(*device, [&](const vk::raii::CommandBuffer &commands) {
+      solids.build(commands, scene.placed_solids());
+    });
+    return lit.draw(shaded.surface, {.solids = &solids, .ask_rays = ask_rays});
+  };
+  // A sheet square to the sun's rays, a metre towards the sun from the
+  // place, whose edge passes `clear` to the side of the ray from the place.
+  const auto cover = [&](float clear) {
+    return Sheet{.middle = seen + shaded.sunward + (3.0F + clear) * shaded.beside,
+                 .across = 3.0F * shaded.beside,
+                 .up = 3.0F * shaded.above};
+  };
+
+  // Nothing at all, and nothing but the surface itself, which is among the
+  // solids like everything else and must not shade itself.
+  CHECK(close(among({}), shaded.in_the_sun));
+  CHECK(close(among({{shaded.itself}}), shaded.in_the_sun));
+  // A sheet over the place puts it in shadow, all of it: there is no part
+  // shadow.
+  CHECK(close(among({{shaded.itself, cover(-3.0F)}}), shaded.in_shadow));
+  // The shadow's edge is where the sheet's is, to within the little the ray
+  // starts off the surface: two centimetres either side of the ray.
+  CHECK(close(among({{shaded.itself, cover(-0.02F)}}), shaded.in_shadow));
+  CHECK(close(among({{shaded.itself, cover(0.02F)}}), shaded.in_the_sun));
+  // What is behind the place, away from the sun, shades nothing.
+  const Sheet behind{
+      .middle = seen - shaded.sunward, .across = 3.0F * shaded.beside, .up = 3.0F * shaded.above};
+  CHECK(close(among({{shaded.itself, behind}}), shaded.in_the_sun));
+  // A thing that has moved casts its shadow from where it is now: the same
+  // sheet over the place, carried ten metres along the surface.
+  CHECK(close(among({{shaded.itself, cover(-3.0F)}}, {10.0F, 0.0F, 0.0F}), shaded.in_the_sun));
+  // And a frame that does not say to ask rays asks none.
+  CHECK(close(among({{shaded.itself, cover(-3.0F)}}, glm::vec3{0.0F}, false), shaded.in_the_sun));
+
+  // Such a frame reads the sun's map, with the same shader: the debug panel's
+  // switch between the two. The solids and the map are given different
+  // scenes, one with the sheet over the place and one without, so that which
+  // of them was asked shows in the answer.
+  const SunView sun = sun_view({.centre = glm::dvec3{seen}, .radius = 2.0},
+                               shaded.surface.sun.towards, Lit::shadow_pixels, 5.0F);
+  const Scene open{*device, sheets({{shaded.itself}}), lit.model_surroundings()};
+  const Scene covered{*device, sheets({{shaded.itself, cover(-3.0F)}}), lit.model_surroundings()};
+  const auto with_both = [&](const Scene &for_rays, const Scene &for_the_map, bool ask_rays) {
+    run_commands(*device, [&](const vk::raii::CommandBuffer &commands) {
+      solids.build(commands, for_rays.placed_solids());
+    });
+    static_cast<void>(lit.cast(for_the_map, sun));
+    return lit.draw(shaded.surface, {.shadows = &sun, .solids = &solids, .ask_rays = ask_rays});
+  };
+  CHECK(close(with_both(open, covered, false), shaded.in_shadow));
+  CHECK(close(with_both(covered, open, false), shaded.in_the_sun));
+  CHECK(close(with_both(open, covered, true), shaded.in_the_sun));
+  CHECK(close(with_both(covered, open, true), shaded.in_shadow));
+
+  device->retired().flush();
+  CHECK(device->validation_message_count() == 0);
+}
+
 TEST_CASE("The edge of a shadow is as soft as the map's pixels say", "[gfx][shading][shadow]") {
   const auto device = open_device({.validation = Validation::Required});
   Lit lit{*device};
@@ -2150,20 +2263,6 @@ TEST_CASE("A point light lights a surface as the sun would from the same way",
   CHECK(device->validation_message_count() == 0);
 }
 
-TEST_CASE("The surroundings' tint multiplies their light on a surface", "[gfx][shading][day]") {
-  const auto device = open_device({.validation = Validation::Required});
-  Lit drawing{*device};
-  // No sun: the surroundings alone light it, matt and mirrored both.
-  Surface surface{.roughness = 0.4F};
-  surface.sun.colour = glm::vec3{0.0F};
-  surface.sun.surroundings = Surroundings::even({0.1F, 0.2F, 0.3F});
-  const glm::vec3 plain = drawing.draw(surface);
-  surface.sun.surroundings_tint = {0.5F, 1.0F, 2.0F};
-  const glm::vec3 tinted = drawing.draw(surface);
-  CHECK(close(tinted, plain * glm::vec3{0.5F, 1.0F, 2.0F}));
-  CHECK(device->validation_message_count() == 0);
-}
-
 TEST_CASE("A surface is seen through the air in front of it", "[gfx][shading][air_in_front]") {
   const auto device = open_device({.validation = Validation::Required});
   Lit drawing{*device};
@@ -2172,43 +2271,139 @@ TEST_CASE("A surface is seen through the air in front of it", "[gfx][shading][ai
   const float away = glm::distance(surface.eye, surface.seen());
   const glm::vec3 plain = drawing.draw(surface);
 
+  // Air that takes half of a ray in the distance from the eye to the
+  // surface.
+  const float halving = std::numbers::ln2_v<float> / (away / 1000.0F);
+
   SECTION("its colour is dimmed by the air, and the air's light is added") {
-    const std::array haze{glm::vec4{0.25F, 0.5F, 0.75F, 0.5F}};
+    // The table says how bright the air is, for each part of the surface
+    // that it hides. Its fourth number is not read.
+    const glm::vec3 glow{0.5F, 1.0F, 1.5F};
+    const std::array haze{glm::vec4{glow, 0.0F}};
     const PlainAir air{*device, haze};
-    // A table that reaches 1024 has its first slice end 1 away: the surface
-    // is beyond that, and gets all of what the table says.
-    const glm::vec3 hazy = drawing.draw(surface, {.air = &air, .air_reach = 1024.0F});
-    CHECK(close(hazy, 0.5F * plain + glm::vec3{0.25F, 0.5F, 0.75F}));
-    // One whose first slice ends twice as far away as the surface is has
-    // only half that much air in front of it.
-    const glm::vec3 near = drawing.draw(surface, {.air = &air, .air_reach = 2.0F * away * 1024.0F});
-    CHECK(close(near, 0.75F * plain + 0.5F * glm::vec3{0.25F, 0.5F, 0.75F}));
+    const glm::vec3 hazy =
+        drawing.draw(surface, {.air = &air, .air_reach = 1024.0F, .air_takes = halving});
+    CHECK(close(hazy, 0.5F * plain + 0.5F * glow));
+    // Air twice as thick lets a quarter through and hides three quarters,
+    // though the table is the same: how much gets through is worked out for
+    // the pixel, and not read from the table.
+    const glm::vec3 thick =
+        drawing.draw(surface, {.air = &air, .air_reach = 1024.0F, .air_takes = 2.0F * halving});
+    CHECK(close(thick, 0.25F * plain + 0.75F * glow));
+    // And air that takes nothing shows the surface as it is, whatever the
+    // table holds.
+    CHECK(close(drawing.draw(surface, {.air = &air, .air_reach = 1024.0F}), plain));
+  }
+
+  SECTION("how much gets through is what the air's own numbers say") {
+    // The Earth's air, with the surface taken to be ten thousand times as
+    // far off as it is, 45 km: too little gets taken in 4.5 m to measure.
+    Surface far = surface;
+    far.sun.air = Atmosphere{};
+    far.sun.style.air_distance = 0.0F;
+    // With no distance there is no air in front. The air still colours the
+    // sunlight on the way down, so this is drawn again and not `plain`.
+    const glm::vec3 unhazed = drawing.draw(far);
+    far.sun.style.air_distance = 10'000.0F;
+    const glm::vec3 glow{0.5F, 1.0F, 1.5F};
+    const std::array haze{glm::vec4{glow, 0.0F}};
+    const PlainAir air{*device, haze};
+    const glm::vec3 arrived = drawing.draw(far, {.air = &air, .air_reach = 1024.0F});
+    // More of the red gets through than of the blue. The surface is dimmed
+    // by the three colours' average, and the air's brightness is added
+    // colour by colour, as much of it as the air hides in that colour.
+    const glm::vec3 got_through =
+        air_lets_through(*far.sun.air, far.eye.y, far.seen().y, 10'000.0F * away);
+    CHECK(got_through.b > 0.05F);
+    CHECK(got_through.r > got_through.b + 0.2F);
+    CHECK(got_through.r < 0.9F);
+    const float dimmed = (got_through.r + got_through.g + got_through.b) / 3.0F;
+    CHECK(close(arrived, dimmed * unhazed + (1.0F - got_through) * glow));
+  }
+
+  SECTION("a thing looked down at and taken to be further off is still at its own height") {
+    // The eye is 3 m above the place it looks at, and the place is taken to
+    // be ten thousand times as far off as it is. The line through the air
+    // is that long and still comes down only 3 m: were it to keep its real
+    // slope for that length, it would end 30 km under the ground, where the
+    // sums find air without end and nothing would get through.
+    Surface below = surface;
+    below.eye = surface.seen() + glm::vec3{0.0F, 3.0F, 4.0F};
+    below.sun.air = Atmosphere{};
+    below.sun.style.air_distance = 0.0F;
+    const glm::vec3 unhazed = drawing.draw(below);
+    below.sun.style.air_distance = 10'000.0F;
+    const glm::vec3 glow{0.5F, 1.0F, 1.5F};
+    const std::array haze{glm::vec4{glow, 0.0F}};
+    const PlainAir air{*device, haze};
+    const glm::vec3 arrived = drawing.draw(below, {.air = &air, .air_reach = 1024.0F});
+    const glm::vec3 got_through =
+        air_lets_through(*below.sun.air, below.eye.y, below.seen().y, 10'000.0F * 5.0F);
+    CHECK(got_through.b > 0.05F);
+    const float dimmed = (got_through.r + got_through.g + got_through.b) / 3.0F;
+    CHECK(close(arrived, dimmed * unhazed + (1.0F - got_through) * glow));
+  }
+
+  SECTION("a long level line climbs into the ozone, and that is counted") {
+    // Nothing in the air but the Earth's ozone, which lies from 10 to 40 km
+    // up. The surface is at the eye's height and taken to be 600 km off, by
+    // which distance a round planet's ground has curved away 28 km beneath
+    // the line: the last 240 km of it are inside the layer.
+    Surface level = surface;
+    Atmosphere ozone{};
+    ozone.rayleigh_scattering = glm::vec3{0.0F};
+    ozone.mie_scattering = 0.0F;
+    ozone.mie_absorption = 0.0F;
+    level.sun.air = ozone;
+    level.sun.style.air_distance = 0.0F;
+    const glm::vec3 unhazed = drawing.draw(level);
+    level.sun.style.air_distance = 600'000.0F / away;
+    const glm::vec3 glow{0.5F, 1.0F, 1.5F};
+    const std::array haze{glm::vec4{glow, 0.0F}};
+    const PlainAir air{*device, haze};
+    const glm::vec3 arrived = drawing.draw(level, {.air = &air, .air_reach = 1024.0F});
+    const glm::vec3 got_through = air_lets_through(ozone, level.eye.y, level.seen().y, 600'000.0F);
+    // Ozone takes the green most.
+    CHECK(got_through.g < 0.9F);
+    CHECK(got_through.g > 0.5F);
+    CHECK(got_through.b > got_through.g + 0.1F);
+    const float dimmed = (got_through.r + got_through.g + got_through.b) / 3.0F;
+    CHECK(close(arrived, dimmed * unhazed + (1.0F - got_through) * glow));
   }
 
   SECTION("the slice is the one the distance says, or a blend of two") {
-    // Each slice adds its own number as light, and lets everything through.
+    // Each slice says the air is twice its own number bright, in tenths.
+    // Drawn through air that hides half, the light added is the slice's
+    // number.
     std::array<glm::vec4, AirInFront::slices> numbered{};
     for (std::size_t slice = 0; slice < numbered.size(); ++slice) {
-      numbered[slice] = {0.1F * static_cast<float>(slice), 0.0F, 0.0F, 1.0F};
+      numbered[slice] = {0.2F * static_cast<float>(slice), 0.0F, 0.0F, 0.0F};
     }
     const PlainAir air{*device, numbered};
     // Slice 15 ends a quarter of the way to the reach, 15.5 would end at
     // (16.5 / 32) squared of it, and anything past the reach is the last.
     const auto light_at = [&](float reach) {
-      return drawing.draw(surface, {.air = &air, .air_reach = reach}).x - plain.x;
+      return drawing.draw(surface, {.air = &air, .air_reach = reach, .air_takes = halving}).x -
+             0.5F * plain.x;
     };
     CHECK_THAT(light_at(4.0F * away), WithinAbs(1.5, 0.01));
     CHECK_THAT(light_at(away / (16.5F / 32.0F) / (16.5F / 32.0F)), WithinAbs(1.55, 0.01));
     CHECK_THAT(light_at(0.5F * away), WithinAbs(3.1, 0.01));
     // A thing taken to be four times further off than it is reads the
-    // slice that is four times further off, and one taken to be no distance
-    // away has no air in front of it.
+    // slice that is four times further off, through four times the air: a
+    // sixteenth gets through, and fifteen sixteenths of the air's brightness
+    // (twice 1.5) is added. One taken to be no distance away has no air in
+    // front of it.
     Surface further = surface;
     further.sun.style.air_distance = 4.0F;
-    CHECK_THAT(drawing.draw(further, {.air = &air, .air_reach = 16.0F * away}).x - plain.x,
-               WithinAbs(1.5, 0.01));
+    CHECK_THAT(
+        drawing.draw(further, {.air = &air, .air_reach = 16.0F * away, .air_takes = halving}).x -
+            plain.x / 16.0F,
+        WithinAbs(3.0 * 15.0 / 16.0, 0.02));
     further.sun.style.air_distance = 0.0F;
-    CHECK(close(drawing.draw(further, {.air = &air, .air_reach = 4.0F * away}), plain));
+    CHECK(
+        close(drawing.draw(further, {.air = &air, .air_reach = 4.0F * away, .air_takes = halving}),
+              plain));
     // Which is where AirInFront says the distance is read.
     CHECK_THAT(AirInFront::depth_of(away, 4.0F * away), WithinAbs(15.5 / 32.0, 1e-6));
   }

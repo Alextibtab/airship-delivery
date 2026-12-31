@@ -21,20 +21,29 @@ struct MemoryUsage {
 // Cheap enough to call every frame.
 [[nodiscard]] MemoryUsage memory_usage(const Device &device);
 
+// Where a buffer's memory is. `Written` is memory this program can write
+// straight into, which is what nearly every buffer wants. `GpuOnly` is the
+// GPU's own memory, which only the GPU's own work fills: on a graphics card
+// that is the memory it reaches fastest, and it is where the GPU keeps what
+// it builds for itself (Solid). It cannot be written or read from here.
+enum class BufferMemory { Written, GpuOnly };
+
 // A block of GPU memory holding plain data: the corners of a mesh, the order to
 // join them in, or values for a shader. What it holds is fixed at creation by
 // its usage flags (vk::BufferUsageFlagBits::eVertexBuffer and so on).
 //
-// For now every buffer lives in memory the CPU can write to directly, which
-// keeps writing to one a plain copy. docs/notes/vulkan.md ("GPU memory") says
-// what that costs and when it will change.
+// Unless asked otherwise (BufferMemory) a buffer lives in memory the CPU can
+// write to directly, which keeps writing to one a plain copy.
+// docs/notes/vulkan.md ("GPU memory") says what that costs and when it will
+// change.
 //
 // The device must outlive the buffer, and the GPU must have finished any work
 // that uses the buffer before it is destroyed.
 class Buffer {
 public:
   // Throws Error if size is zero or the memory cannot be had.
-  Buffer(const Device &device, std::size_t size, vk::BufferUsageFlags usage);
+  Buffer(const Device &device, std::size_t size, vk::BufferUsageFlags usage,
+         BufferMemory memory = BufferMemory::Written);
   ~Buffer();
 
   // A buffer owns its memory, so it can be moved but not copied. A moved-from
@@ -50,7 +59,8 @@ public:
   [[nodiscard]] std::size_t size() const { return m_size; }
 
   // Copies data into the buffer, starting `offset` bytes in. Throws Error if it
-  // does not fit. The data may be part of this buffer's own contents. The copy
+  // does not fit, or if the buffer is the GPU's only (BufferMemory::GpuOnly).
+  // The data may be part of this buffer's own contents. The copy
   // happens at once, so the GPU must not still be reading that part of the
   // buffer for work it has not finished: it would see a mix of old and new.
   void write(std::span<const std::byte> data, std::size_t offset = 0);
@@ -59,7 +69,7 @@ public:
   // run_commands. (Commands sent any other way must end with a barrier that
   // hands the GPU's writes to the CPU, as run_commands does.) This memory is
   // set up to be written, and reading it back can be very slow, so this is for
-  // tests and debugging.
+  // tests and debugging. Throws Error for a buffer that is the GPU's only.
   [[nodiscard]] std::span<const std::byte> bytes() const;
 
 private:

@@ -3,6 +3,7 @@ export module airship.demo:note;
 import std;
 import glm;
 import airship.gfx;
+import airship.sim;
 
 export namespace airship::demo {
 
@@ -40,11 +41,16 @@ struct Note {
   gfx::Sun sun;
   std::vector<gfx::PointLight> lights;
   std::optional<gfx::DayCycle> cycle;
+  // The dials the sea's waves are made from, in a scene whose sea has them.
+  std::optional<sim::WaveSettings> waves;
   gfx::Display display;
   float bump_strength = 1.0F;
   // What is lit is coloured by the shadow map it was read from
   // (gfx::View::colour_stretches).
   bool colour_stretches = false;
+  // The sun's shadows are found by following rays, where the GPU can
+  // (gfx::Shadows::by_rays).
+  bool shadows_by_rays = true;
 };
 
 // The note as the text of a file. `remarks` are written first, as comments:

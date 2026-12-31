@@ -52,6 +52,22 @@ struct Wave {
 // surface made of them can fold, whatever their directions.
 [[nodiscard]] double steepness_of(std::span<const Wave> waves);
 
+// How many radians of its cycle a train goes through for each metre along
+// its way: two pi over its length. The length must be more than nothing, and
+// nothing here checks that it is: no length gives a tightness without end,
+// and a length that is not a number gives one that is not a number.
+[[nodiscard]] double tightness_of(float length);
+
+// Where in its cycle a train is at `place` after `seconds`, in radians, from
+// 0 up to a whole turn. At 0 a crest is there, and half a turn on, a trough.
+// For a train that is no wave (no length, or no direction) it is 0.
+//
+// This is the one part of the sums that needs doubles (docs/notes/waves.md,
+// "Staying exact"), and it is what a shader, which has none, is sent in its
+// place: worked out here for a spot near the camera, so that the shader has
+// only to add the small difference from there to each pixel.
+[[nodiscard]] double place_in_cycle(const Wave &wave, glm::vec2 place, double seconds);
+
 // How far the bit of water whose place on a calm sea is `rest` has been
 // carried from there after `seconds`: east, up and south, in metres.
 //
@@ -107,6 +123,8 @@ struct WaveSettings {
   // How steep the sea is, as steepness_of gives it: 0.1 is a calm day, 0.35
   // a breezy one and 0.7 rough. Each train has an equal share.
   float steepness = 0.35F;
+
+  [[nodiscard]] bool operator==(const WaveSettings &) const = default;
 };
 
 // The steepest sea make_waves makes. Short of 1, so that the surface is in

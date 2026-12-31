@@ -51,6 +51,12 @@ public:
        std::span<const std::uint32_t> indices);
 
   [[nodiscard]] std::uint32_t index_count() const { return m_index_count; }
+  [[nodiscard]] std::uint32_t vertex_count() const { return m_vertex_count; }
+
+  // The two buffers, for what is built from the mesh on the GPU (Solid).
+  // Vertices are `Vertex`es and indices 32-bit numbers, three to a triangle.
+  [[nodiscard]] const Buffer &vertices() const { return m_vertices; }
+  [[nodiscard]] const Buffer &indices() const { return m_indices; }
 
   // Records the commands that draw the mesh with the pipeline bound at that point.
   void draw(const vk::raii::CommandBuffer &commands) const;
@@ -59,6 +65,7 @@ private:
   Buffer m_vertices;
   Buffer m_indices;
   std::uint32_t m_index_count;
+  std::uint32_t m_vertex_count;
 };
 
 } // namespace airship::gfx

@@ -363,7 +363,9 @@ So programs ask for a few large blocks and cut them up themselves. **Vulkan Memo
 
 `gfx::Buffer` is a buffer together with its memory. Destroying it gives the memory back. `gfx::memory_usage(device)` reports the totals, in two sizes: the bytes buffers occupy, and the bytes of the blocks VMA has taken from the driver to hold them. The second is much larger at first, because the first block is sized for what is to come.
 
-**Where buffers live, for now.** Every buffer is created in memory the CPU can write to directly ("host-visible") and is kept *mapped*, which means the memory has an address in our program and writing to the buffer is a plain copy. On a computer with a separate graphics card that memory is usually in system RAM, and the card reads it across the connection between them each time it draws, which is slower than reading its own memory. For a handful of small meshes this cannot be measured. The usual fix is to copy the data once into memory on the card through a temporary "staging" buffer; that arrives with the first data large enough to need it, the glTF models.
+**Where buffers live, for now.** Unless it asks otherwise, a buffer is created in memory the CPU can write to directly ("host-visible") and is kept *mapped*, which means the memory has an address in our program and writing to the buffer is a plain copy. On a computer with a separate graphics card that memory is usually in system RAM, and the card reads it across the connection between them each time it draws, which is slower than reading its own memory. For a handful of small meshes this cannot be measured. The usual fix is to copy the data once into memory on the card through a temporary "staging" buffer; that arrives with the first data large enough to need it, the glTF models.
+
+The exception is a buffer that only the GPU itself fills, which asks for the card's own memory (`BufferMemory::GpuOnly`). It is not mapped, so our program can neither write nor read it, and it needs no staging buffer because nothing is copied in from our side. What the GPU builds for following rays is kept there (see "Following rays").
 
 ## Validation layers
 
@@ -373,13 +375,26 @@ They are installed separately from the driver (`vulkan-validation-layers` on Arc
 
 ## The features we switch on
 
-Dynamic rendering and synchronization2 became a guaranteed part of Vulkan in version 1.3, so any 1.4 driver has them. The other two are optional, so a GPU without them is rejected when the device is chosen; in practice every desktop GPU has both.
+Dynamic rendering and synchronization2 became a guaranteed part of Vulkan in version 1.3, so any 1.4 driver has them. The rest are optional in Vulkan, and come in two kinds. Shader draw parameters and sampler anisotropy we cannot do without, so a GPU without them is rejected when the device is chosen; in practice every desktop GPU has both. Swapchain maintenance and ray queries are switched on where the GPU has them and done without where it has not, so no GPU is rejected for lacking them.
 
 - **Shader draw parameters.** Lets a shader read which vertex and which instance it is being run for, counted from the start of the draw call. The Slang compiler uses it for something as ordinary as a vertex's index, so nearly every vertex shader we write needs it.
 - **Dynamic rendering.** Lets drawing commands name the images they draw into directly. The original design needed "render pass" and "framebuffer" objects set up in advance, which is a lot of ceremony for no benefit on desktop GPUs.
 - **Synchronization2.** A cleaner version of the calls that tell the GPU when one piece of work must wait for another.
 - **Sampler anisotropy.** Lets a sampler use anisotropic filtering (see "Giving a shader a texture"). Optional in Vulkan, present on every desktop GPU, and checked when the device is chosen.
-- **Swapchain maintenance** (`VK_EXT_swapchain_maintenance1`). Present fences: see "Replacing the swapchain". The one feature here that is used when present and done without when not, so no GPU is rejected for lacking it.
+- **Swapchain maintenance** (`VK_EXT_swapchain_maintenance1`). Present fences: see "Replacing the swapchain". Used when present and done without when not, so no GPU is rejected for lacking it.
+- **Ray queries** (`VK_KHR_ray_query`, `VK_KHR_acceleration_structure`, and `bufferDeviceAddress` from Vulkan 1.2). See "Following rays", below. Also used when present and done without when not.
+
+### Following rays
+
+Everything else here draws triangles: each is laid on the screen and the pixels it covers are coloured. Some questions are not about what the camera sees. "Is anything between this place and the sun?" is one, and the usual answer, a picture of depths drawn from the sun (see [shadows.md](shadows.md)), is only as fine as that picture's pixels. A **ray query** asks the question itself: a shader gives a place to start, a direction and a distance, and the GPU says what the line meets first, exactly.
+
+A GPU cannot search every triangle for every pixel, so the scene is sorted first, into boxes inside boxes with a few triangles in the smallest, and a line is tested only against the boxes it passes through. Vulkan calls the sorted scene an **acceleration structure**, and builds it on the GPU when asked. Building one is described by where its triangles are kept, as an address in the GPU's memory and not as a buffer object, which is what the third feature allows.
+
+It comes in two levels (`src/gfx/solid.cpp`). One mesh's triangles, sorted, are a **bottom-level** structure, here a `Solid`: built once from a mesh, in the mesh's own space, and kept in the GPU's own memory. The scene is a **top-level** structure, here a `SolidScene`: a list of solids, each with the matrix that places it in the world, sorted in turn. That is what a shader's query is asked of. A solid used twenty times is built once and listed twenty times, and since the list is short the scene is built again every frame, which is how something that moves is where it is now. Both are built by commands, like drawing, and both need a little working memory while they are built, whose address the GPU may want rounded to a multiple of some size (`working_memory`).
+
+The renderer keeps a scene of solids for each frame in flight and builds it first thing in the frame's commands (`Renderer::record`), before any pass, because building is not allowed inside one. The frame's set of values has a sixth place that points at it (`FrameUniforms::show_solids`), which only exists on a GPU that follows rays.
+
+Graphics cards have had hardware for this since about 2018: Nvidia's RTX 20 series and later, AMD's RX 6000 and later, Intel's Arc, and the integrated graphics of recent laptops. Older cards, and some drivers, do not. So the device switches the group on when all of it is there (`Device::traces_rays`) and whatever uses it must have another way. Mesa's software GPU, which the tests run on in CI, has it too. `DeviceOptions::trace_rays` set to false leaves it off, which is how a machine that has it tests the other way.
 
 ## Vulkan-Hpp and `vk::raii`
 

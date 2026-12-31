@@ -57,8 +57,10 @@ instructions() {
 status=0
 for source in "$@"; do
   name=$(basename "$source" .slang)
-  if [[ ! -f "shaders/$name.slang" ]]; then
-    echo "$name: shaders/$name.slang does not exist" >&2
+  # <name>-traced is <name>.slang compiled a second time, for GPUs that
+  # follow rays (TRACED_SOURCES in shaders/CMakeLists.txt).
+  if [[ ! -f "shaders/${name%-traced}.slang" ]]; then
+    echo "$name: shaders/${name%-traced}.slang does not exist" >&2
     status=1
     continue
   fi
@@ -69,7 +71,11 @@ for source in "$@"; do
   # the list is found.
   if ! log=$(cmake --build "$build" --target "$output" 2>&1); then
     if grep -q "unknown target" <<<"$log"; then
-      echo "$name: not in the build. Add $name.slang to SOURCES in shaders/CMakeLists.txt." >&2
+      list=SOURCES
+      if [[ "$name" == *-traced ]]; then
+        list=TRACED_SOURCES
+      fi
+      echo "$name: not in the build. Add ${name%-traced}.slang to $list in shaders/CMakeLists.txt." >&2
     else
       # The compiler's diagnostics: what follows "Compiling shader", without
       # Ninja's echo of the command line. If CMake itself failed there is no

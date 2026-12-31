@@ -6,6 +6,7 @@ import vulkan;
 import :device;
 import :model;
 import :pipeline;
+import :solid;
 
 export namespace airship::gfx {
 
@@ -87,6 +88,12 @@ public:
   // moved (shaders/moved.slang). `pipeline` must be the pipeline bound at that
   // point, built for that pass (PipelineOptions::movement).
   void draw_moved(const vk::raii::CommandBuffer &commands, const Pipeline &pipeline) const;
+
+  // Every part's solid, placed where the part is now: what a SolidScene is
+  // built from each frame, for following rays through the scene. Everything
+  // that draw_shapes draws is in it, in the same order. Empty on a GPU that
+  // does not follow rays.
+  [[nodiscard]] std::vector<PlacedSolid> placed_solids() const;
 
 private:
   struct Item {

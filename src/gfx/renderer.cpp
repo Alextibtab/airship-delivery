@@ -61,10 +61,17 @@ void change_layout(const vk::raii::CommandBuffer &commands, vk::Image image,
 // half the sky, which is a little over one to a degree, and a cube's face
 // covers 90 degrees.
 constexpr std::uint32_t sky_light_size = 128;
-// How far the table of the air in front of the scene reaches, in metres.
-// What is further away is drawn as if it were this far. Its slices are thin
-// near the camera whatever this is: the first ends at a thousandth of it.
-constexpr float air_reach = 60'000.0F;
+// How far the table of the air in front of the scene reaches, in metres:
+// as far as a level line of sight takes to climb out of a round planet's
+// air. The sea runs level to the horizon, and the furthest of it is seen
+// along such a line, through all the air there is; with the table reaching
+// that far, it is given the brightness of all that air and ends the colour
+// of the sky above it. A table that stopped at 200 km left the far sea a
+// tenth short of the sky's colour at sunset, when the air that is still lit
+// is the air far off and high up. Slices this thick cost nothing close by:
+// the table only says how bright the air is, which hardly changes there,
+// and how much air there is is not the table's to say (air_lets_through).
+constexpr float air_reach = 1'000'000.0F;
 
 // One opaque white pixel: the texture of anything that has none.
 constexpr std::array white_pixel{std::byte{255}, std::byte{255}, std::byte{255}, std::byte{255}};
@@ -75,7 +82,11 @@ std::array<Pipeline, look_count> scene_pipelines(const Device &device,
                                                  const std::filesystem::path &shader_directory,
                                                  vk::DescriptorSetLayout frame_layout,
                                                  vk::DescriptorSetLayout material_layout) {
-  const std::vector<std::uint32_t> mesh = load_spirv(shader_directory / "mesh.spv");
+  // On a GPU that follows rays, the shader that can ask them
+  // (TRACED_SOURCES in shaders/CMakeLists.txt). It still reads the sun's
+  // maps in a frame that says to.
+  const std::vector<std::uint32_t> mesh =
+      load_spirv(shader_directory / (device.traces_rays() ? "mesh-traced.spv" : "mesh.spv"));
   const std::vector<std::uint32_t> effects = load_spirv(shader_directory / "effects.spv");
   // Only the shaders that light surfaces apply pictures of bumps, and so
   // only they read tangents.
@@ -165,7 +176,8 @@ Renderer::Renderer(const Device &device, core::Extent size,
                     {.code = load_spirv(shader_directory / "cloud-shade.spv"),
                      .frame_layout = *m_frame_layout}},
       m_sea{device,
-            {.code = load_spirv(shader_directory / "sea.spv"),
+            {.code = load_spirv(shader_directory /
+                                (device.traces_rays() ? "sea-traced.spv" : "sea.spv")),
              .target_format = scene_colour_format,
              .frame_layout = *m_frame_layout,
              .material_layout = *m_material_layout}},
@@ -208,6 +220,9 @@ Renderer::Renderer(const Device &device, core::Extent size,
           .uniforms = FrameUniforms{device, *m_frame_layout, m_sky, m_sun_map.source(),
                                     m_no_air.source(), m_cloud_shade.source()},
           .from_the_sun = std::move(from_the_sun),
+          .solids = device.traces_rays() ? std::optional<SolidScene>{std::in_place, device}
+                                         : std::nullopt,
+          .solids_shown = nullptr,
       });
     }
   } catch (...) {
@@ -352,11 +367,6 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     // The sun as it lights the scene: through the air, if it has some. The
     // sky is drawn with the sun as given, above the air.
     Sun lit = sun_on_scene(sun, view.eye);
-    // The tint stands in for a sky by hand, dimming one colour of
-    // surroundings as the day goes. A sky's light is already what it is.
-    if (by_sky) {
-      lit.surroundings_tint = glm::vec3{1.0F};
-    }
     // The moon, if there is one, is a second light. Only one light has
     // shadows, and it is the brighter of the two on the scene: the sun by
     // day, the moon by night. The other is added without.
@@ -400,7 +410,12 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     // and drawn with the same values but for the matrix, which is the sun's.
     // The scene's own values are told where the map is, to read it by.
     std::size_t maps_drawn = 0;
-    if (view.shadows.has_value()) {
+    // Or no map at all: where the GPU follows rays and the view asks for
+    // it, each place asks for itself whether anything stands between it and
+    // the sun, of the scene's solids that this frame builds (record).
+    if (view.shadows.has_value() && view.shadows->by_rays && m_device->traces_rays()) {
+      constants.shadow_rays.x = 1.0F;
+    } else if (view.shadows.has_value()) {
       std::vector<Cascade> maps = cascades(view, *view.shadows, lit.towards, m_sun_map.pixels());
       // With smooth edges, each map is moved a fraction of its own pixel each
       // frame, as the picture is moved a fraction of its pixel. A shadow's
@@ -709,7 +724,7 @@ void Renderer::let_everything_finish() {
   m_device->retired().frames_finished(0);
 }
 
-void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window, SceneTarget &target,
+void Renderer::record(FrameSlot &slot, const Swapchain::Image &window, SceneTarget &target,
                       const ScreenPass &to_window, Colour clear, const View &view, const Sun &sun,
                       std::optional<std::uint32_t> shade_part, const Display &display,
                       const glm::mat4 &back, const Scene &scene, std::size_t maps,
@@ -723,8 +738,20 @@ void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window, Sce
   const auto row = static_cast<std::uint32_t>(&slot - m_slots.data());
   m_timer.begin(commands, row);
 
-  // Before anything else, the sun's map: a pass of its own, to an image of
-  // its own size. It sets its own viewport, so the window's is set after it.
+  // Before anything else, on a GPU that follows rays, the scene in the form
+  // they are followed through: every part's solid where the part stands in
+  // this frame (docs/notes/vulkan.md, "Following rays"). Building is a
+  // command of its own kind and cannot be given inside a pass, so it is
+  // here, and its time is counted with the shadows'.
+  if (slot.solids) {
+    slot.solids->build(commands, scene.placed_solids());
+    if (slot.solids->handle() != slot.solids_shown) {
+      slot.uniforms.show_solids(slot.solids->handle());
+      slot.solids_shown = slot.solids->handle();
+    }
+  }
+  // Then the sun's map: a pass of its own, to an image of its own size. It
+  // sets its own viewport, so the window's is set after it.
   if (maps > 0) {
     m_sun_map.draw(commands, std::span{slot.from_the_sun}.first(maps), scene);
   }
@@ -890,7 +917,8 @@ void Renderer::record(const FrameSlot &slot, const Swapchain::Image &window, Sce
   // front of it. Its pipeline was built against the same layouts as the
   // scene's, and it is tested against the same depths and written to them.
   if (sun.sea) {
-    m_sea.draw(commands, slot.uniforms, *sun.sea);
+    m_sea.draw(commands, slot.uniforms, *sun.sea, std::ranges::any_of(view.sea_waves, is_a_wave),
+               extent.height);
   }
   commands.endRendering();
   m_timer.end(commands, row, Pass::Sea);

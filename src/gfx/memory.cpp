@@ -41,7 +41,8 @@ VmaAllocation as_allocation(void *allocation) {
 } // namespace
 
 void *create_allocator(const vk::raii::Instance &instance, const vk::raii::PhysicalDevice &gpu,
-                       const vk::raii::Device &device, std::uint32_t api_version) {
+                       const vk::raii::Device &device, std::uint32_t api_version,
+                       bool buffer_addresses) {
   // VMA's structs are plain C ones with no defaults, so each is zeroed with {}
   // and then has the fields that matter assigned.
   VmaVulkanFunctions functions{};
@@ -53,6 +54,10 @@ void *create_allocator(const vk::raii::Instance &instance, const vk::raii::Physi
   create.pVulkanFunctions = &functions;
   create.instance = static_cast<VkInstance>(*instance);
   create.vulkanApiVersion = api_version;
+  // A buffer's address on the GPU may only be asked for if its memory was
+  // set aside with that in mind, which the allocator does when told the
+  // device has the feature (Device::traces_rays is what needs addresses).
+  create.flags = buffer_addresses ? VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT : 0;
   VmaAllocator allocator = nullptr;
   check(vmaCreateAllocator(&create, &allocator), "setting up GPU memory");
   return allocator;
@@ -80,7 +85,8 @@ MemoryUsage memory_usage(const Device &device) {
   return usage;
 }
 
-Buffer::Buffer(const Device &device, std::size_t size, vk::BufferUsageFlags usage)
+Buffer::Buffer(const Device &device, std::size_t size, vk::BufferUsageFlags usage,
+               BufferMemory memory)
     : m_allocator{device.allocator()}, m_size{size} {
   if (size == 0) {
     throw Error{"A buffer cannot be empty."};
@@ -92,20 +98,26 @@ Buffer::Buffer(const Device &device, std::size_t size, vk::BufferUsageFlags usag
       .sharingMode = vk::SharingMode::eExclusive,
   };
   // "Auto" lets VMA pick the kind of memory from what the buffer is for and
-  // from the flags: the CPU will write to it, front to back, and it should stay
-  // mapped (visible at an address in this program) for as long as it exists.
+  // from the flags.
   VmaAllocationCreateInfo allocation{};
-  allocation.flags =
-      VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+  // For a buffer written from here the flags say that the CPU will write to
+  // it, front to back, and that it should stay mapped (visible at an address
+  // in this program) for as long as it exists. With neither flag the
+  // allocator picks the GPU's own memory and leaves it unmapped: m_mapped
+  // stays null, which is how write() and bytes() know.
+  allocation.flags = memory == BufferMemory::Written
+                         ? VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
+                               VMA_ALLOCATION_CREATE_MAPPED_BIT
+                         : 0;
   allocation.usage = VMA_MEMORY_USAGE_AUTO;
   VkBuffer handle = VK_NULL_HANDLE;
-  VmaAllocation memory = nullptr;
+  VmaAllocation reserved = nullptr;
   VmaAllocationInfo info{};
   check(vmaCreateBuffer(as_allocator(m_allocator), &static_cast<const VkBufferCreateInfo &>(buffer),
-                        &allocation, &handle, &memory, &info),
+                        &allocation, &handle, &reserved, &info),
         "creating a buffer");
   m_buffer = vk::Buffer{handle};
-  m_allocation = memory;
+  m_allocation = reserved;
   m_mapped = static_cast<std::byte *>(info.pMappedData);
 }
 
@@ -138,6 +150,9 @@ void Buffer::release() noexcept {
 }
 
 std::span<const std::byte> Buffer::bytes() const {
+  if (m_mapped == nullptr) {
+    throw Error{"A buffer in the GPU's own memory cannot be read from here."};
+  }
   // The counterpart of the flush in write(): some GPUs need telling before the
   // CPU can see what they wrote. On the rest this does nothing.
   check(vmaInvalidateAllocation(as_allocator(m_allocator), as_allocation(m_allocation), 0, m_size),
@@ -146,6 +161,9 @@ std::span<const std::byte> Buffer::bytes() const {
 }
 
 void Buffer::write(std::span<const std::byte> data, std::size_t offset) {
+  if (m_mapped == nullptr) {
+    throw Error{"A buffer in the GPU's own memory cannot be written from here."};
+  }
   // Written this way round so that a huge offset cannot wrap past zero.
   if (offset > m_size || data.size() > m_size - offset) {
     throw Error{std::format("Writing {} bytes at offset {} does not fit in a buffer of {} bytes.",
