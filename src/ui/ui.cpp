@@ -1085,6 +1085,10 @@ void cloud_layer_page(const Look &look, gfx::CloudLayer &clouds) {
 // docs/notes/waves.md).
 void waves_dials(const Look &look, sim::WaveSettings &waves) {
   heading(look, "Waves");
+  // A name of their own for these rows to be told apart by. A slider is
+  // known to ImGui by its row's name, and the ripples on the same page have
+  // a "How steep" too: without this, dragging either would drag both.
+  ImGui::PushID("waves");
   number_slider(look, "How steep", waves.steepness, 0.0F, sim::steepest, "%.2f");
   number_slider(look, "Longest", waves.longest, 5.0F, 400.0F, "%.0f m");
   float shorter = 100.0F * waves.shorter;
@@ -1108,6 +1112,7 @@ void waves_dials(const Look &look, sim::WaveSettings &waves) {
              "something falls into the sea. Steepness is all of them together: 0.1 is a calm "
              "day, 0.35 a breezy one, 0.7 rough. Each train is a share as long as the one "
              "before, and the longest keep nearest the wind.");
+  ImGui::PopID();
 }
 
 // The sea's dials (gfx::Sea, docs/notes/sea.md).

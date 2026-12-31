@@ -113,12 +113,30 @@ TEST_CASE("The game's waves are handed to a frame with their place in their cycl
     CHECK(drawn[train].angle ==
           static_cast<float>(sim::place_in_cycle(waves[train], around, seconds)));
   }
-  // A moment later every train has moved on, the longest the least.
+  // A moment later every train has moved on, the longest the least. An
+  // angle falls as time goes on, and comes round from nothing to a whole
+  // turn.
   const std::vector<gfx::SeaWave> later = demo::waves_drawn(waves, around, seconds + 0.1);
-  CHECK(later[0].angle != drawn[0].angle);
-  // No more than a frame has room for, the first ones given.
-  const std::vector<sim::Wave> many(gfx::most_sea_waves + 4, sim::Wave{});
-  CHECK(demo::waves_drawn(many, around, seconds).size() == gfx::most_sea_waves);
+  const auto moved = [&](std::size_t train) {
+    const float turn = 2.0F * std::numbers::pi_v<float>;
+    return std::fmod(drawn[train].angle - later[train].angle + turn, turn);
+  };
+  for (std::size_t train = 0; train < waves.size(); ++train) {
+    CAPTURE(train);
+    CHECK(moved(train) > 0.01F);
+    CHECK(moved(train) < 1.0F);
+  }
+  CHECK(moved(0) < moved(waves.size() - 1));
+  // No more than a frame has room for, and the first ones given: those are
+  // the longest.
+  std::vector<sim::Wave> many(gfx::most_sea_waves + 4);
+  for (std::size_t train = 0; train < many.size(); ++train) {
+    many[train].length = 100.0F - static_cast<float>(train);
+  }
+  const std::vector<gfx::SeaWave> kept = demo::waves_drawn(many, around, seconds);
+  REQUIRE(kept.size() == gfx::most_sea_waves);
+  CHECK(kept.front().length == many.front().length);
+  CHECK(kept.back().length == many[gfx::most_sea_waves - 1].length);
   CHECK(demo::waves_drawn({}, around, seconds).empty());
 }
 
