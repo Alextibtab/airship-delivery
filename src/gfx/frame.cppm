@@ -644,8 +644,8 @@ public:
   // so it must come before the set is bound in any commands not yet sent to
   // the GPU. The renderer calls it at the start of a frame's commands, once
   // the solids are built and before anything binds the set.
-  // Throws Error on a GPU that does not follow rays, whose set has no place
-  // for one.
+  // Throws Error if it is given none, and on a GPU that does not follow rays,
+  // whose set has no place for one.
   void show_solids(vk::AccelerationStructureKHR solids);
 
   // The buffer the values are in, which the GPU may copy into

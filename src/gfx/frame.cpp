@@ -459,6 +459,10 @@ void FrameUniforms::show_solids(vk::AccelerationStructureKHR solids) {
   if (!m_device->traces_rays()) {
     throw Error{"This GPU does not follow rays, so a frame has no solids to be pointed at."};
   }
+  // Vulkan does not let the set be pointed at nothing.
+  if (!solids) {
+    throw Error{"A frame's values must be pointed at a scene of solids, and were given none."};
+  }
   // What is pointed at is not a buffer or an image, which the write has
   // fields of its own for, so it rides on the write's chain of extras.
   const vk::WriteDescriptorSetAccelerationStructureKHR pointed_at{

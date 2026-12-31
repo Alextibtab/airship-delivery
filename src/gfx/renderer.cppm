@@ -271,6 +271,9 @@ private:
     FrameUniforms uniforms;
     // The same for the passes that draw the sun's maps, one for each map
     // there may be: in each, the camera's matrix is the sun's for that map.
+    // Unlike `uniforms` these are never pointed at the scene's solids, though
+    // on a GPU that follows rays they have the place for it: those passes
+    // keep only depths and have no fragment shader, which is what asks rays.
     std::vector<FrameUniforms> from_the_sun;
     // Which working-out of the sky's light these point at (m_sky_number).
     std::uint64_t sky_shown = 0;

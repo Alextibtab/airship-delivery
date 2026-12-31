@@ -365,8 +365,12 @@ TEST_CASE("A frame's values are pointed at the scene's solids where the GPU foll
       Vertex{.position = {0.0F, 1.0F, 0.0F}, .colour = {1.0F, 1.0F, 1.0F}},
   };
   const std::array<std::uint32_t, 3> triangle{0, 1, 2};
-  for (const bool follows : {true, false}) {
+  // Told not to follow rays comes first, so that it is tested on every GPU.
+  for (const bool follows : {false, true}) {
     const auto device = open_device({.validation = Validation::Required, .trace_rays = follows});
+    if (follows && !device->traces_rays()) {
+      SKIP("This GPU does not follow rays.");
+    }
     const vk::raii::DescriptorSetLayout layout = create_frame_layout(*device);
     const SkyLight sky{*device, Surroundings{}};
     const vk::raii::DescriptorSetLayout material_layout = create_material_layout(*device);
@@ -380,7 +384,7 @@ TEST_CASE("A frame's values are pointed at the scene's solids where the GPU foll
     const PlainShade no_shade{*device};
     FrameUniforms frame{*device,          *layout,         sky,
                         shadows.source(), no_air.source(), no_shade.source()};
-    if (device->traces_rays()) {
+    if (follows) {
       const Mesh mesh{*device, corners, triangle};
       const Solid solid{*device, mesh};
       SolidScene scene{*device};
@@ -388,6 +392,8 @@ TEST_CASE("A frame's values are pointed at the scene's solids where the GPU foll
       run_commands(*device,
                    [&](const vk::raii::CommandBuffer &commands) { scene.build(commands, placed); });
       frame.show_solids(scene.handle());
+      // There is a place for one, but it cannot be pointed at nothing.
+      CHECK_THROWS_WITH(frame.show_solids(nullptr), ContainsSubstring("were given none"));
     } else {
       // Its set has no place for one.
       CHECK_THROWS_WITH(frame.show_solids(nullptr), ContainsSubstring("does not follow rays"));
