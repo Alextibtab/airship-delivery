@@ -287,9 +287,63 @@ FrameConstants FrameConstants::from(const View &view, const Sun &sun, const SkyN
       .from_screen = from_screen_about(view.view_projection, view.eye),
       .cloud_shade = shade.shade,
       .cloud_heights = shade.heights,
+      .air_takes = sun.air ? glm::vec4{sun.air->rayleigh_scattering, sun.air->rayleigh_height}
+                           : glm::vec4{0.0F, 0.0F, 0.0F, 1.0F},
+      .haze_takes = sun.air ? glm::vec4{sun.air->mie_scattering + sun.air->mie_absorption,
+                                        sun.air->mie_height, sun.air->ozone_half_width, 0.0F}
+                            : glm::vec4{0.0F, 1.0F, 1.0F, 0.0F},
+      .ozone_takes =
+          sun.air ? glm::vec4{sun.air->ozone_absorption, sun.air->ozone_centre} : glm::vec4{0.0F},
       .sea_waves_around = glm::vec4{view.sea_waves_around, static_cast<float>(trains), 0.0F},
       .sea_waves = sea_waves,
   };
+}
+
+namespace {
+
+// How much there is, on average along a straight line from one height to
+// another, of something that falls to 1/e of itself for every `scale`
+// climbed: as a share of what there is at the ground. A line that hardly
+// climbs is given the amount at its height, where the exact answer would be
+// one tiny number over another.
+float thinning_between(float from, float to, float scale) {
+  const float a = from / std::max(scale, 1e-6F);
+  const float b = to / std::max(scale, 1e-6F);
+  return std::abs(b - a) < 1e-3F ? std::exp(-0.5F * (a + b))
+                                 : (std::exp(-a) - std::exp(-b)) / (b - a);
+}
+
+// How much of the ozone's layer lies below `height`: the layer is thickest
+// at its middle and has straight sides down to nothing `half_width` above
+// and below (extinction in shaders/atmosphere.slang).
+float layer_below(float height, float centre, float half_width) {
+  const float x = std::clamp((height - centre) / half_width, -1.0F, 1.0F);
+  return half_width *
+         (x < 0.0F ? 0.5F * (1.0F + x) * (1.0F + x) : 1.0F - 0.5F * (1.0F - x) * (1.0F - x));
+}
+
+float layer_between(float from, float to, float centre, float half_width) {
+  const float width = std::max(half_width, 1e-6F);
+  if (std::abs(to - from) < 1e-2F) {
+    return std::max(0.0F, 1.0F - std::abs(0.5F * (from + to) - centre) / width);
+  }
+  return (layer_below(to, centre, width) - layer_below(from, centre, width)) / (to - from);
+}
+
+} // namespace
+
+float air_lets_through(const Atmosphere &air, float from_height, float to_height, float distance) {
+  // The air's numbers are for kilometres.
+  const float km = std::max(distance, 0.0F) / 1000.0F;
+  const float from = std::max(from_height, 0.0F) / 1000.0F;
+  const float to = std::max(to_height, 0.0F) / 1000.0F;
+  const glm::vec3 taken =
+      km * (air.rayleigh_scattering * thinning_between(from, to, air.rayleigh_height) +
+            glm::vec3{(air.mie_scattering + air.mie_absorption) *
+                      thinning_between(from, to, air.mie_height)} +
+            air.ozone_absorption * layer_between(from, to, air.ozone_centre, air.ozone_half_width));
+  const glm::vec3 through = glm::exp(-taken);
+  return (through.x + through.y + through.z) / 3.0F;
 }
 
 vk::raii::DescriptorSetLayout create_frame_layout(const Device &device) {

@@ -461,6 +461,28 @@ struct View {
 // is left in what the shaders are handed.
 [[nodiscard]] glm::mat4 from_screen_about(const glm::mat4 &view_projection, glm::vec3 eye);
 
+// How much of what lies `distance` metres away gets through the air between,
+// seen from `from_height` metres above the ground at something `to_height`
+// above it: from 1, all of it, to 0. One number, the average of red, green
+// and blue.
+//
+// The air's three parts each thin with height in a simple way (molecules and
+// haze by the same share for every kilometre climbed, ozone as a layer with
+// straight sides), and along a straight line the height changes evenly. So
+// the sum of what is taken along the line has an exact answer, with no
+// stepping through the air: how far it is, times what each part takes in a
+// kilometre at its thickest, times how much of that part there is on average
+// between the two heights. The shaders work the same thing out for every
+// pixel (through_air in shaders/frame-inputs.slang), from the numbers
+// FrameConstants carries.
+//
+// The ground is level here, y = 0, where the tables of the sky have a round
+// planet: the game's world is flat, and its sea runs level to the horizon.
+// Heights below the ground count as the ground, and a distance below nothing
+// as nothing.
+[[nodiscard]] float air_lets_through(const Atmosphere &air, float from_height, float to_height,
+                                     float distance);
+
 // The values that every draw in a frame shares. They are written once per
 // frame into a small buffer that the shaders read (a "uniform buffer"), where
 // push constants are sent again with every draw. The shader declares the same
@@ -551,6 +573,19 @@ struct FrameConstants {
   // is across; and a number of padding. Where there are no clouds, higher
   // than anything.
   glm::vec4 cloud_heights{1e8F, 2e8F, 1953.125F, 0.0F};
+  // How the air dims what is seen through it (air_lets_through, above; the
+  // shaders' through_air). The air's molecules: the share of red, green and
+  // blue they take out of a ray in a kilometre at the ground, and the height
+  // in km over which that falls to 1/e of itself. As it stands, air that
+  // takes nothing: a scene with no sky.
+  glm::vec4 air_takes{0.0F, 0.0F, 0.0F, 1.0F};
+  // The haze: what it takes in a kilometre at the ground, alike for every
+  // colour, and its height, as the molecules'. Then how many km the ozone
+  // layer reaches above and below its middle, and a number of padding.
+  glm::vec4 haze_takes{0.0F, 1.0F, 1.0F, 0.0F};
+  // The ozone: what it takes in a kilometre at the middle of its layer, and
+  // how high that middle is, km.
+  glm::vec4 ozone_takes{0.0F};
   // The sea's waves (View::sea_waves). In x and y, the place on the sea,
   // east and south, that the trains' angles are worked out for; in z, how
   // many trains there are; and one of padding.

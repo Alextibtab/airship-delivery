@@ -183,6 +183,10 @@ struct With {
   // table reaches (AirInFrontView::reach).
   const PlainAir *air = nullptr;
   float air_reach = 1.0F;
+  // What the air takes out of a ray in a kilometre, alike for every colour
+  // and at every height, in place of what the sun's air says
+  // (FrameConstants::air_takes). Nothing leaves that as it is.
+  float air_takes = 0.0F;
   // For a frame with shadows: the sun's view the map was last drawn with
   // (Lit::cast), and how far from the eye shadows reach.
   const SunView *shadows = nullptr;
@@ -408,6 +412,12 @@ struct Lit {
     }
     uniforms.show_air((with.air != nullptr ? *with.air : no_air).source());
     constants.air_in_front.x = with.air_reach;
+    if (with.air_takes > 0.0F) {
+      // A height so great that the air is as thick at every height there is.
+      constants.air_takes = {glm::vec3{with.air_takes}, 1e9F};
+      constants.haze_takes = {0.0F, 1.0F, 1.0F, 0.0F};
+      constants.ozone_takes = glm::vec4{0.0F};
+    }
     uniforms.write(constants);
     run_commands(*device, [&](const vk::raii::CommandBuffer &commands) {
       const auto change_layout =
@@ -2166,43 +2176,84 @@ TEST_CASE("A surface is seen through the air in front of it", "[gfx][shading][ai
   const float away = glm::distance(surface.eye, surface.seen());
   const glm::vec3 plain = drawing.draw(surface);
 
+  // Air that takes half of a ray in the distance from the eye to the
+  // surface.
+  const float halving = std::numbers::ln2_v<float> / (away / 1000.0F);
+
   SECTION("its colour is dimmed by the air, and the air's light is added") {
+    // The table says how bright the air is: this much light where it lets
+    // half through, so twice this for each part it hides.
+    const std::array haze{glm::vec4{0.25F, 0.5F, 0.75F, 0.5F}};
+    const glm::vec3 glow{0.5F, 1.0F, 1.5F};
+    const PlainAir air{*device, haze};
+    const glm::vec3 hazy =
+        drawing.draw(surface, {.air = &air, .air_reach = 1024.0F, .air_takes = halving});
+    CHECK(close(hazy, 0.5F * plain + 0.5F * glow));
+    // Air twice as thick lets a quarter through and hides three quarters,
+    // though the table is the same: how much gets through is worked out for
+    // the pixel, and not read from the table.
+    const glm::vec3 thick =
+        drawing.draw(surface, {.air = &air, .air_reach = 1024.0F, .air_takes = 2.0F * halving});
+    CHECK(close(thick, 0.25F * plain + 0.75F * glow));
+    // And air that takes nothing shows the surface as it is, whatever the
+    // table holds.
+    CHECK(close(drawing.draw(surface, {.air = &air, .air_reach = 1024.0F}), plain));
+  }
+
+  SECTION("how much gets through is what the air's own numbers say") {
+    // The Earth's air, with the surface taken to be ten thousand times as
+    // far off as it is, 45 km: too little gets taken in 4.5 m to measure.
+    Surface far = surface;
+    far.sun.air = Atmosphere{};
+    far.sun.style.air_distance = 0.0F;
+    // With no distance there is no air in front. The air still colours the
+    // sunlight on the way down, so this is drawn again and not `plain`.
+    const glm::vec3 unhazed = drawing.draw(far);
+    far.sun.style.air_distance = 10'000.0F;
     const std::array haze{glm::vec4{0.25F, 0.5F, 0.75F, 0.5F}};
     const PlainAir air{*device, haze};
-    // A table that reaches 1024 has its first slice end 1 away: the surface
-    // is beyond that, and gets all of what the table says.
-    const glm::vec3 hazy = drawing.draw(surface, {.air = &air, .air_reach = 1024.0F});
-    CHECK(close(hazy, 0.5F * plain + glm::vec3{0.25F, 0.5F, 0.75F}));
-    // One whose first slice ends twice as far away as the surface is has
-    // only half that much air in front of it.
-    const glm::vec3 near = drawing.draw(surface, {.air = &air, .air_reach = 2.0F * away * 1024.0F});
-    CHECK(close(near, 0.75F * plain + 0.5F * glm::vec3{0.25F, 0.5F, 0.75F}));
+    const glm::vec3 arrived = drawing.draw(far, {.air = &air, .air_reach = 1024.0F});
+    const float got_through =
+        air_lets_through(*far.sun.air, far.eye.y, far.seen().y, 10'000.0F * away);
+    CHECK(got_through > 0.05F);
+    CHECK(got_through < 0.6F);
+    CHECK(
+        close(arrived, got_through * unhazed + (1.0F - got_through) * glm::vec3{0.5F, 1.0F, 1.5F}));
   }
 
   SECTION("the slice is the one the distance says, or a blend of two") {
-    // Each slice adds its own number as light, and lets everything through.
+    // Each slice lets half through and has its own number for light, so
+    // the air is twice that number bright for each part it hides. Drawn
+    // through air that hides half, the light added is the slice's number.
     std::array<glm::vec4, AirInFront::slices> numbered{};
     for (std::size_t slice = 0; slice < numbered.size(); ++slice) {
-      numbered[slice] = {0.1F * static_cast<float>(slice), 0.0F, 0.0F, 1.0F};
+      numbered[slice] = {0.1F * static_cast<float>(slice), 0.0F, 0.0F, 0.5F};
     }
     const PlainAir air{*device, numbered};
     // Slice 15 ends a quarter of the way to the reach, 15.5 would end at
     // (16.5 / 32) squared of it, and anything past the reach is the last.
     const auto light_at = [&](float reach) {
-      return drawing.draw(surface, {.air = &air, .air_reach = reach}).x - plain.x;
+      return drawing.draw(surface, {.air = &air, .air_reach = reach, .air_takes = halving}).x -
+             0.5F * plain.x;
     };
     CHECK_THAT(light_at(4.0F * away), WithinAbs(1.5, 0.01));
     CHECK_THAT(light_at(away / (16.5F / 32.0F) / (16.5F / 32.0F)), WithinAbs(1.55, 0.01));
     CHECK_THAT(light_at(0.5F * away), WithinAbs(3.1, 0.01));
     // A thing taken to be four times further off than it is reads the
-    // slice that is four times further off, and one taken to be no distance
-    // away has no air in front of it.
+    // slice that is four times further off, through four times the air: a
+    // sixteenth gets through, and fifteen sixteenths of the air's brightness
+    // (twice 1.5) is added. One taken to be no distance away has no air in
+    // front of it.
     Surface further = surface;
     further.sun.style.air_distance = 4.0F;
-    CHECK_THAT(drawing.draw(further, {.air = &air, .air_reach = 16.0F * away}).x - plain.x,
-               WithinAbs(1.5, 0.01));
+    CHECK_THAT(
+        drawing.draw(further, {.air = &air, .air_reach = 16.0F * away, .air_takes = halving}).x -
+            plain.x / 16.0F,
+        WithinAbs(3.0 * 15.0 / 16.0, 0.02));
     further.sun.style.air_distance = 0.0F;
-    CHECK(close(drawing.draw(further, {.air = &air, .air_reach = 4.0F * away}), plain));
+    CHECK(
+        close(drawing.draw(further, {.air = &air, .air_reach = 4.0F * away, .air_takes = halving}),
+              plain));
     // Which is where AirInFront says the distance is read.
     CHECK_THAT(AirInFront::depth_of(away, 4.0F * away), WithinAbs(15.5 / 32.0, 1e-6));
   }

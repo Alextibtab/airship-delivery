@@ -50,10 +50,10 @@ static const uint SIDE = 32;
 static const uint SLICES = 32;
 // The steps the air of each slice is added up in, and the longest a step may
 // be, in km. Most of the haze is in the lowest kilometre or two, and a longer
-// step starting there would take its middle above it and miss it. Every slice
-// of a table that reaches 60 km is thin enough for its two steps: the last is
-// the thickest, at 3.7 km. The thicker slices of a table that reaches further
-// are cut into parts of two steps each.
+// step starting there would take its middle above it and miss it. A slice
+// thicker than two such steps is cut into parts of two steps each: of a
+// table that reaches 200 km, every slice past the eleventh, the last of
+// which is 12 km thick.
 static const int STEPS = 2;
 static const float LONGEST_STEP = 2.0;
 

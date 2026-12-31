@@ -94,13 +94,13 @@ public:
   // so that distance is read at the slice's middle, and one between two far
   // ends is a blend of the two slices. The shader that reads the table works
   // this out the same way.
-  [[nodiscard]] static float depth_of(float distance, float reach);
   // Nearer than the first slice's far end there is no slice in front to
-  // blend with. The first slice is read there, and this is how much of it
-  // to take: the distance's share of the way to that far end, 1 from there
-  // on. The light is multiplied by it, and what gets through is that much
-  // of the way from everything to what the table says.
-  [[nodiscard]] static float share_of_first(float distance, float reach);
+  // blend with, and the first is read as it is. That is safe because of what
+  // the table is read for: how bright the air is for each part it hides
+  // (the light over one less what gets through), which is much the same
+  // right in front of the camera as a slice away. How much the air hides is
+  // worked out for each pixel by itself (air_lets_through).
+  [[nodiscard]] static float depth_of(float distance, float reach);
 
   // The table: red, green and blue the air's light, alpha what gets through.
   [[nodiscard]] const Image &table() const { return m_table; }

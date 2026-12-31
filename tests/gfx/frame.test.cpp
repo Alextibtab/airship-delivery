@@ -21,16 +21,22 @@ TEST_CASE("The frame constants are laid out as the shader declares them", "[gfx]
   // and two groups of four for each point light.
   // Then the surroundings' tint, the reach of the air in front, and the
   // camera's matrix turned round. Then two groups of four for the clouds'
-  // shade. And last the sea's waves: one group of four, and two for each
-  // train.
+  // shade, and three for how the air dims what is seen through it. And last
+  // the sea's waves: one group of four, and two for each train.
   STATIC_CHECK(sizeof(FrameConstants) ==
                (16 + 15 * 4 + 4 * 16 + 5 * 4 + 16 + 4 + 8 + most_point_lights * 8 + 4 + 4 + 16 + 8 +
-                4 + most_sea_waves * 8) *
+                12 + 4 + most_sea_waves * 8) *
                    sizeof(float));
-  STATIC_CHECK(offsetof(FrameConstants, sea_waves_around) ==
+  STATIC_CHECK(offsetof(FrameConstants, air_takes) ==
                (220 + most_point_lights * 8) * sizeof(float));
-  STATIC_CHECK(offsetof(FrameConstants, sea_waves) ==
+  STATIC_CHECK(offsetof(FrameConstants, haze_takes) ==
                (224 + most_point_lights * 8) * sizeof(float));
+  STATIC_CHECK(offsetof(FrameConstants, ozone_takes) ==
+               (228 + most_point_lights * 8) * sizeof(float));
+  STATIC_CHECK(offsetof(FrameConstants, sea_waves_around) ==
+               (232 + most_point_lights * 8) * sizeof(float));
+  STATIC_CHECK(offsetof(FrameConstants, sea_waves) ==
+               (236 + most_point_lights * 8) * sizeof(float));
   // The shader's own list has thirty-two places (shaders/frame-inputs.slang).
   STATIC_CHECK(most_sea_waves == 16);
   STATIC_CHECK(offsetof(FrameConstants, cloud_shade) ==
@@ -66,6 +72,101 @@ TEST_CASE("The frame constants are laid out as the shader declares them", "[gfx]
   STATIC_CHECK(offsetof(FrameConstants, towards_sun) == 16 * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, sun_colour) == 20 * sizeof(float));
   STATIC_CHECK(std::is_trivially_copyable_v<FrameConstants>);
+}
+
+TEST_CASE("The frame constants carry how the air thins, or air that takes nothing",
+          "[gfx][frame][air]") {
+  // No sky: nothing is taken, and the heights are not nothing, since the
+  // shader divides by them.
+  const FrameConstants none = FrameConstants::from({}, Sun{});
+  CHECK(none.air_takes == glm::vec4{0.0F, 0.0F, 0.0F, 1.0F});
+  CHECK(none.haze_takes == glm::vec4{0.0F, 1.0F, 1.0F, 0.0F});
+  CHECK(none.ozone_takes == glm::vec4{0.0F});
+  // The sky's air, as it is given.
+  const Atmosphere air{};
+  const FrameConstants sent = FrameConstants::from({}, Sun{.air = air});
+  CHECK(sent.air_takes == glm::vec4{air.rayleigh_scattering, air.rayleigh_height});
+  CHECK(sent.haze_takes == glm::vec4{air.mie_scattering + air.mie_absorption, air.mie_height,
+                                     air.ozone_half_width, 0.0F});
+  CHECK(sent.ozone_takes == glm::vec4{air.ozone_absorption, air.ozone_centre});
+}
+
+namespace {
+
+// What gets through the air along a straight line, added up the slow way: in
+// twenty thousand steps, each with the air as it is at the step's middle.
+float stepped_through(const Atmosphere &air, float from_height, float to_height, float distance) {
+  constexpr int steps = 20'000;
+  // In doubles, so that the sum is the thing to trust.
+  const auto from = static_cast<double>(from_height);
+  const auto to = static_cast<double>(to_height);
+  const auto centre = static_cast<double>(air.ozone_centre);
+  const auto half_width = static_cast<double>(air.ozone_half_width);
+  const auto rayleigh_height = static_cast<double>(air.rayleigh_height);
+  const auto mie_height = static_cast<double>(air.mie_height);
+  const double haze =
+      static_cast<double>(air.mie_scattering) + static_cast<double>(air.mie_absorption);
+  glm::dvec3 taken{0.0};
+  for (int step = 0; step < steps; ++step) {
+    const double along = (step + 0.5) / steps;
+    const double height = (from + (to - from) * along) / 1000.0;
+    const double ozone = std::max(0.0, 1.0 - std::abs(height - centre) / half_width);
+    taken += glm::dvec3{air.rayleigh_scattering} * std::exp(-height / rayleigh_height) +
+             glm::dvec3{haze * std::exp(-height / mie_height)} +
+             glm::dvec3{air.ozone_absorption} * ozone;
+  }
+  taken *= static_cast<double>(distance) / 1000.0 / steps;
+  return static_cast<float>((std::exp(-taken.x) + std::exp(-taken.y) + std::exp(-taken.z)) / 3.0);
+}
+
+} // namespace
+
+TEST_CASE("What gets through the air is the sum along the line of sight, without the steps",
+          "[gfx][frame][air]") {
+  using Catch::Matchers::WithinAbs;
+  const Atmosphere air{};
+  struct Sight {
+    float from;
+    float to;
+    float distance;
+  };
+  // Down to the sea from high up and far off, as the far water is seen;
+  // level, where the line does not climb at all; nearly level; up to a
+  // mountain top; and into, across and out of the ozone's layer, whose middle
+  // is 25 km up.
+  const std::array sights{
+      Sight{.from = 1400.0F, .to = 0.0F, .distance = 60'000.0F},
+      Sight{.from = 1400.0F, .to = 0.0F, .distance = 400'000.0F},
+      Sight{.from = 500.0F, .to = 500.0F, .distance = 10'000.0F},
+      Sight{.from = 500.0F, .to = 500.5F, .distance = 10'000.0F},
+      Sight{.from = 0.0F, .to = 9000.0F, .distance = 30'000.0F},
+      Sight{.from = 5000.0F, .to = 18'000.0F, .distance = 100'000.0F},
+      Sight{.from = 20'000.0F, .to = 30'000.0F, .distance = 200'000.0F},
+      Sight{.from = 26'000.0F, .to = 26'004.0F, .distance = 300'000.0F},
+      Sight{.from = 8000.0F, .to = 45'000.0F, .distance = 150'000.0F},
+  };
+  for (const Sight &sight : sights) {
+    CAPTURE(sight.from, sight.to, sight.distance);
+    CHECK_THAT(
+        air_lets_through(air, sight.from, sight.to, sight.distance),
+        WithinAbs(static_cast<double>(stepped_through(air, sight.from, sight.to, sight.distance)),
+                  2e-4));
+  }
+  // Nothing in between hides nothing, and no end of air hides everything.
+  CHECK(air_lets_through(air, 1400.0F, 0.0F, 0.0F) == 1.0F);
+  CHECK(air_lets_through(air, 1400.0F, 0.0F, -5.0F) == 1.0F);
+  CHECK(air_lets_through(air, 10.0F, 0.0F, 1e9F) == 0.0F);
+  // Below the ground counts as the ground.
+  CHECK(air_lets_through(air, -50.0F, -3.0F, 5000.0F) ==
+        air_lets_through(air, 0.0F, 0.0F, 5000.0F));
+  // Looking along the sea from 1,400 m, each kilometre further hides more,
+  // all the way out: nothing levels off where a table would end.
+  float before = 1.0F;
+  for (int km = 1; km <= 300; ++km) {
+    const float through = air_lets_through(air, 1400.0F, 0.0F, static_cast<float>(km) * 1000.0F);
+    CHECK(through < before);
+    before = through;
+  }
 }
 
 TEST_CASE("The sun's direction is made one unit long for the shader", "[gfx][frame]") {
