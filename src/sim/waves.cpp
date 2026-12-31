@@ -26,26 +26,44 @@ struct Sum {
   glm::dvec3 velocity{0.0};
 };
 
+// A train's way, one unit long, or nothing for a train that has no way or
+// no length and so is no wave.
+std::optional<glm::dvec2> way_of(const Wave &wave) {
+  const glm::dvec2 way{wave.towards};
+  const double far = glm::length(way);
+  if (!(wave.length > 0.0F) || !(far > 0.0) || !std::isfinite(far)) {
+    return std::nullopt;
+  }
+  return way / far;
+}
+
+// Where in its cycle a train going `along` is at a place and a moment, in
+// radians, as large as it comes.
+//
 // Everything is worked out in doubles, whatever the floats it is given and
-// gives back: the angle below is a place times a few radians a metre, less a
-// time times a few radians a second, and a hundred kilometres out or a week
-// in, a float would have no digits left for the part that matters.
+// gives back: this is a place times a few radians a metre, less a time times
+// a few radians a second, and a hundred kilometres out or a week in, a float
+// would have no digits left for the part that matters.
+double angle_at(const Wave &wave, glm::dvec2 along, glm::dvec2 place, double seconds) {
+  // Radians a metre along its way, and radians a second.
+  const double tightness = tightness_of(wave.length);
+  const double quickness = std::sqrt(gravity * tightness);
+  return tightness * glm::dot(along, place) - quickness * seconds + static_cast<double>(wave.phase);
+}
+
 Sum sum_at(std::span<const Wave> waves, glm::dvec2 rest, double seconds) {
   Sum sum;
   for (const Wave &wave : waves) {
-    const glm::dvec2 way{wave.towards};
-    const double far = glm::length(way);
+    const std::optional<glm::dvec2> way = way_of(wave);
     // A train with no length, no rise or no direction is no wave.
-    if (!(wave.length > 0.0F) || !(far > 0.0) || !std::isfinite(wave.rise) || wave.rise == 0.0F) {
+    if (!way || !std::isfinite(wave.rise) || wave.rise == 0.0F) {
       continue;
     }
-    const glm::dvec2 along = way / far;
+    const glm::dvec2 along = *way;
     const auto rise = static_cast<double>(wave.rise);
-    // Radians a metre along its way, and radians a second.
-    const double tightness = turn / static_cast<double>(wave.length);
+    const double tightness = tightness_of(wave.length);
     const double quickness = std::sqrt(gravity * tightness);
-    const double angle =
-        tightness * glm::dot(along, rest) - quickness * seconds + static_cast<double>(wave.phase);
+    const double angle = angle_at(wave, along, rest, seconds);
     const double sine = std::sin(angle);
     const double cosine = std::cos(angle);
     const double steep = tightness * rise;
@@ -104,6 +122,24 @@ double steepness_of(std::span<const Wave> waves) {
     total += steepness_of(wave);
   }
   return total;
+}
+
+double tightness_of(float length) {
+  return turn / static_cast<double>(length);
+}
+
+double place_in_cycle(const Wave &wave, glm::vec2 place, double seconds) {
+  const std::optional<glm::dvec2> way = way_of(wave);
+  if (!way) {
+    return 0.0;
+  }
+  // What is left of the angle after taking whole turns away, which for an
+  // angle below nothing is itself below nothing: a turn is added to those.
+  const double left = std::fmod(angle_at(wave, *way, glm::dvec2{place}, seconds), turn);
+  const double within = left < 0.0 ? left + turn : left;
+  // Adding a turn to something a hair below nothing can round to the turn
+  // itself, which is the same place as 0.
+  return within < turn ? within : 0.0;
 }
 
 glm::vec3 carried(std::span<const Wave> waves, glm::vec2 rest, double seconds) {
