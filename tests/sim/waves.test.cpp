@@ -356,6 +356,7 @@ TEST_CASE("Settings that cannot make a sea are refused", "[sim][waves]") {
 }
 
 TEST_CASE("A train's place in its cycle is what puts the water where it is", "[sim][waves]") {
+  const float not_a_number = std::numeric_limits<float>::quiet_NaN();
   // A crest at the origin at the start, a trough half a length on, and a
   // crest again a whole period later.
   CHECK(place_in_cycle(eastward, {0.0F, 0.0F}, 0.0) == Approx(0.0).margin(1e-12));
@@ -389,7 +390,20 @@ TEST_CASE("A train's place in its cycle is what puts the water where it is", "[s
           Approx(static_cast<double>(wave.rise) * std::cos(angle) + lift_of(wave)).margin(1e-5));
   }
 
-  // A train that is no wave is nowhere in a cycle.
+  // An angle a hair below nothing: a turn added to it rounds to the turn
+  // itself, which is the same place as 0, and 0 is what is given. The dice
+  // above never land there.
+  const double hair_below = place_in_cycle(eastward, {0.0F, 0.0F}, 3.0e-16);
+  CHECK(hair_below == 0.0);
+  // The same hair above nothing is left as it is.
+  const double hair_above = place_in_cycle(eastward, {0.0F, 0.0F}, -3.0e-16);
+  CHECK(hair_above > 0.0);
+  CHECK(hair_above < 1e-15);
+
+  // A train that is no wave is nowhere in a cycle: no length or one below
+  // nothing, no way or one that is not a number.
   CHECK(place_in_cycle({.length = 0.0F}, {3.0F, 4.0F}, 5.0) == 0.0);
+  CHECK(place_in_cycle({.length = -40.0F}, {3.0F, 4.0F}, 5.0) == 0.0);
   CHECK(place_in_cycle({.towards = {0.0F, 0.0F}}, {3.0F, 4.0F}, 5.0) == 0.0);
+  CHECK(place_in_cycle({.towards = {not_a_number, 0.0F}}, {3.0F, 4.0F}, 5.0) == 0.0);
 }

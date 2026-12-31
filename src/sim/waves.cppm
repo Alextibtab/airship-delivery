@@ -53,7 +53,9 @@ struct Wave {
 [[nodiscard]] double steepness_of(std::span<const Wave> waves);
 
 // How many radians of its cycle a train goes through for each metre along
-// its way: two pi over its length.
+// its way: two pi over its length. The length must be more than nothing, and
+// nothing here checks that it is: no length gives a tightness without end,
+// and a length that is not a number gives one that is not a number.
 [[nodiscard]] double tightness_of(float length);
 
 // Where in its cycle a train is at `place` after `seconds`, in radians, from
