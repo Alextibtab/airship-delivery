@@ -212,8 +212,8 @@ float4 fragment_main(VertexOutput input) : SV_Target {
 
     // The light from above and from below, for the light of the sky: what a
     // white matt surface facing up, and one facing down, gathers.
-    const float3 from_above = matt_light_on(float3(0.0, 1.0, 0.0)) * frame.surroundings_tint.rgb;
-    const float3 from_below = matt_light_on(float3(0.0, -1.0, 0.0)) * frame.surroundings_tint.rgb;
+    const float3 from_above = matt_light_on(float3(0.0, 1.0, 0.0));
+    const float3 from_below = matt_light_on(float3(0.0, -1.0, 0.0));
     // The lamps' light where nothing is in the way. The frame's colours are
     // what a white surface facing the lamp sends back, which is the light
     // arriving divided by pi.

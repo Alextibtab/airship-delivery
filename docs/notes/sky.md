@@ -141,7 +141,7 @@ A sun with air has a sky, and the renderer lights the scene from it. Each frame,
 
 Together they are "Light from the sky" in the debug panel: about 0.09 ms on an RTX 4090 at 2560 × 1440, and the same at any window size, since none of it depends on the window.
 
-A sun without air keeps the surroundings it was given (`Sun::surroundings`), worked out on the CPU as before. With air those are not used, and neither is `Sun::surroundings_tint`, which the time of day used to dim them by hand.
+A sun without air keeps the surroundings it was given (`Sun::surroundings`), worked out on the CPU as before. With air those are not used.
 
 What this does not do:
 

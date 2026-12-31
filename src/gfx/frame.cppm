@@ -265,12 +265,6 @@ struct Sun {
   std::optional<CloudLayer> clouds{};
   // The sea, with or without air.
   std::optional<Sea> sea{};
-  // What the light from the surroundings is multiplied by, on the scene.
-  // Changing the surroundings themselves works their light out again, which
-  // waits for the GPU; this changes nothing but a number sent with each
-  // frame, so it may change every frame, as the time of day does
-  // (DayCycle). Not used by a sun with air, whose sky changes by itself.
-  glm::vec3 surroundings_tint{1.0F};
 };
 
 // A direction in the sky as two angles, in radians, which are easier to set by
@@ -567,8 +561,6 @@ struct FrameConstants {
   glm::vec4 second_colour{0.0F};
   std::array<glm::vec4, most_point_lights> light_places{};
   std::array<glm::vec4, most_point_lights> light_colours{};
-  // What the light from the surroundings is multiplied by (Sun::surroundings_tint).
-  glm::vec4 surroundings_tint{1.0F};
   // In x, how far the table of the air in front of the scene reaches, in
   // metres (AirInFrontView::reach). Never nothing: distances are divided by
   // it, whether or not the scene has air. In y, what each thing's distance

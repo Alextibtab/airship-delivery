@@ -905,22 +905,10 @@ void day_page(const Look &look, gfx::DayCycle &cycle) {
   number_slider(look, "Moon's age", cycle.moon_age, 0.0F, gfx::lunar_month, "%.1f days");
   note(look, "0 is new, 7 half, 15 full, 22 half.");
 
-  // Two groups with the same three names: each is given a name of its own
-  // for ImGui to tell their controls apart by.
-  heading(look, "Light from the surroundings");
-  ImGui::PushID("surroundings");
-  light_colour(look, "By day", cycle.day_surroundings);
-  light_colour(look, "At twilight", cycle.twilight_surroundings);
-  light_colour(look, "At night", cycle.night_surroundings);
-  ImGui::PopID();
-  note(look, "The sky lights the scene now, and these three do nothing. They are to be removed.");
-
   heading(look, "Exposure");
-  ImGui::PushID("exposure");
   number_slider(look, "By day", cycle.day_exposure, -4.0F, 12.0F, "%.1f stops");
   number_slider(look, "At twilight", cycle.twilight_exposure, -4.0F, 12.0F, "%.1f stops");
   number_slider(look, "At night", cycle.night_exposure, -4.0F, 12.0F, "%.1f stops");
-  ImGui::PopID();
 }
 
 // Where the sun is and what its light is like. With air the sun may set:

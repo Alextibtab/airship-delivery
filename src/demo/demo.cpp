@@ -823,14 +823,11 @@ Setup night(const Resources &resources) {
 
 // A day and a night (docs/notes/night.md, "Day and night"): the orbs' scene
 // with the sun and the moon moving by the time of day, a day every two
-// minutes, the stars coming out at night, and the light from the
-// surroundings and the exposure following the sun.
+// minutes, the stars coming out at night, and the exposure following the
+// sun.
 Setup day_and_night(const Resources &resources) {
   Setup setup = night(resources);
   setup.cycle = gfx::DayCycle{};
-  // The cycle's surroundings are the light's colour itself: the scene's are
-  // white, and the cycle tints them (gfx::Sun::surroundings_tint).
-  setup.sun.surroundings = gfx::Surroundings::even({1.0F, 1.0F, 1.0F});
   // The light stops sinking at 6 degrees, so that shadows at dawn and dusk
   // stay a sensible length (gfx::SkyStyle::lowest_light).
   setup.sun.style.lowest_light = glm::radians(6.0F);
