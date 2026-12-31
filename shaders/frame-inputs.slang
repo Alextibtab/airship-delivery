@@ -318,9 +318,17 @@ float3 through_air(float3 colour, float3 world) {
     // and nothing is taken to be below it. The world is flat and the air is
     // a round planet's: the sea far off is level with the camera's feet, and
     // the ground the air is measured from has curved away beneath it.
+    //
+    // The line is as long as the thing is taken to be far off
+    // (SkyStyle::air_distance), and ends at the thing's own height whatever
+    // that length is: its climb is taken over the same length. Taken over
+    // the real distance, a thing looked down at and taken to be five times
+    // as far off would be given a line that kept its real slope for five
+    // times as long, and ended far under the ground in air that thickens
+    // without end.
     const float km = away / 1000.0;
     const float from = max(frame.eye.y, 0.0) / 1000.0;
-    const float climb = clamp((max(world.y, 0.0) / 1000.0 - from) / (metres / 1000.0), -1.0, 1.0);
+    const float climb = clamp((max(world.y, 0.0) / 1000.0 - from) / max(km, 1e-9), -1.0, 1.0);
     // How fast the ground curves away: one over twice the distance to the
     // planet's centre, for a level line, and nothing for one straight up or
     // down (never quite nothing, which the sums divide by).
