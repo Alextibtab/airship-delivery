@@ -49,11 +49,10 @@ struct AirInFrontValues {
 static const uint SIDE = 32;
 static const uint SLICES = 32;
 // The steps the air of each slice is added up in, and the longest a step may
-// be, in km. Most of the haze is in the lowest kilometre or two, and a longer
-// step starting there would take its middle above it and miss it. A slice
-// thicker than two such steps is cut into parts of two steps each: of a
-// table that reaches 200 km, every slice past the eleventh, the last of
-// which is 12 km thick.
+// be near the camera, in km. Most of the haze is in the lowest kilometre or
+// two, and a longer step starting there would take its middle above it and
+// miss it. A slice thicker than two such steps is cut into parts of two steps
+// each; far from the camera the parts may be longer (compute_main).
 static const int STEPS = 2;
 static const float LONGEST_STEP = 2.0;
 
@@ -122,7 +121,11 @@ void compute_main(uint3 thread : SV_DispatchThreadID) {
         const float share = float(slice + 1) / float(SLICES);
         const float end = min(reach * share * share, max(out, 0.0));
         while (before < end) {
-            const float part_end = min(end, before + longest_part);
+            // Far from the camera a part may be longer, a tenth of how far
+            // off it starts: a line that has gone a hundred kilometres is
+            // either high above the haze or still level in it, and either
+            // way the air changes slowly along it.
+            const float part_end = min(end, before + max(longest_part, 0.1 * before));
             const float step = (part_end - before) / float(STEPS);
             for (int index = 0; index < STEPS; ++index) {
                 const float3 here = place + direction * (before + (float(index) + 0.5) * step);
