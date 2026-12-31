@@ -1007,6 +1007,23 @@ TEST_CASE("The clouds' shade is drawn whole when what is there is no longer righ
     CHECK(watch.next(sun, eye, seconds + 6200.0F) == std::nullopt);
     CHECK(watch.next(sun, eye, seconds + 6200.0F) == 0);
   }
+  SECTION("the fine picture's sooner than the wide one's") {
+    // A watch each, asked together as the renderer asks them.
+    ShadeWatch fine{cloud_shade_fine_across};
+    static_cast<void>(fine.next(sun, eye));
+    REQUIRE(fine.next(sun, eye) == 0);
+    // 2 km in a frame is a jump across a picture 10 km wide (more than an
+    // eighth of it) and flying across one 40 km wide.
+    eye.z += 2000.0F;
+    CHECK(fine.next(sun, eye) == std::nullopt);
+    CHECK(watch.next(sun, eye) == 3);
+    CHECK(fine.next(sun, eye) == 0);
+    // The tallest cloud's shade moved by some 5 m: a quarter of a pixel 20 m
+    // wide, and a sixteenth of one 78 m wide.
+    sun.towards.x += 0.002F;
+    CHECK(fine.next(sun, eye) == std::nullopt);
+    CHECK(watch.next(sun, eye) == 4);
+  }
   SECTION("when the camera jumps, and not when it flies") {
     // Quicker than anything flies, and up, which moves no shade.
     eye += glm::vec3{50.0F, 9000.0F, -50.0F};

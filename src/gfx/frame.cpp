@@ -188,7 +188,8 @@ std::optional<std::uint32_t> ShadeWatch::next(const Sun &sun, glm::vec3 eye, flo
   // height. If that moved by more than a strip's share of a pixel since the
   // last frame, the strips of one round would be a pixel apart by its end.
   const float top = sun.clouds || sun.cloud ? place.heights.y : 0.0F;
-  const bool sun_races = glm::distance(lean, m_lean) * top > a_strip * place.heights.z;
+  const float pixel = m_across / static_cast<float>(cloud_shade_size);
+  const bool sun_races = glm::distance(lean, m_lean) * top > a_strip * pixel;
   // Past a strip's share of the picture's width in one frame the camera has not
   // flown but been put somewhere else. It is how far the camera has moved
   // over the clouds that counts, since the picture goes with them: a clock
@@ -205,8 +206,7 @@ std::optional<std::uint32_t> ShadeWatch::next(const Sun &sun, glm::vec3 eye, flo
   const glm::vec2 drifted = sun.clouds
                                 ? glm::vec2{glm::dvec2{drift_of(*sun.clouds)} * (now - m_seconds)}
                                 : glm::vec2{0.0F};
-  const bool camera_jumped =
-      glm::distance(middle - m_middle, drifted) > cloud_shade_across * a_strip;
+  const bool camera_jumped = glm::distance(middle - m_middle, drifted) > m_across * a_strip;
   // Clouds that have come, gone or been made different: another sky from the
   // debug panel, say. Their drifting is not a change, since it is the time
   // that moves them and not their numbers.
@@ -517,7 +517,9 @@ vk::raii::DescriptorSetLayout create_frame_layout(const Device &device) {
     const vk::DescriptorSetLayoutBinding shade{
         .binding = shade_binding,
         .descriptorType = vk::DescriptorType::eCombinedImageSampler,
-        .descriptorCount = 1,
+        // Two pictures at the one binding, which the shader sees as a list
+        // of two: the wide one and the fine one.
+        .descriptorCount = 2,
         .stageFlags = vk::ShaderStageFlagBits::eFragment,
     };
     // The last is what a shader asks rays of. A GPU that does not follow
@@ -553,12 +555,13 @@ FrameUniforms::FrameUniforms(const Device &device, vk::DescriptorSetLayout layou
     write(FrameConstants{});
 
     const vk::raii::Device &handle = device.handle();
-    // One of each kind of thing the set points at. The last only on a GPU
-    // that follows rays, as in the layout.
+    // As many of each kind of thing as the set points at: five pictures,
+    // since the clouds' shade is two. The last only on a GPU that follows
+    // rays, as in the layout.
     const std::array sizes{
         vk::DescriptorPoolSize{.type = vk::DescriptorType::eUniformBuffer, .descriptorCount = 1},
         vk::DescriptorPoolSize{.type = vk::DescriptorType::eCombinedImageSampler,
-                               .descriptorCount = 4},
+                               .descriptorCount = 5},
         vk::DescriptorPoolSize{.type = vk::DescriptorType::eAccelerationStructureKHR,
                                .descriptorCount = 1},
     };
@@ -614,20 +617,28 @@ FrameUniforms::FrameUniforms(const Device &device, vk::DescriptorSetLayout layou
         },
         nullptr);
     show_air(air);
-    // The clouds' shade is one picture for as long as the renderer lives,
-    // as the sun's map is.
-    const vk::DescriptorImageInfo shaded{
-        .sampler = shade.sampler,
-        .imageView = shade.picture,
-        .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal,
+    // The clouds' shade is the same two pictures for as long as the
+    // renderer lives, as the sun's map is: the wide one and the fine one,
+    // or the one twice where there is no fine one.
+    const std::array shaded{
+        vk::DescriptorImageInfo{
+            .sampler = shade.sampler,
+            .imageView = shade.picture,
+            .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal,
+        },
+        vk::DescriptorImageInfo{
+            .sampler = shade.sampler,
+            .imageView = shade.fine ? shade.fine : shade.picture,
+            .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal,
+        },
     };
     handle.updateDescriptorSets(
         vk::WriteDescriptorSet{
             .dstSet = *m_set,
             .dstBinding = shade_binding,
-            .descriptorCount = 1,
+            .descriptorCount = static_cast<std::uint32_t>(shaded.size()),
             .descriptorType = vk::DescriptorType::eCombinedImageSampler,
-            .pImageInfo = &shaded,
+            .pImageInfo = shaded.data(),
         },
         nullptr);
   } catch (...) {

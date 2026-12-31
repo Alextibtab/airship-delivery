@@ -168,6 +168,9 @@ struct SkySeen {
 struct With {
   // Lights the surface, whatever surroundings the surface says it has.
   const SkyLight *sky = nullptr;
+  // How many metres of ground the fine picture of the clouds' shade is
+  // across (FrameConstants::cloud_drift), or 0 for no fine picture.
+  float fine_shade_across = 0.0F;
   // In place of the plain material, which is white pixels.
   const Material *material = nullptr;
   // In place of the square whose corners are all at the pictures' (0, 0).
@@ -440,6 +443,9 @@ struct Lit {
     }
     uniforms.show_air((with.air != nullptr ? *with.air : no_air).source());
     constants.air_in_front.x = with.air_reach;
+    if (with.fine_shade_across > 0.0F) {
+      constants.cloud_drift.z = 1.0F / with.fine_shade_across;
+    }
     if (with.solids != nullptr) {
       uniforms.show_solids(with.solids->handle());
       constants.shadow_rays.x = with.ask_rays ? 1.0F : 0.0F;
@@ -2440,6 +2446,42 @@ TEST_CASE("The clouds' shade dims the sun's light on a surface and no other",
     const glm::vec3 all = open.draw(surface, with);
     CHECK(close(all - shaded.draw(surface, with), (1.0F - through) * sunlit));
   }
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("Near the camera the fine picture of the clouds' shade is read, and further off the "
+          "wide one",
+          "[gfx][shading][cloud-shade]") {
+  const auto device = open_device({.validation = Validation::Required});
+  // Two pictures that could not be mistaken for each other: a quarter of
+  // the sun through the wide one, three quarters through the fine one.
+  const PlainShade wide{*device, 0.25F};
+  const PlainShade fine{*device, 0.75F};
+  constexpr double through_wide = 64.0 / 255.0;
+  constexpr double through_fine = 191.0 / 255.0;
+  Lit open{*device};
+  Lit shaded{*device, ShadeSource{.picture = wide.source().picture,
+                                  .sampler = wide.source().sampler,
+                                  .fine = fine.source().picture}};
+  // The camera stays over the middle of the world, which is the middle of
+  // both pictures, and the ground looked at is `east` metres from it.
+  const auto share_at = [&](float east, float fine_across) {
+    Surface surface{.turned = glm::translate(glm::mat4{1.0F}, glm::vec3{east, 0.0F, 0.0F})};
+    surface.eye = {0.0F, 0.0F, 5.0F};
+    const With with{.fine_shade_across = fine_across};
+    return shaded.draw(surface, with).r / open.draw(surface, with).r;
+  };
+  // The fine picture is 10 km across: 5 km each way from the camera.
+  CHECK_THAT(share_at(0.0F, cloud_shade_fine_across), WithinAbs(through_fine, 0.01));
+  CHECK_THAT(share_at(3900.0F, cloud_shade_fine_across), WithinAbs(through_fine, 0.01));
+  // Over the outer fifth of it, it gives way to the wide one: half way
+  // through that, half of each.
+  CHECK_THAT(share_at(4500.0F, cloud_shade_fine_across),
+             WithinAbs(0.5 * (through_fine + through_wide), 0.01));
+  CHECK_THAT(share_at(5100.0F, cloud_shade_fine_across), WithinAbs(through_wide, 0.01));
+  CHECK_THAT(share_at(-5100.0F, cloud_shade_fine_across), WithinAbs(through_wide, 0.01));
+  // Values that say there is no fine picture read the wide one everywhere.
+  CHECK_THAT(share_at(0.0F, 0.0F), WithinAbs(through_wide, 0.01));
   CHECK(device->validation_message_count() == 0);
 }
 

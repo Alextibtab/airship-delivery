@@ -175,6 +175,11 @@ Renderer::Renderer(const Device &device, core::Extent size,
                     m_clouds,
                     {.code = load_spirv(shader_directory / "cloud-shade.spv"),
                      .frame_layout = *m_frame_layout}},
+      m_fine_cloud_shade{device,
+                         m_clouds,
+                         {.code = load_spirv(shader_directory / "cloud-shade.spv"),
+                          .frame_layout = *m_frame_layout,
+                          .across = cloud_shade_fine_across}},
       m_sea{device,
             {.code = load_spirv(shader_directory /
                                 (device.traces_rays() ? "sea-traced.spv" : "sea.spv")),
@@ -208,7 +213,7 @@ Renderer::Renderer(const Device &device, core::Extent size,
       from_the_sun.reserve(m_sun_map.maps());
       for (std::uint32_t map = 0; map < m_sun_map.maps(); ++map) {
         from_the_sun.emplace_back(device, *m_frame_layout, m_sky, m_sun_map.source(),
-                                  m_no_air.source(), m_cloud_shade.source());
+                                  m_no_air.source(), m_cloud_shade.source(m_fine_cloud_shade));
       }
       m_slots.push_back(FrameSlot{
           .commands = std::move(buffer),
@@ -218,7 +223,7 @@ Renderer::Renderer(const Device &device, core::Extent size,
           .done = vk::raii::Fence{handle,
                                   vk::FenceCreateInfo{.flags = vk::FenceCreateFlagBits::eSignaled}},
           .uniforms = FrameUniforms{device, *m_frame_layout, m_sky, m_sun_map.source(),
-                                    m_no_air.source(), m_cloud_shade.source()},
+                                    m_no_air.source(), m_cloud_shade.source(m_fine_cloud_shade)},
           .from_the_sun = std::move(from_the_sun),
           .solids = device.traces_rays() ? std::optional<SolidScene>{std::in_place, device}
                                          : std::nullopt,
@@ -413,6 +418,9 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     // Or no map at all: where the GPU follows rays and the view asks for
     // it, each place asks for itself whether anything stands between it and
     // the sun, of the scene's solids that this frame builds (record).
+    // The clouds' shade has a fine picture near the camera, which the
+    // frame's values do not know of until they are told.
+    constants.cloud_drift.z = 1.0F / cloud_shade_fine_across;
     if (view.shadows.has_value() && view.shadows->by_rays && m_device->traces_rays()) {
       constants.shadow_rays.x = 1.0F;
     } else if (view.shadows.has_value()) {
@@ -578,9 +586,10 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     // moon. Asked only now that nothing is left that would skip this frame,
     // since the strip it names has to be drawn. (If the frame fails after
     // all, the watch is begun again where the failure is caught, below.)
-    const std::optional<std::uint32_t> shade_part = m_shade_watch.next(lit, view.eye, view.time);
+    const std::array shade_parts{m_shade_watch.next(lit, view.eye, view.time),
+                                 m_fine_shade_watch.next(lit, view.eye, view.time)};
     try {
-      record(slot, window, *m_target, *m_to_window, clear, view, sun, shade_part, display, back,
+      record(slot, window, *m_target, *m_to_window, clear, view, sun, shade_parts, display, back,
              scene, maps_drawn, overlay, kept_in);
     } catch (...) {
       // The sky's tables may have been recorded and will not be drawn.
@@ -664,6 +673,7 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     // The clouds' shade may not have been drawn either, so the next frame
     // draws all of it.
     m_shade_watch = {};
+    m_fine_shade_watch = ShadeWatch{cloud_shade_fine_across};
     rethrow_as_gfx_error("drawing a frame");
   }
 }
@@ -726,9 +736,9 @@ void Renderer::let_everything_finish() {
 
 void Renderer::record(FrameSlot &slot, const Swapchain::Image &window, SceneTarget &target,
                       const ScreenPass &to_window, Colour clear, const View &view, const Sun &sun,
-                      std::optional<std::uint32_t> shade_part, const Display &display,
-                      const glm::mat4 &back, const Scene &scene, std::size_t maps,
-                      const DrawOverlay &overlay, Capture *capture) {
+                      std::array<std::optional<std::uint32_t>, 2> shade_parts,
+                      const Display &display, const glm::mat4 &back, const Scene &scene,
+                      std::size_t maps, const DrawOverlay &overlay, Capture *capture) {
   const vk::raii::CommandBuffer &commands = slot.commands;
   commands.reset();
   commands.begin(
@@ -758,8 +768,10 @@ void Renderer::record(FrameSlot &slot, const Swapchain::Image &window, SceneTarg
   m_timer.end(commands, row, Pass::Shadows);
   // Then the clouds' shade, which the scene's shaders read: drawn every
   // frame, clouds or none, so that the picture is always one a shader may
-  // read. With none it is only cleared. It sets its own viewport too.
-  m_cloud_shade.draw(commands, slot.uniforms, sun.clouds, sun.cloud, shade_part);
+  // read. With none it is only cleared. It sets its own viewport too. The
+  // wide picture, then the fine one of the ground near the camera.
+  m_cloud_shade.draw(commands, slot.uniforms, sun.clouds, sun.cloud, shade_parts[0]);
+  m_fine_cloud_shade.draw(commands, slot.uniforms, sun.clouds, sun.cloud, shade_parts[1]);
   m_timer.end(commands, row, Pass::CloudShade);
   // Then the sky's tables, which set the viewport to their own sizes too.
   if (sun.air) {

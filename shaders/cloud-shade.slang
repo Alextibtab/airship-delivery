@@ -57,9 +57,14 @@ float4 fragment_main(VertexOutput input) : SV_Target {
     // whatever the camera does, and also for every piece a whole picture's
     // width from it; the one meant is the one over the ground nearest the
     // camera, within half a picture's width of it.
-    const float2 camera_kept = shade_place(frame.cloud_shade.xy);
+    //
+    // Which of the two pictures is being drawn, the wide one or the fine
+    // one, is in the draw's own values: how many metres of ground it is
+    // across, and how many a pixel of it is.
+    const float picture_across = cloud.walk.z;
+    const float2 camera_kept = shade_place(frame.cloud_shade.xy, 1.0 / picture_across);
     const float2 from_camera = frac(input.across - camera_kept + 0.5) - 0.5;
-    const float2 on_ground = frame.cloud_shade.xy + from_camera / frame.cloud_shade.z;
+    const float2 on_ground = frame.cloud_shade.xy + from_camera * picture_across;
     const float2 lean = sun_lean();
 
     // The line is followed by height: from the bottom of the clouds' box to
@@ -101,7 +106,7 @@ float4 fragment_main(VertexOutput input) : SV_Target {
     const float slant = sqrt(1.0 + dot(lean, lean));
     // How wide a pixel of this picture is on the ground, and how far along
     // the ground the line goes in climbing through the clouds.
-    const float pixel = frame.cloud_heights.z;
+    const float pixel = cloud.walk.w;
     const float lean_length = length(lean);
     const int steps = clamp(int(ceil((high - low) * lean_length / (SLICE_APART * pixel))),
                             FEWEST_STEPS, MOST_STEPS);

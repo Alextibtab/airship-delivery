@@ -128,7 +128,7 @@ A cloud keeps the sun off what is below it. How much gets through could be asked
 
 *The `all-together` scene on a GeForce RTX 4090, without the shadows on the left and with them on the right. From the top: looking down at noon, the same early in the morning, and far across the sea towards the early sun. Cut from pictures 2560 pixels wide and shown at half their size.*
 
-**What the picture is.** 512 pixels each way, seen from straight above, covering 40 km of ground round the camera, so a pixel is 78 m of ground. It holds one number from 0 to 1: the share of the sun's light that gets through the clouds along the line from that place on the ground, at a height of nothing, to the sun. Everything on one such line below the clouds has the same cloud between it and the sun. So a place that is not at height nothing, a hill or the airship, is followed back down its line to the ground, and reads the pixel there (`shade_ground` in `shaders/frame-inputs.slang`). One picture then does for the sea, the hills and whatever flies over them, and a shadow climbs a hillside as it should.
+**What the picture is.** 512 pixels each way, seen from straight above, covering 40 km of ground round the camera, so a pixel is 78 m of ground. (There is a second, finer one for the ground near the camera, which comes further down; what is said here is so of both.) It holds one number from 0 to 1: the share of the sun's light that gets through the clouds along the line from that place on the ground, at a height of nothing, to the sun. Everything on one such line below the clouds has the same cloud between it and the sun. So a place that is not at height nothing, a hill or the airship, is followed back down its line to the ground, and reads the pixel there (`shade_ground` in `shaders/frame-inputs.slang`). One picture then does for the sea, the hills and whatever flies over them, and a shadow climbs a hillside as it should.
 
 **What draws it** is a pass that follows each pixel's line up through the clouds and adds up the cloud on the way. What shape the clouds are is in a file that this pass and the one that draws the clouds both read (`shaders/cloud-shape.slang`), so a shadow is always the shadow of the cloud that is seen. The layer is drawn first and then the single cloud, if there is one, each multiplying what is there: what gets through both is the one share of the other.
 
@@ -150,6 +150,19 @@ The picture was fixed to the ground at first, and then each strip's shadows stoo
 | A strip a frame, as it is | 0.25 ms |
 
 A strip is not an eighth of the whole's time, but near a quarter. A weaker card was not measured. The size of the window makes no difference to it, since the picture is the same whatever the window.
+
+**A finer one near the camera.** At 78 m a pixel, a cloud's shadow is a rounded blob beside a cloud with far more shape to it, and from the air that shows. So there is a second picture, the same 512 pixels over 10 km round the camera, which makes a pixel 20 m (`cloud_shade_fine_across`). It is the same thing in every way but its size: drawn by the same shader, which is told in the draw's values how much ground the picture is across; laid over the world as a tile; and drifting by the same drift, since four of its widths are one of the wide picture's. It has a `ShadeWatch` of its own, because an eighth of its pixel and an eighth of its width are both less. `sun_through_clouds` reads the fine picture within 4 km of the camera, the wide one past 5 km and a blend of the two between: four reads for a place, and eight only in that band. To the shaders the two are one binding that holds a list of two pictures (`Sampler2D cloud_shade[2]`).
+
+Finer than 20 m would buy nothing. The sun is half a degree wide, which blurs the shadow of a cloud 2.8 km up over 26 m, and the shade's shader already spreads each pixel's line to the sun over that much.
+
+Measured on an RTX 4090 at 2560 by 1440 in the `all-together` scene, a strip of each picture a frame:
+
+| The shade's pass | Wide picture alone | With the fine one |
+| --- | --- | --- |
+| Half past noon | 0.06 ms | 0.12 ms |
+| 7 in the morning, the sun low | 0.12 ms | 0.28 ms |
+
+Under a low sun it is more than twice, since a finer pixel asks for more slices through the clouds, up to the same most. The scene's and the sea's passes, which now read one picture or the other, changed by less than they change from one run to the next. The beat spoken of above, about 2 parts in 255 on the frame a strip is drawn again, is on the fine picture as it is on the wide one.
 
 **What it shades** is the light that has shadows ([night.md](night.md), "On the scene"): the sun by day, and the moon once it is the brighter of the two. The other of them is not shaded.
 

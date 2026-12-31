@@ -340,8 +340,8 @@ private:
   // `maps` is how many of the sun's maps are drawn first, from the first
   // that many of the slot's `from_the_sun`.
   //
-  // `shade_part` is which strip of the clouds' shade is drawn, or nothing for
-  // all of it (ShadeWatch).
+  // `shade_parts` are which strip of the clouds' shade is drawn, or nothing
+  // for all of it (ShadeWatch): of the wide picture, then of the fine one.
   //
   // `back` takes a place in this frame to where it was in the last one, for
   // the history pass (HistoryConstants).
@@ -349,7 +349,7 @@ private:
   // `capture`, if there is one, is what the frame is kept in as well.
   void record(FrameSlot &slot, const Swapchain::Image &window, SceneTarget &target,
               const ScreenPass &to_window, Colour clear, const View &view, const Sun &sun,
-              std::optional<std::uint32_t> shade_part, const Display &display,
+              std::array<std::optional<std::uint32_t>, 2> shade_parts, const Display &display,
               const glm::mat4 &back, const Scene &scene, std::size_t maps,
               const DrawOverlay &overlay, Capture *capture);
 
@@ -416,8 +416,12 @@ private:
   Clouds m_clouds;
   // Their shade on what is below them, which the scene's shaders read, and
   // what says how much of it to draw each frame.
+  // The clouds' shade: the wide picture and the fine one, each with what
+  // says how much of it to draw.
   CloudShade m_cloud_shade;
+  CloudShade m_fine_cloud_shade;
   ShadeWatch m_shade_watch;
+  ShadeWatch m_fine_shade_watch{cloud_shade_fine_across};
   // The sea, drawn in the scene's pass after the scene.
   SeaSurface m_sea;
   // Empty until the first frame, and replaced when the window's size changes.
