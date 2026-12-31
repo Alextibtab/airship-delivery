@@ -259,8 +259,15 @@ FrameConstants FrameConstants::from(const View &view, const Sun &sun, const SkyN
         wave.rise == 0.0F || !std::isfinite(wave.angle)) {
       continue;
     }
-    sea_waves.at(2 * trains) =
-        glm::vec4{way->x, way->z, glm::two_pi<float>() / wave.length, wave.rise};
+    // How many radians of its cycle it goes through in a metre. A length
+    // that is more than nothing can still be too short to divide by, and
+    // such a train is left out too: the shader would make every pixel of
+    // the sea no number at all with it.
+    const float tightness = glm::two_pi<float>() / wave.length;
+    if (!std::isfinite(tightness)) {
+      continue;
+    }
+    sea_waves.at(2 * trains) = glm::vec4{way->x, way->z, tightness, wave.rise};
     sea_waves.at(2 * trains + 1) = glm::vec4{wave.angle, 0.0F, 0.0F, 0.0F};
     ++trains;
   }

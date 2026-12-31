@@ -1174,6 +1174,33 @@ TEST_CASE("Far off, a train running across the view is drawn where one coming at
   CHECK(device->validation_message_count() == 0);
 }
 
+TEST_CASE("Waves and ripples together tilt the sea by both", "[gfx][sea][waves][ripples]") {
+  const auto device = open_device({.validation = Validation::Required});
+  Water water{*device};
+  // From 10 m up, looking level, the bottom rows show the sea 10 to 15 m
+  // ahead, where a pixel covers well under a metre of it: a train 30 m long
+  // and these ripples are both drawn there.
+  Sea broad = rippled;
+  broad.ripple_size = 32.0F;
+  const sim::Wave train{.towards = {0.3F, 1.0F}, .length = 30.0F, .rise = 1.2F};
+  const std::vector<SeaWave> trains = as_drawn(std::span{&train, 1}, {0.0F, 0.0F}, 0.0);
+  Lit with_trains = under_a_white_sky;
+  with_trains.waves = trains;
+  const Picture ripples_alone = water.draw_rippled(broad, {}, under_a_white_sky);
+  const Picture waves_alone = water.draw(broad, {}, with_trains);
+  const Picture both = water.draw_rippled(broad, {}, with_trains);
+  REQUIRE(both.all_numbers());
+  // Neither is thrown away for the other: the sea with both is not the
+  // sea with the ripples alone, nor the sea with the waves alone. (It is
+  // about 0.15 from the first and 0.45 from the second.)
+  for (std::uint32_t row = 52; row < Picture::side; ++row) {
+    CAPTURE(row);
+    CHECK(unevenness(both, ripples_alone, row) > 0.05F);
+    CHECK(unevenness(both, waves_alone, row) > 0.05F);
+  }
+  CHECK(device->validation_message_count() == 0);
+}
+
 TEST_CASE("A sea sent no waves, or only trains that are none, is the sea without them",
           "[gfx][sea][waves]") {
   const auto device = open_device({.validation = Validation::Required});

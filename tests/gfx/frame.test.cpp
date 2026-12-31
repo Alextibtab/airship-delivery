@@ -282,13 +282,15 @@ TEST_CASE("The sea's waves are sent as a way, a tightness, a rise and an angle",
       // Going south-east, however long its way is written.
       SeaWave{.towards = {3.0F, 3.0F}, .length = 20.0F, .rise = 0.75F, .angle = 1.5F},
       // No wave at all: no length, no rise, no way, and numbers that are not
-      // numbers.
+      // numbers or would give one.
       SeaWave{.length = 0.0F},
       SeaWave{.rise = 0.0F},
       SeaWave{.towards = {0.0F, 0.0F}},
       SeaWave{.length = std::numeric_limits<float>::quiet_NaN()},
       SeaWave{.rise = std::numeric_limits<float>::infinity()},
       SeaWave{.angle = std::numeric_limits<float>::quiet_NaN()},
+      // And a length so short that two pi over it is too large for a float.
+      SeaWave{.length = 1e-39F},
       // Going west, with a rise below nothing: a trough where a crest was.
       SeaWave{.towards = {-1.0F, 0.0F}, .length = 5.0F, .rise = -0.1F, .angle = 0.25F},
   };
