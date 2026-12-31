@@ -62,13 +62,14 @@ void change_layout(const vk::raii::CommandBuffer &commands, vk::Image image,
 // covers 90 degrees.
 constexpr std::uint32_t sky_light_size = 128;
 // How far the table of the air in front of the scene reaches, in metres.
-// What is further away is given the light of air this far off: how much of
-// itself still shows is not the table's to say (air_lets_through). The sea
-// runs level to the horizon, hundreds of kilometres of it seen from high up,
-// and by 200 km the air's light has all but settled into the sky's at the
-// horizon, so that the far water meets the sky and not a band of another
-// colour. Slices this thick cost nothing close by, for the same reason: the
-// table is only asked how bright the air is, which hardly changes there.
+// What is further away is given the brightness of air this far off: how
+// much of itself still shows is not the table's to say (air_lets_through).
+// The sea runs level to the horizon, hundreds of kilometres of it seen from
+// high up, and by 200 km the air's brightness has all but settled into the
+// sky's at the horizon, so that the far water meets the sky and not a band
+// of another colour. Slices this thick cost nothing close by, for the same
+// reason: the table only says how bright the air is, which hardly changes
+// there.
 constexpr float air_reach = 200'000.0F;
 
 // One opaque white pixel: the texture of anything that has none.

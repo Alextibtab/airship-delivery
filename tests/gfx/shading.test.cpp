@@ -415,7 +415,7 @@ struct Lit {
     if (with.air_takes > 0.0F) {
       // A height so great that the air is as thick at every height there is.
       constants.air_takes = {glm::vec3{with.air_takes}, 1e9F};
-      constants.haze_takes = {0.0F, 1.0F, 1.0F, 0.0F};
+      constants.haze_takes = {0.0F, 1.0F, 1.0F, 6360.0F};
       constants.ozone_takes = glm::vec4{0.0F};
     }
     uniforms.write(constants);
@@ -2181,10 +2181,10 @@ TEST_CASE("A surface is seen through the air in front of it", "[gfx][shading][ai
   const float halving = std::numbers::ln2_v<float> / (away / 1000.0F);
 
   SECTION("its colour is dimmed by the air, and the air's light is added") {
-    // The table says how bright the air is: this much light where it lets
-    // half through, so twice this for each part it hides.
-    const std::array haze{glm::vec4{0.25F, 0.5F, 0.75F, 0.5F}};
+    // The table says how bright the air is, for each part of the surface
+    // that it hides. Its fourth number is not read.
     const glm::vec3 glow{0.5F, 1.0F, 1.5F};
+    const std::array haze{glm::vec4{glow, 0.0F}};
     const PlainAir air{*device, haze};
     const glm::vec3 hazy =
         drawing.draw(surface, {.air = &air, .air_reach = 1024.0F, .air_takes = halving});
@@ -2210,24 +2210,29 @@ TEST_CASE("A surface is seen through the air in front of it", "[gfx][shading][ai
     // sunlight on the way down, so this is drawn again and not `plain`.
     const glm::vec3 unhazed = drawing.draw(far);
     far.sun.style.air_distance = 10'000.0F;
-    const std::array haze{glm::vec4{0.25F, 0.5F, 0.75F, 0.5F}};
+    const glm::vec3 glow{0.5F, 1.0F, 1.5F};
+    const std::array haze{glm::vec4{glow, 0.0F}};
     const PlainAir air{*device, haze};
     const glm::vec3 arrived = drawing.draw(far, {.air = &air, .air_reach = 1024.0F});
-    const float got_through =
+    // More of the red gets through than of the blue. The surface is dimmed
+    // by the three colours' average, and the air's brightness is added
+    // colour by colour, as much of it as the air hides in that colour.
+    const glm::vec3 got_through =
         air_lets_through(*far.sun.air, far.eye.y, far.seen().y, 10'000.0F * away);
-    CHECK(got_through > 0.05F);
-    CHECK(got_through < 0.6F);
-    CHECK(
-        close(arrived, got_through * unhazed + (1.0F - got_through) * glm::vec3{0.5F, 1.0F, 1.5F}));
+    CHECK(got_through.b > 0.05F);
+    CHECK(got_through.r > got_through.b + 0.2F);
+    CHECK(got_through.r < 0.9F);
+    const float dimmed = (got_through.r + got_through.g + got_through.b) / 3.0F;
+    CHECK(close(arrived, dimmed * unhazed + (1.0F - got_through) * glow));
   }
 
   SECTION("the slice is the one the distance says, or a blend of two") {
-    // Each slice lets half through and has its own number for light, so
-    // the air is twice that number bright for each part it hides. Drawn
-    // through air that hides half, the light added is the slice's number.
+    // Each slice says the air is twice its own number bright, in tenths.
+    // Drawn through air that hides half, the light added is the slice's
+    // number.
     std::array<glm::vec4, AirInFront::slices> numbered{};
     for (std::size_t slice = 0; slice < numbered.size(); ++slice) {
-      numbered[slice] = {0.1F * static_cast<float>(slice), 0.0F, 0.0F, 0.5F};
+      numbered[slice] = {0.2F * static_cast<float>(slice), 0.0F, 0.0F, 0.0F};
     }
     const PlainAir air{*device, numbered};
     // Slice 15 ends a quarter of the way to the reach, 15.5 would end at

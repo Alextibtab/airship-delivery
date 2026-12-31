@@ -1,8 +1,8 @@
 // The air in front of the scene ("aerial perspective"): for each direction
-// the camera sees, and each of a row of distances along it, the light the air
-// between there and the camera sends towards the camera, and how much of what
-// lies behind still gets through. A hill ten kilometres off is seen through
-// ten kilometres of lit air, and takes on its colour. docs/notes/sky.md, "The
+// the camera sees, and each of a row of distances along it, how bright the
+// air between there and the camera is, and how much of what lies behind
+// still gets through. A hill ten kilometres off is seen through ten
+// kilometres of lit air, and takes on its colour. docs/notes/sky.md, "The
 // air in front of the scene", explains it.
 //
 // It fills a small 3D picture: across and down are the screen, in is the
@@ -109,6 +109,11 @@ void compute_main(uint3 thread : SV_DispatchThreadID) {
     float3 from_sun = float3(0.0);
     float3 from_moon = float3(0.0);
     float3 left = float3(1.0);
+    // What the air has taken so far, colour by colour, counted the way the
+    // steps count it: `left` is e to the minus this. Kept beside `left`
+    // because one less `left` has no digits to spare where next to nothing
+    // has been taken yet.
+    float3 taken_so_far = float3(0.0);
     float before = 0.0;
     for (uint slice = 0; slice < SLICES; ++slice) {
         // Slices are thin near the camera and thick far off: the far end of
@@ -131,6 +136,7 @@ void compute_main(uint3 thread : SV_DispatchThreadID) {
                     from_moon += left * scattered_at(air, here, moon, cos_moon) * over_step;
                 }
                 left *= through;
+                taken_so_far += taken * step;
             }
             before = part_end;
         }
@@ -138,10 +144,29 @@ void compute_main(uint3 thread : SV_DispatchThreadID) {
         // the sky has it (shaders/sky.slang).
         const float3 light = from_sun * values.sun_light.rgb +
                              lerp(float3(dot(from_moon, LUMA)), from_moon, values.towards_moon.w) * values.moon_light.rgb;
-        // Three colours of light, and in the fourth place how much of what
-        // is behind gets through: one number, the three colours' average,
-        // which is all there is room for and close enough over these
-        // distances.
-        table[uint3(thread.xy, slice)] = float4(light, dot(left, float3(1.0 / 3.0)));
+        // What is kept is not that light as it stands but how bright the air
+        // is: its light for each part of what is behind it that it hides,
+        // colour by colour (the light, over one less what gets through).
+        // The light itself follows how much air there is, which along the
+        // sea doubles from one square of the screen to the next. How bright
+        // the air is hardly changes from square to square or with distance,
+        // so it can be blended between the table's places; a shader that
+        // reads it works out how much the air hides at its own pixel, and
+        // multiplies (through_air in shaders/frame-inputs.slang).
+        //
+        // Where the air has hidden next to nothing, one less `left` is
+        // worked out from what was taken, by the first two terms of what
+        // 1 - exp(-x) comes to for a small x. Where it has hidden nothing at
+        // all, there is no light either, and nothing is kept.
+        const float3 hidden =
+            select(taken_so_far < 1e-3, taken_so_far * (1.0 - 0.5 * taken_so_far), 1.0 - left);
+        // No more than a half float can hold, however bright the sun: the
+        // table has 16 bits a colour, and "too large" in it would be read
+        // back as a pixel that is no number at all.
+        const float3 brightness = min(select(hidden > 0.0, light / max(hidden, 1e-20), float3(0.0)), 65000.0);
+        // In the fourth place, how much of what is behind gets through: the
+        // three colours' average. The scene's shaders work that out for
+        // themselves; the tests hold this march to it.
+        table[uint3(thread.xy, slice)] = float4(brightness, dot(left, float3(1.0 / 3.0)));
     }
 }

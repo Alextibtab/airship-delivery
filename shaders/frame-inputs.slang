@@ -91,7 +91,8 @@ struct FrameConstants {
     float4 air_takes;
     // The haze: in x what it takes in a kilometre at the ground, alike for
     // every colour, and in y its height, as the molecules'. In z, how many km
-    // the ozone layer reaches above and below its middle.
+    // the ozone layer reaches above and below its middle. In w, how far the
+    // ground is from the planet's centre, km.
     float4 haze_takes;
     // The ozone: in rgb what it takes in a kilometre at the middle of its
     // layer, and in w how high that middle is, km.
@@ -156,56 +157,136 @@ float2 shade_place(float2 on_ground) {
 // How many slices deep the table is: gfx::AirInFront::slices.
 static const float AIR_SLICES = 32.0;
 
+// How much air a line of sight passes through has an exact answer, with no
+// stepping along it, and the next four functions are that answer
+// (gfx::air_lets_through is the same sum, and a test holds both to a sum of
+// many steps).
+//
 // The air thins with height: so much of it at the ground, and 1/e of that
-// for every `scale` km higher. This is how much there is on average along a
-// straight line from one height to another, as a share of what is at the
-// ground. A sum of that kind has an exact answer that needs no steps: the
-// amount at one end less the amount at the other, over how many scales the
-// line climbs. A line that hardly climbs is all at one height, and is given
-// that height's amount, since the exact answer would then be one tiny number
-// over another.
-float thinning_between(float from, float to, float scale) {
-    const float a = from / max(scale, 1e-6);
-    const float b = to / max(scale, 1e-6);
-    return abs(b - a) < 1e-3 ? exp(-0.5 * (a + b)) : (exp(-a) - exp(-b)) / (b - a);
+// for every `scale` km higher. The planet is round, so the height of a
+// straight line above its ground is not a straight line itself: `km` along,
+// it is
+//
+//     from + climb * km + bend * km * km
+//
+// where `climb` is how much the line rises for each km along it (1 straight
+// up, 0 level, -1 straight down) and `bend` is how fast the ground curves
+// away beneath it. A level line of sight climbs out of the air in the end,
+// which is why the sky at the horizon is not the colour of endless haze, and
+// why the far sea must not be either.
+//
+// With the height a square of the distance, the air along the line is a
+// bell curve: thickest where the line is lowest, falling away on both sides.
+// What is wanted is the area under a stretch of that curve, and the area of
+// a bell curve's tail is a known function (the error function's complement,
+// "erfc"). bell_tail is that function in the form that can be worked out
+// for any x without running out of digits: the tail from x outwards, as a
+// multiple of the curve's own height at x (erfc(x) * exp(x * x), "erfcx").
+// It is 1 at x = 0 and falls towards 0.5642 / x. The numbers are a fit, good
+// to 3 parts in 100,000 for every x from nothing up.
+float bell_tail(float x) {
+    const float t = 1.0 / (1.0 + 0.46 * x);
+    return t * (0.259527208 + t * (0.259058854 + t * (0.240699236 + t * (0.124332278 + t * (0.243666734 - t * 0.127312877)))));
 }
 
-// The ozone is a layer: most at its middle, none `half_width` above or below
-// it, and a straight line between (a tent). How much of the tent lies below
-// `height`, in km of full strength.
-float layer_below(float height, float centre, float half_width) {
-    const float x = clamp((height - centre) / half_width, -1.0, 1.0);
-    return half_width * (x < 0.0 ? 0.5 * (1.0 + x) * (1.0 + x) : 1.0 - 0.5 * (1.0 - x) * (1.0 - x));
-}
-// And how much of it there is on average along a line from one height to
-// another, as thinning_between has it for the rest of the air.
-float layer_between(float from, float to, float centre, float half_width) {
-    const float width = max(half_width, 1e-6);
-    if (abs(to - from) < 1e-2) {
-        return max(0.0, 1.0 - abs(0.5 * (from + to) - centre) / width);
+// How much air there is along a line of sight `km` long that starts `from`
+// km up, as so many km of the air at the ground.
+float thinning_along(float from, float climb, float km, float bend, float scale_given) {
+    const float scale = max(scale_given, 1e-6);
+    const float to = from + climb * km + bend * km * km;
+    // A line that looks down is at its lowest where the ground's curve
+    // catches up with its fall: on the way, or past its far end.
+    const bool dips = climb < 0.0 && -climb / (2.0 * bend) < km;
+    const float lowest = from - climb * climb / (4.0 * bend);
+    // A line that hardly changes height is in much the same air all the way,
+    // and the bell curve's answer would be one large number less another.
+    // Three samples, the middle one counted four times (Simpson's rule), are
+    // exact to a few parts in 100,000 there. "Hardly" is a tenth of the
+    // air's scale, counting the climb and the ground's curve apart, since a
+    // line that dips and comes back up ends where it started.
+    if (abs(climb) * km + bend * km * km < 0.1 * scale) {
+        const float middle = from + 0.5 * climb * km + 0.25 * bend * km * km;
+        return km * (exp(-from / scale) + 4.0 * exp(-middle / scale) + exp(-to / scale)) / 6.0;
     }
-    return (layer_below(to, centre, width) - layer_below(from, centre, width)) / (to - from);
+    // Where the two ends are on the bell curve, measured from the lowest
+    // point in the curve's own widths, and how much air there is at each.
+    const float per_km = sqrt(bend / scale);
+    const float start = climb / (2.0 * scale * per_km);
+    const float end = start + per_km * km;
+    const float here = exp(-from / scale);
+    const float there = exp(-to / scale);
+    // Half the square root of pi, over the curve's widths in a km: the area
+    // of half a bell curve one unit high.
+    const float half_bell = 0.8862269 / per_km;
+    if (climb >= 0.0) {
+        // Looking up or level: the tail from the camera outwards, less the
+        // tail from the far end outwards.
+        return half_bell * (here * bell_tail(start) - there * bell_tail(end));
+    }
+    if (!dips) {
+        // Looking down at something nearer than the lowest point: the same,
+        // seen from the far end.
+        return half_bell * (there * bell_tail(max(-end, 0.0)) - here * bell_tail(-start));
+    }
+    // Down to the lowest point and up again: the whole bell, less the tail
+    // beyond each end.
+    return half_bell * (2.0 * exp(-lowest / scale) - here * bell_tail(-start) - there * bell_tail(max(end, 0.0)));
+}
+
+// The height of that line above a level, added up from the camera to `km`
+// along it: `start` is how far above the level it begins.
+float summed_above(float start, float climb, float bend, float km) {
+    return ((bend * km / 3.0 + 0.5 * climb) * km + start) * km;
+}
+// The same, counting only the stretches where the line is above the level.
+// It is below between the two places where its height crosses the level, if
+// it crosses at all, and those are the answers of a quadratic equation,
+// found the way that keeps their digits (one by division, one by product).
+float summed_over(float from, float climb, float km, float bend, float level) {
+    const float start = from - level;
+    const float whole = summed_above(start, climb, bend, km);
+    const float inside = climb * climb - 4.0 * bend * start;
+    if (inside <= 0.0) {
+        return whole;
+    }
+    const float t = -0.5 * (climb + (climb >= 0.0 ? 1.0 : -1.0) * sqrt(inside));
+    const float one = t / bend;
+    const float other = t != 0.0 ? start / t : one;
+    const float goes_under = clamp(min(one, other), 0.0, km);
+    const float comes_out = clamp(max(one, other), 0.0, km);
+    return whole - (summed_above(start, climb, bend, comes_out) - summed_above(start, climb, bend, goes_under));
+}
+// The ozone is a layer: most at its middle, none `half_width` above or below
+// it, and a straight line between (a tent). How much of it there is along
+// the line, as so many km of the layer's middle. A tent is three ramps added
+// together, one starting at its foot, one twice as steep going down from its
+// top, and one from its far foot that levels it off; each ramp along the
+// line is summed_over.
+float layer_along(float from, float climb, float km, float bend, float centre, float half_width) {
+    const float width = max(half_width, 1e-6);
+    return max(summed_over(from, climb, km, bend, centre - width) - 2.0 * summed_over(from, climb, km, bend, centre) +
+                   summed_over(from, climb, km, bend, centre + width),
+               0.0) /
+           width;
 }
 
 // A colour at a place in the world as it is seen from the camera through the
 // air in between: dimmed by the air, with the air's own light added.
 //
-// The two come from different places. How much gets through is worked out
-// here, for this pixel's own line of sight, exactly (gfx::air_lets_through
-// is the same sum). The air's light comes from the table, which has a place
-// for every square of the screen and not for every pixel.
+// The two come from different places. How much the air hides is worked out
+// here, for this pixel's own line of sight (thinning_along and layer_along,
+// above). How bright the air is comes from the table, which has a
+// place for every square of the screen and not for every pixel.
 //
-// Both used to come from the table, and the far sea showed it. Looking along
-// the water, the distance to it doubles within a few rows of pixels, and
-// what gets through falls from most to nothing between one of the table's
-// places and the next. Blended in a straight line between two places, that
-// came out as a stair for each of the table's 32 rows: level bands under the
-// horizon that stayed where they were on the screen while the sea moved
-// under them. What the table is still asked for changes slowly: not how much
-// light the air adds, which follows what gets through, but how bright the
-// air is for each part that it hides (its light over one less what it lets
-// through). That is nearly the same for neighbouring places and at any
-// distance, so blending it is safe.
+// Both used to come from the table, as light and as what gets through, and
+// the far sea showed it. Looking along the water, the distance to it doubles
+// within a few rows of pixels, and what gets through falls from most to
+// nothing between one of the table's places and the next. Blended in a
+// straight line between two places, that came out as a stair for each of the
+// table's 32 rows: level bands under the horizon that stayed where they were
+// on the screen while the sea moved under them. How bright the air is for
+// each part it hides is nearly the same in neighbouring places and at any
+// distance, so blending that is safe.
 float3 through_air(float3 colour, float3 world) {
     // Where on the screen the place is, from 0 to 1 across and down: the
     // table was filled for squares of the screen by this same matrix.
@@ -215,30 +296,38 @@ float3 through_air(float3 colour, float3 world) {
     // of its share of the way to the reach, so the count is a square root,
     // and a slice holds what is true at its far end, so that is read half a
     // slice nearer, at the slice's middle (gfx::AirInFront::depth_of).
-    const float away = frame.air_in_front.y * distance(world, frame.eye.xyz);
+    const float metres = max(distance(world, frame.eye.xyz), 1e-6);
+    const float away = frame.air_in_front.y * metres;
     const float slices_in = AIR_SLICES * sqrt(saturate(away / frame.air_in_front.x));
     const float4 air = air_in_front.SampleLevel(
         float3(across, (max(slices_in, 1.0) - 0.5) / AIR_SLICES), 0.0);
-    // What the air takes along the way, for each colour: the length of the
-    // way in km, times what each of the three things in the air takes in a
-    // km at its thickest, times how much of each there is on average between
-    // the camera's height and the place's. Heights are above the ground the
-    // air's numbers are for, y = 0, and nothing is taken to be below it.
+    // What the air takes along the way, for each colour: what each of the
+    // three things in the air takes in a km at its thickest, times how many
+    // km of it at its thickest the line of sight passes through. Heights are
+    // above the ground the air's numbers are for, y = 0 under the camera,
+    // and nothing is taken to be below it. The world is flat and the air is
+    // a round planet's: the sea far off is level with the camera's feet, and
+    // the ground the air is measured from has curved away beneath it.
     const float km = away / 1000.0;
     const float from = max(frame.eye.y, 0.0) / 1000.0;
-    const float to = max(world.y, 0.0) / 1000.0;
+    const float climb = clamp((max(world.y, 0.0) / 1000.0 - from) / (metres / 1000.0), -1.0, 1.0);
+    // How fast the ground curves away: one over twice the distance to the
+    // planet's centre, for a level line, and nothing for one straight up or
+    // down (never quite nothing, which the sums divide by).
+    const float bend = max((1.0 - climb * climb) / (2.0 * max(frame.haze_takes.w + from, 1.0)), 1e-9);
     const float3 taken =
-        km * (frame.air_takes.rgb * thinning_between(from, to, frame.air_takes.w) +
-              frame.haze_takes.x * thinning_between(from, to, frame.haze_takes.y) +
-              frame.ozone_takes.rgb * layer_between(from, to, frame.ozone_takes.w, frame.haze_takes.z));
-    // One number for what gets through, the three colours' average, as the
-    // table keeps one (shaders/air-in-front.slang).
-    const float through = dot(exp(-taken), float3(1.0 / 3.0));
-    // How bright the air is for each part it hides. Right in front of the
-    // camera the table says the air hides nothing, and the floor keeps that
-    // from dividing by nothing; the light is next to nothing there too.
-    const float3 glow = air.rgb / max(1.0 - air.a, 1e-4);
-    return colour * through + glow * (1.0 - through);
+        max(frame.air_takes.rgb * thinning_along(from, climb, km, bend, frame.air_takes.w) +
+                frame.haze_takes.x * thinning_along(from, climb, km, bend, frame.haze_takes.y) +
+                frame.ozone_takes.rgb * layer_along(from, climb, km, bend, frame.ozone_takes.w, frame.haze_takes.z),
+            0.0);
+    const float3 gets_through = exp(-taken);
+    // The surface is dimmed by one number, the three colours' average. The
+    // air's own light is added colour by colour: as much of the table's
+    // brightness as the air hides in that colour. Far along the sea the air
+    // hides as much as the whole sky's worth of air does, and what is left
+    // is the colour of the sky at the horizon.
+    const float through = dot(gets_through, float3(1.0 / 3.0));
+    return colour * through + air.rgb * (1.0 - gets_through);
 }
 
 // The light a white matt surface gathers from the surroundings when it faces
