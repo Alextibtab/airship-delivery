@@ -79,7 +79,8 @@ struct FrameConstants {
     float4 cloud_shade;
     // In x and y, how high the lowest of the clouds' bases and the highest
     // of their tops are, in metres. In z, how many metres of ground a pixel
-    // of the clouds' shade is across.
+    // of the wide picture of the clouds' shade is across, which is not read:
+    // cloud-shade.slang is told the pixel of the picture it is drawing.
     float4 cloud_heights;
     // How the air dims what is seen through it (through_air, below;
     // gfx::air_lets_through). The air's molecules: in rgb, the share of red,

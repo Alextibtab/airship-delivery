@@ -599,9 +599,11 @@ struct FrameConstants {
   // world, and all of the sun.
   glm::vec4 cloud_shade{0.0F, 0.0F, 1.0F / cloud_shade_across, 1.0F};
   // How high the lowest of the clouds' bases and the highest of their tops
-  // are, in metres; how many metres of ground a pixel of the clouds' shade
-  // is across; and a number of padding. Where there are no clouds, higher
-  // than anything.
+  // are, in metres; how many metres of ground a pixel of the wide picture
+  // of the clouds' shade is across, which no shader reads now that there
+  // are two pictures (each is told its own as it is drawn,
+  // CloudConstants::walk); and a number of padding. Where there are no
+  // clouds, higher than anything.
   glm::vec4 cloud_heights{1e8F, 2e8F, cloud_shade_across / static_cast<float>(cloud_shade_size),
                           0.0F};
   // How the air dims what is seen through it (air_lets_through, above; the

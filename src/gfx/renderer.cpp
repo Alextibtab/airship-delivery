@@ -415,12 +415,12 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     // and drawn with the same values but for the matrix, which is the sun's.
     // The scene's own values are told where the map is, to read it by.
     std::size_t maps_drawn = 0;
-    // Or no map at all: where the GPU follows rays and the view asks for
-    // it, each place asks for itself whether anything stands between it and
-    // the sun, of the scene's solids that this frame builds (record).
     // The clouds' shade has a fine picture near the camera, which the
     // frame's values do not know of until they are told.
     constants.cloud_drift.z = 1.0F / cloud_shade_fine_across;
+    // Or no map at all: where the GPU follows rays and the view asks for
+    // it, each place asks for itself whether anything stands between it and
+    // the sun, of the scene's solids that this frame builds (record).
     if (view.shadows.has_value() && view.shadows->by_rays && m_device->traces_rays()) {
       constants.shadow_rays.x = 1.0F;
     } else if (view.shadows.has_value()) {

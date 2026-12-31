@@ -414,10 +414,9 @@ private:
   PlainAir m_no_air;
   // The clouds, drawn over the scene's picture.
   Clouds m_clouds;
-  // Their shade on what is below them, which the scene's shaders read, and
-  // what says how much of it to draw each frame.
-  // The clouds' shade: the wide picture and the fine one, each with what
-  // says how much of it to draw.
+  // Their shade on what is below them, which the scene's shaders read: the
+  // wide picture and the fine one, each with what says how much of it to
+  // draw each frame.
   CloudShade m_cloud_shade;
   CloudShade m_fine_cloud_shade;
   ShadeWatch m_shade_watch;
