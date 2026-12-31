@@ -197,6 +197,16 @@ TEST_CASE("A note's waves are ones a sea can be made from", "[demo][note]") {
                         note)
             .empty());
   CHECK(sim::make_waves(held(note.waves)).size() == 1);
+  // A count the scene has that no note could hold is left alone by a note
+  // that does not name it, and by one whose count is refused.
+  demo::Note none_asked = same_scene_as_started();
+  sim::WaveSettings without = held(none_asked.waves);
+  without.count = 0;
+  none_asked.waves = without;
+  CHECK(demo::read_over("waves.steepness = 0.2\n", none_asked).empty());
+  CHECK(held(none_asked.waves).count == 0);
+  CHECK(demo::read_over("waves.count = 17\n", none_asked).size() == 1);
+  CHECK(held(none_asked.waves).count == 0);
   // A scene whose sea has no waves has no such settings.
   demo::Note calm;
   CHECK(demo::read_over("waves.count = 4\n", calm).size() == 1);

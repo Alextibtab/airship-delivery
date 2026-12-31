@@ -55,6 +55,9 @@ struct Lit {
   // The air in front, in place of none, and how far that table reaches.
   const PlainAir *air = nullptr;
   float air_reach = 1.0F;
+  // What the air takes out of a ray in a kilometre, alike for every colour
+  // and at every height (FrameConstants::air_takes).
+  float air_takes = 0.0F;
   // The depth every pixel starts with: nothing drawn, unless a test says
   // something is there already.
   float behind = 0.0F;
@@ -187,6 +190,7 @@ struct Water {
                               .sea_waves_around = lit.waves_around},
                              {.towards = lit.towards_sun, .colour = lit.sun}, sky.numbers());
     constants.air_in_front.x = lit.air_reach;
+    constants.air_takes = {glm::vec3{lit.air_takes}, 1e9F};
     uniforms.write(constants);
     run_commands(*device, [&](const vk::raii::CommandBuffer &commands) {
       const auto change = [&](const Image &image, vk::ImageAspectFlags aspect, vk::ImageLayout from,
@@ -562,20 +566,35 @@ TEST_CASE("The sea is seen through the air in front of it", "[gfx][sea]") {
   Water water{*device};
   const Sea sea{.colour = {0.2F, 0.4F, 0.6F}};
   const Picture plain = water.draw(sea, {}, {.sky = glm::vec3{1.0F}});
-  // Air that lets half through and adds a colour of its own, in a table
-  // whose first slice ends 1 away: all of the sea is beyond that.
-  const std::array haze{glm::vec4{0.25F, 0.5F, 0.75F, 0.5F}};
+  // A table that says the air is this bright for each part of the sea that
+  // it hides, and air that takes a hundredth of a ray every metre.
+  const glm::vec3 glow{2.0F, 3.0F, 4.0F};
+  const std::array haze{glm::vec4{glow, 0.0F}};
   const PlainAir air{*device, haze};
-  const Picture hazy =
-      water.draw(sea, {}, {.sky = glm::vec3{1.0F}, .air = &air, .air_reach = 1024.0F});
-  // Near the camera, in the middle, and in the row at the horizon, where
-  // the sea is further off than the table reaches.
+  const Picture hazy = water.draw(
+      sea, {}, {.sky = glm::vec3{1.0F}, .air = &air, .air_reach = 1024.0F, .air_takes = 10.0F});
+  // At the horizon, in the middle, and near the camera. How much of the sea
+  // gets through is worked out for each pixel from how far off it is, so it
+  // differs from row to row; whatever it is, each colour is that share of
+  // the sea and the rest of the air.
+  std::array<float, 3> through{};
+  std::size_t row = 0;
   for (const std::uint32_t down : {32U, 45U, 63U}) {
     CAPTURE(down);
-    const glm::vec3 expected = 0.5F * glm::vec3{plain.colour(40, down)} + glm::vec3{haze[0]};
+    const glm::vec3 bare{plain.colour(40, down)};
     const glm::vec3 seen{hazy.colour(40, down)};
-    CHECK(glm::all(glm::lessThan(glm::abs(seen - expected), glm::vec3{1e-3F})));
+    const float share = (seen.b - glow.b) / (bare.b - glow.b);
+    const glm::vec3 expected = share * bare + (1.0F - share) * glow;
+    CHECK(glm::all(glm::lessThan(glm::abs(seen - expected), glm::vec3{2e-3F})));
+    through[row++] = share;
   }
+  // Next to nothing of the sea is left in the row under the horizon, where
+  // it is over half a kilometre off; more of it shows the nearer it is, and
+  // never all.
+  CHECK(std::abs(through[0]) < 0.01F);
+  CHECK(through[1] > through[0] + 0.05F);
+  CHECK(through[2] > through[1] + 0.05F);
+  CHECK(through[2] < 1.0F);
   CHECK(hazy.all_numbers());
   CHECK(device->validation_message_count() == 0);
 }
@@ -980,8 +999,9 @@ constexpr Sea chalk{.colour = glm::vec3{1.0F}, .roughness = 1.0F};
 constexpr Sea flat_chalk{.colour = glm::vec3{1.0F}, .roughness = 1.0F, .moved_by_waves = false};
 
 // Three trains crossing each other, none shorter than 6 m: seen from 10 m
-// straight above, where a pixel covers a third of a metre, all are drawn in
-// full. Together about half as steep as a sea can be.
+// straight above, where a pixel covers a third of a metre, all are drawn
+// nearly in full (the shortest at 95 parts in 100, the longest at 99).
+// Together about half as steep as a sea can be.
 constexpr std::array<sim::Wave, 3> crossing{
     sim::Wave{.towards = {1.0F, 0.2F}, .length = 12.0F, .rise = 0.4F, .phase = 0.3F},
     sim::Wave{.towards = {0.5F, -1.0F}, .length = 8.0F, .rise = 0.2F, .phase = 2.0F},
@@ -1024,8 +1044,9 @@ TEST_CASE("The sea is lit as the game's own waves face, pixel by pixel", "[gfx][
       const float expected = glm::dot(there.normal, towards_sun) / towards_sun.y;
       const float found = seen.colour(across, down).r / calm.colour(across, down).r;
       CAPTURE(across, down, expected, found);
-      // The matt light is nearly all there is; the little that bounces off
-      // the top of the water is what the margin is for.
+      // The matt light is nearly all there is; the margin is for the little
+      // that bounces off the top of the water, and for the little of each
+      // train that a pixel a third of a metre across leaves out.
       CHECK(found == Approx(expected).margin(0.03));
       most = std::max(most, found);
       least = std::min(least, found);
@@ -1553,6 +1574,33 @@ TEST_CASE("Moved by next to nothing, the sea is the flat sea whichever way the c
       }
       CHECK(differing == 0);
     }
+  }
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("Waves and ripples together tilt the sea by both", "[gfx][sea][waves][ripples]") {
+  const auto device = open_device({.validation = Validation::Required});
+  Water water{*device};
+  // From 10 m up, looking level, the bottom rows show the sea 10 to 15 m
+  // ahead, where a pixel covers well under a metre of it: a train 30 m long
+  // and these ripples are both drawn there.
+  Sea broad = rippled;
+  broad.ripple_size = 32.0F;
+  const sim::Wave train{.towards = {0.3F, 1.0F}, .length = 30.0F, .rise = 1.2F};
+  const std::vector<SeaWave> trains = as_drawn(std::span{&train, 1}, {0.0F, 0.0F}, 0.0);
+  Lit with_trains = under_a_white_sky;
+  with_trains.waves = trains;
+  const Picture ripples_alone = water.draw_rippled(broad, {}, under_a_white_sky);
+  const Picture waves_alone = water.draw(broad, {}, with_trains);
+  const Picture both = water.draw_rippled(broad, {}, with_trains);
+  REQUIRE(both.all_numbers());
+  // Neither is thrown away for the other: the sea with both is not the
+  // sea with the ripples alone, nor the sea with the waves alone. (It is
+  // about 0.15 from the first and 0.45 from the second.)
+  for (std::uint32_t row = 52; row < Picture::side; ++row) {
+    CAPTURE(row);
+    CHECK(unevenness(both, ripples_alone, row) > 0.05F);
+    CHECK(unevenness(both, waves_alone, row) > 0.05F);
   }
   CHECK(device->validation_message_count() == 0);
 }

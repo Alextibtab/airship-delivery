@@ -302,11 +302,13 @@ int run(const Options &options) {
   // note of that frame records.
   float drawn_seconds = 0.0F;
   // How long the scene has been shown, in seconds. A note can put this
-  // forward: the scene then counts as shown that much earlier.
+  // forward: the scene then counts as shown that much earlier. In doubles,
+  // for the sea's waves: a float's seconds are a sixtieth of a second apart
+  // after a day and a half, and the waves would move in steps.
   const auto scene_time = [&] {
     return options.still || !playing.empty()
-               ? held_seconds
-               : std::chrono::duration<float>{std::chrono::steady_clock::now() - scene_shown}
+               ? static_cast<double>(held_seconds)
+               : std::chrono::duration<double>{std::chrono::steady_clock::now() - scene_shown}
                      .count();
   };
   std::vector<glm::mat4> placements;
@@ -830,7 +832,8 @@ int run(const Options &options) {
     // Worked out here, after any change of scene, so that the time is that of
     // the scene about to be drawn; and from the clock afresh, since `now` was
     // read before a scene shown this frame began.
-    const float scene_seconds = scene_time();
+    const double scene_clock = scene_time();
+    const auto scene_seconds = static_cast<float>(scene_clock);
     drawn_seconds = scene_seconds;
     // A scene with a day and a night: the time of day moves on with the
     // frame's time, and places the sun and the moon, and the light from the
@@ -905,7 +908,7 @@ int run(const Options &options) {
         trains = sim::make_waves(*waves);
         trains_made_from = waves;
       }
-      sea_waves = demo::waves_drawn(trains, waves_around, static_cast<double>(scene_seconds));
+      sea_waves = demo::waves_drawn(trains, waves_around, scene_clock);
     }
     bool drawn = false;
     try {
