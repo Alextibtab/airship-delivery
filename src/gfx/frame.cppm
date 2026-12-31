@@ -704,7 +704,8 @@ private:
   std::optional<Cloud> m_cloud;
   glm::vec2 m_lean{0.0F};
   glm::vec2 m_middle{0.0F};
-  glm::vec2 m_carried{0.0F};
+  // The time of the frame before, by which the clouds' drift since is found.
+  double m_seconds = 0.0;
   std::uint32_t m_part = 0;
 };
 
