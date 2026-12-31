@@ -169,8 +169,10 @@ struct CloudLayer {
   friend bool operator==(const CloudLayer &, const CloudLayer &) = default;
 };
 
-// The sea (docs/notes/sea.md): a flat surface at one height that reaches the
-// horizon. Like the cloud's, this is a description for trying it with.
+// The sea (docs/notes/sea.md): a surface at one height that reaches the
+// horizon. It is flat where no waves move it, and moved by the waves a frame
+// is sent unless `moved_by_waves` says not. Like the cloud's, this is a
+// description for trying it with.
 struct Sea {
   // The lowest a sea may be set to lie, in metres: by the debug panel's
   // slider or by a note. Ground that is always under water need not be
@@ -399,9 +401,11 @@ struct SeaWave {
   float angle = 0.0F;
 };
 
-// Whether a train is a wave at all: it has a way to go, a length and a rise,
-// and every number of it is a number. One that is not is never sent to a
-// shader, which would work through it at every pixel of the sea for nothing.
+// Whether a train is a wave at all: it has a way to go, a length that can be
+// divided by and a rise, and every number of it is a number. One that is not
+// is never sent to a shader, which would work through it at every pixel of
+// the sea for nothing; and a frame is sent some waves exactly when this is
+// true of any train of its view, however many trains there are.
 [[nodiscard]] bool is_a_wave(const SeaWave &wave);
 
 struct View {

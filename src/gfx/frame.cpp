@@ -220,12 +220,35 @@ glm::mat4 from_screen_about(const glm::mat4 &view_projection, glm::vec3 eye) {
   return glm::mat4{glm::inverse(about_eye)};
 }
 
-bool is_a_wave(const SeaWave &wave) {
+namespace {
+
+// A train's shape as a shader is sent it: the way it travels, one unit long,
+// east and south; how many radians of its cycle it goes through in a metre;
+// and how far its crests rise. Nothing for a train that is no wave, and this
+// is the one place that decides which those are.
+std::optional<glm::vec4> shape_sent(const SeaWave &wave) {
+  const std::optional<glm::vec3> way =
+      one_unit_long(glm::vec3{wave.towards.x, 0.0F, wave.towards.y});
   // Written so that a number that is not one fails it too. A train that
   // rises nothing is left out with them: it would tilt nothing.
-  return one_unit_long(glm::vec3{wave.towards.x, 0.0F, wave.towards.y}).has_value() &&
-         wave.length > 0.0F && std::isfinite(wave.length) && std::isfinite(wave.rise) &&
-         wave.rise != 0.0F && std::isfinite(wave.angle);
+  if (!way || !(wave.length > 0.0F) || !std::isfinite(wave.length) || !std::isfinite(wave.rise) ||
+      wave.rise == 0.0F || !std::isfinite(wave.angle)) {
+    return std::nullopt;
+  }
+  // A length that is more than nothing can still be too short to divide by,
+  // and such a train is left out too: the shader would make every pixel of
+  // the sea no number at all with it.
+  const float tightness = glm::two_pi<float>() / wave.length;
+  if (!std::isfinite(tightness)) {
+    return std::nullopt;
+  }
+  return glm::vec4{way->x, way->z, tightness, wave.rise};
+}
+
+} // namespace
+
+bool is_a_wave(const SeaWave &wave) {
+  return shape_sent(wave).has_value();
 }
 
 FrameConstants FrameConstants::from(const View &view, const Sun &sun, const SkyNumbers &sky) {
@@ -258,20 +281,15 @@ FrameConstants FrameConstants::from(const View &view, const Sun &sun, const SkyN
     if (trains == most_sea_waves) {
       break;
     }
-    const std::optional<glm::vec3> way =
-        one_unit_long(glm::vec3{wave.towards.x, 0.0F, wave.towards.y});
-    if (!way || !is_a_wave(wave)) {
+    // Trains that are no wave are passed over and not counted, so the
+    // frame holds the first `most_sea_waves` that are waves: it is sent some
+    // exactly when any train of the view is one (is_a_wave), which is what
+    // the renderer asks to choose how the sea is drawn.
+    const std::optional<glm::vec4> shape = shape_sent(wave);
+    if (!shape) {
       continue;
     }
-    // How many radians of its cycle it goes through in a metre. A length
-    // that is more than nothing can still be too short to divide by, and
-    // such a train is left out too: the shader would make every pixel of
-    // the sea no number at all with it.
-    const float tightness = glm::two_pi<float>() / wave.length;
-    if (!std::isfinite(tightness)) {
-      continue;
-    }
-    sea_waves.at(2 * trains) = glm::vec4{way->x, way->z, tightness, wave.rise};
+    sea_waves.at(2 * trains) = *shape;
     sea_waves.at(2 * trains + 1) = glm::vec4{wave.angle, 0.0F, 0.0F, 0.0F};
     ++trains;
   }

@@ -66,7 +66,11 @@ public:
   // drawn: no colour below nothing, a roughness from 0 to 1, ripples from
   // none to most_ripples and no shorter than least_ripple_size, and a drift
   // that is no slower than standing still. The matrix lifts a flat surface
-  // at height 0 to the sea's level.
+  // at height 0 to the sea's level. Two of them are for a sea alone and are
+  // put right by `draw`, which knows what this does not: the third of
+  // `emissive` is whether the waves move the surface, which is so only in a
+  // frame that was sent some, and the fourth is how many rows the picture
+  // has. The shader's SPOKES and RINGS are `spokes` and `rings`, above.
   [[nodiscard]] static DrawConstants constants_for(const Sea &sea);
 
   // Draws `sea`. Called inside the pass that draws the scene, to its picture
