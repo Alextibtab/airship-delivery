@@ -58,6 +58,10 @@ struct DeviceOptions {
   Validation validation = Validation::IfAvailable;
   // Set this to draw to a window. Without it the device can only render off screen.
   std::optional<SurfaceSource> surface = std::nullopt;
+  // Whether to switch ray queries on where the GPU has them (see
+  // Device::traces_rays). Off is for seeing, on a GPU that has them, what
+  // the game does on one that has not.
+  bool trace_rays = true;
 };
 
 enum class DeviceKind { Discrete, Integrated, Virtual, Software, Other };
@@ -71,6 +75,9 @@ struct DeviceInfo {
   // Whether the driver can say when it has finished showing a frame (see
   // Device::present_fences).
   bool present_fences = false;
+  // Whether a shader can ask what a line through the scene meets (see
+  // Device::traces_rays).
+  bool traces_rays = false;
 };
 
 // The connection to one GPU. It loads Vulkan, picks the most capable GPU that
@@ -104,6 +111,14 @@ public:
   // desktop drivers have and which is switched on when it is there. Without
   // it the swapchain falls back to waiting for the GPU (Swapchain::recreate).
   [[nodiscard]] bool present_fences() const { return m_info.present_fences; }
+
+  // Whether a shader can follow a line through the scene and be told what it
+  // meets first: a "ray query" (docs/notes/vulkan.md, "Following rays").
+  // Graphics cards have had the hardware for it since 2018 or so (Nvidia's
+  // RTX 20 series, AMD's RX 6000, Intel's Arc), and it is a group of
+  // extensions that is switched on when it is there. Nothing may rely on
+  // it: whatever uses it has another way for the GPUs without.
+  [[nodiscard]] bool traces_rays() const { return m_info.traces_rays; }
 
   // The Vulkan handles, for the rest of airship.gfx. Code outside this module has
   // no use for them. The surface is empty unless the device was given a window.
@@ -187,6 +202,7 @@ inline constexpr vk::Format scene_colour_format = vk::Format::eR16G16B16A16Sfloa
 // Sets up the GPU memory allocator for a device. Defined in memory.cpp.
 [[nodiscard]] void *create_allocator(const vk::raii::Instance &instance,
                                      const vk::raii::PhysicalDevice &gpu,
-                                     const vk::raii::Device &device, std::uint32_t api_version);
+                                     const vk::raii::Device &device, std::uint32_t api_version,
+                                     bool buffer_addresses);
 
 } // namespace airship::gfx

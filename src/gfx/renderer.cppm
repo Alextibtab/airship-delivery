@@ -26,6 +26,7 @@ import :shadow;
 import :sky;
 import :sky_light;
 import :sky_picture;
+import :solid;
 import :sun_map;
 import :swapchain;
 import :texture;
@@ -270,12 +271,23 @@ private:
     FrameUniforms uniforms;
     // The same for the passes that draw the sun's maps, one for each map
     // there may be: in each, the camera's matrix is the sun's for that map.
+    // Unlike `uniforms` these are never pointed at the scene's solids, though
+    // on a GPU that follows rays they have the place for it: those passes
+    // keep only depths and have no fragment shader, which is what asks rays.
     std::vector<FrameUniforms> from_the_sun;
     // Which working-out of the sky's light these point at (m_sky_number).
     std::uint64_t sky_shown = 0;
     // Whether `uniforms` points at the sky's own light (m_sky_reflections)
     // instead, as it does while the sun has air.
     bool lit_by_sky = false;
+    // The scene in the form a ray is followed through, on a GPU that follows
+    // rays: built again in each frame's commands, from where everything
+    // stands then. Each slot has its own, since the frame before may still
+    // be asking rays of the other's.
+    std::optional<SolidScene> solids;
+    // Which one `uniforms` points at: it is a new one when the scene has
+    // outgrown its room.
+    vk::AccelerationStructureKHR solids_shown;
   };
 
   // Puts back what a frame took before it was recorded, when recording it
@@ -335,7 +347,7 @@ private:
   // the history pass (HistoryConstants).
   //
   // `capture`, if there is one, is what the frame is kept in as well.
-  void record(const FrameSlot &slot, const Swapchain::Image &window, SceneTarget &target,
+  void record(FrameSlot &slot, const Swapchain::Image &window, SceneTarget &target,
               const ScreenPass &to_window, Colour clear, const View &view, const Sun &sun,
               std::optional<std::uint32_t> shade_part, const Display &display,
               const glm::mat4 &back, const Scene &scene, std::size_t maps,

@@ -7,6 +7,7 @@ import :device;
 import :material;
 import :mesh;
 import :pipeline;
+import :solid;
 import :texture;
 
 export namespace airship::gfx {
@@ -84,10 +85,11 @@ struct ModelSurroundings {
 // have finished any work that uses it before it is destroyed.
 class Model {
 public:
-  // Copies everything in `source` to the GPU, waiting for it. Throws Error if
-  // a part names a mesh, or a mesh a texture, that is not there; if a mesh
-  // uses a texture of colours for numbers or one of numbers for colours; or
-  // if a mesh or texture cannot be made (see Mesh and Texture).
+  // Copies everything in `source` to the GPU, waiting for it, and on a GPU
+  // that follows rays builds each mesh's solid there. Throws Error if a part
+  // names a mesh, or a mesh a texture, that is not there; if a mesh uses a
+  // texture of colours for numbers or one of numbers for colours; or if a
+  // mesh, a texture or a solid cannot be made (see Mesh, Texture and Solid).
   Model(const Device &device, const ModelSource &source, const ModelSurroundings &surroundings);
 
   [[nodiscard]] std::size_t mesh_count() const { return m_meshes.size(); }
@@ -121,6 +123,11 @@ public:
   void draw_moved(const vk::raii::CommandBuffer &commands, const Pipeline &pipeline,
                   const glm::mat4 &placement, const glm::mat4 &before) const;
 
+  // Adds each part's solid to `into`, placed as the part is drawn: what a
+  // SolidScene is built from, for following rays through the model. On a GPU
+  // that does not follow rays a model has no solids and adds nothing.
+  void place_solids(const glm::mat4 &placement, std::vector<PlacedSolid> &into) const;
+
 private:
   struct Surface {
     glm::vec4 colour;
@@ -134,6 +141,9 @@ private:
   };
 
   std::vector<Mesh> m_meshes;
+  // Each mesh's shape for following rays through, in the same order, on a
+  // GPU that follows rays (Device::traces_rays). None on one that does not.
+  std::vector<Solid> m_solids;
   // One for each mesh, in the same order.
   std::vector<Surface> m_surfaces;
   std::vector<Texture> m_textures;

@@ -42,7 +42,6 @@ TEST_CASE("The look of a time of day is each part of it at the cycle's hours", "
   const float elevation = sky_angles(sun_at(cycle, 18.7F)).elevation;
   CHECK(look.towards_sun == sun_at(cycle, 18.7F));
   CHECK(look.towards_moon == moon_at(cycle, 18.7F));
-  CHECK(look.surroundings == surroundings_at(cycle, elevation));
   CHECK(look.exposure_stops == exposure_at(cycle, elevation));
 }
 
@@ -70,9 +69,6 @@ TEST_CASE("A new moon goes with the sun, and a full moon is south at midnight", 
 
 TEST_CASE("The look follows the sun from night through twilight to day", "[gfx][day]") {
   const DayCycle cycle{};
-  CHECK(surroundings_at(cycle, glm::radians(-30.0F)) == cycle.night_surroundings);
-  CHECK(surroundings_at(cycle, glm::radians(-4.0F)) == cycle.twilight_surroundings);
-  CHECK(surroundings_at(cycle, glm::radians(45.0F)) == cycle.day_surroundings);
   CHECK(exposure_at(cycle, glm::radians(-30.0F)) == cycle.night_exposure);
   CHECK(exposure_at(cycle, glm::radians(-4.0F)) == cycle.twilight_exposure);
   CHECK(exposure_at(cycle, glm::radians(45.0F)) == cycle.day_exposure);

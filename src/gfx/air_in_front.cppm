@@ -56,10 +56,13 @@ struct AirInFrontView {
 // The air in front of the scene ("aerial perspective", docs/notes/sky.md):
 // a small 3D picture over what the camera sees. Across and down are the
 // screen; in is the distance from the camera, out to a reach. Each place
-// holds the light the air between there and the camera sends to the camera
-// (red, green, blue) and how much of what is behind gets through (alpha). A
-// surface that far away is drawn as its own colour times the alpha, plus the
-// light.
+// holds how bright the air between there and the camera is: the light it
+// sends to the camera for each part of what is behind it that it hides (red,
+// green, blue). A shader that draws a surface works out how much the air
+// hides at its own pixel (air_lets_through in frame.cppm), dims the surface
+// by that and adds that much of the brightness. In alpha is how much gets
+// through, the three colours' average, which the tests read and the scene
+// does not.
 //
 // A compute pass fills it from a Sky's tables, every frame, since it changes
 // with the camera and the sun. It knows about the planet's ground and
@@ -94,15 +97,15 @@ public:
   // so that distance is read at the slice's middle, and one between two far
   // ends is a blend of the two slices. The shader that reads the table works
   // this out the same way.
-  [[nodiscard]] static float depth_of(float distance, float reach);
   // Nearer than the first slice's far end there is no slice in front to
-  // blend with. The first slice is read there, and this is how much of it
-  // to take: the distance's share of the way to that far end, 1 from there
-  // on. The light is multiplied by it, and what gets through is that much
-  // of the way from everything to what the table says.
-  [[nodiscard]] static float share_of_first(float distance, float reach);
+  // blend with, and the first is read as it is. That is safe because of what
+  // the table holds: how bright the air is for each part it hides, which is
+  // much the same right in front of the camera as a slice away. How much
+  // the air hides is worked out for each pixel by itself (air_lets_through).
+  [[nodiscard]] static float depth_of(float distance, float reach);
 
-  // The table: red, green and blue the air's light, alpha what gets through.
+  // The table: red, green and blue how bright the air is, alpha what gets
+  // through.
   [[nodiscard]] const Image &table() const { return m_table; }
   // A sampler that blends between the table's places and holds to its
   // edges.
@@ -129,8 +132,9 @@ private:
 };
 
 // The air in front of the scene given as numbers, the same across the whole
-// screen: one place for each slice, nearest first, each the air's light (red,
-// green, blue) and how much gets through (alpha).
+// screen: one place for each slice, nearest first, each how bright the air is
+// (red, green, blue) and how much gets through (alpha), as AirInFront holds
+// them.
 //
 // Given none, it is no air at all: one slice that adds no light and lets
 // everything through. That is what the scene's shaders are pointed at where
