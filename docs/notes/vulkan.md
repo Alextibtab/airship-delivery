@@ -363,7 +363,9 @@ So programs ask for a few large blocks and cut them up themselves. **Vulkan Memo
 
 `gfx::Buffer` is a buffer together with its memory. Destroying it gives the memory back. `gfx::memory_usage(device)` reports the totals, in two sizes: the bytes buffers occupy, and the bytes of the blocks VMA has taken from the driver to hold them. The second is much larger at first, because the first block is sized for what is to come.
 
-**Where buffers live, for now.** Every buffer is created in memory the CPU can write to directly ("host-visible") and is kept *mapped*, which means the memory has an address in our program and writing to the buffer is a plain copy. On a computer with a separate graphics card that memory is usually in system RAM, and the card reads it across the connection between them each time it draws, which is slower than reading its own memory. For a handful of small meshes this cannot be measured. The usual fix is to copy the data once into memory on the card through a temporary "staging" buffer; that arrives with the first data large enough to need it, the glTF models.
+**Where buffers live, for now.** Unless it asks otherwise, a buffer is created in memory the CPU can write to directly ("host-visible") and is kept *mapped*, which means the memory has an address in our program and writing to the buffer is a plain copy. On a computer with a separate graphics card that memory is usually in system RAM, and the card reads it across the connection between them each time it draws, which is slower than reading its own memory. For a handful of small meshes this cannot be measured. The usual fix is to copy the data once into memory on the card through a temporary "staging" buffer; that arrives with the first data large enough to need it, the glTF models.
+
+The exception is a buffer that only the GPU itself fills, which asks for the card's own memory (`BufferMemory::GpuOnly`). It is not mapped, so our program can neither write nor read it, and it needs no staging buffer because nothing is copied in from our side. What the GPU builds for following rays is kept there (see "Following rays").
 
 ## Validation layers
 
