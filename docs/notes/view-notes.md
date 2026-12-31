@@ -8,7 +8,7 @@ When something on screen looks wrong, the picture alone is not enough to fix it:
 - The scene's name.
 - The camera: where it is, which way it faces, and how wide it sees.
 - How long the scene had been shown, which places whatever moves in it.
-- Every setting the debug panel can change: the time of day, the sun, the sky and its air, the moon, the stars, each light, the exposure and tone-mapping curve, smooth edges, the strength of bumps, and the colouring of shadow maps.
+- Every setting the debug panel can change: the time of day, the sun, the sky and its air, the moon, the stars, each light, the sea and its waves, the exposure and tone-mapping curve, smooth edges, the strength of bumps, whether shadows are found by following rays, and the colouring of shadow maps.
 
 A file looks like this, with a line for every setting:
 
@@ -112,8 +112,8 @@ airship-delivery --note <file> [--still]
 `--note` starts the game in the note's scene, with the camera and every setting as the note has them. A setting the file does not name stays as the scene has it, so a note can be a few lines written by hand. What could not be applied is printed:
 
 - A value that makes no sense, or that the renderer would refuse: a field of view of 0, a sun in no direction, a clock at `nan`. The setting stays as the scene has it. The limits stand beside the settings in `each_setting`; the panel's sliders stay within them.
-- A name this version of the game has no setting for: a dial that was renamed since, or a moon in a scene that has none.
-- A setting the time of day decides. In a scene with a day and a night, `sun.towards`, `moon.towards`, `sun.surroundings_tint` and `display.exposure_stops` follow `cycle.hours` every frame, so a note that says something else of them is not listened to. A note the game wrote agrees with its own time of day, and nothing is printed.
+- A name this version of the game has no setting for: a dial that was renamed since, or a moon in a scene that has none. Four names are the exception and are passed over without a word, because every note and recording saved before they were removed has them (`settings_gone` in `src/demo/note.cpp`): `sun.surroundings_tint` and the three `cycle.*_surroundings`, the light from the surroundings that was set by hand for each time of day until the sky lit the scene.
+- A setting the time of day decides. In a scene with a day and a night, `sun.towards`, `moon.towards` and `display.exposure_stops` follow `cycle.hours` every frame, so a note that says something else of them is not listened to. A note the game wrote agrees with its own time of day, and nothing is printed.
 
 `--note` and `--scene` do not go together, since a note names its own scene.
 

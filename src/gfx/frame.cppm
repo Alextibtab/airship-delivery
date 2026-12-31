@@ -173,8 +173,10 @@ struct CloudLayer {
 // layer whose numbers are not ordinary ones does not drift.
 [[nodiscard]] glm::vec2 drift_of(const CloudLayer &layer);
 
-// The sea (docs/notes/sea.md): a flat surface at one height that reaches the
-// horizon. Like the cloud's, this is a description for trying it with.
+// The sea (docs/notes/sea.md): a surface at one height that reaches the
+// horizon. It is flat where no waves move it, and moved by the waves a frame
+// is sent unless `moved_by_waves` says not. Like the cloud's, this is a
+// description for trying it with.
 struct Sea {
   // The lowest a sea may be set to lie, in metres: by the debug panel's
   // slider or by a note. Ground that is always under water need not be
@@ -206,6 +208,12 @@ struct Sea {
   // slower and go a little to either side.
   float ripple_towards = 1.2F;
   float ripple_speed = 1.6F;
+  // Whether the waves a frame is sent (View::sea_waves) move the surface as
+  // well as tilt the way it faces. Moved, a crest hides the trough behind it
+  // and the water is where the game says it is; not moved, the sea is a
+  // flat sheet lit as if it had waves, which is cheaper and is there to
+  // compare with.
+  bool moved_by_waves = true;
 };
 
 // The stars, drawn in the sky behind everything (docs/notes/night.md). They
@@ -261,12 +269,6 @@ struct Sun {
   std::optional<CloudLayer> clouds{};
   // The sea, with or without air.
   std::optional<Sea> sea{};
-  // What the light from the surroundings is multiplied by, on the scene.
-  // Changing the surroundings themselves works their light out again, which
-  // waits for the GPU; this changes nothing but a number sent with each
-  // frame, so it may change every frame, as the time of day does
-  // (DayCycle). Not used by a sun with air, whose sky changes by itself.
-  glm::vec3 surroundings_tint{1.0F};
 };
 
 // A direction in the sky as two angles, in radians, which are easier to set by
@@ -369,7 +371,48 @@ struct Shadows {
   // one can be blended into the next and no line shows where they meet: the
   // last fifth, as Bevy has it. From 0 up to, and not, 1.
   float overlap = 0.2F;
+  // Where the GPU follows rays (Device::traces_rays), find the shadows by
+  // following a ray from each place towards the sun, and leave the maps
+  // undrawn (docs/notes/shadows.md, "Following a ray to the sun"). Then
+  // nothing above is read, nor checked to make sense, since all of it is
+  // about the maps: such shadows are as sharp far away as near, and reach as
+  // far as the scene does. Where the GPU does not follow rays this changes
+  // nothing, and the maps are used.
+  bool by_rays = true;
 };
+
+// The most trains of waves a sea is drawn with: as many places as the
+// frame's values have for them (FrameConstants::sea_waves).
+inline constexpr std::size_t most_sea_waves = 16;
+
+// One train of the sea's waves as it stands at one moment: the same wave
+// over and over, travelling one way across the whole sea
+// (docs/notes/waves.md). The game keeps the trains (airship.sim's Wave);
+// this is one of them as a frame is told of it.
+struct SeaWave {
+  // The way it travels, east (+X) and south (+Z). Only the direction is
+  // used.
+  glm::vec2 towards{1.0F, 0.0F};
+  // From one crest to the next, in metres.
+  float length = 40.0F;
+  // How far a crest rises above the middle of the wave, in metres.
+  float rise = 0.5F;
+  // Where in its cycle it is, in radians, at the place the view names
+  // (View::sea_waves_around) at the moment the frame shows: at 0 a crest is
+  // there. Worked out by whoever keeps the trains, in 64-bit numbers
+  // (sim::place_in_cycle): a place far out times a few radians a metre, less
+  // a late hour times a few radians a second, is more than the shader's
+  // 32-bit numbers can hold. The shader adds only the little the angle
+  // changes between that place and each pixel.
+  float angle = 0.0F;
+};
+
+// Whether a train is a wave at all: it has a way to go, a length that can be
+// divided by and a rise, and every number of it is a number. One that is not
+// is never sent to a shader, which would work through it at every pixel of
+// the sea for nothing; and a frame is sent some waves exactly when this is
+// true of any train of its view, however many trains there are.
+[[nodiscard]] bool is_a_wave(const SeaWave &wave);
 
 struct View {
   // Takes a position in the world to clip space: a camera's projection matrix
@@ -398,6 +441,15 @@ struct View {
   // The lights at places in the scene, beside the sun. At most
   // most_point_lights are drawn; the rest are left out.
   std::span<const PointLight> lights{};
+  // The sea's waves as they stand at this frame's moment, for a scene whose
+  // sea has waves. At most most_sea_waves are drawn; the rest are left out,
+  // and so is a train that is no wave (no length, no rise, no direction, or
+  // a number that is not one). A scene with no sea draws none of them.
+  std::span<const SeaWave> sea_waves{};
+  // The place on the sea, east and south in metres, that each of those
+  // trains' `angle` was worked out for. Near the camera, so that the shader
+  // has only small distances to multiply.
+  glm::vec2 sea_waves_around{0.0F};
 };
 
 // The way back from the screen for a camera's matrix and the place the camera
@@ -418,6 +470,32 @@ struct View {
 // the matrix before it is turned round, in 64-bit numbers, and nothing large
 // is left in what the shaders are handed.
 [[nodiscard]] glm::mat4 from_screen_about(const glm::mat4 &view_projection, glm::vec3 eye);
+
+// How much of what lies `distance` metres away gets through the air between,
+// seen from `from_height` metres above the ground at something `to_height`
+// above it: from 1, all of it, to 0, for red, green and blue. The air takes
+// more of the blue.
+//
+// The air's three parts each thin with height in a simple way (molecules and
+// haze by the same share for every kilometre climbed, ozone as a layer with
+// straight sides), and the height of a straight line above a round planet is
+// a simple thing too: a square of how far along it one is. So the sum of
+// what is taken along the line has an exact answer, with no stepping through
+// the air: what each part takes in a kilometre at its thickest, times how
+// many kilometres of it at its thickest the line passes through. The shaders
+// work the same thing out for every pixel (through_air in
+// shaders/frame-inputs.slang, which explains the sums), from the numbers
+// FrameConstants carries.
+//
+// The heights are the world's: the world is flat, with y = 0 at the ground
+// under the camera, and both heights are measured from there. The air is a
+// round planet's, as the sky's tables have it, whose ground curves away
+// beneath that flat world. So a level line of sight climbs out of the air in
+// the end, and the far sea is seen through no more air than the sky at the
+// horizon is. Heights below the ground count as the ground, and a distance
+// below nothing as nothing.
+[[nodiscard]] glm::vec3 air_lets_through(const Atmosphere &air, float from_height, float to_height,
+                                         float distance);
 
 // The values that every draw in a frame shares. They are written once per
 // frame into a small buffer that the shaders read (a "uniform buffer"), where
@@ -487,8 +565,6 @@ struct FrameConstants {
   glm::vec4 second_colour{0.0F};
   std::array<glm::vec4, most_point_lights> light_places{};
   std::array<glm::vec4, most_point_lights> light_colours{};
-  // What the light from the surroundings is multiplied by (Sun::surroundings_tint).
-  glm::vec4 surroundings_tint{1.0F};
   // In x, how far the table of the air in front of the scene reaches, in
   // metres (AirInFrontView::reach). Never nothing: distances are divided by
   // it, whether or not the scene has air. In y, what each thing's distance
@@ -509,6 +585,33 @@ struct FrameConstants {
   // is across; and a number of padding. Where there are no clouds, higher
   // than anything.
   glm::vec4 cloud_heights{1e8F, 2e8F, 1953.125F, 0.0F};
+  // How the air dims what is seen through it (air_lets_through, above; the
+  // shaders' through_air). The air's molecules: the share of red, green and
+  // blue they take out of a ray in a kilometre at the ground, and the height
+  // in km over which that falls to 1/e of itself. As it stands, air that
+  // takes nothing: a scene with no sky.
+  glm::vec4 air_takes{0.0F, 0.0F, 0.0F, 1.0F};
+  // The haze: what it takes in a kilometre at the ground, alike for every
+  // colour, and its height, as the molecules'. Then how many km the ozone
+  // layer reaches above and below its middle, and how far the ground is from
+  // the planet's centre, km.
+  glm::vec4 haze_takes{0.0F, 1.0F, 1.0F, 6360.0F};
+  // The ozone: what it takes in a kilometre at the middle of its layer, and
+  // how high that middle is, km.
+  glm::vec4 ozone_takes{0.0F};
+  // The sea's waves (View::sea_waves). In x and y, the place on the sea,
+  // east and south, that the trains' angles are worked out for; in z, how
+  // many trains there are; and one of padding.
+  glm::vec4 sea_waves_around{0.0F};
+  // Two groups of four for each train. The first: the way it travels, one
+  // unit long, east and south; how many radians of its cycle it goes through
+  // in a metre; and how far its crests rise, in metres. The second: where in
+  // its cycle it is at that place now, in radians, and three of padding.
+  std::array<glm::vec4, most_sea_waves * 2> sea_waves{};
+  // In the first number, 1 if the sun's shadows are found by following rays
+  // in this frame (Shadows::by_rays), and 0 if not. The renderer fills it
+  // in, since it knows what the GPU can do. Three of padding.
+  glm::vec4 shadow_rays{0.0F};
   // How far the wind has carried the layer of clouds since the scene began,
   // east and south in metres, less whole widths of the shade's picture; and
   // two numbers of padding. The picture goes with the clouds by this
@@ -654,6 +757,16 @@ public:
   // which must be in the layout for being read by a shader whenever a draw
   // reads it. When it may be called is as for `show`.
   void show_air(AirSource air);
+  // Points the shaders at the scene in the form a ray is followed through
+  // (SolidScene::handle), which must have been built before a draw asks rays
+  // of it. Until this is called the set points at none, and no shader that
+  // asks rays may be drawn with it. Like `show`, it changes the set itself,
+  // so it must come before the set is bound in any commands not yet sent to
+  // the GPU. The renderer calls it at the start of a frame's commands, once
+  // the solids are built and before anything binds the set.
+  // Throws Error if it is given none, and on a GPU that does not follow rays,
+  // whose set has no place for one.
+  void show_solids(vk::AccelerationStructureKHR solids);
 
   // The buffer the values are in, which the GPU may copy into
   // (GatheredLight::copy_into): the matt light is `matt_light_offset` bytes

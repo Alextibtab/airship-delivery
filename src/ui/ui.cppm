@@ -7,6 +7,7 @@ import glm;
 import vulkan;
 import airship.gfx;
 import airship.platform;
+import airship.sim;
 
 export import :theme;
 
@@ -52,13 +53,17 @@ struct DebugStats {
   std::span<const vk::ImageView> sun_maps;
 };
 
-// Ways of looking at the sun's shadow maps, from the debug panel
-// (docs/notes/shadows.md, "Seeing the maps").
+// How the sun's shadows are found and ways of looking at its maps, from the
+// debug panel (docs/notes/shadows.md, "Seeing the maps"). The first two do
+// nothing while `by_rays` has the shadows found without maps.
 struct ShadowViews {
   // Colour what is lit by which map it was read from (gfx::View::colour_stretches).
   bool colour_stretches = false;
   // Show the maps themselves, as grey pictures, in a window of their own.
   bool show_maps = false;
+  // Find the shadows by following rays and not from the maps, where the GPU
+  // can (gfx::Shadows::by_rays).
+  bool by_rays = true;
 };
 
 // What the debug panel's "Note" page is filled in with, for a note of a view
@@ -161,14 +166,16 @@ public:
   // scene from, and controls that change `camera` (how wide the camera sees
   // and how it flies: CameraDials), `sun` (where it is in the sky and the
   // colours of its light), `lights` (the scene's point lights), `cycle` (its
-  // day and night, if it has one),
+  // day and night, if it has one), `waves` (what the sea's waves are made
+  // from, if the scene has any: shown on the Sea page),
   // `bump_strength` (what every material's picture of bumps is applied by:
   // gfx::View::bump_strength) and `display` (the exposure and the
   // tone-mapping curve). `note_form` is the form on its "Note" page.
   void debug_panel(const DebugStats &stats, CameraDials &camera, gfx::Sun &sun,
                    std::vector<gfx::PointLight> &lights, std::optional<gfx::DayCycle> &cycle,
-                   float &bump_strength, gfx::Display &display, ShadowViews &shadows,
-                   SceneMenu &scenes, NoteForm &note_form);
+                   std::optional<sim::WaveSettings> &waves, float &bump_strength,
+                   gfx::Display &display, ShadowViews &shadows, SceneMenu &scenes,
+                   NoteForm &note_form);
   void end_frame();
 
   // Draws what was built between begin_frame and end_frame. Pass it to

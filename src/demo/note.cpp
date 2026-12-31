@@ -4,6 +4,7 @@ import std;
 import glm;
 import airship.core;
 import airship.gfx;
+import airship.sim;
 
 namespace airship::demo {
 
@@ -24,10 +25,12 @@ static_assert(floats_in<gfx::Stars> == 9);
 static_assert(floats_in<gfx::Cloud> == 10);
 static_assert(floats_in<gfx::CloudLayer> == 12);
 static_assert(floats_in<gfx::PointLight> == 8);
-static_assert(floats_in<gfx::DayCycle> == 18);
+static_assert(floats_in<gfx::DayCycle> == 9);
 static_assert(floats_in<gfx::Smoothing> == 3);
 static_assert(floats_in<gfx::Surroundings> == 9);
-static_assert(floats_in<gfx::Sea> == 9);
+static_assert(floats_in<gfx::Sea> == 10);
+// Two whole numbers and five floats, each the size of a float.
+static_assert(floats_in<sim::WaveSettings> == 7);
 
 // The sun and the display are not all floats, so they cannot be counted that
 // way. Each is checked to be exactly as big as the members the list below
@@ -38,11 +41,17 @@ static_assert(sizeof(gfx::Sun) == sizeof(gfx::Sun::towards) + sizeof(gfx::Sun::c
                                       sizeof(gfx::Sun::surroundings) + sizeof(gfx::Sun::air) +
                                       sizeof(gfx::Sun::style) + sizeof(gfx::Sun::moon) +
                                       sizeof(gfx::Sun::stars) + sizeof(gfx::Sun::cloud) +
-                                      sizeof(gfx::Sun::clouds) + sizeof(gfx::Sun::sea) +
-                                      sizeof(gfx::Sun::surroundings_tint));
+                                      sizeof(gfx::Sun::clouds) + sizeof(gfx::Sun::sea));
 static_assert(sizeof(gfx::Display) ==
               sizeof(gfx::Display::exposure_stops) + sizeof(gfx::Display::tone_map) +
                   sizeof(gfx::Display::smoothing) + sizeof(gfx::Display::cloud_detail));
+
+// Settings a note may name that are no longer there: the light from the
+// surroundings set by hand for each time of day, and what it was multiplied
+// by, which a sky's own light replaced (docs/notes/night.md).
+constexpr std::array<std::string_view, 4> settings_gone{
+    "cycle.day_surroundings", "cycle.twilight_surroundings", "cycle.night_surroundings",
+    "sun.surroundings_tint"};
 
 // The tone-mapping curves by name, in the order of gfx::ToneMap's numbers.
 constexpr std::array<std::string_view, 4> tone_map_names{"clamp", "reinhard", "aces", "neutral"};
@@ -93,9 +102,6 @@ void each_setting(Io &io, Note &note) {
     io("cycle.latitude", note.cycle->latitude);
     io("cycle.season", note.cycle->season);
     io("cycle.moon_age", note.cycle->moon_age);
-    io("cycle.day_surroundings", note.cycle->day_surroundings);
-    io("cycle.twilight_surroundings", note.cycle->twilight_surroundings);
-    io("cycle.night_surroundings", note.cycle->night_surroundings);
     io("cycle.day_exposure", note.cycle->day_exposure);
     io("cycle.twilight_exposure", note.cycle->twilight_exposure);
     io("cycle.night_exposure", note.cycle->night_exposure);
@@ -106,7 +112,6 @@ void each_setting(Io &io, Note &note) {
   io("sun.surroundings.overhead", note.sun.surroundings.overhead, not_below_nothing);
   io("sun.surroundings.horizon", note.sun.surroundings.horizon, not_below_nothing);
   io("sun.surroundings.below", note.sun.surroundings.below, not_below_nothing);
-  io("sun.surroundings_tint", note.sun.surroundings_tint);
   io("sky.air_on_sunlight", note.sun.style.air_on_sunlight);
   io("sky.lowest_light", note.sun.style.lowest_light);
   io("sky.disc_size", note.sun.style.disc_size);
@@ -185,6 +190,30 @@ void each_setting(Io &io, Note &note) {
        Limits{.least = gfx::SeaSurface::least_ripple_size, .most = 1e6F});
     io("sea.ripple_towards", note.sun.sea->ripple_towards);
     io("sea.ripple_speed", note.sun.sea->ripple_speed, not_below_nothing);
+    io("sea.moved_by_waves", note.sun.sea->moved_by_waves);
+  }
+  if (note.waves) {
+    // Each within what sim::make_waves will make a sea from, and no more
+    // trains than a frame can be told of, so that what is drawn is all of
+    // what the game has.
+    sim::WaveSettings &waves = *note.waves;
+    io("waves.seed", waves.seed, Limits{.least = 0.0F});
+    // The count goes through a whole number that cannot be below nothing,
+    // which is what a note holds. It is put back only if the note changed
+    // it: a setting a note does not name stays as it was, a count the scene
+    // has out of range too.
+    const auto count_before = static_cast<std::uint32_t>(std::max(waves.count, 1));
+    std::uint32_t count = count_before;
+    io("waves.count", count,
+       Limits{.least = 1.0F, .most = static_cast<float>(gfx::most_sea_waves)});
+    if (count != count_before) {
+      waves.count = static_cast<int>(count);
+    }
+    io("waves.towards", waves.towards);
+    io("waves.spread", waves.spread);
+    io("waves.longest", waves.longest, Limits{.least = 0.1F, .most = 1e4F});
+    io("waves.shorter", waves.shorter, Limits{.least = 0.05F, .most = 0.95F});
+    io("waves.steepness", waves.steepness, Limits{.least = 0.0F, .most = sim::steepest});
   }
 
   for (std::size_t i = 0; i < note.lights.size(); ++i) {
@@ -210,6 +239,7 @@ void each_setting(Io &io, Note &note) {
 
   io("surfaces.bump_strength", note.bump_strength, not_below_nothing);
   io("shadows.colour_stretches", note.colour_stretches);
+  io("shadows.by_rays", note.shadows_by_rays);
 }
 
 // Puts each setting into the values. The settings are taken by reference to
@@ -450,7 +480,6 @@ void report_overruled(core::Values &values, const Note &note, std::vector<std::s
   if (note.sun.moon) {
     check("moon.towards", differ(unit(note.sun.moon->towards), look.towards_moon));
   }
-  check("sun.surroundings_tint", differ(note.sun.surroundings_tint, look.surroundings));
   check("display.exposure_stops",
         std::abs(note.display.exposure_stops - look.exposure_stops) > 1e-3F);
 }
@@ -523,6 +552,14 @@ std::vector<std::string> read_over(std::string_view text, Note &note) {
     note.sun.air->ground_radius = air_before->ground_radius;
   }
   report_overruled(values, note, problems);
+  // Settings there once were, which notes and recordings saved before they
+  // went still name. They are passed over without a word: a recording would
+  // otherwise complain of each in every frame. (Asked for as text, which
+  // anything is, so that they count as read.)
+  for (const std::string_view gone : settings_gone) {
+    std::string ignored;
+    values.text(gone, ignored);
+  }
   problems.insert(problems.begin(), values.problems().begin(), values.problems().end());
   for (const std::string &name : values.unread()) {
     problems.push_back(std::format("there is no setting called '{}' here", name));

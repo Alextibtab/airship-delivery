@@ -823,14 +823,11 @@ Setup night(const Resources &resources) {
 
 // A day and a night (docs/notes/night.md, "Day and night"): the orbs' scene
 // with the sun and the moon moving by the time of day, a day every two
-// minutes, the stars coming out at night, and the light from the
-// surroundings and the exposure following the sun.
+// minutes, the stars coming out at night, and the exposure following the
+// sun.
 Setup day_and_night(const Resources &resources) {
   Setup setup = night(resources);
   setup.cycle = gfx::DayCycle{};
-  // The cycle's surroundings are the light's colour itself: the scene's are
-  // white, and the cycle tints them (gfx::Sun::surroundings_tint).
-  setup.sun.surroundings = gfx::Surroundings::even({1.0F, 1.0F, 1.0F});
   // The light stops sinking at 6 degrees, so that shadows at dawn and dusk
   // stay a sensible length (gfx::SkyStyle::lowest_light).
   setup.sun.style.lowest_light = glm::radians(6.0F);
@@ -1023,6 +1020,65 @@ Setup sea(const Resources &resources) {
   // The field is the last thing the sky scene put in.
   setup.content.items.pop_back();
   setup.sun.sea = gfx::Sea{.level = -deck_height};
+  // A breezy day's waves, driven the way the ripples drift. As many trains
+  // as a frame can be told of, straying further from the wind than a sea is
+  // made with to begin with: with eight keeping close to it the sea looked
+  // woven from the air, the same few crossings over and over.
+  setup.waves = sim::WaveSettings{.count = static_cast<int>(gfx::most_sea_waves),
+                                  .towards = setup.sun.sea->ripple_towards,
+                                  .spread = 1.0F,
+                                  .shorter = 0.78F};
+  // Four boxes for the sea to carry (docs/notes/floating.md), out over the
+  // water in front of the camera and clear of the deck, which they would
+  // fall through. Each is let go again every half minute. They are plain
+  // boxes of one stuff all through, and say nothing of what the game's
+  // cargo will be.
+  struct Dropped {
+    sim::Box box;
+    glm::vec3 colour;
+  };
+  const glm::quat askew =
+      glm::angleAxis(glm::radians(25.0F), glm::normalize(glm::vec3{1.0F, 0.3F, 0.6F}));
+  const std::array dropped{
+      // A crate, a cubic metre of 400 kg, from 12 m over the water and a
+      // little askew. It goes right under, and floats corner up, as a cube
+      // of that weight does.
+      Dropped{.box = {.size = glm::vec3{1.0F},
+                      .mass = 400.0F,
+                      .at = {-46.0F, 12.0F - deck_height, -95.0F},
+                      .turned = askew,
+                      .spin = {0.4F, 0.0F, 0.9F}},
+              .colour = {0.45F, 0.25F, 0.10F}},
+      // A raft, set down just over the water. It floats flat, 10 cm deep,
+      // and shows the waves' slope by its tilt.
+      Dropped{.box = {.size = {2.0F, 0.4F, 2.0F},
+                      .mass = 400.0F,
+                      .at = {-52.0F, 0.5F - deck_height, -100.0F}},
+              .colour = {0.55F, 0.08F, 0.05F}},
+      // A plank, from 6 m and tumbling.
+      Dropped{.box = {.size = {3.0F, 0.3F, 0.6F},
+                      .mass = 250.0F,
+                      .at = {-50.0F, 6.0F - deck_height, -91.0F},
+                      .turned = askew,
+                      .spin = {0.0F, 1.5F, 2.0F}},
+              .colour = {0.60F, 0.50F, 0.30F}},
+      // A block of foam, a thirtieth of water's weight, from 8 m. It hardly
+      // goes under at all, and sits on top of the water.
+      Dropped{.box = {.size = glm::vec3{0.8F},
+                      .mass = 17.0F,
+                      .at = {-43.0F, 8.0F - deck_height, -101.0F},
+                      .turned = askew},
+              .colour = {0.80F, 0.80F, 0.78F}},
+  };
+  for (const Dropped &one : dropped) {
+    gfx::ModelSource model;
+    gfx::ModelSource::Mesh &mesh = model.meshes.emplace_back(plain_box());
+    mesh.colour = {one.colour, 1.0F};
+    model.parts.push_back({.mesh = 0});
+    setup.floats.push_back(
+        {.item = setup.content.items.size(), .box = one.box, .again_every = 30.0F});
+    setup.content.items.push_back({.model = std::move(model), .placement = placement_of(one.box)});
+  }
   gfx::ModelSource islands;
   gfx::ModelSource::Mesh &island = islands.meshes.emplace_back(cone(14));
   island.colour = {hill_colour, 1.0F};
@@ -1127,7 +1183,6 @@ Setup all_together(const Resources &resources) {
   moon.disc_brightness = 0.00032F;
   setup.sun.moon = moon;
   setup.sun.stars = gfx::Stars{};
-  setup.sun.surroundings = gfx::Surroundings::even({1.0F, 1.0F, 1.0F});
   // The light comes from where the sun is, however low (lowest_light stays
   // 0, unlike the day-and-night scene): the glitter on the sea and the lit
   // sides of the clouds have to line up with the sun's disc.
@@ -1402,6 +1457,18 @@ Resources load_resources(const std::filesystem::path &asset_directory) {
       .test_scene = assets::load_model(asset_directory / "scenes/test-scene.glb"),
       .metal_rough_spheres = assets::load_model(asset_directory / "khronos/MetalRoughSpheres.glb"),
   };
+}
+
+std::vector<gfx::SeaWave> waves_drawn(std::span<const sim::Wave> waves, glm::vec2 around,
+                                      double seconds) {
+  std::vector<gfx::SeaWave> drawn;
+  for (const sim::Wave &wave : waves.first(std::min(waves.size(), gfx::most_sea_waves))) {
+    drawn.push_back({.towards = wave.towards,
+                     .length = wave.length,
+                     .rise = wave.rise,
+                     .angle = static_cast<float>(sim::place_in_cycle(wave, around, seconds))});
+  }
+  return drawn;
 }
 
 Setup file_scene(const assets::Model &model) {
