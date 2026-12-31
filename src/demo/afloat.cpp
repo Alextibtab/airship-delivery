@@ -30,15 +30,20 @@ void Afloat::move_to(double seconds, std::span<const sim::Wave> waves, float lev
     const float asked = one.made.again_every;
     const auto every = static_cast<double>(
         std::isfinite(asked) && asked >= 1.0F ? std::min(asked, longest_round) : usual_round);
-    const double rounds = std::floor(seconds / every);
-    const double started = rounds * every;
-    const double in_steps = (seconds - started) / step;
+    // How far into its round the moment is. `fmod` is what is left of one
+    // number after as many whole lots of the other as will go are taken from
+    // it, and it is exact however large the first is: always from nothing up
+    // to a round. Dividing, rounding down and multiplying back is not: for a
+    // moment far enough off (a note may hold any number) the answer is out
+    // by more than a round, and the box would be stepped for ever.
+    const double into = std::fmod(seconds, every);
+    const double started = seconds - into;
+    const double in_steps = into / step;
     const auto wanted = static_cast<std::int64_t>(std::floor(in_steps));
-    const auto round = static_cast<std::int64_t>(rounds);
-    if (round != one.round || wanted < one.steps) {
+    if (started != one.started || wanted < one.steps) {
       one.before = one.made.box;
       one.now = one.made.box;
-      one.round = round;
+      one.started = started;
       one.steps = 0;
     }
     for (; one.steps < wanted; ++one.steps) {

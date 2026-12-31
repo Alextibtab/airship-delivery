@@ -173,6 +173,19 @@ TEST_CASE("A jump far ahead in time costs no more than one round of steps", "[de
   const auto most = static_cast<std::size_t>(demo::longest_round) * demo::steps_a_second;
   CHECK(slow.steps_taken() > std::size_t{0});
   CHECK(slow.steps_taken() <= 2 * most);
+  // Nor does a moment further off than any clock runs, which a note may
+  // hold: so far that a second is less than the numbers can tell apart.
+  // Each is still some way into a round, and no more than that is stepped.
+  for (const double far : {1e17, 1e20, 1e30, 3.0e38, 1e300}) {
+    CAPTURE(far);
+    demo::Afloat late{made};
+    late.move_to(far, sea, 0.0F);
+    // Two boxes, a round of ten seconds each at most.
+    CHECK(late.steps_taken() <= std::size_t{1200});
+    // And asked again for the same moment, nothing more.
+    late.move_to(far, sea, 0.0F);
+    CHECK(late.steps_taken() == std::size_t{0});
+  }
 }
 
 TEST_CASE("Between two steps a box is drawn between where they had it", "[demo][afloat]") {

@@ -872,7 +872,9 @@ int run(const Options &options) {
     }
     // Boxes in the sea are stepped along to this frame's moment, on the sea
     // as it is now: its waves, or none, and its level, which the panel can
-    // move under them.
+    // move under them. That is the simulation's sea, whatever is drawn: with
+    // "Move the surface" unticked the sea is drawn flat and the boxes still
+    // ride the waves, which shows where the water is.
     if (afloat.size() > 0 && sun.sea) {
       afloat.move_to(scene_clock,
                      waves ? std::span<const sim::Wave>{trains} : std::span<const sim::Wave>{},

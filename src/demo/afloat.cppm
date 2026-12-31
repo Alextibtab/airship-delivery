@@ -82,9 +82,11 @@ private:
     // As the step before last left it, and the last.
     sim::Box before;
     sim::Box now;
-    // Which round it is in (Floating::again_every), and how many steps of
-    // that round it has taken. No round yet: it starts at the first move.
-    std::int64_t round = -1;
+    // When the round it is in began (Floating::again_every), in the
+    // scene's seconds, and how many steps of that round it has taken. No
+    // round yet: it starts at the first move, which no time before nothing
+    // can be.
+    double started = -1.0;
     std::int64_t steps = 0;
     // How far the moment last asked for was past the last step, towards
     // the next: 0 to 1.
