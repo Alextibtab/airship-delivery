@@ -80,43 +80,53 @@ TEST_CASE("The frame constants carry how the air thins, or air that takes nothin
   // shader divides by them.
   const FrameConstants none = FrameConstants::from({}, Sun{});
   CHECK(none.air_takes == glm::vec4{0.0F, 0.0F, 0.0F, 1.0F});
-  CHECK(none.haze_takes == glm::vec4{0.0F, 1.0F, 1.0F, 0.0F});
+  CHECK(none.haze_takes == glm::vec4{0.0F, 1.0F, 1.0F, 6360.0F});
   CHECK(none.ozone_takes == glm::vec4{0.0F});
   // The sky's air, as it is given.
   const Atmosphere air{};
   const FrameConstants sent = FrameConstants::from({}, Sun{.air = air});
   CHECK(sent.air_takes == glm::vec4{air.rayleigh_scattering, air.rayleigh_height});
   CHECK(sent.haze_takes == glm::vec4{air.mie_scattering + air.mie_absorption, air.mie_height,
-                                     air.ozone_half_width, 0.0F});
+                                     air.ozone_half_width, air.ground_radius});
   CHECK(sent.ozone_takes == glm::vec4{air.ozone_absorption, air.ozone_centre});
 }
 
 namespace {
 
 // What gets through the air along a straight line, added up the slow way: in
-// twenty thousand steps, each with the air as it is at the step's middle.
-float stepped_through(const Atmosphere &air, float from_height, float to_height, float distance) {
-  constexpr int steps = 20'000;
+// two hundred thousand steps, each with the air as it is at the step's
+// middle, whose height is measured from a round planet's ground with no
+// short cut. The world's own heights, at the two ends, are measured from the
+// flat ground that touches the planet under the camera.
+glm::dvec3 stepped_through(const Atmosphere &air, float from_height, float to_height,
+                           float distance) {
+  constexpr int steps = 200'000;
   // In doubles, so that the sum is the thing to trust.
-  const auto from = static_cast<double>(from_height);
-  const auto to = static_cast<double>(to_height);
+  const auto from = static_cast<double>(from_height) / 1000.0;
+  const auto to = static_cast<double>(to_height) / 1000.0;
+  const auto km = static_cast<double>(distance) / 1000.0;
   const auto centre = static_cast<double>(air.ozone_centre);
   const auto half_width = static_cast<double>(air.ozone_half_width);
   const auto rayleigh_height = static_cast<double>(air.rayleigh_height);
   const auto mie_height = static_cast<double>(air.mie_height);
+  const auto ground = static_cast<double>(air.ground_radius);
   const double haze =
       static_cast<double>(air.mie_scattering) + static_cast<double>(air.mie_absorption);
+  // The camera is straight above the planet's centre, and the line goes
+  // this far up and this far sideways.
+  const double up = to - from;
+  const double sideways = std::sqrt(std::max(km * km - up * up, 0.0));
   glm::dvec3 taken{0.0};
   for (int step = 0; step < steps; ++step) {
     const double along = (step + 0.5) / steps;
-    const double height = (from + (to - from) * along) / 1000.0;
+    const double height = std::hypot(ground + from + up * along, sideways * along) - ground;
     const double ozone = std::max(0.0, 1.0 - std::abs(height - centre) / half_width);
     taken += glm::dvec3{air.rayleigh_scattering} * std::exp(-height / rayleigh_height) +
              glm::dvec3{haze * std::exp(-height / mie_height)} +
              glm::dvec3{air.ozone_absorption} * ozone;
   }
-  taken *= static_cast<double>(distance) / 1000.0 / steps;
-  return static_cast<float>((std::exp(-taken.x) + std::exp(-taken.y) + std::exp(-taken.z)) / 3.0);
+  taken *= km / steps;
+  return glm::exp(-taken);
 }
 
 } // namespace
@@ -130,16 +140,29 @@ TEST_CASE("What gets through the air is the sum along the line of sight, without
     float to;
     float distance;
   };
-  // Down to the sea from high up and far off, as the far water is seen;
-  // level, where the line does not climb at all; nearly level; up to a
-  // mountain top; and into, across and out of the ozone's layer, whose middle
-  // is 25 km up.
+  // A few metres. Down to the sea from high up, as the far water is seen:
+  // near, at the horizon a round planet would have, and far past it, where
+  // the line has dipped towards the planet's ground and climbed away again.
+  // Level, and nearly level. Steeply up, and straight up and down. And into,
+  // along and out of the ozone's layer, whose middle is 25 km up.
   const std::array sights{
+      Sight{.from = 10.0F, .to = 0.0F, .distance = 30.0F},
+      Sight{.from = 1400.0F, .to = 0.0F, .distance = 6000.0F},
+      Sight{.from = 1400.0F, .to = 0.0F, .distance = 20'000.0F},
+      Sight{.from = 1400.0F, .to = 0.0F, .distance = 45'000.0F},
+      Sight{.from = 0.0F, .to = 0.0F, .distance = 30'000.0F},
+      Sight{.from = 0.0F, .to = 0.0F, .distance = 90'000.0F},
+      Sight{.from = 2.0F, .to = 300.0F, .distance = 2500.0F},
       Sight{.from = 1400.0F, .to = 0.0F, .distance = 60'000.0F},
+      Sight{.from = 1400.0F, .to = 0.0F, .distance = 134'000.0F},
       Sight{.from = 1400.0F, .to = 0.0F, .distance = 400'000.0F},
+      Sight{.from = 1400.0F, .to = 0.0F, .distance = 800'000.0F},
       Sight{.from = 500.0F, .to = 500.0F, .distance = 10'000.0F},
       Sight{.from = 500.0F, .to = 500.5F, .distance = 10'000.0F},
+      Sight{.from = 0.0F, .to = 0.0F, .distance = 250'000.0F},
       Sight{.from = 0.0F, .to = 9000.0F, .distance = 30'000.0F},
+      Sight{.from = 3000.0F, .to = 0.0F, .distance = 3000.0F},
+      Sight{.from = 0.0F, .to = 20'000.0F, .distance = 20'000.0F},
       Sight{.from = 5000.0F, .to = 18'000.0F, .distance = 100'000.0F},
       Sight{.from = 20'000.0F, .to = 30'000.0F, .distance = 200'000.0F},
       Sight{.from = 26'000.0F, .to = 26'004.0F, .distance = 300'000.0F},
@@ -147,26 +170,43 @@ TEST_CASE("What gets through the air is the sum along the line of sight, without
   };
   for (const Sight &sight : sights) {
     CAPTURE(sight.from, sight.to, sight.distance);
-    CHECK_THAT(
-        air_lets_through(air, sight.from, sight.to, sight.distance),
-        WithinAbs(static_cast<double>(stepped_through(air, sight.from, sight.to, sight.distance)),
-                  2e-4));
+    const glm::vec3 worked_out = air_lets_through(air, sight.from, sight.to, sight.distance);
+    const glm::dvec3 stepped = stepped_through(air, sight.from, sight.to, sight.distance);
+    for (int colour = 0; colour < 3; ++colour) {
+      CAPTURE(colour);
+      CHECK_THAT(worked_out[colour], WithinAbs(stepped[colour], 5e-4));
+    }
   }
-  // Nothing in between hides nothing, and no end of air hides everything.
-  CHECK(air_lets_through(air, 1400.0F, 0.0F, 0.0F) == 1.0F);
-  CHECK(air_lets_through(air, 1400.0F, 0.0F, -5.0F) == 1.0F);
-  CHECK(air_lets_through(air, 10.0F, 0.0F, 1e9F) == 0.0F);
+  // Nothing in between hides nothing.
+  CHECK(air_lets_through(air, 1400.0F, 0.0F, 0.0F) == glm::vec3{1.0F});
+  CHECK(air_lets_through(air, 1400.0F, 0.0F, -5.0F) == glm::vec3{1.0F});
   // Below the ground counts as the ground.
   CHECK(air_lets_through(air, -50.0F, -3.0F, 5000.0F) ==
         air_lets_through(air, 0.0F, 0.0F, 5000.0F));
-  // Looking along the sea from 1,400 m, each kilometre further hides more,
-  // all the way out: nothing levels off where a table would end.
+  // The air takes more of the blue than of the red.
+  const glm::vec3 at_ten = air_lets_through(air, 1400.0F, 0.0F, 10'000.0F);
+  CHECK(at_ten.r > at_ten.g);
+  CHECK(at_ten.g > at_ten.b);
+  // Looking along the sea from 1,400 m, each kilometre further hides more:
+  // nothing levels off where a table would end.
   float before = 1.0F;
   for (int km = 1; km <= 300; ++km) {
-    const float through = air_lets_through(air, 1400.0F, 0.0F, static_cast<float>(km) * 1000.0F);
+    const float through = air_lets_through(air, 1400.0F, 0.0F, static_cast<float>(km) * 1000.0F).r;
     CHECK(through < before);
     before = through;
   }
+  // But not without end, as it would over a flat planet. The furthest sea
+  // is seen along a level line, which climbs out of the air: some of the red
+  // still gets through, the same however much further the sea goes on, and
+  // the same as along a level line that never meets the sea at all. That is
+  // what lets the far sea take the colour of the sky at the horizon.
+  const glm::vec3 far_sea = air_lets_through(air, 1400.0F, 0.0F, 4'000'000.0F);
+  const glm::vec3 further = air_lets_through(air, 1400.0F, 0.0F, 8'000'000.0F);
+  const glm::vec3 level = air_lets_through(air, 1400.0F, 1400.0F, 4'000'000.0F);
+  CHECK(far_sea.r > 0.1F);
+  CHECK(far_sea.r < 0.3F);
+  CHECK_THAT(further.r, WithinAbs(double{far_sea.r}, 0.005));
+  CHECK_THAT(level.r, WithinAbs(double{far_sea.r}, 0.005));
 }
 
 TEST_CASE("The sun's direction is made one unit long for the shader", "[gfx][frame]") {

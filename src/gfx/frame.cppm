@@ -463,25 +463,29 @@ struct View {
 
 // How much of what lies `distance` metres away gets through the air between,
 // seen from `from_height` metres above the ground at something `to_height`
-// above it: from 1, all of it, to 0. One number, the average of red, green
-// and blue.
+// above it: from 1, all of it, to 0, for red, green and blue. The air takes
+// more of the blue.
 //
 // The air's three parts each thin with height in a simple way (molecules and
 // haze by the same share for every kilometre climbed, ozone as a layer with
-// straight sides), and along a straight line the height changes evenly. So
-// the sum of what is taken along the line has an exact answer, with no
-// stepping through the air: how far it is, times what each part takes in a
-// kilometre at its thickest, times how much of that part there is on average
-// between the two heights. The shaders work the same thing out for every
-// pixel (through_air in shaders/frame-inputs.slang), from the numbers
+// straight sides), and the height of a straight line above a round planet is
+// a simple thing too: a square of how far along it one is. So the sum of
+// what is taken along the line has an exact answer, with no stepping through
+// the air: what each part takes in a kilometre at its thickest, times how
+// many kilometres of it at its thickest the line passes through. The shaders
+// work the same thing out for every pixel (through_air in
+// shaders/frame-inputs.slang, which explains the sums), from the numbers
 // FrameConstants carries.
 //
-// The ground is level here, y = 0, where the tables of the sky have a round
-// planet: the game's world is flat, and its sea runs level to the horizon.
-// Heights below the ground count as the ground, and a distance below nothing
-// as nothing.
-[[nodiscard]] float air_lets_through(const Atmosphere &air, float from_height, float to_height,
-                                     float distance);
+// The heights are the world's: the world is flat, with y = 0 at the ground
+// under the camera, and both heights are measured from there. The air is a
+// round planet's, as the sky's tables have it, whose ground curves away
+// beneath that flat world. So a level line of sight climbs out of the air in
+// the end, and the far sea is seen through no more air than the sky at the
+// horizon is. Heights below the ground count as the ground, and a distance
+// below nothing as nothing.
+[[nodiscard]] glm::vec3 air_lets_through(const Atmosphere &air, float from_height, float to_height,
+                                         float distance);
 
 // The values that every draw in a frame shares. They are written once per
 // frame into a small buffer that the shaders read (a "uniform buffer"), where
@@ -581,8 +585,9 @@ struct FrameConstants {
   glm::vec4 air_takes{0.0F, 0.0F, 0.0F, 1.0F};
   // The haze: what it takes in a kilometre at the ground, alike for every
   // colour, and its height, as the molecules'. Then how many km the ozone
-  // layer reaches above and below its middle, and a number of padding.
-  glm::vec4 haze_takes{0.0F, 1.0F, 1.0F, 0.0F};
+  // layer reaches above and below its middle, and how far the ground is from
+  // the planet's centre, km.
+  glm::vec4 haze_takes{0.0F, 1.0F, 1.0F, 6360.0F};
   // The ozone: what it takes in a kilometre at the middle of its layer, and
   // how high that middle is, km.
   glm::vec4 ozone_takes{0.0F};

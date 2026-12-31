@@ -566,11 +566,10 @@ TEST_CASE("The sea is seen through the air in front of it", "[gfx][sea]") {
   Water water{*device};
   const Sea sea{.colour = {0.2F, 0.4F, 0.6F}};
   const Picture plain = water.draw(sea, {}, {.sky = glm::vec3{1.0F}});
-  // A table that says the air is this bright for each part it hides (its
-  // light where it lets half through, doubled), and air that takes a
-  // hundredth of a ray every metre.
-  const std::array haze{glm::vec4{1.0F, 1.5F, 2.0F, 0.5F}};
+  // A table that says the air is this bright for each part of the sea that
+  // it hides, and air that takes a hundredth of a ray every metre.
   const glm::vec3 glow{2.0F, 3.0F, 4.0F};
+  const std::array haze{glm::vec4{glow, 0.0F}};
   const PlainAir air{*device, haze};
   const Picture hazy = water.draw(
       sea, {}, {.sky = glm::vec3{1.0F}, .air = &air, .air_reach = 1024.0F, .air_takes = 10.0F});
