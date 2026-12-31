@@ -77,7 +77,6 @@ demo::Note full_note() {
   const gfx::DayLook look = gfx::day_look(*note.cycle);
   note.sun.towards = look.towards_sun;
   note.sun.moon->towards = look.towards_moon;
-  note.sun.surroundings_tint = look.surroundings;
   note.display.exposure_stops = look.exposure_stops;
   return note;
 }
@@ -351,19 +350,38 @@ TEST_CASE("A direction typed in by hand need not be one unit long", "[demo][note
   CHECK(note.sun.towards == glm::vec3{0.0F, 3.0F, 0.0F});
 }
 
+TEST_CASE("Settings that are no longer there are passed over without a word", "[demo][note]") {
+  // Every note saved before the hand-set light from the surroundings was
+  // removed names these four. Such a note still loads, says nothing of them,
+  // and what it says of other things is listened to.
+  demo::Note note = same_scene_as_started();
+  const demo::Note before = note;
+  const std::vector<std::string> problems =
+      demo::read_over("cycle.day_surroundings = 0.06 0.075 0.11\n"
+                      "cycle.twilight_surroundings = 0.012 0.012 0.022\n"
+                      "cycle.night_surroundings = 0.0012 0.0016 0.0028\n"
+                      "sun.surroundings_tint = 0.06 0.075 0.11\n"
+                      "cycle.moon_age = 3\n",
+                      note);
+  CHECK(problems.empty());
+  CHECK(held(note.cycle).moon_age == 3.0F);
+  // A name near one of them is still a name there is no setting for.
+  demo::Note other = before;
+  const std::vector<std::string> said = demo::read_over("sun.surroundings_tin = 1 1 1\n", other);
+  REQUIRE(said.size() == 1);
+  CHECK(said.front() == "there is no setting called 'sun.surroundings_tin' here");
+}
+
 TEST_CASE("A setting the time of day decides otherwise is said", "[demo][note]") {
   demo::Note note = same_scene_as_started();
   const std::vector<std::string> problems = demo::read_over("cycle.hours = 12\n"
                                                             "sun.towards = 1 0 0\n"
                                                             "moon.towards = 1 0 0\n"
-                                                            "sun.surroundings_tint = 1 1 1\n"
                                                             "display.exposure_stops = -3\n",
                                                             note);
-  CHECK(problems.size() == 4);
+  CHECK(problems.size() == 3);
   CHECK(has(problems, "'sun.towards' is decided by the time of day here, not by the note"));
   CHECK(has(problems, "'moon.towards' is decided by the time of day here, not by the note"));
-  CHECK(
-      has(problems, "'sun.surroundings_tint' is decided by the time of day here, not by the note"));
   CHECK(has(problems,
             "'display.exposure_stops' is decided by the time of day here, not by the note"));
 
@@ -531,7 +549,6 @@ TEST_CASE("A recording of a day going by has nothing amiss in any frame",
     gfx::Moon moon = held(frame.sun.moon);
     moon.towards = look.towards_moon;
     frame.sun.moon = moon;
-    frame.sun.surroundings_tint = look.surroundings;
     frame.display.exposure_stops = look.exposure_stops;
   }
   const std::string text = recording_of(frames).to_text("Dusk", {});

@@ -30,11 +30,6 @@ struct DayCycle {
   // full, 22 half again. It rises later each day, and its phase follows.
   float moon_age = 10.0F;
 
-  // The light from the surroundings by day, at twilight and at night. Set by
-  // hand, a style, until the sky lights the scene itself.
-  glm::vec3 day_surroundings{0.06F, 0.075F, 0.11F};
-  glm::vec3 twilight_surroundings{0.012F, 0.012F, 0.022F};
-  glm::vec3 night_surroundings{0.0012F, 0.0016F, 0.0028F};
   // The exposure, in stops, by day, at twilight and at night: as a camera's
   // would follow the light.
   float day_exposure = 2.0F;
@@ -51,17 +46,15 @@ inline constexpr float lunar_month = 29.53F;
 // Towards the moon at `hours`, the same way: it keeps behind the sun by its
 // age's share of a day.
 [[nodiscard]] glm::vec3 moon_at(const DayCycle &cycle, float hours);
-// The light from the surroundings and the exposure for a sun `elevation`
-// radians above the horizon: the night's below 12 degrees under it, the
-// twilight's at 4 under, the day's from 10 above, and smoothly between.
-[[nodiscard]] glm::vec3 surroundings_at(const DayCycle &cycle, float elevation);
+// The exposure for a sun `elevation` radians above the horizon: the night's
+// below 12 degrees under it, the twilight's at 4 under, the day's from 10
+// above, and smoothly between.
 [[nodiscard]] float exposure_at(const DayCycle &cycle, float elevation);
 // Everything the time of day decides, together.
 struct DayLook {
   glm::vec3 towards_sun{};
   glm::vec3 towards_moon{};
-  // Sun::surroundings_tint and Display::exposure_stops.
-  glm::vec3 surroundings{};
+  // Display::exposure_stops.
   float exposure_stops{};
 };
 // It at the cycle's own `hours`.

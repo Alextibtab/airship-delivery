@@ -19,36 +19,34 @@ TEST_CASE("The frame constants are laid out as the shader declares them", "[gfx]
   STATIC_CHECK(most_cascades == 4);
   // Then the point lights' count, the second light (two groups of four),
   // and two groups of four for each point light.
-  // Then the surroundings' tint, the reach of the air in front, and the
-  // camera's matrix turned round. Then two groups of four for the clouds'
+  // Then the reach of the air in front, and the camera's matrix turned
+  // round. Then two groups of four for the clouds'
   // shade, and three for how the air dims what is seen through it. Then the
   // sea's waves: one group of four, and two for each train. And last, one
   // group for whether shadows are found by rays.
   STATIC_CHECK(sizeof(FrameConstants) ==
-               (16 + 15 * 4 + 4 * 16 + 5 * 4 + 16 + 4 + 8 + most_point_lights * 8 + 4 + 4 + 16 + 8 +
+               (16 + 15 * 4 + 4 * 16 + 5 * 4 + 16 + 4 + 8 + most_point_lights * 8 + 4 + 16 + 8 +
                 12 + 4 + most_sea_waves * 8 + 4) *
                    sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, air_takes) ==
-               (220 + most_point_lights * 8) * sizeof(float));
+               (216 + most_point_lights * 8) * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, haze_takes) ==
-               (224 + most_point_lights * 8) * sizeof(float));
+               (220 + most_point_lights * 8) * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, ozone_takes) ==
-               (228 + most_point_lights * 8) * sizeof(float));
+               (224 + most_point_lights * 8) * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, sea_waves_around) ==
-               (232 + most_point_lights * 8) * sizeof(float));
+               (228 + most_point_lights * 8) * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, sea_waves) ==
-               (236 + most_point_lights * 8) * sizeof(float));
+               (232 + most_point_lights * 8) * sizeof(float));
   // The shader's own list has thirty-two places (shaders/frame-inputs.slang).
   STATIC_CHECK(most_sea_waves == 16);
   STATIC_CHECK(offsetof(FrameConstants, shadow_rays) ==
-               (236 + most_point_lights * 8 + most_sea_waves * 8) * sizeof(float));
+               (232 + most_point_lights * 8 + most_sea_waves * 8) * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, cloud_shade) ==
-               (212 + most_point_lights * 8) * sizeof(float));
+               (208 + most_point_lights * 8) * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, from_screen) ==
-               (196 + most_point_lights * 8) * sizeof(float));
-  STATIC_CHECK(offsetof(FrameConstants, air_in_front) ==
                (192 + most_point_lights * 8) * sizeof(float));
-  STATIC_CHECK(offsetof(FrameConstants, surroundings_tint) ==
+  STATIC_CHECK(offsetof(FrameConstants, air_in_front) ==
                (188 + most_point_lights * 8) * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, light_count) == 176 * sizeof(float));
   // Under a sky the GPU copies the nine numbers of matt light straight into

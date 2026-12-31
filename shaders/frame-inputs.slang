@@ -63,9 +63,6 @@ struct FrameConstants {
     float4 second_colour;
     float4 light_places[16];
     float4 light_colours[16];
-    // What the light from the surroundings is multiplied by
-    // (gfx::Sun::surroundings_tint).
-    float4 surroundings_tint;
     // In x, how far the table of the air in front of the scene reaches, in
     // metres. In y, what each thing's distance is multiplied by before the
     // table is read (gfx::SkyStyle::air_distance).

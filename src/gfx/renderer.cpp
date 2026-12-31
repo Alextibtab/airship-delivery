@@ -367,11 +367,6 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     // The sun as it lights the scene: through the air, if it has some. The
     // sky is drawn with the sun as given, above the air.
     Sun lit = sun_on_scene(sun, view.eye);
-    // The tint stands in for a sky by hand, dimming one colour of
-    // surroundings as the day goes. A sky's light is already what it is.
-    if (by_sky) {
-      lit.surroundings_tint = glm::vec3{1.0F};
-    }
     // The moon, if there is one, is a second light. Only one light has
     // shadows, and it is the brighter of the two on the scene: the sun by
     // day, the moon by night. The other is added without.

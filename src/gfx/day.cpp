@@ -46,13 +46,6 @@ glm::vec3 moon_at(const DayCycle &cycle, float hours) {
   return in_the_sky(cycle.latitude, declination, hour_angle(hours) - behind);
 }
 
-glm::vec3 surroundings_at(const DayCycle &cycle, float elevation) {
-  const float twilight = step(glm::radians(-12.0F), glm::radians(-4.0F), elevation);
-  const float day = step(glm::radians(-4.0F), glm::radians(10.0F), elevation);
-  return glm::mix(glm::mix(cycle.night_surroundings, cycle.twilight_surroundings, twilight),
-                  cycle.day_surroundings, day);
-}
-
 float exposure_at(const DayCycle &cycle, float elevation) {
   const float twilight = step(glm::radians(-12.0F), glm::radians(-4.0F), elevation);
   const float day = step(glm::radians(-4.0F), glm::radians(10.0F), elevation);
@@ -65,7 +58,6 @@ DayLook day_look(const DayCycle &cycle) {
   const float elevation = sky_angles(towards_sun).elevation;
   return {.towards_sun = towards_sun,
           .towards_moon = moon_at(cycle, cycle.hours),
-          .surroundings = surroundings_at(cycle, elevation),
           .exposure_stops = exposure_at(cycle, elevation)};
 }
 

@@ -856,7 +856,6 @@ int run(const Options &options) {
       if (sun.moon) {
         sun.moon->towards = look.towards_moon;
       }
-      sun.surroundings_tint = look.surroundings;
       display.exposure_stops = look.exposure_stops;
     }
     if (setup.animate != nullptr) {
