@@ -1024,6 +1024,26 @@ TEST_CASE("The clouds' shade is drawn whole when what is there is no longer righ
     CHECK(fine.next(sun, eye) == std::nullopt);
     CHECK(watch.next(sun, eye) == 4);
   }
+  SECTION("when a gap in time carries the picture off from under a cloud that stays") {
+    sun.clouds->towards = std::numbers::pi_v<float> / 2.0F;
+    sun.clouds->speed = 8.0F;
+    float seconds = 0.0F;
+    CHECK(watch.next(sun, eye, seconds) == std::nullopt);
+    // Ten minutes of that wind is 4.8 km: not a jump, for a layer alone.
+    seconds += 600.0F;
+    CHECK(watch.next(sun, eye, seconds) == 0);
+    // With one cloud as well, which the wind does not carry, the strips not
+    // yet drawn again would hold its shadow 4.8 km downwind.
+    sun.cloud = Cloud{};
+    CHECK(watch.next(sun, eye, seconds) == std::nullopt);
+    seconds += 600.0F;
+    CHECK(watch.next(sun, eye, seconds) == std::nullopt);
+    // Frame by frame the picture goes a few centimetres, which is let be.
+    for (std::uint32_t frame = 0; frame < 3; ++frame) {
+      seconds += 1.0F / 60.0F;
+      CHECK(watch.next(sun, eye, seconds) == frame);
+    }
+  }
   SECTION("when the camera jumps, and not when it flies") {
     // Quicker than anything flies, and up, which moves no shade.
     eye += glm::vec3{50.0F, 9000.0F, -50.0F};

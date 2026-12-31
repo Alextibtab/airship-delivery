@@ -207,11 +207,18 @@ std::optional<std::uint32_t> ShadeWatch::next(const Sun &sun, glm::vec3 eye, flo
                                 ? glm::vec2{glm::dvec2{drift_of(*sun.clouds)} * (now - m_seconds)}
                                 : glm::vec2{0.0F};
   const bool camera_jumped = glm::distance(middle - m_middle, drifted) > m_across * a_strip;
+  // One cloud alone does not drift, but the picture does, so beside a layer
+  // that drifts its shadow is carried along in the strips not yet drawn
+  // again. Frame by frame that is a metre or so and is let be. After a gap
+  // (a clock put forward by less than would count as a jump) it could be
+  // kilometres, so past a strip's share of a pixel the picture is drawn
+  // whole.
+  const bool cloud_left_behind = sun.cloud.has_value() && glm::length(drifted) > a_strip * pixel;
   // Clouds that have come, gone or been made different: another sky from the
   // debug panel, say. Their drifting is not a change, since it is the time
   // that moves them and not their numbers.
   const bool other_clouds = sun.clouds != m_layer || sun.cloud != m_cloud;
-  const bool whole = !m_begun || other_clouds || sun_races || camera_jumped;
+  const bool whole = !m_begun || other_clouds || sun_races || camera_jumped || cloud_left_behind;
   m_begun = true;
   m_layer = sun.clouds;
   m_cloud = sun.cloud;
