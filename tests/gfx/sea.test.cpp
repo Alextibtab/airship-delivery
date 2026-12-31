@@ -50,6 +50,9 @@ struct Lit {
   // The air in front, in place of none, and how far that table reaches.
   const PlainAir *air = nullptr;
   float air_reach = 1.0F;
+  // What the air takes out of a ray in a kilometre, alike for every colour
+  // and at every height (FrameConstants::air_takes).
+  float air_takes = 0.0F;
   // The depth every pixel starts with: nothing drawn, unless a test says
   // something is there already.
   float behind = 0.0F;
@@ -169,6 +172,7 @@ struct Water {
         {.view_projection = eye.matrix(), .eye = eye.at, .time = lit.seconds, .lights = lit.lights},
         {.towards = lit.towards_sun, .colour = lit.sun}, sky.numbers());
     constants.air_in_front.x = lit.air_reach;
+    constants.air_takes = {glm::vec3{lit.air_takes}, 1e9F};
     uniforms.write(constants);
     run_commands(*device, [&](const vk::raii::CommandBuffer &commands) {
       const auto change = [&](const Image &image, vk::ImageAspectFlags aspect, vk::ImageLayout from,
@@ -494,20 +498,36 @@ TEST_CASE("The sea is seen through the air in front of it", "[gfx][sea]") {
   Water water{*device};
   const Sea sea{.colour = {0.2F, 0.4F, 0.6F}};
   const Picture plain = water.draw(sea, {}, {.sky = glm::vec3{1.0F}});
-  // Air that lets half through and adds a colour of its own, in a table
-  // whose first slice ends 1 away: all of the sea is beyond that.
-  const std::array haze{glm::vec4{0.25F, 0.5F, 0.75F, 0.5F}};
+  // A table that says the air is this bright for each part it hides (its
+  // light where it lets half through, doubled), and air that takes a
+  // hundredth of a ray every metre.
+  const std::array haze{glm::vec4{1.0F, 1.5F, 2.0F, 0.5F}};
+  const glm::vec3 glow{2.0F, 3.0F, 4.0F};
   const PlainAir air{*device, haze};
-  const Picture hazy =
-      water.draw(sea, {}, {.sky = glm::vec3{1.0F}, .air = &air, .air_reach = 1024.0F});
-  // Near the camera, in the middle, and in the row at the horizon, where
-  // the sea is further off than the table reaches.
+  const Picture hazy = water.draw(
+      sea, {}, {.sky = glm::vec3{1.0F}, .air = &air, .air_reach = 1024.0F, .air_takes = 10.0F});
+  // At the horizon, in the middle, and near the camera. How much of the sea
+  // gets through is worked out for each pixel from how far off it is, so it
+  // differs from row to row; whatever it is, each colour is that share of
+  // the sea and the rest of the air.
+  std::array<float, 3> through{};
+  std::size_t row = 0;
   for (const std::uint32_t down : {32U, 45U, 63U}) {
     CAPTURE(down);
-    const glm::vec3 expected = 0.5F * glm::vec3{plain.colour(40, down)} + glm::vec3{haze[0]};
+    const glm::vec3 bare{plain.colour(40, down)};
     const glm::vec3 seen{hazy.colour(40, down)};
-    CHECK(glm::all(glm::lessThan(glm::abs(seen - expected), glm::vec3{1e-3F})));
+    const float share = (seen.b - glow.b) / (bare.b - glow.b);
+    const glm::vec3 expected = share * bare + (1.0F - share) * glow;
+    CHECK(glm::all(glm::lessThan(glm::abs(seen - expected), glm::vec3{2e-3F})));
+    through[row++] = share;
   }
+  // Next to nothing of the sea is left in the row under the horizon, where
+  // it is over half a kilometre off; more of it shows the nearer it is, and
+  // never all.
+  CHECK(std::abs(through[0]) < 0.01F);
+  CHECK(through[1] > through[0] + 0.05F);
+  CHECK(through[2] > through[1] + 0.05F);
+  CHECK(through[2] < 1.0F);
   CHECK(hazy.all_numbers());
   CHECK(device->validation_message_count() == 0);
 }

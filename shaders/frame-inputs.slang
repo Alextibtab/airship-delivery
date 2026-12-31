@@ -84,6 +84,18 @@ struct FrameConstants {
     // of their tops are, in metres. In z, how many metres of ground a pixel
     // of the clouds' shade is across.
     float4 cloud_heights;
+    // How the air dims what is seen through it (through_air, below;
+    // gfx::air_lets_through). The air's molecules: in rgb, the share of red,
+    // green and blue they take out of a ray in a kilometre at the ground; in
+    // w, the height in km over which that falls to 1/e of itself.
+    float4 air_takes;
+    // The haze: in x what it takes in a kilometre at the ground, alike for
+    // every colour, and in y its height, as the molecules'. In z, how many km
+    // the ozone layer reaches above and below its middle.
+    float4 haze_takes;
+    // The ozone: in rgb what it takes in a kilometre at the middle of its
+    // layer, and in w how high that middle is, km.
+    float4 ozone_takes;
 };
 [[vk::binding(0, 0)]] ConstantBuffer<FrameConstants> frame;
 // The picture of the surroundings, read by direction (a cube map). Its mip
@@ -144,8 +156,56 @@ float2 shade_place(float2 on_ground) {
 // How many slices deep the table is: gfx::AirInFront::slices.
 static const float AIR_SLICES = 32.0;
 
+// The air thins with height: so much of it at the ground, and 1/e of that
+// for every `scale` km higher. This is how much there is on average along a
+// straight line from one height to another, as a share of what is at the
+// ground. A sum of that kind has an exact answer that needs no steps: the
+// amount at one end less the amount at the other, over how many scales the
+// line climbs. A line that hardly climbs is all at one height, and is given
+// that height's amount, since the exact answer would then be one tiny number
+// over another.
+float thinning_between(float from, float to, float scale) {
+    const float a = from / max(scale, 1e-6);
+    const float b = to / max(scale, 1e-6);
+    return abs(b - a) < 1e-3 ? exp(-0.5 * (a + b)) : (exp(-a) - exp(-b)) / (b - a);
+}
+
+// The ozone is a layer: most at its middle, none `half_width` above or below
+// it, and a straight line between (a tent). How much of the tent lies below
+// `height`, in km of full strength.
+float layer_below(float height, float centre, float half_width) {
+    const float x = clamp((height - centre) / half_width, -1.0, 1.0);
+    return half_width * (x < 0.0 ? 0.5 * (1.0 + x) * (1.0 + x) : 1.0 - 0.5 * (1.0 - x) * (1.0 - x));
+}
+// And how much of it there is on average along a line from one height to
+// another, as thinning_between has it for the rest of the air.
+float layer_between(float from, float to, float centre, float half_width) {
+    const float width = max(half_width, 1e-6);
+    if (abs(to - from) < 1e-2) {
+        return max(0.0, 1.0 - abs(0.5 * (from + to) - centre) / width);
+    }
+    return (layer_below(to, centre, width) - layer_below(from, centre, width)) / (to - from);
+}
+
 // A colour at a place in the world as it is seen from the camera through the
 // air in between: dimmed by the air, with the air's own light added.
+//
+// The two come from different places. How much gets through is worked out
+// here, for this pixel's own line of sight, exactly (gfx::air_lets_through
+// is the same sum). The air's light comes from the table, which has a place
+// for every square of the screen and not for every pixel.
+//
+// Both used to come from the table, and the far sea showed it. Looking along
+// the water, the distance to it doubles within a few rows of pixels, and
+// what gets through falls from most to nothing between one of the table's
+// places and the next. Blended in a straight line between two places, that
+// came out as a stair for each of the table's 32 rows: level bands under the
+// horizon that stayed where they were on the screen while the sea moved
+// under them. What the table is still asked for changes slowly: not how much
+// light the air adds, which follows what gets through, but how bright the
+// air is for each part that it hides (its light over one less what it lets
+// through). That is nearly the same for neighbouring places and at any
+// distance, so blending it is safe.
 float3 through_air(float3 colour, float3 world) {
     // Where on the screen the place is, from 0 to 1 across and down: the
     // table was filled for squares of the screen by this same matrix.
@@ -159,11 +219,26 @@ float3 through_air(float3 colour, float3 world) {
     const float slices_in = AIR_SLICES * sqrt(saturate(away / frame.air_in_front.x));
     const float4 air = air_in_front.SampleLevel(
         float3(across, (max(slices_in, 1.0) - 0.5) / AIR_SLICES), 0.0);
-    // Nearer than the first slice's far end there is no slice in front to
-    // blend with: a share of the first one is taken, by the distance
-    // (gfx::AirInFront::share_of_first).
-    const float share = pow(min(slices_in, 1.0), 2.0);
-    return colour * lerp(1.0, air.a, share) + air.rgb * share;
+    // What the air takes along the way, for each colour: the length of the
+    // way in km, times what each of the three things in the air takes in a
+    // km at its thickest, times how much of each there is on average between
+    // the camera's height and the place's. Heights are above the ground the
+    // air's numbers are for, y = 0, and nothing is taken to be below it.
+    const float km = away / 1000.0;
+    const float from = max(frame.eye.y, 0.0) / 1000.0;
+    const float to = max(world.y, 0.0) / 1000.0;
+    const float3 taken =
+        km * (frame.air_takes.rgb * thinning_between(from, to, frame.air_takes.w) +
+              frame.haze_takes.x * thinning_between(from, to, frame.haze_takes.y) +
+              frame.ozone_takes.rgb * layer_between(from, to, frame.ozone_takes.w, frame.haze_takes.z));
+    // One number for what gets through, the three colours' average, as the
+    // table keeps one (shaders/air-in-front.slang).
+    const float through = dot(exp(-taken), float3(1.0 / 3.0));
+    // How bright the air is for each part it hides. Right in front of the
+    // camera the table says the air hides nothing, and the floor keeps that
+    // from dividing by nothing; the light is next to nothing there too.
+    const float3 glow = air.rgb / max(1.0 - air.a, 1e-4);
+    return colour * through + glow * (1.0 - through);
 }
 
 // The light a white matt surface gathers from the surroundings when it faces

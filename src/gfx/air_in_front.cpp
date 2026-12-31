@@ -210,11 +210,6 @@ float AirInFront::depth_of(float distance, float reach) {
   return (std::max(slices_in(distance, reach), 1.0F) - 0.5F) / static_cast<float>(slices);
 }
 
-float AirInFront::share_of_first(float distance, float reach) {
-  const float in = std::min(slices_in(distance, reach), 1.0F);
-  return in * in;
-}
-
 std::vector<glm::vec4> AirInFront::read_back() const {
   const std::size_t pixel_count = std::size_t{side} * side * slices;
   Buffer buffer{*m_device, pixel_count * half_floats_per_pixel * sizeof(std::uint16_t),
