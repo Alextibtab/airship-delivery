@@ -162,7 +162,8 @@ public:
   // scene from, and controls that change `camera` (how wide the camera sees
   // and how it flies: CameraDials), `sun` (where it is in the sky and the
   // colours of its light), `lights` (the scene's point lights), `cycle` (its
-  // day and night, if it has one),
+  // day and night, if it has one), `waves` (what the sea's waves are made
+  // from, if the scene has any: shown on the Sea page),
   // `bump_strength` (what every material's picture of bumps is applied by:
   // gfx::View::bump_strength) and `display` (the exposure and the
   // tone-mapping curve). `note_form` is the form on its "Note" page.

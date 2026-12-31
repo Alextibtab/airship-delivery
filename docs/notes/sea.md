@@ -1,6 +1,6 @@
 # The sea
 
-The sea comes in steps, each a picture that can be judged before the next (issue #324 and those after it, and `docs/PLAN.md`, M3b). The first is a flat surface that reaches the horizon and is lit like everything else. The second is ripples on it, which tilt the way it faces and do not move it. The third is the game's own waves, drawn the same way: tilted, not yet moved. Waves that move the surface, shallows and foam come later, and are listed at the end (issue #347 keeps the order).
+The sea comes in steps, each a picture that can be judged before the next (issue #324 and those after it, and `docs/PLAN.md`, M3b). The first is a flat surface that reaches the horizon and is lit like everything else. The second is ripples on it, which tilt the way it faces and do not move it. The third is the game's own waves, which tilt it the same way. The fourth is those waves moving the surface, so that a crest hides the trough behind it ("Waves", below). Shallows and foam come later, and are listed at the end (issue #347 keeps the order).
 
 What it is built from: the order of work is the one Crest (Bowles, SIGGRAPH 2017 and 2019) and the sea of Atlas (GDC 2019) arrive at, simplest first; the lighting is the renderer's own ([materials.md](materials.md)).
 

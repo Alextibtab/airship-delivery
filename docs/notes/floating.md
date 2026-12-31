@@ -83,6 +83,7 @@ A step for a crate costs about 52 millionths of a second on a sea of eight train
 - **Air.** Nothing slows a box that is falling, and the wind does not push one that floats.
 - **Big things.** A thing as long as the waves, such as a hull, would need the sea asked at several places and not one.
 - **The water's own speeding up and slowing down, in the push that holds a box up.** On a wave's crest water weighs a little less and in its trough a little more. The sideways push allows for that; the upward one does not.
+- **A spinning box's own wobble.** A thing spinning about a line that is not one of its own (a plank tumbling end over end and askew) is turned by its own spin as well as by what pushes it: its weight is spread differently round that line from moment to moment. That turn is left out here, so such a box keeps the line it spins about where a real one would wander. It is left out on purpose: added the plain way it makes a fast spin gain speed out of nothing, step by step, and the careful way is a sum of its own each step. It would show most on a box tumbling through the air, where nothing grips it; the sea scene's boxes are in the air for a second or two.
 - **Other shapes, and weight that is not even.** A crate with its load at the bottom would float the right way up; these float as solid blocks do.
 - **Far from the middle of the world.** A box's place is kept as the world's places are, in numbers that are good to a few millimetres 50 km out. A slow drift there would be lost.
 

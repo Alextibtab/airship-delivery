@@ -302,11 +302,13 @@ int run(const Options &options) {
   // note of that frame records.
   float drawn_seconds = 0.0F;
   // How long the scene has been shown, in seconds. A note can put this
-  // forward: the scene then counts as shown that much earlier.
+  // forward: the scene then counts as shown that much earlier. In doubles,
+  // for the sea's waves: a float's seconds are a sixtieth of a second apart
+  // after a day and a half, and the waves would move in steps.
   const auto scene_time = [&] {
     return options.still || !playing.empty()
-               ? held_seconds
-               : std::chrono::duration<float>{std::chrono::steady_clock::now() - scene_shown}
+               ? static_cast<double>(held_seconds)
+               : std::chrono::duration<double>{std::chrono::steady_clock::now() - scene_shown}
                      .count();
   };
   std::vector<glm::mat4> placements;
@@ -622,7 +624,7 @@ int run(const Options &options) {
   // scene's own time, which a note can set (demo::Afloat).
   // Whether --fail-frame's failure has happened yet.
   bool failed_on_purpose = false;
-  core::FixedTimestep clock{core::Duration{std::chrono::seconds{1}} / 60};
+  core::FixedTimestep clock{core::Duration{std::chrono::seconds{1}} / demo::steps_a_second};
   auto previous = std::chrono::steady_clock::now();
 
   std::uint64_t frames = 0;
@@ -836,7 +838,8 @@ int run(const Options &options) {
     // Worked out here, after any change of scene, so that the time is that of
     // the scene about to be drawn; and from the clock afresh, since `now` was
     // read before a scene shown this frame began.
-    const float scene_seconds = scene_time();
+    const double scene_clock = scene_time();
+    const auto scene_seconds = static_cast<float>(scene_clock);
     drawn_seconds = scene_seconds;
     // A scene with a day and a night: the time of day moves on with the
     // frame's time, and places the sun and the moon, and the light from the
@@ -871,7 +874,7 @@ int run(const Options &options) {
     // as it is now: its waves, or none, and its level, which the panel can
     // move under them.
     if (afloat.size() > 0 && sun.sea) {
-      afloat.move_to(static_cast<double>(scene_seconds),
+      afloat.move_to(scene_clock,
                      waves ? std::span<const sim::Wave>{trains} : std::span<const sim::Wave>{},
                      sun.sea->level);
       for (std::size_t which = 0; which < afloat.size(); ++which) {
@@ -929,7 +932,7 @@ int run(const Options &options) {
     const glm::vec2 waves_around{camera.position.x, camera.position.z};
     std::vector<gfx::SeaWave> sea_waves;
     if (waves && sun.sea) {
-      sea_waves = demo::waves_drawn(trains, waves_around, static_cast<double>(scene_seconds));
+      sea_waves = demo::waves_drawn(trains, waves_around, scene_clock);
     }
     bool drawn = false;
     try {

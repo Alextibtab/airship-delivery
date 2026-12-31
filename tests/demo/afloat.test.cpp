@@ -162,6 +162,17 @@ TEST_CASE("A jump far ahead in time costs no more than one round of steps", "[de
   held.move_to(86400.0 + 4.0, sea, 0.0F);
   // Two boxes, 1200 steps each at most.
   CHECK(held.steps_taken() <= std::size_t{2400});
+  // And one given an hour, or longer than any clock runs, is given the
+  // longest round there is: a jump of two hours is stepped through for at
+  // most that round, and not for the 216,000 steps an hour would be.
+  std::vector<demo::Floating> seldom = two_boxes();
+  seldom[0].again_every = 3600.0F;
+  seldom[1].again_every = 1e12F;
+  demo::Afloat slow{seldom};
+  slow.move_to(7200.0 - 0.5, sea, 0.0F);
+  const auto most = static_cast<std::size_t>(demo::longest_round) * demo::steps_a_second;
+  CHECK(slow.steps_taken() > std::size_t{0});
+  CHECK(slow.steps_taken() <= 2 * most);
 }
 
 TEST_CASE("Between two steps a box is drawn between where they had it", "[demo][afloat]") {

@@ -12,7 +12,16 @@ export namespace airship::demo {
 
 // How many steps the simulation takes in a second: the game's fixed step is
 // a sixtieth of a second, however long a frame takes to draw.
+// The app's clock is made from this number (app/main.cpp), so the two
+// cannot drift apart.
 inline constexpr int steps_a_second = 60;
+
+// How long a box's round is when a scene does not say, and the longest it
+// may be, in seconds (Floating::again_every). A jump in time is stepped
+// through for at most one round, so the longest round is the most a single
+// frame can be made to work through: two minutes is 7,200 steps a box.
+inline constexpr float usual_round = 20.0F;
+inline constexpr float longest_round = 120.0F;
 
 // A box in a scene's sea, and which of the scene's things is drawn as it.
 struct Floating {
@@ -27,8 +36,10 @@ struct Floating {
   // crate's fall into the sea is over in a few seconds, and this lets it be
   // watched again. And it makes where a box is depend on nothing but the
   // time: a note or a recording that says "40 seconds in" gets the same
-  // picture every time, for at most one round of steps.
-  float again_every = 20.0F;
+  // picture every time, for at most one round of steps. From 1 to
+  // `longest_round`: a longer one is held to that, and one that is shorter
+  // or not a number is `usual_round`.
+  float again_every = usual_round;
 };
 
 // Where to draw a box: a cube one metre across about its own middle, made

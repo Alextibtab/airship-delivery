@@ -24,10 +24,12 @@ void Afloat::move_to(double seconds, std::span<const sim::Wave> waves, float lev
   }
   constexpr double step = 1.0 / steps_a_second;
   for (One &one : m_boxes) {
-    // A box with no time given to go again is given the ordinary one: with
-    // none at all, a jump far ahead in time would be stepped all the way.
+    // A box with no time given to go again is given the ordinary one, and
+    // one given a very long time the longest: with none at all, or an hour,
+    // a jump far ahead in time would be stepped all the way.
     const float asked = one.made.again_every;
-    const double every = std::isfinite(asked) && asked >= 1.0F ? static_cast<double>(asked) : 20.0;
+    const auto every = static_cast<double>(
+        std::isfinite(asked) && asked >= 1.0F ? std::min(asked, longest_round) : usual_round);
     const double rounds = std::floor(seconds / every);
     const double started = rounds * every;
     const double in_steps = (seconds - started) / step;

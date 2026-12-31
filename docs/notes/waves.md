@@ -2,7 +2,7 @@
 
 `airship.sim` holds the sea's waves as numbers: how high the water is at a place and a time, which way its surface faces there and how it is moving. It draws nothing and imports nothing that does. It is there so that a thing that falls into the sea, or floats on it, meets the same water the picture shows (issues #347 and #348).
 
-The sea's shader works out the same sums from the same list of trains (`wave_slope` in `shaders/sea.slang`), and a test holds the two together: the sea is drawn with three trains crossing, and each pixel must be lit as the way `water_at` says the surface faces there. So far the shader only tilts the surface by them, as it does for ripples ([sea.md](sea.md)), and does not move it; and no scene sends it any yet.
+The sea's shader works out the same sums from the same list of trains (`wave_slope` in `shaders/sea.slang`), and a test holds the two together: the sea is drawn with three trains crossing, and each pixel must be lit as the way `water_at` says the surface faces there. The shader tilts the surface by them, as it does for ripples, and moves it by them too where there are corners to move ([sea.md](sea.md), "Waves"). The `sea` scene sends it sixteen trains ([sea.md](sea.md), "Which waves").
 
 ![One wave's shape, and a sea of eight seen from above](../images/waves.png)
 

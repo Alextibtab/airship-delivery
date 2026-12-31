@@ -15,11 +15,15 @@ Buffer fan_buffer(const Device &device, std::span<const std::uint32_t> fan) {
   return buffer;
 }
 
+// How many numbers the fan's list has: three for each triangle, with one
+// triangle a spoke at the middle and two for every patch further out.
+constexpr std::uint32_t fan_numbers = 3 * SeaSurface::spokes * (2 * SeaSurface::rings - 1);
+
 } // namespace
 
 std::vector<std::uint32_t> SeaSurface::fan() {
   std::vector<std::uint32_t> triangles;
-  triangles.reserve(std::size_t{6} * spokes * rings);
+  triangles.reserve(fan_numbers);
   for (std::uint32_t ring = 0; ring < rings; ++ring) {
     for (std::uint32_t spoke = 0; spoke < spokes; ++spoke) {
       const std::uint32_t next = (spoke + 1) % spokes;
@@ -47,7 +51,7 @@ SeaSurface::SeaSurface(const Device &device, const SeaSurfaceOptions &options)
                   .target_format = options.target_format,
                   .frame_layout = options.frame_layout,
                   .material_layout = options.material_layout}},
-      m_fan{fan_buffer(device, fan())}, m_fan_count{static_cast<std::uint32_t>(fan().size())} {}
+      m_fan{fan_buffer(device, fan())}, m_fan_count{fan_numbers} {}
 
 DrawConstants SeaSurface::constants_for(const Sea &sea) {
   DrawConstants constants;

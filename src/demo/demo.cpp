@@ -1027,8 +1027,10 @@ Setup sea(const Resources &resources) {
   // as a frame can be told of, straying further from the wind than a sea is
   // made with to begin with: with eight keeping close to it the sea looked
   // woven from the air, the same few crossings over and over.
-  setup.waves = sim::WaveSettings{
-      .count = static_cast<int>(gfx::most_sea_waves), .spread = 1.0F, .shorter = 0.78F};
+  setup.waves = sim::WaveSettings{.count = static_cast<int>(gfx::most_sea_waves),
+                                  .towards = setup.sun.sea->ripple_towards,
+                                  .spread = 1.0F,
+                                  .shorter = 0.78F};
   // Four boxes for the sea to carry (docs/notes/floating.md), out over the
   // water in front of the camera and clear of the deck, which they would
   // fall through. Each is let go again every half minute. They are plain

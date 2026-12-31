@@ -29,6 +29,8 @@ static_assert(floats_in<gfx::DayCycle> == 18);
 static_assert(floats_in<gfx::Smoothing> == 3);
 static_assert(floats_in<gfx::Surroundings> == 9);
 static_assert(floats_in<gfx::Sea> == 10);
+// Two whole numbers and five floats, each the size of a float.
+static_assert(floats_in<sim::WaveSettings> == 7);
 
 // The sun and the display are not all floats, so they cannot be counted that
 // way. Each is checked to be exactly as big as the members the list below
@@ -194,10 +196,17 @@ void each_setting(Io &io, Note &note) {
     // what the game has.
     sim::WaveSettings &waves = *note.waves;
     io("waves.seed", waves.seed, Limits{.least = 0.0F});
-    auto count = static_cast<std::uint32_t>(std::max(waves.count, 1));
+    // The count goes through a whole number that cannot be below nothing,
+    // which is what a note holds. It is put back only if the note changed
+    // it: a setting a note does not name stays as it was, a count the scene
+    // has out of range too.
+    const auto count_before = static_cast<std::uint32_t>(std::max(waves.count, 1));
+    std::uint32_t count = count_before;
     io("waves.count", count,
        Limits{.least = 1.0F, .most = static_cast<float>(gfx::most_sea_waves)});
-    waves.count = static_cast<int>(count);
+    if (count != count_before) {
+      waves.count = static_cast<int>(count);
+    }
     io("waves.towards", waves.towards);
     io("waves.spread", waves.spread);
     io("waves.longest", waves.longest, Limits{.least = 0.1F, .most = 1e4F});
