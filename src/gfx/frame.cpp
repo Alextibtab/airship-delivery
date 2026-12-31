@@ -283,9 +283,130 @@ FrameConstants FrameConstants::from(const View &view, const Sun &sun, const SkyN
       .from_screen = from_screen_about(view.view_projection, view.eye),
       .cloud_shade = shade.shade,
       .cloud_heights = shade.heights,
+      .air_takes = sun.air ? glm::vec4{sun.air->rayleigh_scattering, sun.air->rayleigh_height}
+                           : glm::vec4{0.0F, 0.0F, 0.0F, 1.0F},
+      .haze_takes = sun.air ? glm::vec4{sun.air->mie_scattering + sun.air->mie_absorption,
+                                        sun.air->mie_height, sun.air->ozone_half_width,
+                                        sun.air->ground_radius}
+                            : glm::vec4{0.0F, 1.0F, 1.0F, 6360.0F},
+      .ozone_takes =
+          sun.air ? glm::vec4{sun.air->ozone_absorption, sun.air->ozone_centre} : glm::vec4{0.0F},
       .sea_waves_around = glm::vec4{view.sea_waves_around, static_cast<float>(trains), 0.0F},
       .sea_waves = sea_waves,
   };
+}
+
+namespace {
+
+// The functions below are thinning_along, layer_along and what they
+// call in shaders/frame-inputs.slang, which explains them: the same sums in
+// the same order, so that the two give the same numbers.
+
+// The area of a bell curve's tail from x outwards, as a multiple of the
+// curve's height at x.
+float bell_tail(float x) {
+  const float t = 1.0F / (1.0F + 0.46F * x);
+  return t *
+         (0.259527208F +
+          t * (0.259058854F +
+               t * (0.240699236F + t * (0.124332278F + t * (0.243666734F - t * 0.127312877F)))));
+}
+
+// How much air there is along a line of sight `km` long that starts `from`
+// km up, rises by `climb` for each km along it and has the ground curving
+// away under it at `bend`: as so many km of the air at the ground. The air
+// falls to 1/e of itself for every `scale_given` km of height.
+float thinning_along(float from, float climb, float km, float bend, float scale_given) {
+  const float scale = std::max(scale_given, 1e-6F);
+  const float to = from + climb * km + bend * km * km;
+  const bool dips = climb < 0.0F && -climb / (2.0F * bend) < km;
+  const float lowest = from - climb * climb / (4.0F * bend);
+  if (std::abs(climb) * km + bend * km * km < 0.1F * scale) {
+    const float middle = from + 0.5F * climb * km + 0.25F * bend * km * km;
+    return km *
+           (std::exp(-from / scale) + 4.0F * std::exp(-middle / scale) + std::exp(-to / scale)) /
+           6.0F;
+  }
+  const float per_km = std::sqrt(bend / scale);
+  const float start = climb / (2.0F * scale * per_km);
+  const float end = start + per_km * km;
+  const float here = std::exp(-from / scale);
+  const float there = std::exp(-to / scale);
+  const float half_bell = 0.8862269F / per_km;
+  if (climb >= 0.0F) {
+    return half_bell * (here * bell_tail(start) - there * bell_tail(end));
+  }
+  if (!dips) {
+    return half_bell * (there * bell_tail(std::max(-end, 0.0F)) - here * bell_tail(-start));
+  }
+  return half_bell * (2.0F * std::exp(-lowest / scale) - here * bell_tail(-start) -
+                      there * bell_tail(std::max(end, 0.0F)));
+}
+
+// Where along the line it is under a level: from `first` to `second` km
+// along it.
+std::pair<float, float> under(float from, float climb, float km, float bend, float level) {
+  const float start = from - level;
+  const float inside = climb * climb - 4.0F * bend * start;
+  if (inside <= 0.0F) {
+    const float lowest_at = std::clamp(-climb / (2.0F * bend), 0.0F, km);
+    return {lowest_at, lowest_at};
+  }
+  const float t = -0.5F * (climb + (climb >= 0.0F ? 1.0F : -1.0F) * std::sqrt(inside));
+  const float one = t / bend;
+  const float other = t != 0.0F ? start / t : one;
+  return {std::clamp(std::min(one, other), 0.0F, km), std::clamp(std::max(one, other), 0.0F, km)};
+}
+
+// The line's height above a level, added up from `begin` to `end` km along
+// it, and counted from `begin`.
+float above_between(float from, float climb, float bend, float level, float begin, float end) {
+  const float length = std::max(end - begin, 0.0F);
+  const float at_begin = from - level + (climb + bend * begin) * begin;
+  const float slope = climb + 2.0F * bend * begin;
+  return ((bend * length / 3.0F + 0.5F * slope) * length + at_begin) * length;
+}
+
+// How much of the ozone's layer there is along the line, as so many km of
+// the layer's middle: the layer is thickest there and has straight sides
+// down to nothing `half_width` above and below (extinction in
+// shaders/atmosphere.slang). Only the stretches inside the layer are added
+// up.
+float layer_along(float from, float climb, float km, float bend, float centre, float half_width) {
+  const float width = std::max(half_width, 1e-6F);
+  const float foot = centre - width;
+  const float top = centre + width;
+  const auto under_top = under(from, climb, km, bend, top);
+  const auto under_middle = under(from, climb, km, bend, centre);
+  const auto under_foot = under(from, climb, km, bend, foot);
+  return std::max(
+             above_between(from, climb, bend, foot, under_middle.first, under_foot.first) +
+                 above_between(from, climb, bend, foot, under_foot.second, under_middle.second) -
+                 above_between(from, climb, bend, top, under_top.first, under_middle.first) -
+                 above_between(from, climb, bend, top, under_middle.second, under_top.second),
+             0.0F) /
+         width;
+}
+
+} // namespace
+
+glm::vec3 air_lets_through(const Atmosphere &air, float from_height, float to_height,
+                           float distance) {
+  // The air's numbers are for kilometres.
+  const float km = std::max(distance, 0.0F) / 1000.0F;
+  const float from = std::max(from_height, 0.0F) / 1000.0F;
+  const float climb =
+      std::clamp((std::max(to_height, 0.0F) / 1000.0F - from) / std::max(km, 1e-9F), -1.0F, 1.0F);
+  const float bend =
+      std::max((1.0F - climb * climb) / (2.0F * std::max(air.ground_radius + from, 1.0F)), 1e-9F);
+  const glm::vec3 taken = glm::max(
+      air.rayleigh_scattering * thinning_along(from, climb, km, bend, air.rayleigh_height) +
+          glm::vec3{(air.mie_scattering + air.mie_absorption) *
+                    thinning_along(from, climb, km, bend, air.mie_height)} +
+          air.ozone_absorption *
+              layer_along(from, climb, km, bend, air.ozone_centre, air.ozone_half_width),
+      glm::vec3{0.0F});
+  return glm::exp(-taken);
 }
 
 vk::raii::DescriptorSetLayout create_frame_layout(const Device &device) {
