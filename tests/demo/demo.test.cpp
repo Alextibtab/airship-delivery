@@ -98,6 +98,62 @@ TEST_CASE("The sea scenes have waves, driven the way their ripples drift", "[dem
   }
 }
 
+TEST_CASE("A scene's boxes are each a thing of the scene, drawn where the box starts",
+          "[demo][afloat]") {
+  const demo::Resources files = resources();
+  std::size_t with_boxes = 0;
+  for (const demo::Entry &entry : demo::scenes()) {
+    const demo::Setup setup = entry.build(files);
+    CAPTURE(entry.name);
+    if (setup.floats.empty()) {
+      continue;
+    }
+    ++with_boxes;
+    // Boxes are for a sea.
+    if (!setup.sun.sea) {
+      FAIL_CHECK("boxes and no sea");
+      continue;
+    }
+    const float level = setup.sun.sea->level;
+    std::set<std::size_t> items;
+    for (const demo::Floating &floating : setup.floats) {
+      REQUIRE(floating.item < setup.content.items.size());
+      // No two boxes are drawn as the same thing.
+      CHECK(items.insert(floating.item).second);
+      const gfx::SceneSource::Item &item = setup.content.items[floating.item];
+      // One cube, a metre across about its own middle, not moved within
+      // its model: the placement is all that sizes and places it.
+      REQUIRE(item.model.meshes.size() == 1);
+      REQUIRE(item.model.parts.size() == 1);
+      CHECK(item.model.parts[0].transform == glm::mat4{1.0F});
+      glm::vec3 least{1e9F};
+      glm::vec3 most{-1e9F};
+      for (const gfx::Vertex &corner : item.model.meshes[0].vertices) {
+        const glm::vec3 at{corner.position[0], corner.position[1], corner.position[2]};
+        least = glm::min(least, at);
+        most = glm::max(most, at);
+      }
+      CHECK(least == glm::vec3{-0.5F});
+      CHECK(most == glm::vec3{0.5F});
+      CHECK(item.placement == demo::placement_of(floating.box));
+      // It starts over the water, to fall in or be set down, and is let
+      // go again in a time worth watching.
+      CHECK(floating.box.at.y > level);
+      CHECK(floating.again_every >= 10.0F);
+      CHECK(floating.again_every <= 120.0F);
+      // And it is a box the simulation will move.
+      sim::Box moved = floating.box;
+      sim::move(moved, {}, level, 0.0, 1.0F / 60.0F);
+      CHECK(moved.at != floating.box.at);
+    }
+  }
+  // The sea scene has them, and so the scenes made from it.
+  CHECK(with_boxes >= 1);
+  const demo::Entry *sea = demo::find_scene("sea");
+  REQUIRE(sea != nullptr);
+  CHECK(sea->build(files).floats.size() == 4);
+}
+
 TEST_CASE("The game's waves are handed to a frame with their place in their cycle",
           "[demo][waves]") {
   const std::vector<sim::Wave> waves = sim::make_waves({.seed = 5, .count = 6});

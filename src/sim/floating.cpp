@@ -24,8 +24,10 @@ constexpr int pieces = pieces_a_side * pieces_a_side * pieces_a_side;
 // not a box.
 constexpr int most_shorter_steps = 64;
 
-// A box that can be: it weighs something, has a size each way, and every
-// number of it is one.
+// A box that can be: it weighs something, has a size each way, is turned
+// some way (a turn of four noughts is no turn at all, and making it one unit
+// long would give numbers that are not numbers), and every number of it is
+// one.
 bool can_be(const Box &box) {
   const auto finite = [](glm::vec3 numbers) {
     return std::isfinite(numbers.x) && std::isfinite(numbers.y) && std::isfinite(numbers.z);
@@ -33,7 +35,8 @@ bool can_be(const Box &box) {
   return std::isfinite(box.mass) && box.mass > 0.0F && finite(box.size) && box.size.x > 0.0F &&
          box.size.y > 0.0F && box.size.z > 0.0F && finite(box.at) && finite(box.velocity) &&
          finite(box.spin) && std::isfinite(box.turned.w) &&
-         finite({box.turned.x, box.turned.y, box.turned.z});
+         finite({box.turned.x, box.turned.y, box.turned.z}) &&
+         glm::dot(box.turned, box.turned) > 0.0F;
 }
 
 // The sea round the box at one moment, as a tilted flat sheet through the

@@ -3,8 +3,8 @@ add_library(airship::demo ALIAS airship_demo)
 
 target_sources(
   airship_demo
-  PUBLIC FILE_SET CXX_MODULES FILES demo.cppm ground.cppm note.cppm surfaces.cppm
-  PRIVATE demo.cpp ground.cpp note.cpp surfaces.cpp
+  PUBLIC FILE_SET CXX_MODULES FILES afloat.cppm demo.cppm ground.cppm note.cppm surfaces.cppm
+  PRIVATE afloat.cpp demo.cpp ground.cpp note.cpp surfaces.cpp
 )
 target_link_libraries(
   airship_demo

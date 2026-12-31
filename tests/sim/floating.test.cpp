@@ -454,7 +454,9 @@ TEST_CASE("A box that cannot be is left as it is", "[sim][floating]") {
   for (Box box : {Box{.mass = 0.0F}, Box{.mass = -5.0F}, Box{.mass = not_a_number},
                   Box{.size = {1.0F, 0.0F, 1.0F}}, Box{.size = {-1.0F, 1.0F, 1.0F}},
                   Box{.at = {0.0F, not_a_number, 0.0F}},
-                  Box{.velocity = {std::numeric_limits<float>::infinity(), 0.0F, 0.0F}}}) {
+                  Box{.velocity = {std::numeric_limits<float>::infinity(), 0.0F, 0.0F}},
+                  // Turned no way at all: four noughts.
+                  Box{.turned = glm::quat{0.0F, 0.0F, 0.0F, 0.0F}}}) {
     box.at.x = 7.0F;
     const Box before = box;
     move(box, calm, 0.0F, 0.0, step);

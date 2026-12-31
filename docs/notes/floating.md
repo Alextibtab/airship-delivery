@@ -37,6 +37,22 @@ The grip on a *spinning* box gets the same backward step, or a block of foam spi
 
 And the lightest, thinnest things need a second. The quicker a thing bobs, the shorter the steps it has to be moved in: a step longer than a third of one bob and it gains height at every bob until it is thrown out of the sea. A crate bobs once or twice a second, and a sixtieth of a second is plenty. A sheet of foam a metre square and 2 cm thick bobs over twenty times a second. So `move` works out the quickest the box could bob (from its weight and the widest slice through it) and, if a sixtieth of a second is more than a twelfth of that, takes the step in several shorter ones through the same water, without asking the sea again. A crate's step is one step; the sheet of foam's is five. Sixty-four is the most, which is enough for anything down to a sheet of paper.
 
+## In a scene
+
+![Four boxes in the sea scene: let go, two seconds on, nine, and twenty-seven](../images/sea-boxes.png)
+
+*The sea scene's four boxes half a second after they are let go, then 2.4, 9 and 27 seconds on, from a camera 3 m over the water (each picture at half size). The crate and the plank go right under and come back up; the crate ends corner up, as a cube of its weight does; the raft lies flat and tilts with the water; the foam sits on top.*
+
+The `sea` scene has four boxes out over the water in front of its camera ([scenes.md](scenes.md)): a crate of a cubic metre and 400 kg let go from 12 m, a plank let go tumbling from 6 m, a block of foam from 8 m, and a raft set down. The scenes made from it, `island` and `all-together`, have them too.
+
+They are the first things in a scene that the simulation moves. Everything else that moves in a scene is put where a sum says it is at that moment; a box is where its last step left it. `demo::Afloat` (`src/demo/afloat.cppm`) keeps them, and three things about it are worth knowing.
+
+- **Steps by the scene's time.** Before each frame the boxes are stepped along, a sixtieth of a second at a time, until they have caught up with the scene's clock: no steps in a short frame, several in a long one. The sea they are stepped through is the scene's sea, waves and level, so the dials on the Sea page move the boxes too. One dial is the exception: "Move the surface" changes only how the sea is drawn ([sea.md](sea.md), "Waves"). Unticked, the sea is a flat sheet and the boxes still rise and sink with the waves, over it and into it, because the water the simulation knows of has not changed.
+- **Let go again every half minute.** A fall into the sea is over in seconds, and this lets it be watched again. It also makes where a box is depend on the time and nothing else: a note or a recording that says "40 seconds in" gets the same picture every time, and a jump in time costs at most one round of steps. If time goes back, the boxes start their round again.
+- **Drawn between steps.** A frame rarely falls on a step. A box stepped sixty times a second and drawn a hundred and forty-four times would stand still for a frame or two and then jump. So it is drawn between where its last two steps had it, as far along as the frame's moment is between them, which costs being one step late.
+
+The boxes fall through the deck and through each other, and the sea does not splash: see below.
+
 ## What it gets right
 
 Tests in `tests/sim/floating.test.cpp` hold it to these, worked out by hand and not read off the code:
@@ -61,12 +77,13 @@ A step for a crate costs about 52 millionths of a second on a sea of eight train
 
 ## What is missing
 
-- **Anything to look at.** No scene has a box yet. That is the next step, and it needs the game's fixed steps to drive something in a scene for the first time.
+- **Letting one go by hand.** The sea scene's boxes are let go by the clock. Nothing yet drops one when a key is pressed, or from the airship.
 - **A splash.** The box goes into the sea and the sea does not notice.
 - **Touching anything else.** Boxes pass through each other, through islands and through the sea bed.
 - **Air.** Nothing slows a box that is falling, and the wind does not push one that floats.
 - **Big things.** A thing as long as the waves, such as a hull, would need the sea asked at several places and not one.
 - **The water's own speeding up and slowing down, in the push that holds a box up.** On a wave's crest water weighs a little less and in its trough a little more. The sideways push allows for that; the upward one does not.
+- **A spinning box's own wobble.** A thing spinning about a line that is not one of its own (a plank tumbling end over end and askew) is turned by its own spin as well as by what pushes it: its weight is spread differently round that line from moment to moment. That turn is left out here, so such a box keeps the line it spins about where a real one would wander. It is left out on purpose: added the plain way it makes a fast spin gain speed out of nothing, step by step, and the careful way is a sum of its own each step. It would show most on a box tumbling through the air, where nothing grips it; the sea scene's boxes are in the air for a second or two.
 - **Other shapes, and weight that is not even.** A crate with its load at the bottom would float the right way up; these float as solid blocks do.
 - **Far from the middle of the world.** A box's place is kept as the world's places are, in numbers that are good to a few millimetres 50 km out. A slow drift there would be lost.
 

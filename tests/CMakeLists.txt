@@ -36,7 +36,12 @@ add_dependencies(assets_tests airship_assets_files)
 
 airship_add_test(
   demo_tests
-  SOURCES demo/demo.test.cpp demo/ground.test.cpp demo/note.test.cpp demo/surfaces.test.cpp
+  SOURCES
+    demo/afloat.test.cpp
+    demo/demo.test.cpp
+    demo/ground.test.cpp
+    demo/note.test.cpp
+    demo/surfaces.test.cpp
   LIBRARIES airship::demo
 )
 target_compile_definitions(demo_tests PRIVATE AIRSHIP_ASSET_DIRECTORY="${AIRSHIP_ASSET_DIRECTORY}")

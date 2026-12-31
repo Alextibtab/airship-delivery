@@ -312,7 +312,11 @@ int run(const Options &options) {
                      .count();
   };
   std::vector<glm::mat4> placements;
+  // The boxes in the scene's sea, if it has any: the one thing so far that
+  // the simulation moves, a step at a time (demo::Afloat).
+  demo::Afloat afloat;
   const auto placements_as_built = [&] {
+    afloat = demo::Afloat{setup.floats};
     scene_shown = std::chrono::steady_clock::now();
     held_seconds = 0.0F;
     drawn_seconds = 0.0F;
@@ -614,11 +618,13 @@ int run(const Options &options) {
     titles.push_back(entry.title);
   }
 
-  // The simulation will advance in fixed steps of one sixtieth of a second, however
-  // long each frame takes. Nothing is simulated yet; the steps are only counted.
+  // The simulation advances in fixed steps of one sixtieth of a second, however
+  // long each frame takes. These steps are only counted; the boxes in a
+  // scene's sea, the one thing simulated so far, take their steps by the
+  // scene's own time, which a note can set (demo::Afloat).
   // Whether --fail-frame's failure has happened yet.
   bool failed_on_purpose = false;
-  core::FixedTimestep clock{core::Duration{std::chrono::seconds{1}} / 60};
+  core::FixedTimestep clock{core::Duration{std::chrono::seconds{1}} / demo::steps_a_second};
   auto previous = std::chrono::steady_clock::now();
 
   std::uint64_t frames = 0;
@@ -858,6 +864,30 @@ int run(const Options &options) {
       }
     }
 
+    // The sea's trains of waves, made from the dials when a frame first
+    // needs them and again whenever the dials have changed since.
+    if (waves && sun.sea && trains_made_from != waves) {
+      trains = sim::make_waves(*waves);
+      trains_made_from = waves;
+    }
+    // Boxes in the sea are stepped along to this frame's moment, on the sea
+    // as it is now: its waves, or none, and its level, which the panel can
+    // move under them. That is the simulation's sea, whatever is drawn: with
+    // "Move the surface" unticked the sea is drawn flat and the boxes still
+    // ride the waves, which shows where the water is.
+    if (afloat.size() > 0 && sun.sea) {
+      afloat.move_to(scene_clock,
+                     waves ? std::span<const sim::Wave>{trains} : std::span<const sim::Wave>{},
+                     sun.sea->level);
+      for (std::size_t which = 0; which < afloat.size(); ++which) {
+        const std::size_t item = afloat.item(which);
+        placements[item] = afloat.placement(which);
+        if (scene) {
+          scene->place(item, placements[item]);
+        }
+      }
+    }
+
     // The frame about to be drawn is settled now, and a recording takes a
     // note of it. A recording that is full stops by itself.
     if (recording_on) {
@@ -904,10 +934,6 @@ int run(const Options &options) {
     const glm::vec2 waves_around{camera.position.x, camera.position.z};
     std::vector<gfx::SeaWave> sea_waves;
     if (waves && sun.sea) {
-      if (trains_made_from != waves) {
-        trains = sim::make_waves(*waves);
-        trains_made_from = waves;
-      }
       sea_waves = demo::waves_drawn(trains, waves_around, scene_clock);
     }
     bool drawn = false;
