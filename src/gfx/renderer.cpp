@@ -61,16 +61,17 @@ void change_layout(const vk::raii::CommandBuffer &commands, vk::Image image,
 // half the sky, which is a little over one to a degree, and a cube's face
 // covers 90 degrees.
 constexpr std::uint32_t sky_light_size = 128;
-// How far the table of the air in front of the scene reaches, in metres.
-// What is further away is given the brightness of air this far off: how
-// much of itself still shows is not the table's to say (air_lets_through).
-// The sea runs level to the horizon, hundreds of kilometres of it seen from
-// high up, and by 200 km the air's brightness has all but settled into the
-// sky's at the horizon, so that the far water meets the sky and not a band
-// of another colour. Slices this thick cost nothing close by, for the same
-// reason: the table only says how bright the air is, which hardly changes
-// there.
-constexpr float air_reach = 200'000.0F;
+// How far the table of the air in front of the scene reaches, in metres:
+// as far as a level line of sight takes to climb out of a round planet's
+// air. The sea runs level to the horizon, and the furthest of it is seen
+// along such a line, through all the air there is; with the table reaching
+// that far, it is given the brightness of all that air and ends the colour
+// of the sky above it. A table that stopped at 200 km left the far sea a
+// tenth short of the sky's colour at sunset, when the air that is still lit
+// is the air far off and high up. Slices this thick cost nothing close by:
+// the table only says how bright the air is, which hardly changes there,
+// and how much air there is is not the table's to say (air_lets_through).
+constexpr float air_reach = 1'000'000.0F;
 
 // One opaque white pixel: the texture of anything that has none.
 constexpr std::array white_pixel{std::byte{255}, std::byte{255}, std::byte{255}, std::byte{255}};
