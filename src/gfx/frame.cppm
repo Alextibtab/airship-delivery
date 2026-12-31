@@ -373,6 +373,14 @@ struct Shadows {
   // one can be blended into the next and no line shows where they meet: the
   // last fifth, as Bevy has it. From 0 up to, and not, 1.
   float overlap = 0.2F;
+  // Where the GPU follows rays (Device::traces_rays), find the shadows by
+  // following a ray from each place towards the sun, and leave the maps
+  // undrawn (docs/notes/shadows.md, "Following a ray to the sun"). Then
+  // nothing above is read, nor checked to make sense, since all of it is
+  // about the maps: such shadows are as sharp far away as near, and reach as
+  // far as the scene does. Where the GPU does not follow rays this changes
+  // nothing, and the maps are used.
+  bool by_rays = true;
 };
 
 // The most trains of waves a sea is drawn with: as many places as the
@@ -604,6 +612,10 @@ struct FrameConstants {
   // in a metre; and how far its crests rise, in metres. The second: where in
   // its cycle it is at that place now, in radians, and three of padding.
   std::array<glm::vec4, most_sea_waves * 2> sea_waves{};
+  // In the first number, 1 if the sun's shadows are found by following rays
+  // in this frame (Shadows::by_rays), and 0 if not. The renderer fills it
+  // in, since it knows what the GPU can do. Three of padding.
+  glm::vec4 shadow_rays{0.0F};
 
   // The constants for a view and a sun, and for the light from the
   // surroundings as a SkyLight made from them gives it. The surroundings are

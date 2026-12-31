@@ -96,13 +96,20 @@ TEST_CASE("A file that is plainly not SPIR-V is rejected", "[gfx][shader]") {
 
 // Every .spv file in the build's shader folder, so a new shader is covered
 // without a change here. This is where a shader that uses a GPU feature the
-// device has not switched on is caught: the validation layers report it.
+// device has not switched on is caught: the validation layers report it. The
+// shaders that ask rays are left out on a GPU that does not follow them.
 TEST_CASE("The GPU driver accepts every compiled shader", "[gfx][shader]") {
   const auto device = open_device({.validation = Validation::Required});
 
   std::size_t shaders = 0;
   for (const auto &entry : std::filesystem::directory_iterator{AIRSHIP_SHADER_DIRECTORY}) {
     if (entry.path().extension() != ".spv") {
+      continue;
+    }
+    // A shader compiled to ask rays (TRACED_SOURCES in
+    // shaders/CMakeLists.txt) is for a GPU that follows them, and is never
+    // loaded on one that does not.
+    if (!device->traces_rays() && entry.path().stem().string().ends_with("-traced")) {
       continue;
     }
     ++shaders;

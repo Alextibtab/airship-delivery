@@ -330,14 +330,66 @@ static const float3 stretch_colours[4] = {
     float3(1.0, 0.45, 0.45), float3(0.45, 1.0, 0.45), float3(0.45, 0.55, 1.0), float3(1.0, 0.95, 0.35),
 };
 
+#ifdef TRACED_SHADOWS
+// How far a ray towards the sun starts off the surface it leaves, along the
+// way the surface faces: this far, and this much more for each metre the
+// place is from the eye. A place worked out for a pixel is not exactly on its
+// triangle, and a ray that began a hair behind the surface would meet that
+// same surface at once and call the place shadowed. Far away a number has
+// fewer digits left for the small part of a place, so the start is further
+// off there, where it also covers less of a pixel. A thing standing on the
+// ground loses this much of its shadow where the two touch.
+static const float ray_lift = 0.002;
+static const float ray_lift_per_metre = 0.0005;
+// How far a ray is followed, in metres, before the way to the sun is called
+// clear: further than anything is across.
+static const float ray_reach = 1e6;
+
+// How much of the sun's light reaches a place, found by following a line
+// from it towards the sun and asking the GPU whether any triangle of the
+// scene is in the way: 0 if one is, 1 if none. There is nothing between the
+// two, so the edge of such a shadow is as sharp as the edge of the thing
+// that casts it, and as steady. The frame's mixing smooths its steps as it
+// does any other edge on screen.
+float sun_reaching_by_ray(float3 place, float3 faces) {
+    const float3 towards_sun = frame.towards_sun.xyz;
+    // A surface turned away from the sun is in its own shadow, with no
+    // need to ask: a ray from it would only go through the thing itself.
+    if (dot(faces, towards_sun) <= 0.0) {
+        return 0.0;
+    }
+    RayDesc ray;
+    ray.Origin =
+        place + faces * (ray_lift + ray_lift_per_metre * distance(place, frame.eye.xyz));
+    ray.Direction = towards_sun;
+    ray.TMin = 0.0;
+    ray.TMax = ray_reach;
+    // A ray query is a search that the shader steps itself. Told that
+    // nothing is see-through and that the first thing found will do, it
+    // needs one step: the search runs to its end, and what is asked after
+    // is only whether it found a triangle.
+    RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> search;
+    search.TraceRayInline(solids, RAY_FLAG_NONE, 0xFF, ray);
+    search.Proceed();
+    return search.CommittedStatus() == COMMITTED_TRIANGLE_HIT ? 0.0 : 1.0;
+}
+#endif
+
 // How much of the sun's light reaches a place in the world: 1 in the open, 0
 // in shadow, and between the two at a shadow's edge. `faces` is the way the
 // surface there faces, one unit long, as the mesh has it and not as a
 // picture of bumps tilts it. `stretch` is set to the colour of the map the
 // place was read from (stretch_colours), mixed as the maps are where one
-// hands over to the next, or white in a frame without shadows.
+// hands over to the next, or white in a frame without shadows or one whose
+// shadows are found by following rays.
 float sun_reaching(float3 place, float3 faces, float2 screen, out float3 stretch) {
     stretch = float3(1.0, 1.0, 1.0);
+#ifdef TRACED_SHADOWS
+    // The same for every pixel of the frame, like the choice below.
+    if (frame.shadow_rays.x > 0.5) {
+        return sun_reaching_by_ray(place, faces);
+    }
+#endif
     // A frame without shadows. The same for every pixel of the frame, so no
     // pixel's neighbours disagree about whether the maps are read.
     if (frame.shadow.x <= 0.0) {

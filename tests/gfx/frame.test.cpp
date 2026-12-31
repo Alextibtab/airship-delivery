@@ -21,11 +21,12 @@ TEST_CASE("The frame constants are laid out as the shader declares them", "[gfx]
   // and two groups of four for each point light.
   // Then the surroundings' tint, the reach of the air in front, and the
   // camera's matrix turned round. Then two groups of four for the clouds'
-  // shade, and three for how the air dims what is seen through it. And last
-  // the sea's waves: one group of four, and two for each train.
+  // shade, and three for how the air dims what is seen through it. Then the
+  // sea's waves: one group of four, and two for each train. And last, one
+  // group for whether shadows are found by rays.
   STATIC_CHECK(sizeof(FrameConstants) ==
                (16 + 15 * 4 + 4 * 16 + 5 * 4 + 16 + 4 + 8 + most_point_lights * 8 + 4 + 4 + 16 + 8 +
-                12 + 4 + most_sea_waves * 8) *
+                12 + 4 + most_sea_waves * 8 + 4) *
                    sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, air_takes) ==
                (220 + most_point_lights * 8) * sizeof(float));
@@ -39,6 +40,8 @@ TEST_CASE("The frame constants are laid out as the shader declares them", "[gfx]
                (236 + most_point_lights * 8) * sizeof(float));
   // The shader's own list has thirty-two places (shaders/frame-inputs.slang).
   STATIC_CHECK(most_sea_waves == 16);
+  STATIC_CHECK(offsetof(FrameConstants, shadow_rays) ==
+               (236 + most_point_lights * 8 + most_sea_waves * 8) * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, cloud_shade) ==
                (212 + most_point_lights * 8) * sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, from_screen) ==
