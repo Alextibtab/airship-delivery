@@ -98,11 +98,13 @@ Buffer::Buffer(const Device &device, std::size_t size, vk::BufferUsageFlags usag
       .sharingMode = vk::SharingMode::eExclusive,
   };
   // "Auto" lets VMA pick the kind of memory from what the buffer is for and
-  // from the flags: the CPU will write to it, front to back, and it should stay
-  // mapped (visible at an address in this program) for as long as it exists.
+  // from the flags.
   VmaAllocationCreateInfo allocation{};
-  // With neither flag the allocator picks the GPU's own memory and leaves it
-  // unmapped: m_mapped stays null, which is how write() and bytes() know.
+  // For a buffer written from here the flags say that the CPU will write to
+  // it, front to back, and that it should stay mapped (visible at an address
+  // in this program) for as long as it exists. With neither flag the
+  // allocator picks the GPU's own memory and leaves it unmapped: m_mapped
+  // stays null, which is how write() and bytes() know.
   allocation.flags = memory == BufferMemory::Written
                          ? VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
                                VMA_ALLOCATION_CREATE_MAPPED_BIT

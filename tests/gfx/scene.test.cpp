@@ -97,9 +97,13 @@ TEST_CASE("A scene lists a solid for each part, placed where the part is now", "
   three.meshes.push_back(three.meshes.front());
   three.parts[1].mesh = 1;
   three.parts[2].transform = glm::translate(glm::mat4{1.0F}, glm::vec3{0.0F, 2.0F, 0.0F});
-  source.items.push_back(
-      {.model = std::move(three),
-       .placement = glm::translate(glm::mat4{1.0F}, glm::vec3{0.0F, 0.0F, -5.0F})});
+  // The second model is turned a quarter about Z as well as moved, so that its
+  // placement and a part's own give different answers multiplied in the two
+  // orders. Two plain moves would not.
+  const glm::mat4 far_off =
+      glm::rotate(glm::translate(glm::mat4{1.0F}, glm::vec3{0.0F, 0.0F, -5.0F}),
+                  glm::half_pi<float>(), glm::vec3{0.0F, 0.0F, 1.0F});
+  source.items.push_back({.model = std::move(three), .placement = far_off});
   {
     Scene scene{*device, source, shared.surroundings()};
     const std::vector<PlacedSolid> placed = scene.placed_solids();
@@ -113,11 +117,14 @@ TEST_CASE("A scene lists a solid for each part, placed where the part is now", "
       CHECK(placed[2].solid != placed[1].solid);
       CHECK(placed[3].solid == placed[1].solid);
       // And each is placed by its model's placement times its own.
-      const glm::mat4 far_off = glm::translate(glm::mat4{1.0F}, glm::vec3{0.0F, 0.0F, -5.0F});
       CHECK(placed[0].placement == glm::mat4{1.0F});
       CHECK(placed[1].placement == far_off);
       CHECK(placed[2].placement == far_off);
-      CHECK(placed[3].placement == glm::translate(glm::mat4{1.0F}, glm::vec3{0.0F, 2.0F, -5.0F}));
+      // The last part is 2 along its model's own Y, which the turn has made
+      // the world's -X: so that is where its middle is, turned as its model is.
+      const glm::mat4 &last = placed[3].placement;
+      CHECK(glm::distance(glm::vec3{last[3]}, glm::vec3{-2.0F, 0.0F, -5.0F}) < 1e-5F);
+      CHECK(glm::mat3{last} == glm::mat3{far_off});
       // Moved, it is listed where it is now.
       scene.place(0, glm::translate(glm::mat4{1.0F}, glm::vec3{7.0F, 0.0F, 0.0F}));
       CHECK(scene.placed_solids()[0].placement ==

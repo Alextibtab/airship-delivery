@@ -2,7 +2,14 @@ add_executable(airship_app main.cpp)
 set_target_properties(airship_app PROPERTIES OUTPUT_NAME airship-delivery)
 target_link_libraries(
   airship_app
-  PRIVATE airship::core airship::demo airship::gfx airship::platform airship::scene airship::ui
+  PRIVATE
+    airship::core
+    airship::demo
+    airship::gfx
+    airship::platform
+    airship::scene
+    airship::sim
+    airship::ui
 )
 
 # Building the game also builds the shaders it loads.

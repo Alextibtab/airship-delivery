@@ -4,6 +4,7 @@ import std;
 import glm;
 import airship.demo;
 import airship.gfx;
+import airship.sim;
 
 using namespace airship;
 
@@ -58,6 +59,13 @@ demo::Note full_note() {
   note.lights = {gfx::PointLight{.place = {1.0F, 2.0F, 3.0F}, .reach = 14.0F},
                  gfx::PointLight{.colour = {4.0F, 5.0F, 6.0F}, .size = 0.3F}};
   note.cycle = gfx::DayCycle{.hours = 19.4F, .running = false, .moon_age = 3.0F};
+  note.waves = sim::WaveSettings{.seed = 7,
+                                 .count = 11,
+                                 .towards = 4.0F,
+                                 .spread = 0.25F,
+                                 .longest = 95.0F,
+                                 .shorter = 0.8F,
+                                 .steepness = 0.55F};
   note.display = {.tone_map = gfx::ToneMap::Neutral,
                   .smoothing = gfx::Smoothing{.cycle = 16, .fresh_share = 0.07F, .spread = 1.25F},
                   .cloud_detail = gfx::CloudDetail::Full};
@@ -86,6 +94,7 @@ demo::Note same_scene_as_started() {
   note.sun.sea.emplace();
   note.lights.resize(2);
   note.cycle.emplace();
+  note.waves.emplace();
   return note;
 }
 
@@ -126,6 +135,9 @@ TEST_CASE("A note is written as lines that can be read by eye", "[demo][note]") 
   CHECK(has_line("smoothing.cycle = 16"));
   CHECK(has_line("shadows.colour_stretches = yes"));
   CHECK(has_line("shadows.by_rays = no"));
+  CHECK(has_line("waves.count = 11"));
+  CHECK(has_line("waves.seed = 7"));
+  CHECK(has_line("waves.steepness = 0.55"));
 }
 
 TEST_CASE("A note read back is the note that was written", "[demo][note]") {
@@ -152,6 +164,55 @@ TEST_CASE("A note read back is the note that was written", "[demo][note]") {
   CHECK(read.display.tone_map == gfx::ToneMap::Neutral);
   CHECK(read.display.cloud_detail == gfx::CloudDetail::Full);
   CHECK(held(read.display.smoothing).cycle == 16);
+  CHECK(held(read.waves) == held(written.waves));
+}
+
+TEST_CASE("A note's waves are ones a sea can be made from", "[demo][note]") {
+  // Each of these is outside what sim::make_waves takes, or is more trains
+  // than a frame can be told of, and is refused.
+  const std::string before = demo::to_text(same_scene_as_started());
+  for (const std::string_view line : {
+           "waves.count = 0",
+           "waves.count = 17",
+           "waves.longest = 0",
+           "waves.shorter = 1",
+           "waves.shorter = 0",
+           "waves.steepness = -0.1",
+           "waves.steepness = 0.95",
+           "waves.towards = nan",
+           "waves.spread = inf",
+       }) {
+    CAPTURE(line);
+    demo::Note note = same_scene_as_started();
+    CHECK(demo::read_over(line, note).size() == 1);
+    CHECK(demo::to_text(note) == before);
+  }
+  // Both ends of what is allowed make a sea.
+  demo::Note note = same_scene_as_started();
+  CHECK(demo::read_over("waves.count = 16\nwaves.steepness = 0.9\nwaves.shorter = 0.95\n"
+                        "waves.longest = 10000\n",
+                        note)
+            .empty());
+  CHECK(sim::make_waves(held(note.waves)).size() == gfx::most_sea_waves);
+  CHECK(demo::read_over("waves.count = 1\nwaves.steepness = 0\nwaves.shorter = 0.05\n"
+                        "waves.longest = 0.1\n",
+                        note)
+            .empty());
+  CHECK(sim::make_waves(held(note.waves)).size() == 1);
+  // A count the scene has that no note could hold is left alone by a note
+  // that does not name it, and by one whose count is refused.
+  demo::Note none_asked = same_scene_as_started();
+  sim::WaveSettings without = held(none_asked.waves);
+  without.count = 0;
+  none_asked.waves = without;
+  CHECK(demo::read_over("waves.steepness = 0.2\n", none_asked).empty());
+  CHECK(held(none_asked.waves).count == 0);
+  CHECK(demo::read_over("waves.count = 17\n", none_asked).size() == 1);
+  CHECK(held(none_asked.waves).count == 0);
+  // A scene whose sea has no waves has no such settings.
+  demo::Note calm;
+  CHECK(demo::read_over("waves.count = 4\n", calm).size() == 1);
+  CHECK_FALSE(calm.waves.has_value());
 }
 
 TEST_CASE("A setting a note does not name stays as the scene has it", "[demo][note]") {

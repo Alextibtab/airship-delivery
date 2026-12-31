@@ -1057,12 +1057,15 @@ TEST_CASE("The air in front of something beyond the air is the sky itself",
     const glm::vec4 beyond = air.middle(AirInFront::slices - 1);
     const glm::vec3 sky = sky_all_round(*device, earth, eye, sun).towards(towards);
     CAPTURE(towards.y, beyond.x, beyond.y, beyond.z, sky.x, sky.y, sky.z);
+    // The table holds how bright the air is for each part it hides, colour
+    // by colour: the sky is that, times what all of the air hides.
+    const glm::vec3 through = transmittance_to_top(earth, 0.1F, towards.y);
     for (int part = 0; part < 3; ++part) {
-      CHECK_THAT(beyond[part], WithinAbs(double{sky[part]}, 0.05 * double{sky[part]}));
+      CHECK_THAT(beyond[part] * (1.0F - through[part]),
+                 WithinAbs(double{sky[part]}, 0.05 * double{sky[part]}));
     }
     // And what gets through all of the air is what the CPU says does, to about
     // what a half float can hold: its steps here are up to 0.0005.
-    const glm::vec3 through = transmittance_to_top(earth, 0.1F, towards.y);
     CHECK_THAT(beyond.w, WithinAbs(double{(through.x + through.y + through.z) / 3.0F}, 0.001));
   }
   CHECK(device->validation_message_count() == 0);
@@ -1088,7 +1091,8 @@ TEST_CASE("However far the table reaches, the low air next to the camera is coun
     CAPTURE(in, beyond.x, beyond.y, beyond.z, sky.x, sky.y, sky.z);
     CHECK_THAT(beyond.w, WithinAbs(double{(through.x + through.y + through.z) / 3.0F}, 0.001));
     for (int part = 0; part < 3; ++part) {
-      CHECK_THAT(beyond[part], WithinAbs(double{sky[part]}, 0.05 * double{sky[part]}));
+      CHECK_THAT(beyond[part] * (1.0F - through[part]),
+                 WithinAbs(double{sky[part]}, 0.05 * double{sky[part]}));
     }
   }
   CHECK(device->validation_message_count() == 0);
@@ -1104,12 +1108,29 @@ TEST_CASE("There is more air in front of what is further away, and none past the
     const glm::vec3 eye{0.0F, 100.0F, 0.0F};
     const float reach = 40'000.0F;
     const AirSeen air = air_in_front(*device, earth, eye, {1.0F, 0.0F, 0.0F}, sun, reach);
+    // The table holds how bright the air is for each part it hides. Its
+    // light is that, times what the air hides over the slice's distance:
+    // here the blue.
+    const auto blue_light = [&](std::uint32_t in) {
+      const float share = static_cast<float>(in + 1) / static_cast<float>(AirInFront::slices);
+      const glm::vec3 through = air_lets_through(earth, eye.y, eye.y, reach * share * share);
+      return air.middle(in).z * (1.0F - through.z);
+    };
     // The first slice ends 39 m away: next to nothing in front of it.
     CHECK(air.middle(0).w > 0.999F);
-    CHECK(air.middle(0).z < 0.01F * air.middle(AirInFront::slices - 1).z);
+    CHECK(blue_light(0) < 0.01F * blue_light(AirInFront::slices - 1));
     for (std::uint32_t in = 1; in < AirInFront::slices; ++in) {
-      CHECK(air.middle(in).z > air.middle(in - 1).z);
+      CHECK(blue_light(in) > blue_light(in - 1));
       CHECK(air.middle(in).w < air.middle(in - 1).w);
+    }
+    // How bright the air is, though, is much the same 39 m off as 40 km off,
+    // which is what lets the table be blended between its places.
+    for (std::uint32_t in = 0; in < AirInFront::slices; ++in) {
+      CAPTURE(in, air.middle(in).x, air.middle(in).y, air.middle(in).z);
+      for (int part = 0; part < 3; ++part) {
+        CHECK_THAT(air.middle(in)[part],
+                   WithinAbs(double{air.middle(15)[part]}, 0.15 * double{air.middle(15)[part]}));
+      }
     }
     // Slice 15 ends a quarter of the way out, 10 km, and a level look from
     // 100 m up is still within a few metres of that height there: what gets
@@ -1127,7 +1148,12 @@ TEST_CASE("There is more air in front of what is further away, and none past the
     // reaches 16 km, and slice 7, a sixteenth of the way, ends there.
     const glm::vec3 eye{0.0F, 1000.0F, 0.0F};
     const AirSeen air = air_in_front(*device, earth, eye, {0.0F, -1.0F, 0.0F}, sun, 16'000.0F);
-    CHECK(air.middle(7).z > air.middle(3).z);
+    // A quarter of a kilometre down there is less light in front than a
+    // whole one down: the air's brightness, times what it hides.
+    const float near =
+        air.middle(3).z * (1.0F - air_lets_through(earth, 1000.0F, 750.0F, 250.0F).z);
+    const float far = air.middle(7).z * (1.0F - air_lets_through(earth, 1000.0F, 0.0F, 1000.0F).z);
+    CHECK(far > 3.0F * near);
     const glm::vec4 at_ground = air.middle(8);
     const glm::vec4 far_below = air.middle(AirInFront::slices - 1);
     for (int part = 0; part < 4; ++part) {
@@ -1171,7 +1197,11 @@ TEST_CASE("The air in front is lit by the sun and the moon, and dark without the
   night.moon = moon;
   const glm::vec4 moonlit = air_in_front(*device, earth, eye, level, night, 40'000.0F).middle(last);
   CHECK(moonlit.y > 10.0F * dark.y);
-  CHECK_THAT(moonlit.x, WithinAbs(double{moonlit.z}, 0.01 * double{moonlit.z}));
+  // The table's brightness times what the air hides, colour by colour, is
+  // the light.
+  const glm::vec3 moonlight =
+      glm::vec3{moonlit} * (1.0F - air_lets_through(earth, eye.y, eye.y, 40'000.0F));
+  CHECK_THAT(moonlight.x, WithinAbs(double{moonlight.z}, 0.01 * double{moonlight.z}));
   CHECK(device->validation_message_count() == 0);
 }
 
@@ -1200,8 +1230,7 @@ TEST_CASE("The air in front has values for each frame in flight, and needs a sun
     CHECK_THROWS_WITH(table.fill(commands, 0, Atmosphere{}, {}, Sun{.towards = glm::vec3{0.0F}}),
                       ContainsSubstring("needs a direction"));
   });
-  // Nearer than the first slice's far end, the first slice is read, and
-  // less of it the nearer: none at the camera, half at half the way there.
+  // Nearer than the first slice's far end, the first slice is read.
   // Further than the reach is read as at the reach, the last slice's middle.
   const float reach = 1024.0F;
   CHECK_THAT(AirInFront::depth_of(-5.0F, reach), WithinAbs(0.5 / 32.0, 1e-6));
@@ -1209,9 +1238,5 @@ TEST_CASE("The air in front has values for each frame in flight, and needs a sun
   CHECK_THAT(AirInFront::depth_of(1.0F, reach), WithinAbs(0.5 / 32.0, 1e-6));
   CHECK_THAT(AirInFront::depth_of(4.0F, reach), WithinAbs(1.5 / 32.0, 1e-6));
   CHECK_THAT(AirInFront::depth_of(5000.0F, reach), WithinAbs(31.5 / 32.0, 1e-6));
-  CHECK(AirInFront::share_of_first(-5.0F, reach) == 0.0F);
-  CHECK_THAT(AirInFront::share_of_first(0.5F, reach), WithinAbs(0.5, 1e-6));
-  CHECK(AirInFront::share_of_first(1.0F, reach) == 1.0F);
-  CHECK(AirInFront::share_of_first(4.0F, reach) == 1.0F);
   CHECK(device->validation_message_count() == 0);
 }

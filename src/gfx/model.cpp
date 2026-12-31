@@ -56,6 +56,9 @@ Model::Model(const Device &device, const ModelSource &source, const ModelSurroun
   // the objects may be moved about freely.
   m_meshes.reserve(source.meshes.size());
   m_surfaces.reserve(source.meshes.size());
+  if (device.traces_rays()) {
+    m_solids.reserve(source.meshes.size());
+  }
   m_textures.reserve(source.textures.size());
   for (const TextureSource &texture : source.textures) {
     m_textures.emplace_back(
