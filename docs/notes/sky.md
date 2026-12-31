@@ -181,6 +181,10 @@ Everything the scene's shaders draw ends with `through_air` (`shaders/frame-inpu
 - **A flat world in a round planet's air.** The game's world is flat: the sea is level to the horizon and the furthest of it is seen along a line that is all but level. Over a flat planet such a line would stay in thick air for ever, hide everything, and leave the far sea the colour of endless haze, brighter and redder than the sky above it. The sky's tables are a round planet's, where a level line climbs out of the air and a fifth of the red still gets through. So the heights are the flat world's and the air is the round planet's, curving away beneath it, and the far sea is seen through just as much air as the sky at the horizon: on the picture this was measured from, the last row of sea is (203, 212, 196) and the sky above it (203, 212, 195).
 - **The table reaches 200 km.** Past its reach a thing is given the brightness of air that far off. By 200 km that has all but settled, and slices that thick cost nothing close by, because the table is no longer what says how much air there is.
 
+![The far sea under the horizon, before and after](../images/far-sea-air.png)
+
+*The far sea from 1,400 m up on a GeForce RTX 4090, cut at full size from pictures 3840 pixels wide. Before, the sea stops at a hard edge under the sky, with level bands below it; after, it fades into the sky.*
+
 - **The table travels with the frame.** It is binding 3 of the frame's set, beside the surroundings and the sun's map. Each frame the renderer fills it after the sky's light is worked out and before the scene is drawn ("Air in front" on the debug panel, about 0.02 to 0.04 ms on the GPU above).
 - **A scene with no air reads a table of no air.** `gfx::PlainAir` is one place where the air has no brightness, and the frame's constants say the air takes nothing, so the shaders have one way of working and no test for whether there is air.
 - **32 squares across the screen are enough** for what the table is now read for. The table is blended between its places, and how bright air is changes slowly across a view.
