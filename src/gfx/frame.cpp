@@ -111,11 +111,19 @@ float stars_shown(const Stars &stars, float elevation) {
   return t * t * (3.0F - (2.0F * t));
 }
 
-ShadePlace shade_place(const Sun &sun, glm::vec3 eye) {
+glm::vec2 drift_of(const CloudLayer &layer) {
+  if (!std::isfinite(layer.towards) || !std::isfinite(layer.speed)) {
+    return glm::vec2{0.0F};
+  }
+  // The way a bearing points: north is -Z, east +X.
+  return std::max(layer.speed, 0.0F) * glm::vec2{std::sin(layer.towards), -std::cos(layer.towards)};
+}
+
+ShadePlace shade_place(const Sun &sun, glm::vec3 eye, float seconds) {
   // The ground the picture covers is what is around the camera. Which pixel
   // a place is kept in does not depend on this (a pixel is a fixed piece of
-  // ground), so the middle follows the camera exactly and no shadow's edge
-  // moves when it does.
+  // the clouds' pattern, read by the ground below it now), so the middle
+  // follows the camera exactly and no shadow's edge moves when it does.
   const float pixel = cloud_shade_across / static_cast<float>(cloud_shade_size);
   const glm::vec2 over{eye.x, eye.z};
   const glm::vec2 middle = std::isfinite(over.x) && std::isfinite(over.y) ? over : glm::vec2{0.0F};
@@ -125,8 +133,19 @@ ShadePlace shade_place(const Sun &sun, glm::vec3 eye) {
   float beyond = 1.0F;
   float base = std::numeric_limits<float>::max();
   float top = std::numeric_limits<float>::lowest();
+  // How far the wind has carried the layer. Only how far along a tile of
+  // the picture that is matters, so whole tiles are taken off: after an
+  // hour of an 8 m/s wind the whole distance, as a float, would be good to
+  // a few millimetres, and after a week to a metre. It is worked out in
+  // doubles for the same reason. One cloud alone stays where it is put.
+  glm::vec2 carried{0.0F};
   if (sun.clouds && std::isfinite(sun.clouds->base) && std::isfinite(sun.clouds->height) &&
       std::isfinite(sun.clouds->cover)) {
+    if (std::isfinite(seconds)) {
+      const glm::dvec2 gone = glm::dvec2{drift_of(*sun.clouds)} * static_cast<double>(seconds);
+      const auto across = double{cloud_shade_across};
+      carried = glm::vec2{gone - across * glm::floor(gone / across)};
+    }
     beyond = 1.0F - std::clamp(sun.clouds->cover, 0.0F, 1.0F);
     base = std::min(base, sun.clouds->base);
     top = std::max(top, sun.clouds->base + std::max(sun.clouds->height, 1.0F));
@@ -140,14 +159,16 @@ ShadePlace shade_place(const Sun &sun, glm::vec3 eye) {
     // No clouds: FrameConstants' own "higher than anything".
     const FrameConstants none;
     return {.shade = {middle, 1.0F / cloud_shade_across, 1.0F},
-            .heights = {none.cloud_heights.x, none.cloud_heights.y, pixel, 0.0F}};
+            .heights = {none.cloud_heights.x, none.cloud_heights.y, pixel, 0.0F},
+            .drift = glm::vec4{0.0F}};
   }
   return {.shade = {middle, 1.0F / cloud_shade_across, beyond},
-          .heights = {base, top, pixel, 0.0F}};
+          .heights = {base, top, pixel, 0.0F},
+          .drift = {carried, 0.0F, 0.0F}};
 }
 
-std::optional<std::uint32_t> ShadeWatch::next(const Sun &sun, glm::vec3 eye) {
-  const ShadePlace place = shade_place(sun, eye);
+std::optional<std::uint32_t> ShadeWatch::next(const Sun &sun, glm::vec3 eye, float seconds) {
+  const ShadePlace place = shade_place(sun, eye, seconds);
   const glm::vec2 middle{place.shade.x, place.shade.y};
   // How far along the ground a line to the sun goes for each metre it
   // climbs, as sun_lean in shaders/frame-inputs.slang has it.
@@ -160,18 +181,40 @@ std::optional<std::uint32_t> ShadeWatch::next(const Sun &sun, glm::vec3 eye) {
   const float top = sun.clouds || sun.cloud ? place.heights.y : 0.0F;
   const bool sun_races = glm::distance(lean, m_lean) * top > 0.125F * place.heights.z;
   // Past an eighth of the picture's width in one frame the camera has not
-  // flown but been put somewhere else.
-  const bool camera_jumped = glm::distance(middle, m_middle) > cloud_shade_across / 8.0F;
+  // flown but been put somewhere else. It is how far the camera has moved
+  // over the clouds that counts, since the picture goes with them: a clock
+  // put forward an hour leaves the camera under another part of the sky.
+  // How far the layer went in between is its speed times the time, and not
+  // the change in the drift the shaders are handed: that has whole widths of
+  // the picture taken off it, and a clock put forward by just the time the
+  // wind takes to cross the picture (83 minutes at 8 m/s) would look like no
+  // change at all, though the clouds overhead are others, since their
+  // pattern does not come round again with the picture. A time that is not
+  // a number counts as the start, as shade_place has it. Clouds that are
+  // not the last frame's draw the picture whole in any case (below).
+  const double now = std::isfinite(seconds) ? double{seconds} : 0.0;
+  const glm::vec2 drifted = sun.clouds
+                                ? glm::vec2{glm::dvec2{drift_of(*sun.clouds)} * (now - m_seconds)}
+                                : glm::vec2{0.0F};
+  const bool camera_jumped = glm::distance(middle - m_middle, drifted) > cloud_shade_across / 8.0F;
+  // One cloud alone does not drift, but the picture does, so beside a layer
+  // that drifts its shadow is carried along in the strips not yet drawn
+  // again. Frame by frame that is a metre or so and is let be. After a gap
+  // (a clock put forward by less than would count as a jump) it could be
+  // kilometres, so past an eighth of a pixel the picture is drawn whole.
+  const bool cloud_left_behind =
+      sun.cloud.has_value() && glm::length(drifted) > 0.125F * place.heights.z;
   // Clouds that have come, gone or been made different: another sky from the
   // debug panel, say. Their drifting is not a change, since it is the time
   // that moves them and not their numbers.
   const bool other_clouds = sun.clouds != m_layer || sun.cloud != m_cloud;
-  const bool whole = !m_begun || other_clouds || sun_races || camera_jumped;
+  const bool whole = !m_begun || other_clouds || sun_races || camera_jumped || cloud_left_behind;
   m_begun = true;
   m_layer = sun.clouds;
   m_cloud = sun.cloud;
   m_lean = lean;
   m_middle = middle;
+  m_seconds = now;
   if (whole) {
     m_part = 0;
     return std::nullopt;
@@ -277,7 +320,7 @@ FrameConstants FrameConstants::from(const View &view, const Sun &sun, const SkyN
     light_colours.at(i) =
         glm::vec4{glm::max(light.colour, glm::vec3{0.0F}), std::max(light.size, 1e-3F)};
   }
-  const ShadePlace shade = shade_place(sun, view.eye);
+  const ShadePlace shade = shade_place(sun, view.eye, view.time);
   std::array<glm::vec4, most_sea_waves * 2> sea_waves{};
   std::size_t trains = 0;
   for (const SeaWave &wave : view.sea_waves) {
@@ -324,6 +367,7 @@ FrameConstants FrameConstants::from(const View &view, const Sun &sun, const SkyN
           sun.air ? glm::vec4{sun.air->ozone_absorption, sun.air->ozone_centre} : glm::vec4{0.0F},
       .sea_waves_around = glm::vec4{view.sea_waves_around, static_cast<float>(trains), 0.0F},
       .sea_waves = sea_waves,
+      .cloud_drift = shade.drift,
   };
 }
 

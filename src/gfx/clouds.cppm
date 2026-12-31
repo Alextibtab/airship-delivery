@@ -221,7 +221,8 @@ struct CloudShadeOptions {
 // serves the sea, the hills and an airship above them. Where the picture
 // lies and how much ground it covers is in the frame's values
 // (shade_place): cloud_shade_across metres around the camera, each pixel
-// a fixed piece of ground.
+// a fixed piece of the clouds' pattern, which the wind carries over the
+// ground.
 //
 // The clouds and the device must outlive it, and the GPU must have finished
 // any work that uses it before it is destroyed.

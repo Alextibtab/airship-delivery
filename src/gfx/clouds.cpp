@@ -139,9 +139,7 @@ CloudConstants CloudConstants::from(const CloudLayer &layer) {
   }
   // A layer with no height would be divided by.
   const float half_height = 0.5F * std::max(layer.height, 1.0F);
-  // The way a bearing points: north is -Z, east +X.
-  const glm::vec2 drift =
-      std::max(layer.speed, 0.0F) * glm::vec2{std::sin(layer.towards), -std::cos(layer.towards)};
+  const glm::vec2 drift = drift_of(layer);
   // More steps, each as many times shorter: the two go together, since
   // shorter steps alone would run out before the far end of the layer.
   const float rate = std::clamp(layer.step_rate, 1.0F, CloudLayer::most_step_rate);

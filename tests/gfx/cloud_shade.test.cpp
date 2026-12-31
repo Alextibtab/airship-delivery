@@ -98,15 +98,16 @@ struct Shade {
   }
 
   // The shade of a sun's clouds, for a camera at `eye`: drawn whole, or only
-  // one strip of it (CloudShade::draw).
+  // one strip of it (CloudShade::draw), `seconds` after the scene began.
   [[nodiscard]] Shaded draw(const Sun &sun, glm::vec3 eye = glm::vec3{0.0F},
-                            std::optional<std::uint32_t> part = std::nullopt) {
+                            std::optional<std::uint32_t> part = std::nullopt,
+                            float seconds = 0.0F) {
     const SkyLight sky{*device, Surroundings{}};
     // The values point at a stand-in for the shade, not at the picture being
     // drawn: nothing here reads it.
     FrameUniforms uniforms{*device,          *frame_layout,   sky,
                            shadows.source(), no_air.source(), no_shade.source()};
-    uniforms.write(FrameConstants::from({.eye = eye}, sun, sky.numbers()));
+    uniforms.write(FrameConstants::from({.eye = eye, .time = seconds}, sun, sky.numbers()));
     run_commands(*device, [&](const vk::raii::CommandBuffer &commands) {
       shade.draw(commands, uniforms, sun.clouds, sun.cloud, part);
       change(commands, vk::ImageLayout::eShaderReadOnlyOptimal,
@@ -272,6 +273,49 @@ TEST_CASE("A piece of ground is shaded the same wherever the camera is", "[gfx][
     CHECK(most == 1.0F);
     CAPTURE(apart);
     CHECK(apart < 4.0F / 255.0F);
+  }
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("The clouds' shade goes with the clouds as the wind carries them", "[gfx][cloud-shade]") {
+  const auto device = open_device({.validation = Validation::Required});
+  {
+    Shade shade{*device};
+    const Sun sun{.towards = {1.0F, 1.0F, 0.4F}, .clouds = CloudLayer{}};
+    const Shaded before = shade.draw(sun);
+    // Two minutes on, the wind has carried the clouds most of a kilometre:
+    // eleven and a half pixels one way and four and a half the other.
+    const Shaded after = shade.draw(sun, glm::vec3{0.0F}, std::nullopt, 120.0F);
+    float most = 0.0F;
+    float least = 1.0F;
+    float apart = 0.0F;
+    float if_left_behind = 0.0F;
+    // The pixels for the clouds within 14 km of the middle, which both
+    // pictures hold. Each is the same piece of the clouds in both, so what
+    // was drawn two minutes ago is what would be drawn now, and reading the
+    // old picture where the new one would be read gives the same shade.
+    constexpr int out_to = 180;
+    for (int east = -out_to; east < out_to; ++east) {
+      for (int south = -out_to; south < out_to; ++south) {
+        const glm::vec2 place =
+            (glm::vec2{static_cast<float>(east), static_cast<float>(south)} + 0.5F) * pixel_across;
+        most = std::max(most, before.over(place));
+        least = std::min(least, before.over(place));
+        apart = std::max(apart, std::abs(before.over(place) - after.over(place)));
+        // What the same comparison would come to had the picture stayed on
+        // the ground while the clouds went: each pixel against the one for
+        // the clouds that were as far upwind as the wind has blown since.
+        const glm::vec2 gone = drift_of(*sun.clouds) * 120.0F;
+        if_left_behind =
+            std::max(if_left_behind, std::abs(before.over(place) - after.over(place - gone)));
+      }
+    }
+    CHECK(least < 0.05F);
+    CHECK(most == 1.0F);
+    CAPTURE(apart);
+    CHECK(apart < 4.0F / 255.0F);
+    // And the check could have failed.
+    CHECK(if_left_behind > 0.5F);
   }
   CHECK(device->validation_message_count() == 0);
 }

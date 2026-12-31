@@ -49,11 +49,13 @@ static const float4 CLEAR = float4(0.0, 0.0, 0.0, 1.0);
 
 [shader("fragment")]
 float4 fragment_main(VertexOutput input) : SV_Target {
-    // The place on the ground this pixel is for: shade_place the other way
-    // round. A pixel is kept for the same place whatever the camera does, and
-    // also for every place a whole picture's width from it; the one meant is
-    // the one nearest the camera, within half a picture's width of it.
-    const float2 from_camera = frac(input.across - frame.cloud_shade.xy * frame.cloud_shade.z + 0.5) - 0.5;
+    // The place on the ground this pixel is for now: shade_place the other
+    // way round. A pixel is kept for the same piece of the clouds' pattern
+    // whatever the camera does, and also for every piece a whole picture's
+    // width from it; the one meant is the one over the ground nearest the
+    // camera, within half a picture's width of it.
+    const float2 camera_kept = shade_place(frame.cloud_shade.xy);
+    const float2 from_camera = frac(input.across - camera_kept + 0.5) - 0.5;
     const float2 on_ground = frame.cloud_shade.xy + from_camera / frame.cloud_shade.z;
     const float2 lean = sun_lean();
 
