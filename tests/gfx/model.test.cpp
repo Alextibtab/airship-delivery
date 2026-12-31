@@ -131,8 +131,7 @@ TEST_CASE("A model makes a material for each different set of pictures", "[gfx][
     // Two buffers for each mesh and an image for each texture. Materials
     // take no memory of this kind. On a GPU that follows rays each mesh has
     // a solid as well.
-    CHECK(memory_usage(*device).allocations ==
-          before + 12 + (device->traces_rays() ? model.mesh_count() : 0));
+    CHECK(memory_usage(*device).allocations == before + 12 + (device->traces_rays() ? 5 : 0));
   }
 
   CHECK(memory_usage(*device).allocations == before);

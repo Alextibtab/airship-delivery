@@ -96,6 +96,9 @@ void Scene::draw_shapes(const vk::raii::CommandBuffer &commands, const Pipeline 
 
 std::vector<PlacedSolid> Scene::placed_solids() const {
   std::vector<PlacedSolid> placed;
+  if (m_device->traces_rays()) {
+    placed.reserve(part_count());
+  }
   for (const Item &item : m_items) {
     item.model.place_solids(item.placement, placed);
   }
