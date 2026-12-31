@@ -84,8 +84,12 @@ static const float PATCH_SPREAD = 1.0;
 // camera is over the sea, and `pixel` the angle one pixel sees, in radians.
 // A pixel that far off shows that angle times the distance from side to
 // side, and from near to far as much again times the distance over the
-// height, which is what looking along a surface does.
-float3 wave_move(float2 rest, float spacing, float2 towards, float height, float pixel) {
+// height, which is what looking along a surface does. `share` is how much of
+// every train is wanted here, from 0 to 1: it makes each train's circles
+// smaller, as the fades here do, and is not a number to multiply the answer
+// by (see the lift, below).
+float3 wave_move(float2 rest, float spacing, float2 towards, float height, float pixel,
+                 float share) {
     float3 moved = float3(0.0, 0.0, 0.0);
     const float2 from = rest - frame.sea_waves_around.xy;
     const float along_sea = length(towards);
@@ -110,15 +114,17 @@ float3 wave_move(float2 rest, float spacing, float2 towards, float height, float
         const float tightness = shape.z;
         const float across = tightness * dot(along, sideways) * wide;
         const float down = tightness * dot(along, outward) * deep;
-        const float shown = (1.0 - smoothstep(0.6, 2.0, tightness * spacing)) *
+        const float shown = share * (1.0 - smoothstep(0.6, 2.0, tightness * spacing)) *
                             exp(-0.5 * PATCH_SPREAD * PATCH_SPREAD * (across * across + down * down));
         if (shown > 1e-3) {
             const float rise = shown * shape.w;
             const float angle = frame.sea_waves[2 * train + 1].x + tightness * dot(along, from);
             moved.xz -= along * rise * sin(angle);
             // The last term lifts the circle's middle, so that the surface
-            // averages the sea's own level (docs/notes/waves.md).
-            moved.y += rise * cos(angle) + 0.5 * tightness * shape.w * rise;
+            // averages the sea's own level (docs/notes/waves.md). The lift
+            // goes by the square of the circle's size, so a train shown by
+            // half is lifted a quarter as much, and not half.
+            moved.y += rise * cos(angle) + 0.5 * tightness * rise * rise;
         }
     }
     return moved;
@@ -194,12 +200,12 @@ Corner vertex_main(uint corner : SV_VertexID) {
             // the flat sea beyond.
             const float flatter =
                 1.0 - smoothstep(float(RINGS) - 33.0, float(RINGS) - 1.0, float(ring));
-            const float3 moved = flatter * wave_move(rest, spacing, way * out_by, height, pixel);
+            const float3 moved = wave_move(rest, spacing, way * out_by, height, pixel, flatter);
             on_sea = float4(rest.x + moved.x, moved.y, rest.y + moved.z, 1.0);
             slid = moved.xz;
         } else {
             const float3 moved =
-                wave_move(frame.eye.xz, first, float2(0.0, 0.0), height, pixel);
+                wave_move(frame.eye.xz, first, float2(0.0, 0.0), height, pixel, 1.0);
             on_sea = float4(frame.eye.x + moved.x, moved.y, frame.eye.z + moved.z, 1.0);
             slid = moved.xz;
         }
