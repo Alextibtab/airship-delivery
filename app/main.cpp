@@ -6,6 +6,7 @@ import airship.demo;
 import airship.gfx;
 import airship.platform;
 import airship.scene;
+import airship.sim;
 import airship.ui;
 
 namespace {
@@ -301,11 +302,13 @@ int run(const Options &options) {
   // note of that frame records.
   float drawn_seconds = 0.0F;
   // How long the scene has been shown, in seconds. A note can put this
-  // forward: the scene then counts as shown that much earlier.
+  // forward: the scene then counts as shown that much earlier. In doubles,
+  // for the sea's waves: a float's seconds are a sixtieth of a second apart
+  // after a day and a half, and the waves would move in steps.
   const auto scene_time = [&] {
     return options.still || !playing.empty()
-               ? held_seconds
-               : std::chrono::duration<float>{std::chrono::steady_clock::now() - scene_shown}
+               ? static_cast<double>(held_seconds)
+               : std::chrono::duration<double>{std::chrono::steady_clock::now() - scene_shown}
                      .count();
   };
   std::vector<glm::mat4> placements;
@@ -326,6 +329,12 @@ int run(const Options &options) {
   std::vector<gfx::PointLight> lights = setup.lights;
   // And its day and night, if it has one.
   std::optional<gfx::DayCycle> cycle = setup.cycle;
+  // And the dials its sea's waves are made from, if its sea has waves. The
+  // trains themselves are made from them when a frame first needs them, and
+  // again whenever the dials have changed since.
+  std::optional<sim::WaveSettings> waves = setup.waves;
+  std::optional<sim::WaveSettings> trains_made_from;
+  std::vector<sim::Wave> trains;
   // And how the picture is brought to the screen, which the panel can change
   // too.
   gfx::Display display = setup.display;
@@ -439,6 +448,7 @@ int run(const Options &options) {
         .sun = sun,
         .lights = lights,
         .cycle = cycle,
+        .waves = waves,
         .display = display,
         .bump_strength = bump_strength,
         .colour_stretches = shadow_views.colour_stretches,
@@ -460,6 +470,7 @@ int run(const Options &options) {
     sun = note.sun;
     lights = note.lights;
     cycle = note.cycle;
+    waves = note.waves;
     display = note.display;
     bump_strength = note.bump_strength;
     shadow_views.colour_stretches = note.colour_stretches;
@@ -583,6 +594,7 @@ int run(const Options &options) {
     sun = setup.sun;
     lights = setup.lights;
     cycle = setup.cycle;
+    waves = setup.waves;
     display = setup.display;
     if (options.smooth_edges) {
       display.smoothing = gfx::Smoothing{};
@@ -774,7 +786,8 @@ int run(const Options &options) {
               .sun_maps = renderer ? renderer->sun_map_pictures()
                                    : decltype(renderer->sun_map_pictures()){},
           },
-          camera_dials, sun, lights, cycle, bump_strength, display, shadow_views, menu, note_form);
+          camera_dials, sun, lights, cycle, waves, bump_strength, display, shadow_views, menu,
+          note_form);
       camera.vertical_fov = camera_dials.vertical_fov;
       overlay->end_frame();
       wanted = menu.current;
@@ -819,7 +832,8 @@ int run(const Options &options) {
     // Worked out here, after any change of scene, so that the time is that of
     // the scene about to be drawn; and from the clock afresh, since `now` was
     // read before a scene shown this frame began.
-    const float scene_seconds = scene_time();
+    const double scene_clock = scene_time();
+    const auto scene_seconds = static_cast<float>(scene_clock);
     drawn_seconds = scene_seconds;
     // A scene with a day and a night: the time of day moves on with the
     // frame's time, and places the sun and the moon, and the light from the
@@ -885,6 +899,17 @@ int run(const Options &options) {
     if (renderer && (note_wanted || options.save_frames)) {
       renderer->capture_next_frame();
     }
+    // The sea's waves as they stand at this frame's moment, worked out for
+    // the place under the camera (gfx::SeaWave::angle says why).
+    const glm::vec2 waves_around{camera.position.x, camera.position.z};
+    std::vector<gfx::SeaWave> sea_waves;
+    if (waves && sun.sea) {
+      if (trains_made_from != waves) {
+        trains = sim::make_waves(*waves);
+        trains_made_from = waves;
+      }
+      sea_waves = demo::waves_drawn(trains, waves_around, scene_clock);
+    }
     bool drawn = false;
     try {
       drawn = renderer && scene &&
@@ -900,7 +925,9 @@ int run(const Options &options) {
                    .shadows = has_area ? std::optional{gfx::Shadows{.nearest = camera.near_plane}}
                                        : std::nullopt,
                    .colour_stretches = shadow_views.colour_stretches,
-                   .lights = lights},
+                   .lights = lights,
+                   .sea_waves = sea_waves,
+                   .sea_waves_around = waves_around},
                   sun, display, *scene, drawer);
     } catch (const std::exception &error) {
       if (!thrown_on_purpose) {

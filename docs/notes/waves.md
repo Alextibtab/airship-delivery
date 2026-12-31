@@ -2,7 +2,7 @@
 
 `airship.sim` holds the sea's waves as numbers: how high the water is at a place and a time, which way its surface faces there and how it is moving. It draws nothing and imports nothing that does. It is there so that a thing that falls into the sea, or floats on it, meets the same water the picture shows (issues #347 and #348).
 
-The sea's shader works out the same sums from the same list of trains (`wave_slope` in `shaders/sea.slang`), and a test holds the two together: the sea is drawn with three trains crossing, and each pixel must be lit as the way `water_at` says the surface faces there. So far the shader only tilts the surface by them, as it does for ripples ([sea.md](sea.md)), and does not move it; and no scene sends it any yet.
+The sea's shader works out the same sums from the same list of trains (`wave_slope` in `shaders/sea.slang`), and a test holds the two together: the sea is drawn with three trains crossing, and each pixel must be lit as the way `water_at` says the surface faces there. So far the shader only tilts the surface by them, as it does for ripples ([sea.md](sea.md)), and does not move it. The `sea` scene sends it sixteen trains ([sea.md](sea.md), "Which waves").
 
 ![One wave's shape, and a sea of eight seen from above](../images/waves.png)
 
@@ -77,7 +77,7 @@ Fading every train by the long side of the patch, as ripples are, was tried firs
 
 ## What is missing
 
-- **The picture.** The shader can tilt the sea by these and no scene asks it to yet; moving the surface comes after that (issue #347).
+- **A surface that moves.** The `sea` scene's water is tilted by these ([sea.md](sea.md), "Waves") and stays flat: a place the simulation says is 2 m up is drawn at the sea's level. Moving the surface comes next (issue #347).
 - **Shores.** The trains do not know about land: they pass through an island as if it were not there, at full height.
 - **Weather.** A sea is one list of trains for good. Changing the wind means blending from one list to another, which is not written.
 - **Breaking.** The surface never folds or throws spray, however steep.

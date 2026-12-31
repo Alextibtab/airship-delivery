@@ -8,7 +8,7 @@ target_sources(
 )
 target_link_libraries(
   airship_demo
-  PUBLIC airship::assets airship::gfx airship::terrain glm::module
+  PUBLIC airship::assets airship::gfx airship::sim airship::terrain glm::module
   PRIVATE airship::core
 )
 

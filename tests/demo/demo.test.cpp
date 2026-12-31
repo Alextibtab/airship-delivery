@@ -6,6 +6,7 @@ import glm;
 import airship.assets;
 import airship.demo;
 import airship.gfx;
+import airship.sim;
 
 using namespace airship;
 
@@ -72,7 +73,71 @@ TEST_CASE("Every scene can be built from the game's files", "[demo]") {
     CHECK(setup.camera_view > glm::radians(1.0F));
     CHECK(setup.camera_view < glm::radians(170.0F));
     CHECK(glm::length(setup.sun.towards) > 0.0F);
+    // Waves are for a sea, a sea can be made from them, and every train of
+    // it can be drawn.
+    if (setup.waves) {
+      CHECK(setup.sun.sea.has_value());
+      CHECK(sim::make_waves(*setup.waves).size() <= gfx::most_sea_waves);
+    }
   }
+}
+
+TEST_CASE("The sea scenes have waves, driven the way their ripples drift", "[demo][waves]") {
+  const demo::Resources files = resources();
+  for (const std::string_view name : {"sea", "island", "all-together"}) {
+    CAPTURE(name);
+    const demo::Entry *entry = demo::find_scene(name);
+    REQUIRE(entry != nullptr);
+    const demo::Setup setup = entry->build(files);
+    if (!setup.waves || !setup.sun.sea) {
+      FAIL_CHECK("no sea, or a sea with no waves");
+      continue;
+    }
+    CHECK(setup.waves->towards == setup.sun.sea->ripple_towards);
+    CHECK(setup.waves->steepness > 0.0F);
+  }
+}
+
+TEST_CASE("The game's waves are handed to a frame with their place in their cycle",
+          "[demo][waves]") {
+  const std::vector<sim::Wave> waves = sim::make_waves({.seed = 5, .count = 6});
+  const glm::vec2 around{1'200.0F, -340.0F};
+  const double seconds = 75.0;
+  const std::vector<gfx::SeaWave> drawn = demo::waves_drawn(waves, around, seconds);
+  REQUIRE(drawn.size() == waves.size());
+  for (std::size_t train = 0; train < waves.size(); ++train) {
+    CAPTURE(train);
+    CHECK(drawn[train].towards == waves[train].towards);
+    CHECK(drawn[train].length == waves[train].length);
+    CHECK(drawn[train].rise == waves[train].rise);
+    CHECK(drawn[train].angle ==
+          static_cast<float>(sim::place_in_cycle(waves[train], around, seconds)));
+  }
+  // A moment later every train has moved on, the longest the least. An
+  // angle falls as time goes on, and comes round from nothing to a whole
+  // turn.
+  const std::vector<gfx::SeaWave> later = demo::waves_drawn(waves, around, seconds + 0.1);
+  const auto moved = [&](std::size_t train) {
+    const float turn = 2.0F * std::numbers::pi_v<float>;
+    return std::fmod(drawn[train].angle - later[train].angle + turn, turn);
+  };
+  for (std::size_t train = 0; train < waves.size(); ++train) {
+    CAPTURE(train);
+    CHECK(moved(train) > 0.01F);
+    CHECK(moved(train) < 1.0F);
+  }
+  CHECK(moved(0) < moved(waves.size() - 1));
+  // No more than a frame has room for, and the first ones given: those are
+  // the longest.
+  std::vector<sim::Wave> many(gfx::most_sea_waves + 4);
+  for (std::size_t train = 0; train < many.size(); ++train) {
+    many[train].length = 100.0F - static_cast<float>(train);
+  }
+  const std::vector<gfx::SeaWave> kept = demo::waves_drawn(many, around, seconds);
+  REQUIRE(kept.size() == gfx::most_sea_waves);
+  CHECK(kept.front().length == many.front().length);
+  CHECK(kept.back().length == many[gfx::most_sea_waves - 1].length);
+  CHECK(demo::waves_drawn({}, around, seconds).empty());
 }
 
 TEST_CASE("The renderer's stages come first in the list, oldest first", "[demo]") {
