@@ -1183,7 +1183,6 @@ Setup all_together(const Resources &resources) {
   moon.disc_brightness = 0.00032F;
   setup.sun.moon = moon;
   setup.sun.stars = gfx::Stars{};
-  setup.sun.surroundings = gfx::Surroundings::even({1.0F, 1.0F, 1.0F});
   // The light comes from where the sun is, however low (lowest_light stays
   // 0, unlike the day-and-night scene): the glitter on the sea and the lit
   // sides of the clouds have to line up with the sun's disc.
