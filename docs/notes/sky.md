@@ -24,14 +24,20 @@ The defaults are the Earth's as Hillaire gives them: a ground of 6360 km and air
 | Multiple scattering (`shaders/multiple-scattering.slang`) | 32 × 32 | Light scattered more than once | When the air changes |
 | Sky view (`shaders/sky-view.slang`) | 192 × 108 | The light reaching the camera from every direction | Every frame |
 
-- **The transmittance table is not laid out evenly.** Bruneton's layout gives more of it to the ground and the horizon, where things change most (`transmittance_table_spot`, `transmittance_table_place`).
 - **Each GPU table is checked against the same sum on the CPU in doubles** (`transmittance_to_top` and others in `src/gfx/atmosphere.cpp`), which is itself checked against cases with exact answers.
 - **The tables are for Earth-like air.** The GPU takes a fixed 40 steps along a ray, 2.5 km each over 100 km, and a layer much thinner than a kilometre falls between them.
-- **The sky view** is squared both ways, which gives more of it to directions near the sun and the horizon. It is why the pass that draws the sky reads once a pixel and marches through nothing.
+
+### The transmittance table
+
+It is not laid out evenly. Bruneton's layout gives more of it to the ground and the horizon, where things change most (`transmittance_table_spot`, `transmittance_table_place`).
 
 ### Light scattered more than once
 
 Without it a sunset sky is far too dark, and following every bounce would need a ray a bounce. Hillaire's way round (section 5.5) rests on one observation: after the first bounce the light arrives from every direction about equally. So each further bounce passes on the same share `f`, and all of them add up as `second order / (1 − f)`.
+
+### The sky from where the camera is
+
+The sky view is squared both ways, which gives more of it to directions near the sun and the horizon. It is why the pass that draws the sky reads once a pixel and marches through nothing.
 
 ## Drawing the sky (`gfx::Sky`, `shaders/sky.slang`)
 
