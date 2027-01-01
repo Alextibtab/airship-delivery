@@ -139,6 +139,10 @@ TEST_CASE("A shade that is the same everywhere holds the share it was given",
   const auto device = open_device({.validation = Validation::Required});
   {
     const auto held = [&](const PlainShade &shade) {
+      // Kept as plain numbers and not as a colour, which the GPU would
+      // un-gamma as it read: 0.2 would come out as 0.03. Reading the bytes
+      // back cannot tell the two apart, so the format is asked for.
+      CHECK(shade.picture().format() == vk::Format::eR8G8B8A8Unorm);
       const std::vector<std::byte> pixel = shade.picture().read_back();
       REQUIRE(pixel.size() == 4);
       return std::to_integer<int>(pixel[0]);
@@ -273,6 +277,27 @@ TEST_CASE("A piece of ground is shaded the same wherever the camera is", "[gfx][
     CHECK(most == 1.0F);
     CAPTURE(apart);
     CHECK(apart < 4.0F / 255.0F);
+  }
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("A cloud put under the ground shades nothing", "[gfx][cloud-shade]") {
+  const auto device = open_device({.validation = Validation::Required});
+  {
+    Shade shade{*device};
+    // The usual cloud is 1200 m tall. Wholly under the ground, nothing of
+    // it is between any place and the sun.
+    const Sun under{.towards = straight_up, .cloud = Cloud{.centre = {0.0F, -1700.0F, 0.0F}}};
+    CHECK(shade.draw(under).mean() == 1.0F);
+    // Standing on the ground it shades as much as ever, and half sunk, less
+    // than that and more than nothing.
+    const float standing =
+        shade.draw({.towards = straight_up, .cloud = Cloud{.centre = {0.0F, 600.0F, 0.0F}}}).mean();
+    const float half_sunk =
+        shade.draw({.towards = straight_up, .cloud = Cloud{.centre = {0.0F, 0.0F, 0.0F}}}).mean();
+    CHECK(standing < 0.999F);
+    CHECK(half_sunk > standing);
+    CHECK(half_sunk < 1.0F);
   }
   CHECK(device->validation_message_count() == 0);
 }

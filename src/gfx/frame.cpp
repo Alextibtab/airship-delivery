@@ -162,6 +162,13 @@ ShadePlace shade_place(const Sun &sun, glm::vec3 eye, float seconds) {
             .heights = {none.cloud_heights.x, none.cloud_heights.y, pixel, 0.0F},
             .drift = glm::vec4{0.0F}};
   }
+  // The picture holds only the cloud that is above the ground (the walk in
+  // shaders/cloud-shade.slang starts there), so for clouds put partly under
+  // the ground that is where their base is taken to be: a place on the
+  // ground is under all of what the picture counts, not part of the way up
+  // through it. Clouds wholly under the ground keep a base just below their
+  // top, so that everything above it is still above them.
+  base = std::min(std::max(base, 0.0F), top - 1.0F);
   return {.shade = {middle, 1.0F / cloud_shade_across, beyond},
           .heights = {base, top, pixel, 0.0F},
           .drift = {carried, 0.0F, 0.0F}};
@@ -175,12 +182,14 @@ std::optional<std::uint32_t> ShadeWatch::next(const Sun &sun, glm::vec3 eye, flo
   const glm::vec3 towards = one_unit_long(sun.towards).value_or(glm::vec3{0.0F, 1.0F, 0.0F});
   const glm::vec2 lean =
       glm::vec2{towards.x, towards.z} / std::max(towards.y, lowest_sun_for_shade);
+  // One strip's share of a round of them: an eighth, with eight strips.
+  const float a_strip = 1.0F / static_cast<float>(cloud_shade_parts);
   // A shadow lies as far from under its cloud as the lean times the cloud's
-  // height. If that moved by more than an eighth of a pixel since the last
-  // frame, the strips of one round would be a pixel apart by its end.
+  // height. If that moved by more than a strip's share of a pixel since the
+  // last frame, the strips of one round would be a pixel apart by its end.
   const float top = sun.clouds || sun.cloud ? place.heights.y : 0.0F;
-  const bool sun_races = glm::distance(lean, m_lean) * top > 0.125F * place.heights.z;
-  // Past an eighth of the picture's width in one frame the camera has not
+  const bool sun_races = glm::distance(lean, m_lean) * top > a_strip * place.heights.z;
+  // Past a strip's share of the picture's width in one frame the camera has not
   // flown but been put somewhere else. It is how far the camera has moved
   // over the clouds that counts, since the picture goes with them: a clock
   // put forward an hour leaves the camera under another part of the sky.
@@ -196,14 +205,16 @@ std::optional<std::uint32_t> ShadeWatch::next(const Sun &sun, glm::vec3 eye, flo
   const glm::vec2 drifted = sun.clouds
                                 ? glm::vec2{glm::dvec2{drift_of(*sun.clouds)} * (now - m_seconds)}
                                 : glm::vec2{0.0F};
-  const bool camera_jumped = glm::distance(middle - m_middle, drifted) > cloud_shade_across / 8.0F;
+  const bool camera_jumped =
+      glm::distance(middle - m_middle, drifted) > cloud_shade_across * a_strip;
   // One cloud alone does not drift, but the picture does, so beside a layer
   // that drifts its shadow is carried along in the strips not yet drawn
   // again. Frame by frame that is a metre or so and is let be. After a gap
   // (a clock put forward by less than would count as a jump) it could be
-  // kilometres, so past an eighth of a pixel the picture is drawn whole.
+  // kilometres, so past a strip's share of a pixel the picture is drawn
+  // whole.
   const bool cloud_left_behind =
-      sun.cloud.has_value() && glm::length(drifted) > 0.125F * place.heights.z;
+      sun.cloud.has_value() && glm::length(drifted) > a_strip * place.heights.z;
   // Clouds that have come, gone or been made different: another sky from the
   // debug panel, say. Their drifting is not a change, since it is the time
   // that moves them and not their numbers.
