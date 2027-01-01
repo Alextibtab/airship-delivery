@@ -190,10 +190,14 @@ std::optional<std::uint32_t> ShadeWatch::next(const Sun &sun, glm::vec3 eye, flo
   const float top = sun.clouds || sun.cloud ? place.heights.y : 0.0F;
   const float pixel = m_across / static_cast<float>(cloud_shade_size);
   const bool sun_races = glm::distance(lean, m_lean) * top > a_strip * pixel;
-  // Past a strip's share of the picture's width in one frame the camera has not
-  // flown but been put somewhere else. It is how far the camera has moved
-  // over the clouds that counts, since the picture goes with them: a clock
-  // put forward an hour leaves the camera under another part of the sky.
+  // A strip is right for where the camera was when it was drawn: once the
+  // camera has gone on by more than cloud_shade_moved_most of the picture's
+  // width, what is left of that strip at the picture's edges is another
+  // piece of ground's shade and counts for too much to be let be. A jump
+  // does that in one frame, and so does flying fast in a few. It is how far
+  // the camera has moved over the clouds that counts, since the picture
+  // goes with them: a clock put forward an hour leaves the camera under
+  // another part of the sky.
   // How far the layer went in between is its speed times the time, and not
   // the change in the drift the shaders are handed: that has whole widths of
   // the picture taken off it, and a clock put forward by just the time the
@@ -206,19 +210,21 @@ std::optional<std::uint32_t> ShadeWatch::next(const Sun &sun, glm::vec3 eye, flo
   const glm::vec2 drifted = sun.clouds
                                 ? glm::vec2{glm::dvec2{drift_of(*sun.clouds)} * (now - m_seconds)}
                                 : glm::vec2{0.0F};
-  const bool camera_jumped = glm::distance(middle - m_middle, drifted) > m_across * a_strip;
+  m_over += glm::dvec2{middle - m_middle} - glm::dvec2{drifted};
+  const double furthest_gone = double{m_across} * double{cloud_shade_moved_most};
+  const bool camera_moved_on = std::ranges::any_of(
+      m_drawn_over, [&](glm::dvec2 drawn) { return glm::distance(m_over, drawn) > furthest_gone; });
   // One cloud alone does not drift, but the picture does, so beside a layer
   // that drifts its shadow is carried along in the strips not yet drawn
   // again. Frame by frame that is a metre or so and is let be. After a gap
-  // (a clock put forward by less than would count as a jump) it could be
-  // kilometres, so past a strip's share of a pixel the picture is drawn
-  // whole.
+  // (a clock put forward a little) it could be hundreds of metres, so past
+  // a strip's share of a pixel the picture is drawn whole.
   const bool cloud_left_behind = sun.cloud.has_value() && glm::length(drifted) > a_strip * pixel;
   // Clouds that have come, gone or been made different: another sky from the
   // debug panel, say. Their drifting is not a change, since it is the time
   // that moves them and not their numbers.
   const bool other_clouds = sun.clouds != m_layer || sun.cloud != m_cloud;
-  const bool whole = !m_begun || other_clouds || sun_races || camera_jumped || cloud_left_behind;
+  const bool whole = !m_begun || other_clouds || sun_races || camera_moved_on || cloud_left_behind;
   m_begun = true;
   m_layer = sun.clouds;
   m_cloud = sun.cloud;
@@ -227,9 +233,12 @@ std::optional<std::uint32_t> ShadeWatch::next(const Sun &sun, glm::vec3 eye, flo
   m_seconds = now;
   if (whole) {
     m_part = 0;
+    m_over = glm::dvec2{0.0};
+    m_drawn_over.fill(m_over);
     return std::nullopt;
   }
   const std::uint32_t part = m_part;
+  m_drawn_over.at(part) = m_over;
   m_part = (m_part + 1) % cloud_shade_parts;
   return part;
 }

@@ -666,6 +666,17 @@ struct ShadowSource {
 // How many frames the clouds' shade takes to be drawn afresh: each frame one
 // of this many level strips of it is (ShadeWatch).
 inline constexpr std::uint32_t cloud_shade_parts = 8;
+// How far the camera may go over the clouds, as a share of a picture's
+// width, before a strip drawn where it was is no longer to be trusted
+// (ShadeWatch). The picture is laid over the ground as a tile, so ground
+// that comes into reach at one edge is kept in the pixels of the ground
+// that went out of reach at the other, and until their strip is drawn again
+// those pixels hold the other ground's shade. The shaders let a picture
+// count for less and less over the outer fifth of its reach
+// (sun_through_clouds), which is a tenth of its width each side. A tenth of
+// that band is this: pixels left behind by so little count for under three
+// parts in a hundred.
+inline constexpr float cloud_shade_moved_most = 0.01F;
 // The lowest the sun is taken to stand for the clouds' shade, as the height
 // of a line towards it one unit long (LOWEST_SUN in
 // shaders/frame-inputs.slang, which says why).
@@ -734,6 +745,11 @@ private:
   glm::vec2 m_middle{0.0F};
   // The time of the frame before, by which the clouds' drift since is found.
   double m_seconds = 0.0;
+  // How far the camera has gone over the clouds since the picture was last
+  // drawn whole, east and south in metres, and where along that it was when
+  // each strip was last drawn.
+  glm::dvec2 m_over{0.0};
+  std::array<glm::dvec2, cloud_shade_parts> m_drawn_over{};
   std::uint32_t m_part = 0;
 };
 
