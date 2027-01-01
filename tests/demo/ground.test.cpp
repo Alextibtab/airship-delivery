@@ -312,3 +312,37 @@ TEST_CASE("The all-together scene is the world and nothing else", "[demo][ground
   CHECK(glm::dot(looking, glm::normalize(at - setup.camera_position)) > 0.8F);
   CHECK(glm::dot(looking, glm::normalize(island_at - setup.camera_position)) > 0.8F);
 }
+
+TEST_CASE("The world's sea is told of each island's ground where the island stands",
+          "[demo][ground][all-together]") {
+  const demo::Entry *entry = demo::find_scene("all-together");
+  REQUIRE(entry != nullptr);
+  const demo::Resources files = demo::load_resources(AIRSHIP_ASSET_DIRECTORY);
+  const demo::Setup setup = entry->build(files);
+  const std::vector<const gfx::SceneSource::Item *> islands = islands_of(setup);
+  const std::vector<gfx::SeaBedSource::Patch> &patches = setup.content.sea_bed.patches;
+  REQUIRE(patches.size() == islands.size());
+  REQUIRE(patches.size() <= gfx::most_sea_bed_patches);
+  for (std::size_t number = 0; number < patches.size(); ++number) {
+    CAPTURE(number);
+    const gfx::SeaBedSource::Patch &patch = patches[number];
+    REQUIRE(patch.heights.size() == std::size_t{patch.side} * patch.side);
+    // A place a quarter of the island's width east of its middle, in its
+    // own space, put where the island's item is: the sea finds that place
+    // three quarters of the way across the patch and half way down.
+    const float quarter = 0.25F * patch.spacing * static_cast<float>(patch.side - 1);
+    const glm::vec3 world{islands[number]->placement * glm::vec4{quarter, 0.0F, 0.0F, 1.0F}};
+    const gfx::SeaBedPatch told =
+        gfx::sea_bed_patch(patch, {0, 0}, {.width = 4096, .height = 4096});
+    const auto asked = gfx::in_sea_bed(told, {world.x, world.z});
+    REQUIRE(asked.has_value());
+    const glm::vec2 found = asked.value_or(glm::vec2{-1.0F});
+    const auto last = static_cast<float>(patch.side - 1);
+    CHECK(found.x == Approx((0.75F * last + 0.5F) / 4096.0F).epsilon(1e-4));
+    CHECK(found.y == Approx((0.5F * last + 0.5F) / 4096.0F).epsilon(1e-4));
+    // Some of it is land and some is sea floor.
+    const auto [lowest, highest] = std::ranges::minmax(patch.heights);
+    CHECK(lowest < -5.0F);
+    CHECK(highest > 20.0F);
+  }
+}

@@ -280,6 +280,9 @@ private:
     // Whether `uniforms` points at the sky's own light (m_sky_reflections)
     // instead, as it does while the sun has air.
     bool lit_by_sky = false;
+    // Whether its values point at a scene's ground under the sea, and not
+    // at the renderer's empty one.
+    bool bed_shown = false;
     // The scene in the form a ray is followed through, on a GPU that follows
     // rays: built again in each frame's commands, from where everything
     // stands then. Each slot has its own, since the frame before may still
@@ -412,6 +415,8 @@ private:
   // table of no air that the scene's shaders read where there is none.
   AirInFront m_air_in_front;
   PlainAir m_no_air;
+  // The ground under the sea for a scene that has none: no ground anywhere.
+  SeaBed m_no_bed;
   // The clouds, drawn over the scene's picture.
   Clouds m_clouds;
   // Their shade on what is below them, which the scene's shaders read: the

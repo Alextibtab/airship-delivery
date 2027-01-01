@@ -34,6 +34,7 @@ target_sources(
         scene.cppm
         screen.cppm
         sea.cppm
+        sea_bed.cppm
         shader.cppm
         shadow.cppm
         sky.cppm
@@ -72,6 +73,7 @@ target_sources(
     scene.cpp
     screen.cpp
     sea.cpp
+    sea_bed.cpp
     shader.cpp
     shadow.cpp
     solid.cpp

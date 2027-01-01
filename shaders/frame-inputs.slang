@@ -115,6 +115,11 @@ struct FrameConstants {
     // ground the fine picture of the shade is across, or 0 if there is no
     // fine picture.
     float4 cloud_drift;
+    // The ground under the sea: in x, how many patches of it there are.
+    float4 sea_bed;
+    // Three groups of four for each patch (gfx::SeaBedPatch): how far across
+    // it a place is, how far down it, and where in the picture it is kept.
+    float4 sea_bed_patches[48];
 };
 [[vk::binding(0, 0)]] ConstantBuffer<FrameConstants> frame;
 // The picture of the surroundings, read by direction (a cube map). Its mip
@@ -149,12 +154,17 @@ struct FrameConstants {
 static const uint WIDE_SHADE = 0;
 static const uint FINE_SHADE = 1;
 
+// The ground's height in metres under and beside the sea, patch by patch in
+// one picture (gfx::SeaBed). Only the sea reads it (ground_under in
+// sea.slang).
+[[vk::binding(5, 0)]] Sampler2D ground_heights;
+
 #ifdef TRACED_SHADOWS
 // Everything in the scene that casts a shadow, sorted so that a line can be
 // followed through it (gfx::SolidScene; docs/notes/vulkan.md, "Following
 // rays"). Only in the shaders compiled for a GPU that follows rays
 // (TRACED_SOURCES in shaders/CMakeLists.txt), whose set alone has this place.
-[[vk::binding(5, 0)]] RaytracingAccelerationStructure solids;
+[[vk::binding(6, 0)]] RaytracingAccelerationStructure solids;
 #endif
 
 // The lowest the sun is taken to stand for the clouds' shade, as the height

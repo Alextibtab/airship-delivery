@@ -376,6 +376,119 @@ float2 wave_slope(float2 rest, float2 right, float2 below, out float unseen) {
     return -faces.xz / max(faces.y, 1e-3);
 }
 
+// ---- The shore ----------------------------------------------------------
+//
+// The sea is told how high the ground is under and beside it
+// (gfx::SeaBed): patches of heights in one picture, and for each patch the
+// sums that take a place in the world to its place in the picture
+// (FrameConstants::sea_bed_patches). From the depth come the sand seen
+// through shallow water, and foam.
+
+// What the picture holds where there is no ground (gfx::no_sea_bed).
+static const float NO_GROUND = -1000.0;
+
+// How high the ground under a place is, in metres, or NO_GROUND where no
+// patch has any.
+float ground_under(float2 place) {
+    float height = NO_GROUND;
+    const uint patches = uint(frame.sea_bed.x);
+    for (uint patch = 0u; patch < patches; ++patch) {
+        const float4 across = frame.sea_bed_patches[3u * patch];
+        const float4 down = frame.sea_bed_patches[3u * patch + 1u];
+        const float2 on_patch =
+            float2(dot(across.xy, place) + across.z, dot(down.xy, place) + down.z);
+        if (all(on_patch >= 0.0) && all(on_patch <= 1.0)) {
+            const float4 in_picture = frame.sea_bed_patches[3u * patch + 2u];
+            // SampleLevel, and not Sample: the picture has one size, and
+            // inside a branch the GPU cannot work out which size to read.
+            height = max(height,
+                         ground_heights.SampleLevel(in_picture.xy + on_patch * in_picture.zw, 0.0).r);
+        }
+    }
+    return height;
+}
+
+// Wet sand, and how much of each colour a metre of water takes from light
+// that goes down to the sand and back: red first, which is why shallows are
+// green and then blue. Not measured; chosen to look like a clear sea.
+static const float3 SAND_UNDER = float3(0.30, 0.25, 0.17);
+static const float3 WATER_TAKES = float3(0.90, 0.20, 0.14);
+
+// The light sand under this much water adds to the water's own colour.
+float3 sand_through(float depth) {
+    return SAND_UNDER * exp(-max(depth, 0.0) * WATER_TAKES);
+}
+
+static const float3 FOAM = float3(0.85, 0.87, 0.88);
+// Foam lies at the water's edge out to this depth, in metres.
+static const float EDGE_FOAM_TO = 0.4;
+// Lines of foam come in over the shallows from this depth, one for every
+// SURF_APART metres of depth, and SURF_RATE of them reach the edge a second.
+static const float SURF_FROM = 1.8;
+static const float SURF_APART = 0.6;
+static const float SURF_RATE = 0.2;
+// A line is not drawn where the bed is so nearly level that the next line
+// would be more than this many metres away: on a flat the lines would be
+// rings round every shoal, like the heights on a map.
+static const float SURF_WIDEST = 14.0;
+// How far the lines are pushed out of step with the depth, in lines, by
+// noise SURF_WANDERS metres across: a line then follows the shore loosely
+// and not one depth exactly.
+static const float SURF_WANDER = 0.7;
+static const float SURF_WANDERS = 40.0;
+// The lines and the edge are broken into patches about this many metres
+// across.
+static const float FOAM_PATCH = 6.0;
+// The share of a line's spacing that is foam, taken over the whole spacing:
+// what a line is drawn as where lines are too close on screen to tell
+// apart.
+static const float SURF_COVERS = 0.27;
+
+// How much of the water at a place is covered by foam, from 0 to 1, over
+// ground `depth` metres down.
+float foam_over(float2 place, float depth) {
+    // Noise breaks it up, so that neither the edge nor a line is one even
+    // band. It drifts slowly, or the gaps would stand still while the lines
+    // pass. Where a pixel covers more than a patch, the noise is its mean.
+    const float pixel = max(length(ddx(place)), length(ddy(place)));
+    const float seen = 1.0 - smoothstep(0.25, 1.0, pixel / FOAM_PATCH);
+    const float2 drift = float2(0.021, 0.013) * frame.time.x;
+    const float patchy =
+        lerp(0.5, 0.65 * noise_with_slope(place / FOAM_PATCH + drift).x +
+                      0.35 * noise_with_slope(place * (2.7 / FOAM_PATCH) - drift).x,
+             seen);
+
+    // The edge: all foam where the water is a few centimetres deep, none by
+    // EDGE_FOAM_TO, give or take the noise. Ground that stands out of the
+    // water has none: the ground's own mesh hides the sea there, except far
+    // off where a coarser mesh is drawn, and that must not turn white.
+    const float edge = smoothstep(-0.3, 0.0, depth) *
+                       (1.0 - smoothstep(0.0, EDGE_FOAM_TO * (0.4 + 1.2 * patchy), depth));
+
+    // The lines: a count that goes up with depth and with time, so a place
+    // of one count moves to shallower water as time passes. Each whole
+    // number is a line's front, sharp on the shore's side, with foam
+    // trailing off behind it.
+    const float wander = SURF_WANDER * noise_with_slope(place / SURF_WANDERS).x;
+    const float count = depth / SURF_APART + frame.time.x * SURF_RATE + wander;
+    // How much of a line's spacing one pixel covers (fwidth: how much a
+    // value changes from this pixel to its neighbours).
+    const float covered = fwidth(depth) / SURF_APART;
+    // How far apart the lines are along the sea here, from how many of
+    // them a pixel covers and how long the pixel is.
+    const float apart = pixel / max(covered, 1e-6);
+    const float sloping = 1.0 - smoothstep(0.5 * SURF_WIDEST, SURF_WIDEST, apart);
+    const float along = frac(count);
+    const float line =
+        smoothstep(0.0, max(covered, 0.04), along) * (1.0 - smoothstep(0.1, 0.5, along));
+    const float lines = lerp(line, SURF_COVERS, smoothstep(0.35, 1.0, covered));
+    const float gaps = smoothstep(0.42, 0.66, patchy);
+    const float shallow = smoothstep(-0.3, 0.0, depth) *
+                          (1.0 - smoothstep(0.25 * SURF_FROM, SURF_FROM, depth));
+
+    return saturate(max(edge, lines * gaps * shallow * sloping));
+}
+
 // No further away than this is the sea lit as being, in metres: a pixel on
 // the horizon is endlessly far away, and sums with endless numbers in them
 // give answers that are not numbers. Ten thousand kilometres is beyond
@@ -474,7 +587,20 @@ float4 fragment_main(Corner input, bool from_above : SV_IsFrontFace) : SV_Target
     // does, with water's smaller share bounced off the top head-on: the sky
     // mirrored, more the flatter the sea is looked along, and the sun's
     // highlight, as broad as the roughness makes it.
-    float3 lit = light_from(place, draw.colour.rgb, 0.0, roughness, water_head_on, normal, shiny,
+    // The shore: over ground the sea has been told of, the sand shows
+    // through shallow water and foam lies where it is shallowest. Not from
+    // underneath, where the surface is seen against the sky.
+    float3 water = draw.colour.rgb;
+    if (frame.sea_bed.x > 0.5 && from_above) {
+        const float depth = place.y - ground_under(place.xz);
+        water += sand_through(depth);
+        const float foam = draw.colour.a * foam_over(place.xz, depth);
+        water = lerp(water, FOAM, foam);
+        // Foam is matt: no glint of the sun in it and no sky.
+        roughness = lerp(roughness, 1.0, foam);
+        kept *= 1.0 - foam;
+    }
+    float3 lit = light_from(place, water, 0.0, roughness, water_head_on, normal, shiny,
                             towards_eye, kept, sunlit);
     // As mesh.slang, for the debug panel's colouring by the sun's maps.
     if (frame.time.w > 0.5) {

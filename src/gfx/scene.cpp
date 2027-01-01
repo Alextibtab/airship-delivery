@@ -110,20 +110,28 @@ Scene::Scene(const Device &device, const SceneSource &source, const ModelSurroun
     made.placement = item.placement;
     made.before = item.placement;
   }
+  if (!source.sea_bed.patches.empty()) {
+    m_bed.emplace(device, source.sea_bed);
+  }
 }
 
 Scene::~Scene() {
-  // A frame in flight may still be drawing the models, so they are not
-  // destroyed here. They are handed to the device's queue, which destroys them
-  // once those frames have been drawn, and nothing has to wait.
-  if (m_items.empty()) {
+  // A frame in flight may still be drawing the models or reading the ground
+  // under the sea, so they are not destroyed here. They are handed to the
+  // device's queue, which destroys them once those frames have been drawn,
+  // and nothing has to wait.
+  if (m_items.empty() && !m_bed) {
     return;
   }
+  struct Gone {
+    std::vector<Item> items;
+    std::optional<SeaBed> bed;
+  };
   try {
-    m_device->retired().retire(std::move(m_items));
+    m_device->retired().retire(Gone{.items = std::move(m_items), .bed = std::move(m_bed)});
   } catch (...) {
     // No memory for a place in the queue. Wait for the GPU instead, after
-    // which the models can be destroyed where they are.
+    // which they can be destroyed where they are.
     try {
       m_device->handle().waitIdle();
     } catch (...) { // NOLINT(bugprone-empty-catch)

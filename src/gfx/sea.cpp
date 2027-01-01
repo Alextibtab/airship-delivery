@@ -57,7 +57,7 @@ DrawConstants SeaSurface::constants_for(const Sea &sea) {
   DrawConstants constants;
   // The fourth column of a matrix is what it moves things by.
   constants.model[3] = {0.0F, sea.level, 0.0F, 1.0F};
-  constants.colour = {glm::max(sea.colour, glm::vec3{0.0F}), 1.0F};
+  constants.colour = {glm::max(sea.colour, glm::vec3{0.0F}), std::clamp(sea.foam, 0.0F, 1.0F)};
   // Not metal, and as rough as asked. The sea has no picture of bumps and
   // gives off no light, so the numbers a mesh uses for those carry its
   // ripples (shaders/sea.slang): how steep, how long the largest is, and

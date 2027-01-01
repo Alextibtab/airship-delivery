@@ -47,16 +47,30 @@ The waves are the simulation's ([waves.md](waves.md)), so the sea that is drawn 
 - **"Move the surface"** on the Sea page (a note's `sea.moved_by_waves`) goes back to four flat triangles, tilted and not moved.
 - **Which waves.** A scene says what its sea is made from (`demo::Setup::waves`). The scenes ask for sixteen trains, the longest 60 m, straying up to a radian either side of the wind. With eight keeping close to the wind the sea looked woven from the air.
 
+## The shore (`gfx::SeaBed`)
+
+A scene tells the sea what ground it has (`SceneSource::sea_bed`): each island's grid of heights, and where the island stands. They go to the GPU as patches of one picture, one 16-bit float a pixel, and the frame's values say where each patch is. The sea's shader finds the ground under a pixel (`ground_under`) and takes it from the water's own height there, which gives the depth. From the depth:
+
+- **Sand through shallow water.** Light that reaches the sand and comes back is added to the water's colour, less what the water took: red within a metre or two, green over ten, so shallows go from sand through green to the sea's blue.
+- **Foam at the edge**, where the water is under about 0.4 m deep. With waves moving the surface the edge moves up and down the beach with them.
+- **Lines of foam** coming in over water less than 1.8 m deep, one for every 0.6 m of depth, broken into patches by noise and pushed out of step with the depth so that they follow the shore loosely. None where the bed is nearly level, or they would ring every shoal like the heights on a map. Where lines are closer than pixels they are drawn as their mean.
+
+"Foam at the shore" on the sea's page of the debug panel turns the foam down to none. The sand shows either way.
+
+![An island's beach from the air, before and after](../images/shore-foam.png)
+
+Waves are not slowed or turned by the shallows: they still go through an island at full height. Nothing is wet above the water's edge, and a coarse copy of a far island has a slightly different shoreline from the picture, so far shores can show a sliver of sand-coloured sea.
+
 ## Cost
 
-At 2560 by 1440 on an RTX 4090, about 0.5 ms with sixteen trains moving the surface; 0.13 ms with ripples alone. Each pixel is lit once and no picture is read. The fan is 122,688 triangles, and each of its 61,632 corners adds up every train once.
+At 2560 by 1440 on an RTX 4090, about 0.5 ms with sixteen trains moving the surface; 0.13 ms with ripples alone. Each pixel is lit once. The shore adds about 0.1 ms at 1920 by 1080 with eight islands: one read of the ground's picture for each island a pixel is over. The fan is 122,688 triangles, and each of its 61,632 corners adds up every train once.
 
 ## What is missing
 
 In the order planned (issue #347):
 
 1. A splash where something lands.
-2. Where the sea meets an island: paler water over the shallows, waves that calm and foam at the shore. Until then a wave goes through an island at full height.
+2. Waves that slow, steepen and calm at a shore.
 3. Seeing into the water near the surface.
 4. Finer waves on top, as detail only.
 
