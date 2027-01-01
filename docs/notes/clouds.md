@@ -32,7 +32,6 @@ A scene says how much of the sky is cloud (`Sun::clouds`) and the pass draws the
   ![The map of clouds at a cover of 0.15, 0.4 and 0.75](../images/cloud-cover.png)
 
 - **A cloud is as tall as its rank is over the line**, which rounds the tops. The bases are all at one height, as real ones are.
-- **The walk** goes out to `reach` (60 km), each step a share of the distance come. Clear air is strode over by as much as the map allows.
 - **The wind** moves the clouds as a whole. They do not change shape.
 
 | `CloudLayer` | Default | |
@@ -44,6 +43,10 @@ A scene says how much of the sky is cloud (`Sun::clouds`) and the pass draws the
 | `thickness`, `wisps`, `glow` | 0.03; 0.6; 1 | Light lost a metre; how ragged the edges; the light turned many times |
 | `step_rate` | 4 | How finely the walk steps, 1 to 8 |
 | `reach` | 60 km | How far the layer is drawn |
+
+### The walk
+
+It goes out to `reach` (60 km), each step a share of the distance come. Clear air is strode over by as much as the map allows.
 
 **Why `step_rate` is 4.** At 1, a step at a cloud 24 km off is about 340 m long and only the first 150 m of a cloud is seen, so one row of pixels lands a step in the cloud's face and the next does not: far clouds were covered in level stripes ([the report](../reports/2026-12-24-cloud-stripes.pdf)). At 4 the stripes go from below and inside the layer, and are halved from above. Eight buys almost nothing more. It costs about two thirds more for an ordinary sky and nearly twice for a thin, wispy one, where no pixel fills and every walk goes to its end.
 
