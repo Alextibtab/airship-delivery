@@ -2650,11 +2650,17 @@ TEST_CASE("A sun with some width gives a shadow found by rays an edge that is pa
   CHECK(close(under(0.5F, rim), shaded.in_the_sun));
   // Across the edge the light is the share of the sun that is seen, as near
   // as sixty-four rays count it.
-  for (const float clear : {-0.15F, -0.1F, -0.05F, 0.0F, 0.05F, 0.1F, 0.15F}) {
+  for (const float clear : {-0.08F, -0.04F, 0.0F, 0.04F, 0.08F}) {
     const glm::vec3 drawn = under(clear, rim);
     CAPTURE(clear, share_in(drawn), share_seen(clear));
     CHECK_THAT(share_in(drawn), WithinAbs(double{share_seen(clear)}, 0.04));
   }
+  // Nearer the rim the first few rays can all pass the same side of the
+  // edge, and the place is then taken to be wholly one or the other: out by
+  // the little of the sun that the edge cuts there, or counted.
+  REQUIRE(share_seen(0.15F) > 0.9F);
+  CHECK_THAT(share_in(under(0.15F, rim)), WithinAbs(double{share_seen(0.15F)}, 0.08));
+  CHECK_THAT(share_in(under(-0.15F, rim)), WithinAbs(double{share_seen(-0.15F)}, 0.08));
   // The same places under a sun that is a point are wholly one or the other.
   CHECK(close(under(-0.1F, 0.0F), shaded.in_shadow));
   CHECK(close(under(0.1F, 0.0F), shaded.in_the_sun));

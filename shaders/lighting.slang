@@ -371,10 +371,14 @@ bool anything_along(float3 from, float3 towards) {
 }
 
 // How many lines towards the sun's rim are tried before any more, evenly
-// spaced round it. An edge that hides less of the sun than lies between two
-// of them and the rim is missed, which with six is under three parts in a
-// hundred of the sun.
-static const uint rim_rays = 6;
+// spaced round it. Every lit pixel follows these and one to the sun's
+// middle, so each one more is paid for all over the picture. An edge that
+// hides less of the sun than lies between two of them and the rim can pass
+// between them: with three, a place that sees more than four fifths of the
+// sun is sometimes taken to see all of it (and one that sees under a fifth,
+// none). Which places changes with the angle the three are turned by, so
+// once frames are mixed the light is out by 2.5 parts in a hundred at most.
+static const uint rim_rays = 3;
 
 // How much of the sun's light reaches a place, found by following lines
 // from it towards the sun and asking the GPU whether any triangle of the
