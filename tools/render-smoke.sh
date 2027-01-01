@@ -171,14 +171,15 @@ expected_panel="28,34,38"
 # The time is per scene, so that adding a scene does not eat into the others'.
 # Two of the three scenes have a sky worked out from the air, and one a sea,
 # an island and a sky of clouds, which are what CI's software GPU is slowest
-# at, so each is allowed far longer than it should need. Eighty each comes to
-# 240 seconds for three scenes, and with the waits for the game to start and
-# to quit (the two limits below) to 285. That must stay under the limit of
+# at. CI's sanitizer build took 35 seconds to go round the three twice, so
+# forty each is about three times what they need. That comes to 120 seconds
+# for three scenes, and with the waits for the game to start and to quit (the
+# two limits below) to 165. That must stay under the limit of
 # the CI steps that run this (.github/workflows/ci.yml, seven minutes), so
 # that a stuck game fails here, where the scenes not drawn are named, and is
 # not cut off by the step.
 every_scene_rounds=2
-every_scene_seconds_each=80
+every_scene_seconds_each=40
 time_limit_seconds=30
 quit_limit_seconds=15
 

@@ -171,7 +171,7 @@ Cards have had the hardware since about 2018. It is switched on when all of it i
 
 Vulkan separates a thing from its memory. Drivers limit the number of allocations (about 4000) and each is slow, so programs take a few large blocks and cut them up. **Vulkan Memory Allocator** does that; `memory.cpp` is the only file that includes it.
 
-- A `gfx::Buffer` lives in memory the CPU can write to and is kept mapped, so writing one is a plain copy. On a separate graphics card that memory is usually system RAM, read across the bus at each draw. Nothing here is big enough for that to be measured; the cure would be a staging copy into the card's own memory.
+- A `gfx::Buffer` lives in memory the CPU can write to and is kept mapped, so writing one is a plain copy. On a separate graphics card that memory is usually system RAM, read across the bus at each draw. What that costs has not been measured; the cure would be a staging copy into the card's own memory.
 - A buffer only the GPU fills asks for the card's memory (`BufferMemory::GpuOnly`): the acceleration structures.
 - `gfx::memory_usage(device)` reports bytes used and bytes taken from the driver.
 
