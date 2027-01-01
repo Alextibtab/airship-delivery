@@ -22,13 +22,14 @@ Or take a package from the [releases page](https://github.com/Alextibtab/airship
 | Option | |
 |---|---|
 | `--scene <name>` | Start in that test scene: `sunlight`, `day-and-night` or `all-together` ([what each is for](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/scenes.md)) |
+| `--list-scenes` | Print the scenes' names and stop |
 | `--note <file>` | Start from a saved note or play a recording; `--still` stops time |
 | `--save-frames <folder>` | Write every frame drawn as a PNG |
 | `--no-smooth-edges` | Start with smooth edges off |
 | `--frames <count>` | Stop after that many frames |
 | `--headless` | No window and no drawing |
 
-The rest are for the tests.
+The rest are for the tests; the game prints them all when given an option it does not know.
 
 ## Keys
 
@@ -37,7 +38,7 @@ The rest are for the tests.
 | Right mouse button held | Look |
 | W, A, S, D | Move |
 | Q; E or Space | Down; up |
-| Shift | Faster |
+| Left Shift | Faster |
 | Escape | Quit |
 
 ## The debug panel
