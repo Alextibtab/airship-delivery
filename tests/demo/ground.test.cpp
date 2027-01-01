@@ -334,11 +334,12 @@ TEST_CASE("The world's sea is told of each island's ground where the island stan
     const glm::vec3 world{islands[number]->placement * glm::vec4{quarter, 0.0F, 0.0F, 1.0F}};
     const gfx::SeaBedPatch told =
         gfx::sea_bed_patch(patch, {0, 0}, {.width = 4096, .height = 4096});
-    const auto found = gfx::in_sea_bed(told, {world.x, world.z});
-    REQUIRE(found);
+    const auto asked = gfx::in_sea_bed(told, {world.x, world.z});
+    REQUIRE(asked.has_value());
+    const glm::vec2 found = asked.value_or(glm::vec2{-1.0F});
     const auto last = static_cast<float>(patch.side - 1);
-    CHECK(found->x == Approx((0.75F * last + 0.5F) / 4096.0F).epsilon(1e-4));
-    CHECK(found->y == Approx((0.5F * last + 0.5F) / 4096.0F).epsilon(1e-4));
+    CHECK(found.x == Approx((0.75F * last + 0.5F) / 4096.0F).epsilon(1e-4));
+    CHECK(found.y == Approx((0.5F * last + 0.5F) / 4096.0F).epsilon(1e-4));
     // Some of it is land and some is sea floor.
     const auto [lowest, highest] = std::ranges::minmax(patch.heights);
     CHECK(lowest < -5.0F);
