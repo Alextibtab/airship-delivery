@@ -96,6 +96,13 @@ struct Setup {
 // at `around`, a place on the sea east and south in metres, which is what
 // goes in gfx::View::sea_waves_around. No more of them than a frame has
 // room for, the longest first if they were made by sim::make_waves.
+// A scene's splashes as a frame is told of them (gfx::View::sea_splashes):
+// each with how old it is at `seconds` of the scene's clock, the newest
+// first, and without those too old to draw or still to come (the clock can
+// be put back).
+[[nodiscard]] std::vector<gfx::SeaSplash> splashes_drawn(std::span<const Splash> splashes,
+                                                         double seconds);
+
 [[nodiscard]] std::vector<gfx::SeaWave> waves_drawn(std::span<const sim::Wave> waves,
                                                     glm::vec2 around, double seconds);
 

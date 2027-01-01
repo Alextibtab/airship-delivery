@@ -489,6 +489,87 @@ float foam_over(float2 place, float depth) {
     return saturate(max(edge, lines * gaps * shallow * sloping));
 }
 
+// ---- Splashes -----------------------------------------------------------
+//
+// Where something has just fallen in (gfx::SeaSplash): froth where it went
+// in, a ring of foam going outwards from there, and ripples following the
+// ring. All of it is worked out from how old the splash is, so nothing is
+// kept from one frame to the next.
+
+static const int MOST_SEA_SPLASHES = 8;
+// How long one is drawn for, in seconds: as gfx::sea_splash_lasts.
+static const float SPLASH_LASTS = 6.0;
+// How fast the ring goes outwards, in metres a second.
+static const float RING_SPEED = 2.4;
+
+// What the splashes do at a place: in x and y the slope their ripples give
+// the surface, to the east and to the south, and in z how much of the place
+// is foam. `pixel` is how many metres of sea a pixel covers there.
+float3 splashes_at(float2 place, float pixel) {
+    float3 sum = float3(0.0, 0.0, 0.0);
+    const int count = min(int(frame.sea_waves_around.w + 0.5), MOST_SEA_SPLASHES);
+    for (int which = 0; which < count; ++which) {
+        const float4 splash = frame.sea_splashes[which];
+        const float age = splash.z;
+        const float size = max(splash.w, 0.05);
+        const float2 from = place - splash.xy;
+        const float away = length(from);
+        // How far out the ring has got.
+        const float out_to = 0.6 * size + RING_SPEED * age;
+        if (away > out_to + 2.0 * size + 2.0 * pixel) {
+            continue;
+        }
+        const float left = saturate(1.0 - age / SPLASH_LASTS);
+        const float fade = left * left;
+        // Noise breaks the foam up, in patches a third of the splash's size,
+        // and its mean stands in where a pixel covers more than a patch.
+        const float patch = 0.35 * size;
+        const float patchy = lerp(0.5, noise_with_slope(place / patch + splash.xy).x,
+                                  1.0 - smoothstep(0.25, 1.0, pixel / patch));
+        // And noise that changes with the way from the middle and not with
+        // the distance: it makes the froth reach further out one way than
+        // another, and the ring not quite a circle.
+        const float lobed = noise_with_slope(3.0 * from / max(away, 1e-4) + splash.yx).x - 0.5;
+
+        // The ripples: a few crests behind the ring, each lower than the
+        // one in front of it. `behind` is how many crests back a place is.
+        // The height is rise * cos(TURN * behind), and `behind` falls by one
+        // in `apart` metres going outwards, which gives the slope outwards.
+        const float apart = 0.8 * size;
+        const float front = out_to * (1.0 + 0.12 * lobed);
+        const float behind = (front - away) / apart;
+        const float train = saturate(4.0 * behind) * exp(-0.8 * max(behind, 0.0));
+        const float seen = 1.0 - smoothstep(0.25, 0.6, pixel / apart);
+        const float rise = 0.06 * size * fade * train * seen;
+        const float steep = rise * (TURN / apart) * sin(TURN * behind);
+        sum.xy += steep * from / max(away, 1e-4);
+
+        // The froth: a disc that spreads in the first moments, then breaks
+        // into patches and is gone.
+        const float froth_to = size * (0.5 + 1.2 * saturate(age / 0.7)) * (1.0 + 0.7 * lobed);
+        // Whole in the middle for the first half second, and ragged at
+        // its edge from the start.
+        const float breaking =
+            saturate((age - 0.6) / 1.8 + 0.6 * smoothstep(0.3 * froth_to, froth_to, away));
+        const float holes =
+            lerp(1.0, smoothstep(0.25 + 0.3 * breaking, 0.45 + 0.35 * breaking, patchy), breaking);
+        const float froth = (1.0 - smoothstep(0.45 * froth_to, froth_to, away)) *
+                            (1.0 - smoothstep(0.8, 3.5, age)) * holes;
+
+        // The ring: a thin band of foam at the front. Where it is thinner
+        // than a pixel it is drawn a pixel wide and that much fainter.
+        const float wide = 0.12 * size + 0.04 * age;
+        const float drawn = max(wide, pixel);
+        const float off = (away - front) / drawn;
+        const float ring = exp(-off * off) * (wide / drawn) * 0.85 *
+                           (1.0 - smoothstep(0.5, 4.0, age)) * smoothstep(0.2, 0.6, patchy);
+
+        sum.z = max(sum.z, max(froth, ring));
+    }
+    sum.z = saturate(sum.z);
+    return sum;
+}
+
 // No further away than this is the sea lit as being, in metres: a pixel on
 // the horizon is endlessly far away, and sums with endless numbers in them
 // give answers that are not numbers. Ten thousand kilometres is beyond
@@ -544,7 +625,10 @@ float4 fragment_main(Corner input, bool from_above : SV_IsFrontFace) : SV_Target
     float roughness = draw.material.y;
     const bool waves = frame.sea_waves_around.z > 0.5;
     const bool ripples = draw.material.z > 0.0;
-    if (waves || ripples) {
+    const bool splashing = frame.sea_waves_around.w > 0.5;
+    // How much of the place is a splash's foam.
+    float splashed = 0.0;
+    if (waves || ripples || splashing) {
         const float2 right = ddx(place.xz);
         const float2 below = ddy(place.xz);
         const float across = dot(right, right);
@@ -566,6 +650,11 @@ float4 fragment_main(Corner input, bool from_above : SV_IsFrontFace) : SV_Target
             slope += ripple_slope(rest, draw.material.z, max(draw.material.w, 1e-3),
                                   draw.emissive.xy, pixel, left_out);
             unseen += left_out;
+        }
+        if (splashing) {
+            const float3 splash = splashes_at(place.xz, pixel);
+            slope += splash.xy;
+            splashed = splash.z;
         }
         // A surface that climbs to the east leans its face to the west.
         normal = lies.y * normalize(float3(-slope.x, 1.0, -slope.y));
@@ -599,6 +688,12 @@ float4 fragment_main(Corner input, bool from_above : SV_IsFrontFace) : SV_Target
         // Foam is matt: no glint of the sun in it and no sky.
         roughness = lerp(roughness, 1.0, foam);
         kept *= 1.0 - foam;
+    }
+    // A splash's foam, the same way.
+    if (splashed > 0.0 && from_above) {
+        water = lerp(water, FOAM, splashed);
+        roughness = lerp(roughness, 1.0, splashed);
+        kept *= 1.0 - splashed;
     }
     float3 lit = light_from(place, water, 0.0, roughness, water_head_on, normal, shiny,
                             towards_eye, kept, sunlit);

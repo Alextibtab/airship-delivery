@@ -74,6 +74,8 @@ struct Lit {
   std::uint32_t rows_told = 64;
   // The ground under the sea, if it is told of any.
   const SeaBed *bed = nullptr;
+  // Where things have just fallen in.
+  std::span<const SeaSplash> splashes{};
 };
 
 // What every pixel holds before the sea is drawn. Its last number is 0 and
@@ -190,7 +192,8 @@ struct Water {
                               .time = lit.seconds,
                               .lights = lit.lights,
                               .sea_waves = lit.waves,
-                              .sea_waves_around = lit.waves_around},
+                              .sea_waves_around = lit.waves_around,
+                              .sea_splashes = lit.splashes},
                              {.towards = lit.towards_sun, .colour = lit.sun}, sky.numbers());
     if (lit.bed != nullptr) {
       constants.show_sea_bed(lit.bed->patches());
@@ -1673,5 +1676,53 @@ TEST_CASE("Over shallow ground the sea shows the sand, and foam lies at its edge
   const glm::vec3 no_edge = seen(without_foam, -19.84F, over_ground);
   CHECK(edge.b > no_edge.b + 0.3F);
   CHECK(edge.r > 0.6F);
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("Where something has just fallen in the sea is froth, with a ring going outwards",
+          "[gfx][sea][splash]") {
+  const auto device = open_device({.validation = Validation::Required});
+  Water water{*device};
+  const Sea sea{.roughness = 0.0F};
+  // Straight down from 10 m, at the middle pixel.
+  const auto seen = [&](float east, const Lit &lit) {
+    return glm::vec3{water.draw(sea, above({east, 0.0F}, 10.0F), lit).colour(32, 32)};
+  };
+  const Lit calm{.sky = glm::vec3{1.0F}};
+  const glm::vec3 plain = seen(0.0F, calm);
+
+  // Half a second after a splash 2 m across, where it was is froth: far
+  // paler than the sea.
+  const std::array young{SeaSplash{.at = {0.0F, 0.0F}, .age = 0.5F, .size = 2.0F}};
+  const Lit just_after{.sky = glm::vec3{1.0F}, .splashes = young};
+  const glm::vec3 froth = seen(0.0F, just_after);
+  CHECK(froth.b > plain.b + 0.3F);
+  CHECK(froth.r > 0.6F);
+  // And 30 m away the sea is as it was.
+  CHECK(seen(30.0F, just_after) == plain);
+
+  // A second later the ring is 0.6 * 2 + 2.4 * 1.5 = 4.8 m out: foam there,
+  // and none 3 m beyond it, where it has yet to come.
+  const std::array older{SeaSplash{.at = {0.0F, 0.0F}, .age = 1.5F, .size = 2.0F}};
+  const Lit a_second_on{.sky = glm::vec3{1.0F}, .splashes = older};
+  CHECK(seen(4.8F, a_second_on).b > plain.b + 0.1F);
+  CHECK(seen(7.8F, a_second_on) == plain);
+
+  // Behind the ring the surface is tilted by the ripples: under a low sun
+  // it is not lit as the flat sea is. (A crest and a half back, where the
+  // slope is steepest and there is no foam.)
+  const glm::vec3 towards_sun = glm::normalize(glm::vec3{1.0F, 0.5F, 0.0F});
+  const Sea dull{.roughness = 0.4F, .ripples = 0.0F};
+  const auto under_sun = [&](std::span<const SeaSplash> splashes) {
+    const Lit lit{.sun = glm::vec3{4.0F}, .towards_sun = towards_sun, .splashes = splashes};
+    return glm::vec3{
+        water.draw(dull, above({4.8F - 1.25F * 1.6F, 0.0F}, 10.0F), lit).colour(32, 32)};
+  };
+  CHECK(glm::distance(under_sun(older), under_sun({})) > 0.002F);
+
+  // One that is over is not drawn.
+  const std::array gone{SeaSplash{.at = {0.0F, 0.0F}, .age = sea_splash_lasts, .size = 2.0F}};
+  const Lit long_after{.sky = glm::vec3{1.0F}, .splashes = gone};
+  CHECK(seen(0.0F, long_after) == plain);
   CHECK(device->validation_message_count() == 0);
 }

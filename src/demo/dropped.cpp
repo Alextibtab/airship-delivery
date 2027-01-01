@@ -10,6 +10,12 @@ glm::mat4 crate_parked() {
   return glm::translate(glm::mat4{1.0F}, glm::vec3{0.0F, -5000.0F, 0.0F});
 }
 
+float splash_size(const sim::Box &crate, float speed) {
+  const float width = std::max(crate.size.x, crate.size.z);
+  return width * std::clamp(1.0F + 1.5F * (speed - gentlest_splash) / (40.0F - gentlest_splash),
+                            1.0F, 2.5F);
+}
+
 Dropped::Dropped(const Crates &crates) : m_crate{crates.crate} {
   m_crates.reserve(crates.items.size());
   for (const std::size_t item : crates.items) {
@@ -48,9 +54,23 @@ void Dropped::move_to(double seconds, std::span<const sim::Wave> waves, float le
   }
   while (m_moved_to + step <= seconds) {
     for (One &one : m_crates) {
-      if (one.out) {
-        one.before = one.now;
-        sim::move(one.now, waves, level, m_moved_to, static_cast<float>(step));
+      if (!one.out) {
+        continue;
+      }
+      one.before = one.now;
+      // A splash: out of the water before the step, going down fast enough,
+      // and in it after.
+      const float falling = -one.now.velocity.y;
+      const bool may_splash =
+          falling > gentlest_splash && sim::share_under(one.now, waves, level, m_moved_to) <= 0.0F;
+      sim::move(one.now, waves, level, m_moved_to, static_cast<float>(step));
+      if (may_splash && sim::share_under(one.now, waves, level, m_moved_to + step) > 0.0F) {
+        if (m_splashes.size() == splashes_kept) {
+          m_splashes.erase(m_splashes.begin());
+        }
+        m_splashes.push_back({.at = {one.now.at.x, one.now.at.z},
+                              .seconds = m_moved_to + step,
+                              .size = splash_size(one.now, falling)});
       }
     }
     m_moved_to += step;

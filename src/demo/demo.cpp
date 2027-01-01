@@ -823,6 +823,20 @@ Resources load_resources(const std::filesystem::path &asset_directory) {
   };
 }
 
+std::vector<gfx::SeaSplash> splashes_drawn(std::span<const Splash> splashes, double seconds) {
+  std::vector<gfx::SeaSplash> drawn;
+  for (const Splash &splash : splashes | std::views::reverse) {
+    // In 64-bit numbers, as the waves' angles are: late in a long day the
+    // clock is too big a number for a 32-bit one to tell frames apart.
+    const gfx::SeaSplash made{
+        .at = splash.at, .age = static_cast<float>(seconds - splash.seconds), .size = splash.size};
+    if (gfx::is_a_splash(made)) {
+      drawn.push_back(made);
+    }
+  }
+  return drawn;
+}
+
 std::vector<gfx::SeaWave> waves_drawn(std::span<const sim::Wave> waves, glm::vec2 around,
                                       double seconds) {
   std::vector<gfx::SeaWave> drawn;

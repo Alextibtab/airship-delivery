@@ -114,3 +114,79 @@ TEST_CASE("Between two steps a crate is drawn between where they had it", "[demo
   CHECK(drawn[3].x == Approx(1.5F).margin(0.01));
   CHECK(dropped.box(0).at.x == Approx(2.0F).margin(0.01));
 }
+
+TEST_CASE("A crate falling into the sea makes one splash, where and when it goes in",
+          "[demo][dropped]") {
+  demo::Dropped dropped{two_crates()};
+  // From 20 m up, going east at 5 m a second: it meets the sea two seconds
+  // on, about 10 m east, at about 20 m a second.
+  dropped.drop({.at = {0.0F, 21.0F, 0.0F}, .velocity = {5.0F, 0.0F, 0.0F}}, 100.0);
+  dropped.move_to(100.0, {}, 0.0F);
+  for (int frame = 1; frame <= 60; ++frame) {
+    dropped.move_to(100.0 + frame / 60.0, {}, 0.0F);
+  }
+  CHECK(dropped.splashes().empty());
+  for (int frame = 61; frame <= 60 * 20; ++frame) {
+    dropped.move_to(100.0 + frame / 60.0, {}, 0.0F);
+  }
+  // One, however the crate bobs afterwards.
+  REQUIRE(dropped.splashes().size() == 1);
+  const demo::Splash splash = dropped.splashes()[0];
+  CHECK(splash.seconds == Approx(102.0).margin(0.1));
+  CHECK(splash.at.x == Approx(10.0F).margin(0.5));
+  CHECK(splash.at.y == Approx(0.0F).margin(0.01));
+  // Bigger than the crate is wide, and no more than two and a half times.
+  CHECK(splash.size > 2.0F);
+  CHECK(splash.size <= 5.0F);
+}
+
+TEST_CASE("A crate set down gently makes no splash, and only the newest splashes are kept",
+          "[demo][dropped]") {
+  demo::Dropped gentle{two_crates()};
+  gentle.drop({.at = {0.0F, 1.2F, 0.0F}}, 0.0);
+  for (int frame = 0; frame <= 60 * 10; ++frame) {
+    gentle.move_to(frame / 60.0, {}, 0.0F);
+  }
+  CHECK(gentle.splashes().empty());
+
+  // The size goes with the speed, between one width and two and a half.
+  const sim::Box crate{.size = glm::vec3{2.0F}};
+  CHECK(demo::splash_size(crate, demo::gentlest_splash) == Approx(2.0F));
+  CHECK(demo::splash_size(crate, 40.0F) == Approx(5.0F));
+  CHECK(demo::splash_size(crate, 400.0F) == Approx(5.0F));
+  CHECK(demo::splash_size(crate, 20.0F) > demo::splash_size(crate, 10.0F));
+
+  // Twelve crates in, one after another: the last eight splashes are kept.
+  demo::Dropped many{two_crates()};
+  many.move_to(0.0, {}, 0.0F);
+  int frame = 0;
+  for (int crate_number = 0; crate_number < 12; ++crate_number) {
+    many.drop({.at = {10.0F * static_cast<float>(crate_number), 6.0F, 0.0F}}, frame / 60.0);
+    for (int wait = 0; wait < 120; ++wait) {
+      many.move_to(++frame / 60.0, {}, 0.0F);
+    }
+  }
+  REQUIRE(many.splashes().size() == demo::splashes_kept);
+  CHECK(many.splashes().front().at.x == Approx(40.0F));
+  CHECK(many.splashes().back().at.x == Approx(110.0F));
+}
+
+TEST_CASE("A frame is told how old each splash is, the newest first", "[demo][dropped]") {
+  const std::array splashes{
+      demo::Splash{.at = {1.0F, 2.0F}, .seconds = 90000.0, .size = 3.0F},
+      demo::Splash{.at = {5.0F, 6.0F}, .seconds = 90003.0, .size = 2.0F},
+      demo::Splash{.at = {7.0F, 8.0F}, .seconds = 90004.5, .size = 1.0F},
+  };
+  // At 90004: the first is four seconds old, the second one, and the third
+  // is still to come.
+  const std::vector<gfx::SeaSplash> drawn = demo::splashes_drawn(splashes, 90004.0);
+  REQUIRE(drawn.size() == 2);
+  CHECK(drawn[0].at == glm::vec2{5.0F, 6.0F});
+  CHECK(drawn[0].age == Approx(1.0F));
+  CHECK(drawn[0].size == 2.0F);
+  CHECK(drawn[1].age == Approx(4.0F));
+  // Once one has had its time it is left out.
+  STATIC_CHECK(gfx::sea_splash_lasts == 6.0F);
+  CHECK(demo::splashes_drawn(splashes, 90006.5).size() == 2);
+  CHECK(demo::splashes_drawn(splashes, 90100.0).empty());
+}

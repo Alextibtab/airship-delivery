@@ -419,6 +419,32 @@ struct SeaWave {
 // true of any train of its view, however many trains there are.
 [[nodiscard]] bool is_a_wave(const SeaWave &wave);
 
+// The most splashes a sea is drawn with at once: as many places as the
+// frame's values have for them (FrameConstants::sea_splashes).
+inline constexpr std::size_t most_sea_splashes = 8;
+
+// How long a splash is drawn for, in seconds, from froth to nothing. The
+// sea's shader has the same number (SPLASH_LASTS in shaders/sea.slang).
+inline constexpr float sea_splash_lasts = 6.0F;
+
+// Where something has just fallen into the sea, as a frame is told of it.
+// The sea's shader draws froth there, a ring of foam going outwards from
+// it, and ripples following the ring (docs/notes/sea.md, "Splashes").
+// Whoever drops things keeps the splashes; the shader is only told how old
+// each is.
+struct SeaSplash {
+  // The place on the sea, east (+X) and south (+Z), in metres.
+  glm::vec2 at{0.0F};
+  // How long ago it was, in seconds.
+  float age = 0.0F;
+  // How big it is: about how many metres across the froth is to begin with.
+  float size = 1.0F;
+};
+
+// Whether a splash is one to draw: its numbers are numbers, it has a size,
+// and it is not yet sea_splash_lasts old nor still to come.
+[[nodiscard]] bool is_a_splash(const SeaSplash &splash);
+
 struct View {
   // Takes a position in the world to clip space: a camera's projection matrix
   // multiplied by its view matrix (see airship.scene).
@@ -455,6 +481,9 @@ struct View {
   // trains' `angle` was worked out for. Near the camera, so that the shader
   // has only small distances to multiply.
   glm::vec2 sea_waves_around{0.0F};
+  // The splashes on the sea at this frame's moment. At most
+  // most_sea_splashes are drawn, and none that is no splash (is_a_splash).
+  std::span<const SeaSplash> sea_splashes{};
 };
 
 // The way back from the screen for a camera's matrix and the place the camera
@@ -627,7 +656,7 @@ struct FrameConstants {
   glm::vec4 ozone_takes{0.0F};
   // The sea's waves (View::sea_waves). In x and y, the place on the sea,
   // east and south, that the trains' angles are worked out for; in z, how
-  // many trains there are; and one of padding.
+  // many trains there are; and in w, how many splashes (sea_splashes).
   glm::vec4 sea_waves_around{0.0F};
   // Two groups of four for each train. The first: the way it travels, one
   // unit long, east and south; how many radians of its cycle it goes through
@@ -652,6 +681,9 @@ struct FrameConstants {
   glm::vec4 sea_bed{0.0F};
   // Three groups of four for each patch: SeaBedPatch's, in its order.
   std::array<glm::vec4, most_sea_bed_patches * 3> sea_bed_patches{};
+  // The splashes on the sea (View::sea_splashes), one group of four each:
+  // the place, east and south; how old it is, in seconds; and its size.
+  std::array<glm::vec4, most_sea_splashes> sea_splashes{};
 
   // Tells the shaders of these patches of ground under the sea, in place of
   // any they were told of before. Throws Error for more than
