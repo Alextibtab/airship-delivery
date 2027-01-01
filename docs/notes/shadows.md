@@ -87,7 +87,7 @@ Left, one map out to 30 m. Middle, four maps out to 150 m. Right, the same scene
 - The ball round what the camera sees and the sun's view of it, with tests.
 - The pipeline and shader that draw a scene's shapes into a map, tested by drawing one and reading the depths back.
 - The renderer draws the map every frame for a view that asks for shadows, and hands it to the shaders with the frame's values.
-- Surfaces lit by the sun read the map, with soft edges. Stage 12 of [renderer-stages.md](renderer-stages.md) is the scene to judge them on.
+- Surfaces lit by the sun read the map, with soft edges. The deck of the `day-and-night` scene is where to judge them.
 - A view's shadows are divided among up to four maps, kept as one stack, and each place is lit by the sharpest map that covers it: by default four maps out to 150 m.
 - On a GPU that follows rays, shadows are found by following a ray to the sun and the maps are not drawn. That is the default there, with a switch in the debug panel.
 

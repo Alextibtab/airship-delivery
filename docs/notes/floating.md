@@ -43,7 +43,7 @@ And the lightest, thinnest things need a second. The quicker a thing bobs, the s
 
 *The sea scene's four boxes half a second after they are let go, then 2.4, 9 and 27 seconds on, from a camera 3 m over the water (each picture at half size). The crate and the plank go right under and come back up; the crate ends corner up, as a cube of its weight does; the raft lies flat and tilts with the water; the foam sits on top.*
 
-The `sea` scene has four boxes out over the water in front of its camera ([scenes.md](scenes.md)): a crate of a cubic metre and 400 kg let go from 12 m, a plank let go tumbling from 6 m, a block of foam from 8 m, and a raft set down. The scenes made from it, `island` and `all-together`, have them too.
+The `all-together` scene has four boxes out over the water ([scenes.md](scenes.md)): a crate of a cubic metre and 400 kg let go from 12 m, a plank let go tumbling from 6 m, a block of foam from 8 m, and a raft set down.
 
 They are the first things in a scene that the simulation moves. Everything else that moves in a scene is put where a sum says it is at that moment; a box is where its last step left it. `demo::Afloat` (`src/demo/afloat.cppm`) keeps them, and three things about it are worth knowing.
 

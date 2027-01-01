@@ -54,7 +54,7 @@ In a folder called `shaders` next to the game's executable: `build/<preset>/app/
 
 The values for the whole frame are in a file of their own, `shaders/frame-inputs.slang`, which `mesh-inputs.slang` reads in the same way. One shader that draws meshes is sent other values with each draw (`moved.slang`, which is sent where a thing is and where it was: see anti-aliasing.md), and a shader can declare only one set of those. It reads in `frame-inputs.slang` alone. What shape the clouds are is in a third such file, `shaders/cloud-shape.slang`, which `clouds.slang` reads.
 
-`effects.slang` holds one vertex shader and two fragment shaders, `rings_main` and `plasma_main`: the moving colours of the first two test scenes ([renderer-stages.md](renderer-stages.md)). Which shaders run is part of what a pipeline is, so each is a pipeline of its own. A mesh says which it is drawn with by its `gfx::Look`, the renderer builds one pipeline for each, and a model binds a part's pipeline when it differs from the one already bound. The frame's values stay bound across the change, because every one of these pipelines was built against the same description of them.
+`effects.slang` holds one vertex shader and two fragment shaders, `rings_main` and `plasma_main`: moving colours for a mesh whose `gfx::Look` asks for them. No scene uses them now. Which shaders run is part of what a pipeline is, so each is a pipeline of its own. A mesh says which it is drawn with by its `gfx::Look`, the renderer builds one pipeline for each, and a model binds a part's pipeline when it differs from the one already bound. The frame's values stay bound across the change, because every one of these pipelines was built against the same description of them.
 
 Three things were learnt the hard way:
 

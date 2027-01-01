@@ -99,11 +99,11 @@ The slider draws itself showing the value as it is now, and if the mouse is drag
 
 The panel's other pages work the same way, each on a value that `app/main.cpp` keeps and hands to the renderer with the next frame: "Camera" has a slider for how wide the camera sees (below) and three for flying, "Surfaces" has one slider, for how strongly every material's picture of bumps is applied ([materials.md](materials.md), "Bumps"), and "Display" has the exposure and the tone-mapping curve ([tone-mapping.md](tone-mapping.md)) and a tick box for smooth edges ([anti-aliasing.md](anti-aliasing.md)).
 
-**Field of view.** How wide the camera sees is the angle from the bottom of its view to the top, and it changes how depth looks more than anything else a camera has. The two pictures below are stage 11 from the same direction, framed alike: above through 25 degrees from 22 m away, below through 60 degrees from 8.5 m.
+**Field of view.** How wide the camera sees is the angle from the bottom of its view to the top, and it changes how depth looks more than anything else a camera has. The two pictures below are two rows of balls from the same direction, framed alike: above through 25 degrees from 22 m away, below through 60 degrees from 8.5 m.
 
 ![Eight balls in two rows running away from the camera, seen through a narrow view and a wide one](../images/field-of-view.png)
 
-Through the narrow view the four balls of a row come out nearly the same size, as through a long lens, and it is hard to tell how far apart they are; fly close to one and it looks flat. Through the wide one the nearest ball is plainly the nearest. The cost of a wide view is that things at the edge of the window are stretched: it is why stage 10 opens with a narrow one, to keep its sixty-six balls round. Each scene says what it opens with (`camera_view` in [scenes.md](scenes.md)), "Field of view" under "Camera" changes it from there, and it goes back when another scene is picked. What the game itself will use is not decided.
+Through the narrow view the four balls of a row come out nearly the same size, as through a long lens, and it is hard to tell how far apart they are; fly close to one and it looks flat. Through the wide one the nearest ball is plainly the nearest. The cost of a wide view is that things at the edge of the window are stretched: it is why a scene of many balls is better opened with a narrow one. Each scene says what it opens with (`Setup::camera_view`), "Field of view" under "Camera" changes it from there, and it goes back when another scene is picked. What the game itself will use is not decided.
 
 ### Flying
 

@@ -6,7 +6,6 @@ The [README](https://github.com/Alextibtab/airship-delivery#building) is the ful
 
 - CMake 4.5 and Ninja.
 - [vcpkg](https://vcpkg.io), with `VCPKG_ROOT` pointing at it. It fetches and builds the libraries.
-- [Git LFS](https://git-lfs.com), for the large third-party test models. Run `git lfs install` once before cloning.
 - **Linux:** Clang 23, a Vulkan 1.4 driver and the Vulkan validation layers.
 - **Windows:** MSVC from Visual Studio 2026, from an "x64 Native Tools" command prompt.
 
@@ -23,7 +22,7 @@ On Windows the presets are `windows-dev` and `windows-release`. Output goes to `
 
 ```sh
 ./build/dev/app/airship-delivery
-./build/dev/app/airship-delivery --scene airship
+./build/dev/app/airship-delivery --scene all-together
 ./build/dev/app/airship-delivery --list-scenes
 ```
 

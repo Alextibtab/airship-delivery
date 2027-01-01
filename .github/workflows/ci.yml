@@ -197,8 +197,8 @@ jobs:
       # The same again, going round every test scene while the window changes
       # size: each scene must be put on the GPU, drawn and taken off, and the
       # window's images replaced, without a word from the validation layers.
-      # Seven minutes: the script allows itself eleven seconds a scene and
-      # 45 more to start and quit, which for 25 scenes is 320 seconds.
+      # Seven minutes: the script allows itself forty seconds a scene and
+      # 45 more to start and quit, which for three scenes is 165 seconds.
       - name: Render smoke test, every scene
         timeout-minutes: 7
         env:
