@@ -31,7 +31,8 @@ The three are built in layers, each a function that starts from the one before: 
 
 1. Write a function in `src/demo/demo.cpp` that takes `const Resources &` and returns a `Setup`.
 2. Add an `Entry` for it to `entries`. That puts it in the panel's list, in `--list-scenes`, and in the tests and the smoke test, which go round every scene.
-3. If it needs a new file, add it to `Resources`, `load_resources`, `assets/CMakeLists.txt` and `assets/CREDITS.md`.
+3. Add its name to the two places that list the scenes by name: the test "The scenes are the three there are" in `tests/demo/demo.test.cpp`, and `app_lists_its_scenes` in `app/CMakeLists.txt`.
+4. If it needs a new file, add it to `Resources`, `load_resources`, `assets/CMakeLists.txt` and `assets/CREDITS.md`.
 
 ## How they are checked
 
