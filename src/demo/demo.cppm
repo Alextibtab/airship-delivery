@@ -35,6 +35,15 @@ struct Resources {
 // have.
 [[nodiscard]] gfx::ModelSource model_source(const assets::Model &model);
 
+// An airship the player can fly about a scene (sim::fly): which of
+// Setup::content.items is drawn as it, and how it starts. The item's model
+// has its nose to the north and is placed by sim::placement_of.
+struct Flown {
+  std::size_t item = 0;
+  sim::Flight start{};
+  sim::FlightSettings settings{};
+};
+
 // One scene, ready to be shown.
 struct Setup {
   // What is drawn. Its textures point at pixels in the Resources it was built
@@ -69,6 +78,8 @@ struct Setup {
   // from far away is a long lens, which shows things at the edge of the
   // picture in nearly the shape of those in the middle.
   float camera_view = glm::radians(60.0F);
+  // The airship the player can fly, if the scene has one.
+  std::optional<Flown> flown{};
   // For a scene in which things move: called before every frame with the
   // seconds since the scene was shown and the placements of content.items,
   // in their order, to change in place. At no seconds it leaves them as

@@ -24,7 +24,7 @@ To run the game after building:
 ./build/dev/app/airship-delivery
 ```
 
-It opens a test scene with a debug panel; `--scene all-together` is the one with the sea, an island and clouds, and `--list-scenes` names them all. Escape closes it. To look around, hold the right mouse button and move the mouse; W, A, S and D move, Q and E go down and up, and Shift moves faster.
+It opens a test scene with a debug panel; `--scene all-together` is the one with the sea, an island and clouds, and `--list-scenes` names them all. Escape closes it. To look around, hold the right mouse button and move the mouse; W, A, S and D move, Q and E go down and up, and Shift moves faster. In `all-together`, F flies the airship.
 
 `tools/screenshot.sh [--scene <name>] shot.png` builds the working tree inside the CI's Docker image, runs the game there on a software GPU without opening a window, and saves a screenshot. It needs Docker.
 

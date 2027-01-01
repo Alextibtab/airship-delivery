@@ -21,7 +21,11 @@ airship_add_test(
   SOURCES core/language_mode.test.cpp core/recent.test.cpp core/time.test.cpp core/values.test.cpp
   LIBRARIES airship::core
 )
-airship_add_test(sim_tests SOURCES sim/floating.test.cpp sim/waves.test.cpp LIBRARIES airship::sim)
+airship_add_test(
+  sim_tests
+  SOURCES sim/flight.test.cpp sim/floating.test.cpp sim/waves.test.cpp
+  LIBRARIES airship::sim
+)
 airship_add_test(
   assets_tests
   SOURCES assets/airship.test.cpp assets/image.test.cpp assets/model.test.cpp
@@ -44,7 +48,7 @@ add_dependencies(demo_tests airship_assets_files)
 
 airship_add_test(
   scene_tests
-  SOURCES scene/camera.test.cpp scene/fly_camera.test.cpp
+  SOURCES scene/camera.test.cpp scene/chase_camera.test.cpp scene/fly_camera.test.cpp
   LIBRARIES airship::scene
 )
 airship_add_test(

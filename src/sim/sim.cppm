@@ -3,5 +3,6 @@
 // graphics, window or panel module, and runs wherever the tests do.
 export module airship.sim;
 
+export import :flight;
 export import :floating;
 export import :waves;

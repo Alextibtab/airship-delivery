@@ -138,6 +138,16 @@ struct CameraDials {
   float speed{};
   float fast_multiplier{};
   float sensitivity{};
+  // Whether the scene has an airship to fly, and whether it is being flown:
+  // the panel's tick and the F key both change the second.
+  bool airship{};
+  bool flying_airship{};
+  // The flown airship as it is now, to show: metres a second, the throttle
+  // from -1 to 1, its height in metres, and its bearing in radians.
+  float airship_speed{};
+  float airship_throttle{};
+  float airship_height{};
+  float airship_heading{};
 };
 
 // Dear ImGui drawn over the game. ImGui is an "immediate mode" UI: there are no
