@@ -42,6 +42,8 @@ Key translate_key(SDL_Scancode key) {
     return Key::Space;
   case SDL_SCANCODE_LSHIFT:
     return Key::LeftShift;
+  case SDL_SCANCODE_F:
+    return Key::F;
   default:
     return Key::Unknown;
   }

@@ -46,6 +46,9 @@ struct Options {
   // the mouse. For checking how a moving view is drawn with nobody there to
   // move it. The same every run, whatever the frame rate.
   bool camera_drifts = false;
+  // Start with the scene's airship being flown, full ahead: for a picture of
+  // it under way with nobody there to press F and W.
+  bool fly_airship = false;
   // Start as a note of a view says (demo::Note): its scene, with the camera
   // and every setting as they were when it was saved.
   std::optional<std::filesystem::path> note;
@@ -132,6 +135,7 @@ constexpr double frame_budget_milliseconds = 1000.0 / 60.0;
 constexpr std::string_view usage =
     "usage: airship-delivery [--headless] [--frames <count>] [--scene <name>]"
     " [--next-scene-every <frames>] [--resize-every <frames>] [--no-smooth-edges] [--camera-drifts]"
+    " [--fly-airship]"
     " [--fail-frame <frame>] [--note <file>] [--still] [--save-frames <folder>]"
     " [--list-scenes]";
 
@@ -158,6 +162,8 @@ std::expected<Options, std::string> parse_options(std::span<const char *const> a
       options.smooth_edges = false;
     } else if (argument == "--camera-drifts") {
       options.camera_drifts = true;
+    } else if (argument == "--fly-airship") {
+      options.fly_airship = true;
     } else if (argument == "--still") {
       options.still = true;
     } else if (argument == "--note") {
@@ -431,6 +437,29 @@ int run(const Options &options) {
                                .fast_multiplier = fly.fast_multiplier,
                                .sensitivity = fly.sensitivity};
   FlyControls controls;
+  // The scene's airship, if it has one to fly (demo::Flown, sim::fly): where
+  // it is now, where its throttle was left, and whether the keys are flying
+  // it or moving the free camera. While it is flown the camera follows it.
+  std::optional<demo::Flown> flown = setup.flown;
+  sim::Flight flight = flown ? flown->start : sim::Flight{};
+  float throttle = 0.0F;
+  bool flying_airship = false;
+  // F was pressed, or the panel's tick clicked, since the last frame.
+  bool airship_key_pressed = false;
+  scene::ChaseCamera chase;
+  // Its own fresh start, with a scene or a note.
+  const auto airship_as_built = [&] {
+    flown = setup.flown;
+    flight = flown ? flown->start : sim::Flight{};
+    throttle = 0.0F;
+    flying_airship = false;
+    chase = scene::ChaseCamera{};
+    if (options.fly_airship && flown) {
+      throttle = 1.0F;
+      flying_airship = true;
+    }
+  };
+  airship_as_built();
   const auto stop_looking = [&] {
     if (controls.looking) {
       controls.looking = false;
@@ -467,6 +496,9 @@ int run(const Options &options) {
     camera.vertical_fov = note.camera_vertical_fov;
     // The controller keeps the camera's direction as two angles of its own.
     fly = scene::FlyCamera{camera};
+    // A note says where the camera is, which a camera following the airship
+    // would not keep to.
+    flying_airship = false;
     held_seconds = note.seconds;
     drawn_seconds = note.seconds;
     scene_shown = std::chrono::steady_clock::now() -
@@ -612,6 +644,7 @@ int run(const Options &options) {
     // The controller keeps the direction the camera faces as two angles of
     // its own, so it is started again from the camera's new direction.
     fly = scene::FlyCamera{camera};
+    airship_as_built();
   };
   // The titles in the debug panel's list of scenes, in the list's order.
   std::vector<std::string_view> titles;
@@ -679,6 +712,8 @@ int run(const Options &options) {
                        }
                        if (key.key == platform::Key::Escape && key.down) {
                          running = false;
+                       } else if (key.key == platform::Key::F) {
+                         airship_key_pressed = airship_key_pressed || (key.down && !key.repeat);
                        } else if (bool *const held = controls.held(key.key)) {
                          *held = key.down;
                        }
@@ -755,7 +790,40 @@ int run(const Options &options) {
     fly.speed = camera_dials.speed;
     fly.fast_multiplier = camera_dials.fast_multiplier;
     fly.sensitivity = camera_dials.sensitivity;
-    fly.update(camera, flying, seconds);
+    // F, or the panel's tick, hands the keys to the airship or back to the
+    // free camera, which carries on from where the camera is.
+    if (std::exchange(airship_key_pressed, false) && flown) {
+      flying_airship = !flying_airship;
+      if (!flying_airship) {
+        fly = scene::FlyCamera{camera};
+      }
+    }
+    if (flown) {
+      // Flown, the keys are its controls: W and S move the throttle, which
+      // stays where it is left, and Shift is four times the speed. Not
+      // flown, it keeps going as it was left, with its helm amidships.
+      sim::FlightControls asked{.throttle = throttle};
+      sim::FlightSettings answers = flown->settings;
+      if (flying_airship) {
+        constexpr float throttle_a_second = 0.5F;
+        throttle = std::clamp(throttle + flying.forward * throttle_a_second * seconds, -1.0F, 1.0F);
+        asked = {.throttle = throttle, .helm = flying.right, .lift = flying.up};
+        if (flying.fast) {
+          answers.top_speed *= 4.0F;
+        }
+      }
+      sim::fly(flight, asked, seconds, answers);
+    }
+    if (flown && flying_airship) {
+      // The camera looks at a place a little over the airship's own, which
+      // is the bottom of its gondola.
+      constexpr glm::vec3 looked_at{0.0F, 12.0F, 0.0F};
+      chase.sensitivity = camera_dials.sensitivity;
+      chase.turn(flying.mouse_x, flying.mouse_y);
+      chase.place(camera, flight.at + looked_at, flight.heading);
+    } else {
+      fly.update(camera, flying, seconds);
+    }
     // A recording being played says where the camera and everything else is
     // for this frame, whatever the keys and the mouse just did. Before the
     // panel, so that its pages show the frame's settings.
@@ -778,6 +846,12 @@ int run(const Options &options) {
       // with whatever the panel changed. The flying numbers are the dials'
       // own.
       camera_dials.vertical_fov = camera.vertical_fov;
+      camera_dials.airship = flown.has_value();
+      camera_dials.flying_airship = flying_airship;
+      camera_dials.airship_speed = flight.speed;
+      camera_dials.airship_throttle = throttle;
+      camera_dials.airship_height = flight.at.y;
+      camera_dials.airship_heading = flight.heading;
       overlay->debug_panel(
           {
               .gpu_name = device->info().name,
@@ -797,6 +871,8 @@ int run(const Options &options) {
           camera_dials, sun, lights, cycle, waves, bump_strength, display, shadow_views, menu,
           note_form);
       camera.vertical_fov = camera_dials.vertical_fov;
+      // A click on the panel's tick is F pressed.
+      airship_key_pressed = airship_key_pressed || camera_dials.flying_airship != flying_airship;
       overlay->end_frame();
       wanted = menu.current;
       // Taken whether or not a note is waiting already: a press left standing
@@ -862,6 +938,14 @@ int run(const Options &options) {
       setup.animate(scene_seconds, placements);
       for (std::size_t i = 0; scene && i < placements.size(); ++i) {
         scene->place(i, placements[i]);
+      }
+    }
+
+    // The airship is drawn where its flight has it.
+    if (flown && flown->item < placements.size()) {
+      placements[flown->item] = sim::placement_of(flight, flown->settings);
+      if (scene) {
+        scene->place(flown->item, placements[flown->item]);
       }
     }
 

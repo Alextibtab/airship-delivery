@@ -744,10 +744,11 @@ Setup all_together(const Resources &resources) {
   // to its left, towards the west.
   const glm::vec3 to_island = glm::vec3{0.0F, 0.0F, -island_north} - airship_hangs;
   const float east_of_north = std::atan2(to_island.x, -to_island.z);
+  // It can be flown from there (F, or the panel's Camera page).
+  const sim::Flight hangs{.at = airship_hangs, .heading = east_of_north};
+  setup.flown = Flown{.item = setup.content.items.size(), .start = hangs};
   setup.content.items.push_back(
-      {.model = model_source(resources.detailed_airship),
-       .placement = glm::rotate(glm::translate(glm::mat4{1.0F}, airship_hangs), -east_of_north,
-                                glm::vec3{0.0F, 1.0F, 0.0F})});
+      {.model = model_source(resources.detailed_airship), .placement = sim::placement_of(hangs)});
   // A day and a night, as the day-and-night scene has them, with its moon
   // and stars.
   gfx::Moon moon;

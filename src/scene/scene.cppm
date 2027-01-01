@@ -3,4 +3,5 @@
 export module airship.scene;
 
 export import :camera;
+export import :chase_camera;
 export import :fly_camera;
