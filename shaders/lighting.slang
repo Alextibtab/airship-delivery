@@ -377,7 +377,10 @@ bool anything_along(float3 from, float3 towards) {
 // between them: with three, a place that sees more than four fifths of the
 // sun is sometimes taken to see all of it (and one that sees under a fifth,
 // none). Which places changes with the angle the three are turned by, so
-// once frames are mixed the light is out by 2.5 parts in a hundred at most.
+// once frames are mixed that comes to 2.5 parts in a hundred of the light at
+// most. That is what these first rays get wrong, on top of what the count
+// itself does: with few rays at an edge (frame.shadow_rays.z) the count is
+// rougher than that, and with one it is no count at all.
 static const uint rim_rays = 3;
 
 // How much of the sun's light reaches a place, found by following lines

@@ -400,11 +400,13 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     // moved: as the caller gave it, like `back` below. Before the first frame
     // it is where it is.
     constants.view_before = m_view_before.value_or(view.view_projection);
-    // With smooth edges, two things change from frame to frame for the mixing
-    // of frames to average: the disc the shadow filter reads round each place
-    // turns (shaders/lighting.slang, lit_share_turning), and the walk through a
-    // cloud starts a different part of a step in (shaders/clouds.slang). The
-    // cloud's does whether or not there are shadows. The count goes round
+    // With smooth edges, three things change from frame to frame for the
+    // mixing of frames to average: the disc the shadow filter reads round each
+    // place turns (shaders/lighting.slang, lit_share_turning), so do the rays
+    // spread over the sun's disc at the edge of a shadow found by rays
+    // (sun_reaching_by_ray), and the walk through a cloud starts a different
+    // part of a step in (shaders/clouds.slang). The cloud's does whether or
+    // not there are shadows. The count goes round
     // every 64, which the noise both take it through cannot tell from
     // counting on, and keeps the float exact.
     if (display.smoothing.has_value()) {

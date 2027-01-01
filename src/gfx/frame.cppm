@@ -410,8 +410,8 @@ inline constexpr std::uint32_t most_edge_rays = 256;
 // (FrameConstants::shadow_rays): 1, the tangent of the angle from the sun's
 // middle to its rim, and the rays at an edge. A width or a count out of
 // range is brought to the nearest that is in it, and a width that is not a
-// number is none. The moon's shadows are given the sun's width: the two are
-// within three parts in a hundred of each other.
+// finite number (without end, or not a number at all) is none. The moon's shadows are given the
+// sun's width: the two are within three parts in a hundred of each other.
 [[nodiscard]] glm::vec4 ray_shadow_values(const Shadows &shadows);
 
 // The most trains of waves a sea is drawn with: as many places as the
