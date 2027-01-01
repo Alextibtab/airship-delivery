@@ -749,6 +749,22 @@ Setup all_together(const Resources &resources) {
   setup.flown = Flown{.item = setup.content.items.size(), .start = hangs};
   setup.content.items.push_back(
       {.model = model_source(resources.detailed_airship), .placement = sim::placement_of(hangs)});
+  // Crates to let go from it (G, or the panel's Camera page), out of sight
+  // until then. Pale wood, and light enough to float with a third of
+  // itself under water.
+  constexpr std::size_t crate_count = 6;
+  constexpr float crate_side = 1.6F;
+  constexpr float crate_density = 350.0F;
+  setup.crates.crate = {.size = glm::vec3{crate_side},
+                        .mass = crate_density * crate_side * crate_side * crate_side};
+  for (std::size_t crate = 0; crate < crate_count; ++crate) {
+    gfx::ModelSource box;
+    gfx::ModelSource::Mesh &mesh = box.meshes.emplace_back(plain_box());
+    mesh.colour = {0.50F, 0.36F, 0.20F, 1.0F};
+    box.parts.push_back({.mesh = 0});
+    setup.crates.items.push_back(setup.content.items.size());
+    setup.content.items.push_back({.model = std::move(box), .placement = crate_parked()});
+  }
   // A day and a night, as the day-and-night scene has them, with its moon
   // and stars.
   gfx::Moon moon;

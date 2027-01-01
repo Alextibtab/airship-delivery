@@ -148,6 +148,10 @@ struct CameraDials {
   float airship_throttle{};
   float airship_height{};
   float airship_heading{};
+  // Whether the scene has crates to let go from the airship, and whether
+  // the panel's button was pressed this frame (the G key does the same).
+  bool crates{};
+  bool drop_crate{};
 };
 
 // Dear ImGui drawn over the game. ImGui is an "immediate mode" UI: there are no

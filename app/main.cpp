@@ -49,6 +49,10 @@ struct Options {
   // Start with the scene's airship being flown, full ahead: for a picture of
   // it under way with nobody there to press F and W.
   bool fly_airship = false;
+  // Let a crate go from the scene's airship every two seconds of frames,
+  // the first after one: for a picture of one falling with nobody there to
+  // press G.
+  bool drop_crates = false;
   // Start as a note of a view says (demo::Note): its scene, with the camera
   // and every setting as they were when it was saved.
   std::optional<std::filesystem::path> note;
@@ -135,7 +139,7 @@ constexpr double frame_budget_milliseconds = 1000.0 / 60.0;
 constexpr std::string_view usage =
     "usage: airship-delivery [--headless] [--frames <count>] [--scene <name>]"
     " [--next-scene-every <frames>] [--resize-every <frames>] [--no-smooth-edges] [--camera-drifts]"
-    " [--fly-airship]"
+    " [--fly-airship] [--drop-crates]"
     " [--fail-frame <frame>] [--note <file>] [--still] [--save-frames <folder>]"
     " [--list-scenes]";
 
@@ -164,6 +168,8 @@ std::expected<Options, std::string> parse_options(std::span<const char *const> a
       options.camera_drifts = true;
     } else if (argument == "--fly-airship") {
       options.fly_airship = true;
+    } else if (argument == "--drop-crates") {
+      options.drop_crates = true;
     } else if (argument == "--still") {
       options.still = true;
     } else if (argument == "--note") {
@@ -321,8 +327,13 @@ int run(const Options &options) {
   // The boxes in the scene's sea, if it has any: the one thing so far that
   // the simulation moves, a step at a time (demo::Afloat).
   demo::Afloat afloat;
+  // And the crates let go from its airship, if it has any (demo::Dropped).
+  demo::Dropped dropped;
+  std::size_t crates_dropped = 0;
   const auto placements_as_built = [&] {
     afloat = demo::Afloat{setup.floats};
+    dropped = demo::Dropped{setup.crates};
+    crates_dropped = 0;
     scene_shown = std::chrono::steady_clock::now();
     held_seconds = 0.0F;
     drawn_seconds = 0.0F;
@@ -446,6 +457,8 @@ int run(const Options &options) {
   bool flying_airship = false;
   // F was pressed, or the panel's tick clicked, since the last frame.
   bool airship_key_pressed = false;
+  // The same for G and the panel's "Drop a crate".
+  bool crate_key_pressed = false;
   scene::ChaseCamera chase;
   // Its own fresh start, with a scene or a note.
   const auto airship_as_built = [&] {
@@ -714,6 +727,8 @@ int run(const Options &options) {
                          running = false;
                        } else if (key.key == platform::Key::F) {
                          airship_key_pressed = airship_key_pressed || (key.down && !key.repeat);
+                       } else if (key.key == platform::Key::G) {
+                         crate_key_pressed = crate_key_pressed || (key.down && !key.repeat);
                        } else if (bool *const held = controls.held(key.key)) {
                          *held = key.down;
                        }
@@ -852,6 +867,7 @@ int run(const Options &options) {
       camera_dials.airship_throttle = throttle;
       camera_dials.airship_height = flight.at.y;
       camera_dials.airship_heading = flight.heading;
+      camera_dials.crates = flown.has_value() && dropped.size() > 0;
       overlay->debug_panel(
           {
               .gpu_name = device->info().name,
@@ -871,6 +887,7 @@ int run(const Options &options) {
           camera_dials, sun, lights, cycle, waves, bump_strength, display, shadow_views, menu,
           note_form);
       camera.vertical_fov = camera_dials.vertical_fov;
+      crate_key_pressed = crate_key_pressed || camera_dials.drop_crate;
       // A click on the panel's tick is F pressed.
       airship_key_pressed = airship_key_pressed || camera_dials.flying_airship != flying_airship;
       overlay->end_frame();
@@ -967,6 +984,31 @@ int run(const Options &options) {
       for (std::size_t which = 0; which < afloat.size(); ++which) {
         const std::size_t item = afloat.item(which);
         placements[item] = afloat.placement(which);
+        if (scene) {
+          scene->place(item, placements[item]);
+        }
+      }
+    }
+
+    // A crate is let go just under the airship, going as the airship goes
+    // and turning over slowly, a different way each time. Then the crates
+    // that are out are stepped along as the scene's own boxes are.
+    const bool timed_drop = options.drop_crates && frames % 120 == 60;
+    if ((std::exchange(crate_key_pressed, false) || timed_drop) && flown && sun.sea) {
+      const auto turn = static_cast<float>(crates_dropped++);
+      dropped.drop({.at = flight.at - glm::vec3{0.0F, 1.5F, 0.0F},
+                    .velocity = sim::ahead_of(flight) * flight.speed +
+                                glm::vec3{0.0F, flight.climbing, 0.0F},
+                    .spin = 0.6F * glm::vec3{std::sin(2.4F * turn), 0.3F, std::cos(2.4F * turn)}},
+                   scene_clock);
+    }
+    if (dropped.size() > 0 && sun.sea) {
+      dropped.move_to(scene_clock,
+                      waves ? std::span<const sim::Wave>{trains} : std::span<const sim::Wave>{},
+                      sun.sea->level);
+      for (std::size_t which = 0; which < dropped.size(); ++which) {
+        const std::size_t item = dropped.item(which);
+        placements[item] = dropped.placement(which);
         if (scene) {
           scene->place(item, placements[item]);
         }

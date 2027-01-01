@@ -40,6 +40,7 @@ The rest are for the tests; the game prints them all when given an option it doe
 | Q; E or Space | Down; up |
 | Left Shift | Faster |
 | F | Fly the airship, in `all-together`; F again gives the keys back to the camera |
+| G | Drop a crate from the airship into the sea |
 | Escape | Quit |
 
 Flying the airship: W and S move the throttle, which stays where it is left; A and D turn; Q and E go down and up; Left Shift is four times the speed. The camera follows, and the right mouse button carries it round the airship.
