@@ -53,7 +53,7 @@ A scene tells the sea what ground it has (`SceneSource::sea_bed`): each island's
 
 - **Sand through shallow water.** Light that reaches the sand and comes back is added to the water's colour, less what the water took: red within a metre or two, green over ten, so shallows go from sand through green to the sea's blue.
 - **Foam at the edge**, where the water is under about 0.4 m deep. With waves moving the surface the edge moves up and down the beach with them.
-- **Lines of foam** coming in over water less than 3 m deep, one for every 0.8 m of depth, broken into patches by noise. Where lines are closer than pixels they are drawn as their mean.
+- **Lines of foam** coming in over water less than 1.8 m deep, one for every 0.6 m of depth, broken into patches by noise and pushed out of step with the depth so that they follow the shore loosely. None where the bed is nearly level, or they would ring every shoal like the heights on a map. Where lines are closer than pixels they are drawn as their mean.
 
 "Foam at the shore" on the sea's page of the debug panel turns the foam down to none. The sand shows either way.
 

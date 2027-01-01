@@ -424,9 +424,18 @@ static const float3 FOAM = float3(0.85, 0.87, 0.88);
 static const float EDGE_FOAM_TO = 0.4;
 // Lines of foam come in over the shallows from this depth, one for every
 // SURF_APART metres of depth, and SURF_RATE of them reach the edge a second.
-static const float SURF_FROM = 3.0;
-static const float SURF_APART = 0.8;
+static const float SURF_FROM = 1.8;
+static const float SURF_APART = 0.6;
 static const float SURF_RATE = 0.2;
+// A line is not drawn where the bed is so nearly level that the next line
+// would be more than this many metres away: on a flat the lines would be
+// rings round every shoal, like the heights on a map.
+static const float SURF_WIDEST = 14.0;
+// How far the lines are pushed out of step with the depth, in lines, by
+// noise SURF_WANDERS metres across: a line then follows the shore loosely
+// and not one depth exactly.
+static const float SURF_WANDER = 0.7;
+static const float SURF_WANDERS = 40.0;
 // The lines and the edge are broken into patches about this many metres
 // across.
 static const float FOAM_PATCH = 6.0;
@@ -460,19 +469,24 @@ float foam_over(float2 place, float depth) {
     // of one count moves to shallower water as time passes. Each whole
     // number is a line's front, sharp on the shore's side, with foam
     // trailing off behind it.
-    const float count = depth / SURF_APART + frame.time.x * SURF_RATE;
+    const float wander = SURF_WANDER * noise_with_slope(place / SURF_WANDERS).x;
+    const float count = depth / SURF_APART + frame.time.x * SURF_RATE + wander;
     // How much of a line's spacing one pixel covers (fwidth: how much a
     // value changes from this pixel to its neighbours).
     const float covered = fwidth(depth) / SURF_APART;
+    // How far apart the lines are along the sea here, from how many of
+    // them a pixel covers and how long the pixel is.
+    const float apart = pixel / max(covered, 1e-6);
+    const float sloping = 1.0 - smoothstep(0.5 * SURF_WIDEST, SURF_WIDEST, apart);
     const float along = frac(count);
     const float line =
         smoothstep(0.0, max(covered, 0.04), along) * (1.0 - smoothstep(0.1, 0.5, along));
     const float lines = lerp(line, SURF_COVERS, smoothstep(0.35, 1.0, covered));
-    const float gaps = smoothstep(0.38, 0.62, patchy);
+    const float gaps = smoothstep(0.42, 0.66, patchy);
     const float shallow = smoothstep(-0.3, 0.0, depth) *
                           (1.0 - smoothstep(0.25 * SURF_FROM, SURF_FROM, depth));
 
-    return saturate(max(edge, lines * gaps * shallow));
+    return saturate(max(edge, lines * gaps * shallow * sloping));
 }
 
 // No further away than this is the sea lit as being, in metres: a pixel on
