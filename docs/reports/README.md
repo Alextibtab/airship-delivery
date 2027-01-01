@@ -1,12 +1,10 @@
 # Reports
 
-A report is a look at one fault or one question, written once and kept: what was seen, what was measured, and what it was put down to. The notes under [`docs/notes/`](../notes/) say how the game works now and are rewritten as it changes. A report is of its day and is left as it was, so that a later fix can be held up against it.
-
-Each report is a PDF named by its date and subject. What it was made from sits in a folder of the same name: the notes and recordings saved from the game's debug panel, and whatever did the measuring.
+A report is a look at one fault, written once and left as it was, so that a later fix can be held up against it. Each is a PDF named by its date and subject, with what it was made from in a folder of the same name.
 
 | Date | Report | About | Where it stands |
 |---|---|---|---|
-| 22 December 2026 | [Shadow edges, still and moving](2026-12-22-shadow-edges.pdf) | The soft edge of a shadow is clean when nothing moves and noisy while the shadow moves. Measured frame by frame from a recording of 977 frames. | Open: [#302](https://github.com/Alextibtab/airship-delivery/issues/302). Nothing planned yet. |
+| 22 December 2026 | [Shadow edges, still and moving](2026-12-22-shadow-edges.pdf) | The soft edge of a shadow is clean when nothing moves and noisy while the shadow moves. Measured frame by frame from a recording of 977 frames. | Open for shadows from maps: [#302](https://github.com/Alextibtab/airship-delivery/issues/302). Shadows made by following rays, which a GPU that can uses, do not have the fault ([shadows.md](../notes/shadows.md)). |
 | 24 December 2026 | [Stripes in the far clouds](2026-12-24-cloud-stripes.pdf) | Far clouds are covered in level stripes, and from inside the cloud layer a level line splits each one into a striped part and a falsely smooth part. The cloud walk's steps are hundreds of metres long at that distance. Measured frame by frame from a recording of 2,791 frames. | Fixed: four times the steps is how a layer of clouds now comes ([#375](https://github.com/Alextibtab/airship-delivery/issues/375)), with a dial for it on the debug panel's Clouds page. That cures it seen from below the layer and from inside it; seen from above, the stripes are halved and some remain. To see the fault as the report shows it, set the step rate to 1. |
 | 24 December 2026 | [Clouds that shake when the camera is high](2026-12-24-cloud-shake.pdf) | With the camera standing still 5,378 m up, the whole cloud picture sits up to 10 pixels higher or lower from one frame to the next, and every frame's far clouds are drawn in level slabs. The line of sight is worked out by taking the camera's place from a point 20 cm in front of it, and at that height the numbers have lost the digits that matter. The sky does the same sum and draws a square sun. Measured from a recording of 470 frames. | Fixed ([#381](https://github.com/Alextibtab/airship-delivery/issues/381)): the sky, the clouds and the haze now find a pixel's line of sight without the camera's place in the sum, which is the tidier form of the cure the report suggests ([maths.md](../notes/maths.md), "Far from the middle of the world"). To see the fault as the report shows it, build `main` as it was when the report went in, at 76b68ff. |
 
@@ -34,8 +32,6 @@ python3 measure.py still --skip 40 --region 1500,900,2500,1600
 ```
 
 The first should print about 0.94 px and 1.5%. The second leaves out the forty frames the picture takes to settle, and should print about 0.31 px and 0.5%.
-
-`--note` and `--save-frames` arrive with the notes and recordings themselves ([#291](https://github.com/Alextibtab/airship-delivery/issues/291), [#297](https://github.com/Alextibtab/airship-delivery/issues/297), [#298](https://github.com/Alextibtab/airship-delivery/issues/298)); until those are merged, a build of that branch is needed. To run the game without a window on the desktop, see the `run` skill.
 
 ## Stripes in the far clouds, 24 December 2026
 
