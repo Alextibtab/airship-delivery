@@ -160,9 +160,9 @@ TEST_CASE("A scene's boxes are each a thing of the scene, drawn where the box st
       CHECK(moved.at != floating.box.at);
     }
   }
-  // No scene has boxes to begin with now, so the loop above may look at
-  // none.
-  CHECK(with_boxes <= demo::scenes().size());
+  // No scene has boxes to begin with now, so the loop above looks at none
+  // until one does again.
+  SUCCEED("Scenes with boxes: " << with_boxes);
 }
 
 TEST_CASE("The game's waves are handed to a frame with their place in their cycle",
