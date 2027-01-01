@@ -19,6 +19,19 @@ struct SceneSource {
     // Where the model is in the world: takes the model's own space to world
     // space.
     glm::mat4 placement{1.0F};
+    // The same thing made of fewer, larger triangles, to be drawn in the
+    // model's place when it is too far off for the difference to show: a
+    // far island drawn with a triangle for every pixel costs far more than
+    // it shows. None, for a model that is always drawn as it is.
+    struct Coarser {
+      ModelSource model{};
+      // How many metres across its smallest features are: the spacing of
+      // its points. It is drawn once that is no more than a few pixels
+      // (coarse_grain_pixels).
+      float grain = 0.0F;
+    };
+    // Finer first.
+    std::vector<Coarser> coarser{};
   };
 
   // Drawn in this order. With a depth buffer the order does not change the
@@ -33,6 +46,43 @@ struct SceneSource {
 // destroyed at any time, even while a frame that draws it is in flight: its
 // models are not destroyed with it but handed to the device's queue
 // (Device::retired), which destroys them once those frames have been drawn.
+// How many pixels the smallest features of a coarser copy may cover before
+// the copy is too coarse to stand in for the model (Scene::choose).
+inline constexpr float coarse_grain_pixels = 5.0F;
+
+// A ball round something: everything of it is within `radius` of `middle`.
+struct Bounds {
+  glm::vec3 middle{0.0F};
+  float radius = 0.0F;
+};
+
+// The smallest ball about the middle of a model's box that holds every
+// corner of every part, in the model's own space. Nothing, at the origin,
+// for a model with nothing in it.
+[[nodiscard]] Bounds bounds_of(const ModelSource &model);
+
+// The same ball once the model is placed in the world: moved with it, and
+// as much larger as the placement makes its largest side.
+[[nodiscard]] Bounds placed(const Bounds &bounds, const glm::mat4 &placement);
+
+// Whether any of a ball can be in the picture: false only if all of it lies
+// beyond one of the picture's four sides. `view_projection` takes the world
+// to clip space. How near or far it is does not count, so a ball behind a
+// hill is still in view, and one behind the camera is not.
+[[nodiscard]] bool in_view(const glm::mat4 &view_projection, const Bounds &bounds);
+
+// How many pixels a metre covers at the nearest point of a ball to the
+// camera, in a picture `pixels_high` pixels high. Endless for a camera
+// inside the ball.
+[[nodiscard]] float pixels_a_metre(const glm::mat4 &view_projection, glm::vec3 eye,
+                                   const Bounds &bounds, float pixels_high);
+
+// Which copy of a thing to draw: 0 for the thing itself, or one more than
+// the place in `grains` of the coarsest copy whose grain still covers no
+// more than coarse_grain_pixels. `grains` are the copies' grains in metres,
+// finer first.
+[[nodiscard]] std::size_t copy_to_draw(std::span<const float> grains, float pixels_a_metre);
+
 class Scene {
 public:
   // Copies everything in `source` to the GPU, waiting for it. Throws Error if
@@ -45,6 +95,19 @@ public:
   Scene &operator=(const Scene &) = delete;
 
   [[nodiscard]] std::size_t item_count() const { return m_items.size(); }
+  // Decides, for the frame about to be drawn, which copy of each item is
+  // drawn and whether it is drawn at all: the coarsest copy that still
+  // shows no coarser than coarse_grain_pixels from `eye`, and nothing for
+  // an item none of which can be in the picture. Everything drawn until the
+  // next call goes by it. What is out of the picture is left out of draw
+  // and draw_moved only: its shadow may still fall into the picture, so
+  // draw_shapes and placed_solids keep it. Until this is first called,
+  // every item is drawn as it is.
+  void choose(const glm::mat4 &view_projection, glm::vec3 eye, float pixels_high);
+  // Which copy of an item was chosen, 0 for the model itself, and whether
+  // the item is in the picture. Throws Error if there is no such item.
+  [[nodiscard]] std::size_t copy_drawn(std::size_t item) const;
+  [[nodiscard]] bool drawn(std::size_t item) const;
   // How many draws a frame of this scene is: every part of every model.
   [[nodiscard]] std::size_t part_count() const;
 
@@ -97,10 +160,21 @@ public:
 
 private:
   struct Item {
-    Model model;
-    glm::mat4 placement;
+    // The model itself, then its coarser copies, finer first.
+    std::vector<Model> copies;
+    // The coarser copies' grains: one fewer than there are copies.
+    std::vector<float> grains;
+    // The ball round the model, in its own space.
+    Bounds bounds;
+    glm::mat4 placement{1.0F};
     // Where it was in the last frame drawn.
-    glm::mat4 before;
+    glm::mat4 before{1.0F};
+    // What choose() decided last: which copy is drawn, and whether any of
+    // it can be in the picture.
+    std::size_t copy = 0;
+    bool in_view = true;
+
+    [[nodiscard]] const Model &model() const { return copies[copy]; }
   };
 
   const Device *m_device;

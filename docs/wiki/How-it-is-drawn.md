@@ -16,6 +16,7 @@ The notes under [`docs/notes`](https://github.com/Alextibtab/airship-delivery/tr
 | [Clouds](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/clouds.md) | Volumes walked through, and their shadows |
 | [Sea](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/sea.md), [Waves](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/waves.md), [Floating](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/floating.md) | The water's surface, its waves, and what rides on them |
 | [Terrain](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/terrain.md) | Islands from noise |
+| [Performance](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/performance.md) | What is left out to save time, and what to do next |
 | [Assets](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/assets.md) | Loading pictures and models; making models with Blender scripts |
 | [Test scenes](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/scenes.md) | The three scenes, and adding one |
 | [The debug panel](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/ui.md), [View notes](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/view-notes.md) | The panel; saving a view or a recording to reproduce a fault |

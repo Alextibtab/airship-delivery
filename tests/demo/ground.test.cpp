@@ -151,6 +151,53 @@ TEST_CASE("Ground deep under the sea is left out, with the points only it used",
   CHECK(none.indices.empty());
 }
 
+TEST_CASE("A coarser copy of ground uses every so-many-th point, and always the last",
+          "[demo][ground]") {
+  // Ten squares a side, 2 m each, on a slope.
+  const terrain::HeightField ground =
+      field(11, 2.0F, [](glm::vec2 place) { return 30.0F + 0.5F * place.x - 0.25F * place.y; });
+  // Every fifth point: three a side, two squares by two.
+  const gfx::ModelSource::Mesh fifth = demo::ground_mesh(ground, 8.0F, 5);
+  CHECK(fifth.vertices.size() == 9);
+  CHECK(fifth.indices.size() == std::size_t{2} * 2 * 2 * 3);
+  // Every fourth does not divide ten: points 0, 4, 8 and the last, 10.
+  const gfx::ModelSource::Mesh fourth = demo::ground_mesh(ground, 8.0F, 4);
+  CHECK(fourth.vertices.size() == 16);
+  for (const gfx::ModelSource::Mesh *mesh : {&fifth, &fourth}) {
+    float least = 1e9F;
+    float most = -1e9F;
+    for (const gfx::Vertex &vertex : mesh->vertices) {
+      least = std::min(least, vertex.position[0]);
+      most = std::max(most, vertex.position[0]);
+      // Each is a point of the ground, at the ground's own height, facing
+      // as the slope does.
+      CHECK(vertex.position[1] ==
+            Approx(ground.height_at({vertex.position[0], vertex.position[2]})));
+      check_close(normal(vertex), glm::normalize(glm::vec3{-0.5F, 1.0F, 0.25F}));
+    }
+    // It reaches the ground's edges.
+    CHECK(least == Approx(-10.0F));
+    CHECK(most == Approx(10.0F));
+    CHECK(mesh->look == gfx::Look::Ground);
+  }
+  // Every point is the ground itself, and none at all is no ground.
+  CHECK(demo::ground_mesh(ground, 8.0F, 1).vertices.size() == 121);
+  CHECK(demo::ground_mesh(ground, 8.0F, 0).vertices.empty());
+  // More than there are points: the four corners.
+  CHECK(demo::ground_mesh(ground, 8.0F, 64).vertices.size() == 4);
+}
+
+TEST_CASE("A coarse square is kept if any of the ground in it is shallow", "[demo][ground]") {
+  // Deep everywhere but for one shoal, at a point that no corner of a
+  // square four points wide falls on.
+  terrain::HeightField ground = field(9, 2.0F, [](glm::vec2) { return -50.0F; });
+  ground.heights[std::size_t{2} * 9 + 2] = -1.0F;
+  const gfx::ModelSource::Mesh coarse = demo::ground_mesh(ground, 8.0F, 4);
+  // Of the four squares, the one that holds the shoal.
+  CHECK(coarse.indices.size() == std::size_t{2} * 3);
+  CHECK(coarse.vertices.size() == 4);
+}
+
 TEST_CASE("Ground is drawn by the ground shader and says where on its square each point is",
           "[demo][ground]") {
   const gfx::ModelSource::Mesh mesh =

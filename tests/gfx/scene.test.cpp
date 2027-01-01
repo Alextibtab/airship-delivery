@@ -1,3 +1,4 @@
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
@@ -265,5 +266,138 @@ TEST_CASE("A scene with a model that cannot be made is refused", "[gfx][scene]")
   // once, not by way of the queue: nothing can have drawn it.
   CHECK(memory_usage(*device).allocations == before);
   CHECK(device->retired().size() == 0);
+  CHECK(device->validation_message_count() == 0);
+}
+
+namespace {
+
+// A camera at `eye` looking at `target`, seeing 60 degrees up and down in a
+// picture twice as wide as it is high, as the game's is made.
+glm::mat4 looking(glm::vec3 eye, glm::vec3 target) {
+  return glm::perspective(glm::radians(60.0F), 2.0F, 0.1F, 10'000.0F) *
+         glm::lookAt(eye, target, glm::vec3{0.0F, 1.0F, 0.0F});
+}
+
+} // namespace
+
+TEST_CASE("The ball round a model holds every corner of every part", "[gfx][scene]") {
+  ModelSource source = triangles(1);
+  source.parts.push_back(
+      {.mesh = 0, .transform = glm::translate(glm::mat4{1.0F}, glm::vec3{10.0F, 0.0F, 0.0F})});
+  const Bounds bounds = bounds_of(source);
+  // Corners from (0, 0, 0) to (11, 1, 0): the box's middle, and half its
+  // diagonal.
+  CHECK(glm::distance(bounds.middle, glm::vec3{5.5F, 0.5F, 0.0F}) < 1e-5F);
+  CHECK(bounds.radius == Catch::Approx(std::sqrt(5.5F * 5.5F + 0.25F)));
+  // Placed, it moves with the model and grows with its largest side.
+  const Bounds moved =
+      placed(bounds, glm::scale(glm::translate(glm::mat4{1.0F}, glm::vec3{0.0F, 100.0F, 0.0F}),
+                                glm::vec3{1.0F, 3.0F, 2.0F}));
+  CHECK(glm::distance(moved.middle, glm::vec3{5.5F, 101.5F, 0.0F}) < 1e-4F);
+  CHECK(moved.radius == Catch::Approx(3.0F * bounds.radius));
+  // Nothing has no ball.
+  CHECK(bounds_of(ModelSource{}).radius == 0.0F);
+}
+
+TEST_CASE("A ball is in view unless all of it is beyond one side of the picture", "[gfx][scene]") {
+  const glm::mat4 view = looking({0.0F, 0.0F, 0.0F}, {0.0F, 0.0F, -1.0F});
+  // Straight ahead, and far ahead: how far does not count.
+  CHECK(in_view(view, {.middle = {0.0F, 0.0F, -50.0F}, .radius = 1.0F}));
+  CHECK(in_view(view, {.middle = {0.0F, 0.0F, -500'000.0F}, .radius = 1.0F}));
+  // Behind the camera.
+  CHECK_FALSE(in_view(view, {.middle = {0.0F, 0.0F, 50.0F}, .radius = 1.0F}));
+  // 100 m ahead the picture's top is 57.7 m up and its side 115.5 m out. A
+  // ball just past an edge is out, and one that reaches back over it is in.
+  CHECK_FALSE(in_view(view, {.middle = {0.0F, 70.0F, -100.0F}, .radius = 5.0F}));
+  CHECK(in_view(view, {.middle = {0.0F, 70.0F, -100.0F}, .radius = 15.0F}));
+  CHECK_FALSE(in_view(view, {.middle = {-130.0F, 0.0F, -100.0F}, .radius = 5.0F}));
+  CHECK(in_view(view, {.middle = {-130.0F, 0.0F, -100.0F}, .radius = 20.0F}));
+  CHECK(in_view(view, {.middle = {100.0F, 0.0F, -100.0F}, .radius = 1.0F}));
+  // The camera inside the ball sees some of it wherever it looks.
+  CHECK(in_view(view, {.middle = {0.0F, 0.0F, 30.0F}, .radius = 40.0F}));
+}
+
+TEST_CASE("A metre covers fewer pixels the further off a thing's nearest point is",
+          "[gfx][scene]") {
+  const glm::mat4 view = looking({0.0F, 0.0F, 0.0F}, {0.0F, 0.0F, -1.0F});
+  // 60 degrees in 1080 pixels: at 100 m the picture is 115.47 m high, so a
+  // metre is 9.35 pixels. The ball's nearest point is what counts.
+  const Bounds ahead{.middle = {0.0F, 0.0F, -150.0F}, .radius = 50.0F};
+  CHECK(pixels_a_metre(view, glm::vec3{0.0F}, ahead, 1080.0F) ==
+        Catch::Approx(1080.0F / 115.47F).epsilon(1e-3));
+  // Twice the pixels, twice as many to the metre; twice as far, half.
+  CHECK(pixels_a_metre(view, glm::vec3{0.0F}, ahead, 2160.0F) ==
+        Catch::Approx(2.0F * 1080.0F / 115.47F).epsilon(1e-3));
+  CHECK(pixels_a_metre(view, glm::vec3{0.0F, 0.0F, 100.0F}, ahead, 1080.0F) ==
+        Catch::Approx(0.5F * 1080.0F / 115.47F).epsilon(1e-3));
+  // Inside the ball there is no telling how near its surface is.
+  CHECK(std::isinf(pixels_a_metre(view, glm::vec3{0.0F, 0.0F, -140.0F}, ahead, 1080.0F)));
+}
+
+TEST_CASE("The coarsest copy whose grain is still small on screen is the one drawn",
+          "[gfx][scene]") {
+  const std::array grains{2.0F, 4.0F, 8.0F};
+  // At 10 pixels a metre every copy's grain is far more than the pixels
+  // allowed: the thing itself.
+  CHECK(copy_to_draw(grains, 10.0F) == 0);
+  CHECK(copy_to_draw(grains, std::numeric_limits<float>::infinity()) == 0);
+  // 2 m at 2.5 pixels a metre is exactly the 5 pixels allowed.
+  CHECK(copy_to_draw(grains, coarse_grain_pixels / 2.0F) == 1);
+  CHECK(copy_to_draw(grains, 1.0F) == 2);
+  CHECK(copy_to_draw(grains, 0.5F) == 3);
+  CHECK(copy_to_draw(grains, 0.0F) == 3);
+  // A thing with no copies is always itself.
+  CHECK(copy_to_draw({}, 0.0F) == 0);
+}
+
+TEST_CASE("A scene draws a far thing from its coarser copy and lists that copy's solid",
+          "[gfx][scene]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const Shared shared{*device};
+  {
+    SceneSource source;
+    // One thing with a copy of two parts and a copy of three, and one with
+    // none.
+    SceneSource::Item &item = source.items.emplace_back();
+    item.model = triangles(1);
+    item.coarser.push_back({.model = triangles(2), .grain = 2.0F});
+    item.coarser.push_back({.model = triangles(3), .grain = 8.0F});
+    source.items.push_back(
+        {.model = triangles(1),
+         .placement = glm::translate(glm::mat4{1.0F}, glm::vec3{0.0F, 0.0F, 5000.0F})});
+    Scene scene{*device, source, shared.surroundings()};
+    // Its own parts are what it is said to have, whatever is drawn.
+    CHECK(scene.part_count() == 2);
+    // Before anything is chosen, everything is drawn as it is.
+    CHECK(scene.copy_drawn(0) == 0);
+    CHECK(scene.drawn(1));
+
+    const auto from = [&](float away) {
+      const glm::vec3 eye{0.0F, 0.0F, away};
+      scene.choose(looking(eye, glm::vec3{0.0F}), eye, 1080.0F);
+    };
+    // 935 pixels a metre at one metre: close to, the thing itself; at 400 m,
+    // 2.3 pixels a metre, its first copy; at 2 km, under half a pixel, its
+    // second.
+    from(3.0F);
+    CHECK(scene.copy_drawn(0) == 0);
+    from(400.0F);
+    CHECK(scene.copy_drawn(0) == 1);
+    from(2000.0F);
+    CHECK(scene.copy_drawn(0) == 2);
+    // The other thing is behind that camera, and is not drawn; a thing with
+    // no copies is always itself.
+    CHECK_FALSE(scene.drawn(1));
+    CHECK(scene.copy_drawn(1) == 0);
+    CHECK(scene.drawn(0));
+    // Rays are followed through what is drawn: the second copy's three
+    // parts, and the unseen thing's one, whose shadow may still show.
+    if (device->traces_rays()) {
+      CHECK(scene.placed_solids().size() == 4);
+    }
+    CHECK_THROWS_AS(scene.copy_drawn(2), Error);
+    CHECK_THROWS_AS(scene.drawn(2), Error);
+  }
+  device->retired().flush();
   CHECK(device->validation_message_count() == 0);
 }
