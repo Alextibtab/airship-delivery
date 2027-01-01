@@ -36,12 +36,15 @@ glm::vec3 colour(const gfx::Vertex &vertex) {
 
 // The island among a scene's things: the one that is a single mesh of far
 // more triangles than anything else there has.
-const gfx::ModelSource &island_of(const demo::Setup &setup) {
-  const auto is_island = [](const gfx::SceneSource::Item &item) {
-    return item.model.meshes.size() == 1 && item.model.meshes.front().indices.size() > 100'000;
-  };
-  REQUIRE(std::ranges::count_if(setup.content.items, is_island) == 1);
-  return std::ranges::find_if(setup.content.items, is_island)->model;
+// The islands of a scene: the things drawn as ground.
+std::vector<const gfx::SceneSource::Item *> islands_of(const demo::Setup &setup) {
+  std::vector<const gfx::SceneSource::Item *> islands;
+  for (const gfx::SceneSource::Item &item : setup.content.items) {
+    if (item.model.meshes.size() == 1 && item.model.meshes.front().look == gfx::Look::Ground) {
+      islands.push_back(&item);
+    }
+  }
+  return islands;
 }
 
 void check_close(glm::vec3 actual, glm::vec3 expected) {
@@ -164,48 +167,61 @@ TEST_CASE("Ground is drawn by the ground shader and says where on its square eac
   }
 }
 
-TEST_CASE("The all-together scene has an island standing in its sea", "[demo][ground]") {
+TEST_CASE("The all-together scene has islands standing in its sea", "[demo][ground]") {
   const demo::Entry *entry = demo::find_scene("all-together");
   REQUIRE(entry != nullptr);
   const demo::Resources files = demo::load_resources(AIRSHIP_ASSET_DIRECTORY);
   const demo::Setup setup = entry->build(files);
   const std::optional<gfx::Sea> sea = setup.sun.sea;
   REQUIRE(sea.has_value());
-  REQUIRE_FALSE(setup.content.items.empty());
-  const gfx::ModelSource &model = island_of(setup);
-  REQUIRE(model.meshes.size() == 1);
-  REQUIRE(model.parts.size() == 1);
-  const gfx::ModelSource::Mesh &mesh = model.meshes.front();
-  CHECK(mesh.indices.size() > std::size_t{3} * 50'000);
-  CHECK_FALSE(mesh.double_sided);
-  // Placed where its own sea level is the scene's sea level, with land
-  // above it and a shore below.
-  CHECK(model.parts.front().transform[3].y == sea.value_or(gfx::Sea{.level = 1e9F}).level);
-  const auto [lowest, highest] = std::ranges::minmax(
-      mesh.vertices, {}, [](const gfx::Vertex &vertex) { return vertex.position[1]; });
-  CHECK(highest.position[1] > 100.0F);
-  CHECK(lowest.position[1] < -5.0F);
+  const std::vector<const gfx::SceneSource::Item *> islands = islands_of(setup);
+  REQUIRE(islands.size() >= 5);
+  for (const gfx::SceneSource::Item *island : islands) {
+    REQUIRE(island->model.parts.size() == 1);
+    const gfx::ModelSource::Mesh &mesh = island->model.meshes.front();
+    CHECK(mesh.indices.size() > std::size_t{3} * 5'000);
+    CHECK_FALSE(mesh.double_sided);
+    // Stood where its own sea level is the scene's sea level, upright, with
+    // land above it and a shore below.
+    CHECK(island->model.parts.front().transform == glm::mat4{1.0F});
+    CHECK(island->placement[3].y == sea.value_or(gfx::Sea{.level = 1e9F}).level);
+    CHECK(glm::vec3{island->placement[1]} == glm::vec3{0.0F, 1.0F, 0.0F});
+    const auto [lowest, highest] = std::ranges::minmax(
+        mesh.vertices, {}, [](const gfx::Vertex &vertex) { return vertex.position[1]; });
+    CHECK(highest.position[1] > 20.0F);
+    CHECK(lowest.position[1] < -5.0F);
+  }
+  // The first is the island the scene has always had, where it always was.
+  const gfx::SceneSource::Item &first = *islands.front();
+  CHECK(glm::vec3{first.placement[3]} == glm::vec3{0.0F, 0.0F, -1900.0F});
+  const gfx::ModelSource::Mesh &mesh = first.model.meshes.front();
   // The sea can be let down to gfx::Sea::lowest_level, and even there no
   // ground above the water may be missing: every square of the island with
   // a corner that high is in the mesh, as two triangles. The sea floor
   // further down is left out, so the mesh is not the whole grid.
   const terrain::HeightField made = terrain::make_island({.seed = 11});
-  const float stands_at = model.parts.front().transform[3].y;
   std::size_t uncovered = 0;
   for (std::uint32_t south = 0; south + 1 < made.side; ++south) {
     for (std::uint32_t east = 0; east + 1 < made.side; ++east) {
       const float highest_corner =
           std::max({made.at(east, south), made.at(east + 1, south), made.at(east, south + 1),
                     made.at(east + 1, south + 1)});
-      uncovered += stands_at + highest_corner >= gfx::Sea::lowest_level ? 1 : 0;
+      uncovered += highest_corner >= gfx::Sea::lowest_level ? 1 : 0;
     }
   }
   const std::size_t squares = std::size_t{made.side - 1} * (made.side - 1);
   CHECK(mesh.indices.size() >= uncovered * 2 * 3);
   CHECK(mesh.indices.size() < squares * 2 * 3);
-  // The second time it is the same island, kept from the first.
+  // No two islands stand where their squares could touch.
+  for (std::size_t one = 0; one < islands.size(); ++one) {
+    for (std::size_t other = one + 1; other < islands.size(); ++other) {
+      CHECK(glm::distance(glm::vec3{islands[one]->placement[3]},
+                          glm::vec3{islands[other]->placement[3]}) > 900.0F);
+    }
+  }
+  // The second time they are the same islands, kept from the first.
   const demo::Setup again = entry->build(files);
-  CHECK(island_of(again).meshes.front().indices == mesh.indices);
+  CHECK(islands_of(again).front()->model.meshes.front().indices == mesh.indices);
 }
 
 TEST_CASE("The all-together scene is the world and nothing else", "[demo][ground]") {
@@ -224,12 +240,12 @@ TEST_CASE("The all-together scene is the world and nothing else", "[demo][ground
   const gfx::DayCycle cycle = setup.cycle.value_or(gfx::DayCycle{.hours = 0.0F});
   CHECK_FALSE(cycle.running);
   CHECK(gfx::day_look(cycle).towards_sun.y > 0.1F);
-  // Nothing of the test scenes: no lamps, no boxes, and only the island
+  // Nothing of the test scenes: no lamps, no boxes, and only the islands
   // and the airship to draw.
   CHECK(setup.lights.empty());
   CHECK(setup.floats.empty());
-  CHECK(setup.content.items.size() == 2);
-  const gfx::ModelSource &island = island_of(setup);
+  const std::vector<const gfx::SceneSource::Item *> islands = islands_of(setup);
+  CHECK(setup.content.items.size() == islands.size() + 1);
   // The detailed airship is the last thing in, at its full size, well clear
   // of the sea and with its nose towards the island: a model's nose is to
   // the north, its -Z.
@@ -240,7 +256,7 @@ TEST_CASE("The all-together scene is the world and nothing else", "[demo][ground
   const glm::vec3 nose = glm::normalize(glm::vec3{placed * glm::vec4{0.0F, 0.0F, -1.0F, 0.0F}});
   CHECK(glm::length(glm::vec3{placed[0]}) == Catch::Approx(1.0F));
   CHECK(at.y > 100.0F);
-  const glm::vec3 island_at{island.parts.front().transform[3]};
+  const glm::vec3 island_at{islands.front()->placement[3]};
   const glm::vec3 to_island =
       glm::normalize(glm::vec3{island_at.x - at.x, 0.0F, island_at.z - at.z});
   CHECK(glm::dot(nose, to_island) > 0.999F);

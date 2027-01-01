@@ -619,8 +619,8 @@ Setup sky(const Resources &resources) {
   return setup;
 }
 
-// How far north of the origin the middle of the world scene's island is, in
-// metres.
+// How far north of the origin the middle of the world scene's first island
+// is, in metres.
 constexpr float island_north = 1900.0F;
 // How deep under the sea the world scene still keeps its ground, in metres.
 // The sea can be let down as far as gfx::Sea::lowest_level, by the debug
@@ -628,17 +628,58 @@ constexpr float island_north = 1900.0F;
 // is kept, so that the gap's edge is never at the waterline itself.
 constexpr float island_deepest_kept = -gfx::Sea::lowest_level + 1.0F;
 // Where the world scene's airship hangs, in metres: over the sea to the
-// south-west of the island, 160 m up.
+// south-west of the first island, 160 m up.
 constexpr glm::vec3 airship_hangs{-700.0F, 160.0F, -800.0F};
 
-// The world so far, and nothing that is not part of it: an island made from
+// An island of the world scene: where it stands, its heights, and those
+// heights as a mesh.
+struct WorldIsland {
+  terrain::PlacedIsland placed;
+  terrain::HeightField heights;
+  gfx::ModelSource::Mesh mesh;
+};
+
+// The world scene's islands: the one the scene has always had, 1.9 km north
+// of the origin, and others scattered over 14 km of sea round it
+// (terrain::scatter_islands). They are made the first time they are asked
+// for and kept, since making one takes a moment, and each is made on a
+// thread of its own: an island's making reads nothing but its settings, so
+// several can be made at once.
+const std::vector<WorldIsland> &world_islands() {
+  static const std::vector<WorldIsland> made = [] {
+    const terrain::PlacedIsland first{.settings = {.seed = 11}, .at = {0.0F, -island_north}};
+    std::vector<terrain::PlacedIsland> places{first};
+    places.append_range(terrain::scatter_islands({.seed = 5, .middle = first.at}, places));
+    // std::async with launch::async runs the function on a new thread and
+    // hands back a std::future, whose get() waits for the answer.
+    std::vector<std::future<WorldIsland>> being_made;
+    being_made.reserve(places.size());
+    for (const terrain::PlacedIsland &placed : places) {
+      being_made.push_back(std::async(std::launch::async, [placed] {
+        WorldIsland island{
+            .placed = placed, .heights = terrain::make_island(placed.settings), .mesh = {}};
+        island.mesh = ground_mesh(island.heights, island_deepest_kept);
+        island.mesh.double_sided = false;
+        return island;
+      }));
+    }
+    std::vector<WorldIsland> islands;
+    islands.reserve(places.size());
+    for (std::future<WorldIsland> &one : being_made) {
+      islands.push_back(one.get());
+    }
+    return islands;
+  }();
+  return made;
+}
+
+// The world so far, and nothing that is not part of it: islands made from
 // noise (docs/notes/terrain.md) in a sea with waves, a sky of clouds over
-// it, the detailed airship at its full size on the way there, and a day and
-// a night with the moon and the stars. The clock stands still at seven in
-// the morning, with the sun low in the east to the camera's right, until it
-// is started under Time of day. The island is made the first time the scene
-// is built and kept, since making one takes a moment. None of it is a
-// decided look for the game.
+// them, the detailed airship at its full size on the way to the nearest, and
+// a day and a night with the moon and the stars. The clock stands still at
+// seven in the morning, with the sun low in the east to the camera's right,
+// until it is started under Time of day. None of it is a decided look for
+// the game.
 Setup all_together(const Resources &resources) {
   Setup setup;
   setup.sky = clear_sky();
@@ -658,14 +699,18 @@ Setup all_together(const Resources &resources) {
                                   .towards = setup.sun.sea->ripple_towards,
                                   .spread = 1.0F,
                                   .shorter = 0.78F};
-  static const terrain::HeightField made = terrain::make_island({.seed = 11});
-  gfx::ModelSource ground;
-  gfx::ModelSource::Mesh &mesh = ground.meshes.emplace_back(ground_mesh(made, island_deepest_kept));
-  mesh.double_sided = false;
-  // Its heights are counted from the sea, which lies at nothing.
-  ground.parts.push_back(
-      {.mesh = 0, .transform = glm::translate(glm::mat4{1.0F}, {0.0F, 0.0F, -island_north})});
-  setup.content.items.push_back({.model = std::move(ground)});
+  // Each island is a thing of its own, stood where it was placed and turned
+  // as it was. Its heights are counted from the sea, which lies at nothing.
+  for (const WorldIsland &island : world_islands()) {
+    gfx::ModelSource ground;
+    ground.meshes.push_back(island.mesh);
+    ground.parts.push_back({.mesh = 0});
+    const glm::vec3 stands{island.placed.at.x, 0.0F, island.placed.at.y};
+    setup.content.items.push_back(
+        {.model = std::move(ground),
+         .placement = glm::rotate(glm::translate(glm::mat4{1.0F}, stands), island.placed.turned,
+                                  glm::vec3{0.0F, 1.0F, 0.0F})});
+  }
   // The airship with its nose towards the island's middle. A model's nose is
   // to the north; turning it about the vertical by a positive angle turns it
   // to its left, towards the west.
@@ -713,7 +758,7 @@ constexpr std::array entries{
           .build = day_and_night},
     Entry{.name = "all-together",
           .title = "The world",
-          .about = "The world so far: an island in its sea, a sky of clouds, the airship, and "
+          .about = "The world so far: islands in their sea, a sky of clouds, the airship, and "
                    "a day and a night. Start the clock under Time of day.",
           .build = all_together},
 };
