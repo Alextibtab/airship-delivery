@@ -6,7 +6,7 @@ The game has no levels yet. It starts in a test scene, a small world for trying 
 | --- | --- |
 | `sunlight` | Two squares through each other, a picture on one, and the placeholder airship, under one sun. The game starts here, because `tools/render-smoke.sh` checks this picture point by point. |
 | `day-and-night` | A deck with things standing on it and held over it, coloured orbs, and a sky with a sun, a moon and stars that go round: a day every two minutes. |
-| `all-together` | The world so far and nothing else: an island in its sea, a sky of clouds, the detailed airship, and a day and a night. The clock stands still at seven in the morning until "Running" is ticked under "Time of day". |
+| `all-together` | "The world" in the panel's list. The world so far and nothing else: an island in its sea, a sky of clouds, the detailed airship, and a day and a night. The clock stands still at seven in the morning until "Running" is ticked under "Time of day". |
 
 ```sh
 ./build/dev/app/airship-delivery --scene all-together
