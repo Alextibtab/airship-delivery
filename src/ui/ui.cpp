@@ -1282,9 +1282,10 @@ void shadows_page(const Look &look, const gfx::Device &device, ShadowViews &shad
   ImGui::BeginDisabled(!found_by_rays(device, shadows));
   number_slider(look, "Sun's width", shadows.sun_width, 0.0F, gfx::widest_shadow_sun,
                 "%.2f times the real sun");
-  note(look, "How soft a shadow's edge is. At 1 it widens by a centimetre for each metre from "
-             "what casts the shadow, as the real sun's does. At 0 the edge is hard and each "
-             "place follows one ray.");
+  note(look, "How soft a shadow's edge is. At 0 the edge is hard and each place follows one "
+             "ray. At 1 it widens by a centimetre for each metre from what casts the shadow, "
+             "as the real sun's does, and every lit place follows four rays: watch the "
+             "scene's time on the Frame page.");
   count_slider(look, "Rays at an edge", shadows.edge_rays, 1, static_cast<int>(gfx::most_edge_rays),
                "%d");
   note(look, "How many rays a place at a shadow's edge follows to count how much of the sun it "

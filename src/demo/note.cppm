@@ -53,7 +53,7 @@ struct Note {
   bool shadows_by_rays = true;
   // For such shadows, how wide the sun is taken to be and how many rays a
   // place at a shadow's edge follows (gfx::Shadows::sun_width and edge_rays).
-  float shadow_sun_width = 1.0F;
+  float shadow_sun_width = 0.0F;
   std::uint32_t shadow_edge_rays = 16;
 };
 

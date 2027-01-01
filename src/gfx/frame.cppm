@@ -385,7 +385,10 @@ struct Shadows {
   // edge sees part of the sun's disc: with 1 the blur is a centimetre wide
   // for each metre, as the real sun's is. With 0 the sun is a point and the
   // edge is as sharp as the thing's own, for the price of one ray a place.
-  float sun_width = 1.0F;
+  // That is how it comes, because any width has every lit place follow four
+  // rays where a point has it follow one (docs/notes/shadows.md, "A soft
+  // edge", has what that was measured to cost).
+  float sun_width = 0.0F;
   // How many rays a place at a shadow's edge follows to count how much of
   // the sun it sees, from 1 to most_edge_rays. Only such places follow them
   // (sun_reaching_by_ray in shaders/lighting.slang). More is a smoother edge

@@ -1111,9 +1111,12 @@ TEST_CASE("The clouds' shade is drawn whole when what is there is no longer righ
 
 TEST_CASE("Shadows found by rays are told how wide the sun is and how many rays an edge gets",
           "[gfx][frame]") {
-  // As it comes: the real sun, whose rim is a little under half a hundredth
-  // of the way to it from its middle, and sixteen rays.
-  const glm::vec4 real = ray_shadow_values({});
+  // As it comes the sun is a point, whose shadows have hard edges.
+  CHECK(ray_shadow_values({}).x == 1.0F);
+  CHECK(ray_shadow_values({}).y == 0.0F);
+  // The real sun's rim is a little under half a hundredth of the way to it
+  // from its middle. Sixteen rays at an edge, unless told.
+  const glm::vec4 real = ray_shadow_values({.sun_width = 1.0F});
   CHECK(real.x == 1.0F);
   CHECK_THAT(real.y, Catch::Matchers::WithinRel(std::tan(sun_angular_radius), 1e-5F));
   CHECK_THAT(real.y, Catch::Matchers::WithinAbs(0.00465, 1e-5));

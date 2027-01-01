@@ -67,7 +67,7 @@ struct ShadowViews {
   // For shadows found by rays: how wide the sun is taken to be, in widths of
   // the real one, and how many rays a place at a shadow's edge follows
   // (gfx::Shadows::sun_width and edge_rays).
-  float sun_width = 1.0F;
+  float sun_width = 0.0F;
   std::uint32_t edge_rays = 16;
 };
 
