@@ -51,7 +51,7 @@ The numbers they begin with are for trying islands with. They are not a decided 
 
 ## In a scene
 
-The `island` scene ([scenes.md](scenes.md), "An island") stands one in the sea: seed 11 with the settings as they begin.
+The `all-together` scene ([scenes.md](scenes.md)) stands one in the sea: seed 11 with the settings as they begin.
 
 ![An island in the sea: from the air, from the shore and from above](../images/island-in-the-sea.png)
 
