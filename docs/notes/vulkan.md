@@ -24,7 +24,7 @@ A small set of images belonging to the windowing system. A frame *acquires* one 
 
 - It is built for one window size. Some systems report a stale one themselves; Wayland never does, so it is also rebuilt whenever the window says its size changed.
 - The present mode is FIFO, which is vertical sync, the only mode every driver must support. `draw_frame` itself paces the game loop.
-- Its images are sRGB when that is offered: the renderer works in linear light and the GPU encodes as it writes.
+- **Colour.** Its images are sRGB when that is offered: the renderer works in linear light and the GPU encodes as it writes.
 
 ### Replacing the swapchain
 

@@ -61,6 +61,6 @@ The camera's two views are right for whatever stood still. A scene keeps where e
 
 Clouds are in no picture of how far things moved, so a cloud is mixed as if it were as far off as what is behind it.
 
-## Shadows
+## What it will and will not do for shadows
 
 Temporal anti-aliasing alone does not straighten a shadow map's stepped edge: the steps are in the map, which is the same every frame, and averaging the same thing changes nothing. So with smooth edges on, each of the sun's maps is moved by a fraction of one of its own pixels each frame, and the filter reads on a disc turned by noise (`lit_share_turning` in `shaders/lighting.slang`), so that the average is of different steps. A still edge then comes out straight. A moving one is noisy ([shadows.md](shadows.md), issue #302).
