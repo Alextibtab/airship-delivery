@@ -63,10 +63,11 @@ TEST_CASE("A place over a patch is found in the picture, and one beside it is no
   SECTION("not turned, a point of the grid is the middle of its pixel") {
     const SeaBedPatch told = sea_bed_patch(patch, corner, picture);
     // Column 3, row 8: 6 m east and 16 m south of the north-west corner.
-    const auto found = in_sea_bed(told, {90.0F + 6.0F, -50.0F + 16.0F});
-    REQUIRE(found);
-    CHECK(found->x == Approx((30.0F + 3.0F + 0.5F) / 2048.0F));
-    CHECK(found->y == Approx((7.0F + 8.0F + 0.5F) / 64.0F));
+    const auto asked = in_sea_bed(told, {90.0F + 6.0F, -50.0F + 16.0F});
+    REQUIRE(asked.has_value());
+    const glm::vec2 found = asked.value_or(glm::vec2{-1.0F});
+    CHECK(found.x == Approx((30.0F + 3.0F + 0.5F) / 2048.0F));
+    CHECK(found.y == Approx((7.0F + 8.0F + 0.5F) / 64.0F));
     // The corners are in, and a step past an edge is out.
     CHECK(in_sea_bed(told, {90.0F, -50.0F}));
     CHECK(in_sea_bed(told, {110.0F, -30.0F}));
@@ -83,10 +84,11 @@ TEST_CASE("A place over a patch is found in the picture, and one beside it is no
     // The grid's own place for column 9, row 2.
     const glm::vec4 own{-10.0F + 18.0F, 0.0F, -10.0F + 4.0F, 1.0F};
     const glm::vec3 world{placement * own};
-    const auto found = in_sea_bed(told, {world.x, world.z});
-    REQUIRE(found);
-    CHECK(found->x == Approx((30.0F + 9.0F + 0.5F) / 2048.0F));
-    CHECK(found->y == Approx((7.0F + 2.0F + 0.5F) / 64.0F));
+    const auto asked = in_sea_bed(told, {world.x, world.z});
+    REQUIRE(asked.has_value());
+    const glm::vec2 found = asked.value_or(glm::vec2{-1.0F});
+    CHECK(found.x == Approx((30.0F + 9.0F + 0.5F) / 2048.0F));
+    CHECK(found.y == Approx((7.0F + 2.0F + 0.5F) / 64.0F));
   }
 }
 
