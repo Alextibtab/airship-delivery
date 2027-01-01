@@ -6,7 +6,7 @@ The game has no levels yet. It starts in a test scene, a small world for trying 
 | --- | --- |
 | `sunlight` | Two squares through each other, a picture on one, and the placeholder airship, under one sun. The game starts here, because `tools/render-smoke.sh` checks this picture point by point. |
 | `day-and-night` | A deck with things standing on it and held over it, coloured orbs, and a sky with a sun, a moon and stars that go round: a day every two minutes. |
-| `all-together` | "The world" in the panel's list. F flies its airship (`sim::fly`, a simple stand-in for the game's). The world so far and nothing else: an island in its sea, a sky of clouds, the detailed airship, and a day and a night. The clock stands still at seven in the morning until "Running" is ticked under "Time of day". |
+| `all-together` | "The world" in the panel's list. F flies its airship (`sim::fly`, a simple stand-in for the game's), and G lets a crate go from it (`demo::Dropped`): six crates, the oldest taken again, not kept in a note or a recording, and none let go while time is held (`--still`, a recording playing). The world so far and nothing else: an island in its sea, a sky of clouds, the detailed airship, and a day and a night. The clock stands still at seven in the morning until "Running" is ticked under "Time of day". |
 
 ```sh
 ./build/dev/app/airship-delivery --scene all-together

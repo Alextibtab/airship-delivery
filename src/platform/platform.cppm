@@ -21,7 +21,7 @@ public:
 // Keys the game reacts to. This grows as input handling does. They are named
 // by where the key is on a US keyboard, not by the letter printed on it, so
 // that "W, A, S, D" is the same hand position on every layout.
-enum class Key { Unknown, Escape, W, A, S, D, Q, E, F, Space, LeftShift };
+enum class Key { Unknown, Escape, W, A, S, D, Q, E, F, G, Space, LeftShift };
 
 enum class MouseButton { Left, Middle, Right, Other };
 

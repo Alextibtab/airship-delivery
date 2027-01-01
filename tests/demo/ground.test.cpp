@@ -5,6 +5,7 @@ import std;
 import glm;
 import airship.demo;
 import airship.gfx;
+import airship.sim;
 import airship.terrain;
 
 using namespace airship;
@@ -287,18 +288,31 @@ TEST_CASE("The all-together scene is the world and nothing else", "[demo][ground
   const gfx::DayCycle cycle = setup.cycle.value_or(gfx::DayCycle{.hours = 0.0F});
   CHECK_FALSE(cycle.running);
   CHECK(gfx::day_look(cycle).towards_sun.y > 0.1F);
-  // Nothing of the test scenes: no lamps, no boxes, and only the islands
-  // and the airship to draw.
+  // Nothing of the test scenes: no lamps, no boxes of its own, and only the
+  // islands, the airship and its crates to draw.
   CHECK(setup.lights.empty());
   CHECK(setup.floats.empty());
   const std::vector<const gfx::SceneSource::Item *> islands = islands_of(setup);
-  CHECK(setup.content.items.size() == islands.size() + 1);
-  // The detailed airship is the last thing in, at its full size, well clear
-  // of the sea and with its nose towards the island: a model's nose is to
-  // the north, its -Z.
-  const glm::mat4 &placed = setup.content.items.back().placement;
-  CHECK(setup.content.items.back().model.parts.size() ==
-        demo::model_source(files.detailed_airship).parts.size());
+  CHECK(setup.content.items.size() == islands.size() + 1 + setup.crates.items.size());
+  // The detailed airship is the thing that is flown, at its full size, well
+  // clear of the sea and with its nose towards the island: a model's nose
+  // is to the north, its -Z.
+  REQUIRE(setup.flown.has_value());
+  const demo::Flown flown = setup.flown.value_or(demo::Flown{});
+  REQUIRE(flown.item < setup.content.items.size());
+  const gfx::SceneSource::Item &airship = setup.content.items[flown.item];
+  const glm::mat4 &placed = airship.placement;
+  CHECK(placed == sim::placement_of(flown.start));
+  CHECK(airship.model.parts.size() == demo::model_source(files.detailed_airship).parts.size());
+  // Its crates are cubes, out of sight until they are let go, and float.
+  CHECK(setup.crates.items.size() >= 3);
+  for (const std::size_t item : setup.crates.items) {
+    REQUIRE(item < setup.content.items.size());
+    CHECK(setup.content.items[item].placement == demo::crate_parked());
+    CHECK(setup.content.items[item].model.meshes.size() == 1);
+  }
+  const glm::vec3 crate = setup.crates.crate.size;
+  CHECK(setup.crates.crate.mass < 0.6F * sim::water_weight * crate.x * crate.y * crate.z);
   const glm::vec3 at{placed[3]};
   const glm::vec3 nose = glm::normalize(glm::vec3{placed * glm::vec4{0.0F, 0.0F, -1.0F, 0.0F}});
   CHECK(glm::length(glm::vec3{placed[0]}) == Catch::Approx(1.0F));

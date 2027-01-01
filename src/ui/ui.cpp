@@ -847,7 +847,9 @@ void camera_page(const Look &look, CameraDials &camera, glm::vec3 position) {
           look.normal);
   readout("Height", std::format("{:.0f} m", camera.airship_height), look.normal);
   readout("Heading", std::format("{:.0f} degrees", bearing), look.normal);
-  note(look, "F does the same as the tick. W and S move the throttle, which stays where it is "
+  camera.drop_crate = camera.crates && action("Drop a crate");
+  note(look, "F does the same as the tick, and G as the button: a crate is let go under the "
+             "airship and falls into the sea. W and S move the throttle, which stays where it is "
              "left; A and D turn; Q and E go down and up; Shift is four times the speed. The "
              "camera follows, and the right mouse button carries it round the airship. Left "
              "alone, the airship keeps to its throttle.");

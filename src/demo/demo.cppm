@@ -10,6 +10,7 @@ import airship.assets;
 import airship.gfx;
 import airship.sim;
 export import :afloat;
+export import :dropped;
 export import :ground;
 export import :note;
 
@@ -67,6 +68,9 @@ struct Setup {
   // content.items is drawn as it (Floating). The simulation moves them, a
   // step at a time, and they do nothing in a scene with no sea.
   std::vector<Floating> floats;
+  // Crates to let go by hand, for a scene with a sea and an airship
+  // (Dropped). None, for most scenes.
+  Crates crates{};
   // How the picture is brought to the screen: the exposure, and the curve
   // that deals with light brighter than a screen's white.
   gfx::Display display;
