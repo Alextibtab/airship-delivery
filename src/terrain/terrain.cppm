@@ -3,6 +3,7 @@
 // runs wherever the tests do.
 export module airship.terrain;
 
+export import :archipelago;
 export import :height_field;
 export import :island;
 export import :noise;

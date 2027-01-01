@@ -49,7 +49,7 @@ airship_add_test(
 )
 airship_add_test(
   terrain_tests
-  SOURCES terrain/island.test.cpp terrain/noise.test.cpp
+  SOURCES terrain/archipelago.test.cpp terrain/island.test.cpp terrain/noise.test.cpp
   LIBRARIES airship::terrain
 )
 airship_add_test(

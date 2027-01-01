@@ -29,6 +29,18 @@ Every grid point is land or sea as the outline says. Between points the shore ca
 
 `IslandSettings` has a comment on each number. The ones that change an island most: `seed`; `size` and `side` (the square of sea in metres and the points along a side); `ragged` and `lump` (how much of the outline is noise, and how big its bays are); `land`; `peak`, `rise` and `beach`; `relief` and `ridge`. The defaults are for trying islands with, not a decided look.
 
+## Several islands
+
+`scatter_islands(settings)` (`src/terrain/archipelago.cppm`) gives islands and where each stands: its own seed and size, a place in a square of sea, and a turn about the vertical so that no two squares line up. The same settings give the same islands.
+
+- Sizes are drawn with small ones the commoner, and the largest are placed first, each at the first clear place of 64 tried. A crowded sea gives back fewer islands than were asked for.
+- Every island's points are as far apart as every other's, so a larger island has more points. Heights, slopes and ridges scale with the island's size: a small island is a low one.
+- `height_at(placed, heights, place)` is the ground's height at a place in the world, for whatever needs to ask: the shore, and later the simulation.
+
+`all-together` has the island it always had and seven scattered over 14 km of sea round it, each made on a thread of its own when the scene is first built.
+
+![Eight islands from 11 km up, the clouds taken away](../images/islands-scattered.png)
+
 ## Drawing one
 
 ![An island in the sea: from the air, from the shore and from above](../images/island-in-the-sea.png)
@@ -53,7 +65,7 @@ Both halves are cut from 1920 by 1080 frames at full size.
 
 - **The shape itself is still 4.7 m points.** The bumps are shading only: a ridge or a coast is no finer than the grid. A finer grid costs four times the triangles for twice the fineness, with every triangle drawn however far off, so it waits for ground cut into tiles that can be left out or drawn coarser (issue #349).
 - **The sea meets the land in a hard line**: no shallows and no foam.
-- **One mesh at one fineness**, drawn whole however far off it is.
+- **Every island is one mesh at one fineness**, drawn whole however far off it is. With eight islands that is the scene pass's cost: about 2 ms on the RTX 4090.
 - **Nothing reads or writes an island file** (issue #325).
 - **Water inside an island is the sea**: where the outline dips inland there is a pool at sea level.
 - No rivers, no wearing away by water, no cliffs.
