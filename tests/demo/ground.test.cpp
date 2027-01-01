@@ -208,7 +208,7 @@ TEST_CASE("The all-together scene has an island standing in its sea", "[demo][gr
   CHECK(island_of(again).meshes.front().indices == mesh.indices);
 }
 
-TEST_CASE("The all-together scene has one of every piece", "[demo][ground]") {
+TEST_CASE("The all-together scene is the world and nothing else", "[demo][ground]") {
   const demo::Entry *entry = demo::find_scene("all-together");
   REQUIRE(entry != nullptr);
   const demo::Resources files = demo::load_resources(AIRSHIP_ASSET_DIRECTORY);
@@ -224,11 +224,11 @@ TEST_CASE("The all-together scene has one of every piece", "[demo][ground]") {
   const gfx::DayCycle cycle = setup.cycle.value_or(gfx::DayCycle{.hours = 0.0F});
   CHECK_FALSE(cycle.running);
   CHECK(gfx::day_look(cycle).towards_sun.y > 0.1F);
-  // The orbs' lights, on the deck round the origin.
-  REQUIRE_FALSE(setup.lights.empty());
-  for (const gfx::PointLight &light : setup.lights) {
-    CHECK(glm::length(light.place) < 10.0F);
-  }
+  // Nothing of the test scenes: no lamps, no boxes, and only the island
+  // and the airship to draw.
+  CHECK(setup.lights.empty());
+  CHECK(setup.floats.empty());
+  CHECK(setup.content.items.size() == 2);
   const gfx::ModelSource &island = island_of(setup);
   // The detailed airship is the last thing in, at its full size, well clear
   // of the sea and with its nose towards the island: a model's nose is to
