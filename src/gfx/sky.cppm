@@ -137,12 +137,6 @@ private:
   ScreenSource m_both_sources;
 };
 
-// The sun's radius as seen from the Earth, in radians: a little over a
-// quarter of a degree.
-inline constexpr float sun_angular_radius = 0.004651F;
-// The moon's, a little smaller.
-inline constexpr float moon_angular_radius = 0.004520F;
-
 // What the pass that draws the sky reads (shaders/sky.slang), from a uniform
 // buffer of the Sky's own, one for each frame in flight. Only groups of four
 // numbers and matrices, which a uniform buffer lays out as C++ does.

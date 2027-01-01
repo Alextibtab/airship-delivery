@@ -240,6 +240,10 @@ void each_setting(Io &io, Note &note) {
   io("surfaces.bump_strength", note.bump_strength, not_below_nothing);
   io("shadows.colour_stretches", note.colour_stretches);
   io("shadows.by_rays", note.shadows_by_rays);
+  io("shadows.sun_width", note.shadow_sun_width,
+     Limits{.least = 0.0F, .most = gfx::widest_shadow_sun});
+  io("shadows.edge_rays", note.shadow_edge_rays,
+     Limits{.least = 1.0F, .most = static_cast<float>(gfx::most_edge_rays)});
 }
 
 // Puts each setting into the values. The settings are taken by reference to

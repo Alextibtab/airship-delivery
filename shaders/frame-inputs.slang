@@ -107,7 +107,12 @@ struct FrameConstants {
     float4 sea_waves[32];
     // In x, 1 if the sun's shadows are found in this frame by following a
     // ray from each place towards the sun, and 0 if they are read from the
-    // sun's maps or there are none (gfx::Shadows::by_rays). Three of padding.
+    // sun's maps or there are none (gfx::Shadows::by_rays). In y, how wide
+    // the sun is taken to be for such shadows: how far its rim is from its
+    // middle for each unit towards it (the tangent of the angle between
+    // them), or 0 for a point, whose shadows have hard edges. In z, how many
+    // rays a place at a shadow's edge follows to count how much of the sun
+    // it sees (gfx::ray_shadow_values). One of padding.
     float4 shadow_rays;
     // In x and y, how far the wind has carried the layer of clouds since
     // the scene began, east and south in metres, less whole widths of the

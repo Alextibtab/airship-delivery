@@ -1278,6 +1278,19 @@ void shadows_page(const Look &look, const gfx::Device &device, ShadowViews &shad
   note(look, "Finds each shadow by following a line from the place to the sun and asking the "
              "GPU what is in the way. With this off, or on a GPU that cannot do it, shadows are "
              "read from the sun's maps.");
+  // These two are about the rays, and do nothing to shadows read from maps.
+  ImGui::BeginDisabled(!found_by_rays(device, shadows));
+  number_slider(look, "Sun's width", shadows.sun_width, 0.0F, gfx::widest_shadow_sun,
+                "%.2f times the real sun");
+  note(look, "How soft a shadow's edge is. At 0 the edge is hard and each place follows one "
+             "ray. At 1 it widens by a centimetre for each metre from what casts the shadow, "
+             "as the real sun's does, and every lit place follows four rays: watch the "
+             "scene's time on the Frame page.");
+  count_slider(look, "Rays at an edge", shadows.edge_rays, 1, static_cast<int>(gfx::most_edge_rays),
+               "%d");
+  note(look, "How many rays a place at a shadow's edge follows to count how much of the sun it "
+             "sees. More is smoother and costs more.");
+  ImGui::EndDisabled();
   // The rest are for looking at the maps, and there are none to look at while
   // rays are followed, so they are greyed out then and keep their settings.
   const bool no_maps = found_by_rays(device, shadows);

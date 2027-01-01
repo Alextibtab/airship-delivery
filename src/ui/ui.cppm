@@ -64,6 +64,11 @@ struct ShadowViews {
   // Find the shadows by following rays and not from the maps, where the GPU
   // can (gfx::Shadows::by_rays).
   bool by_rays = true;
+  // For shadows found by rays: how wide the sun is taken to be, in widths of
+  // the real one, and how many rays a place at a shadow's edge follows
+  // (gfx::Shadows::sun_width and edge_rays).
+  float sun_width = 0.0F;
+  std::uint32_t edge_rays = 16;
 };
 
 // What the debug panel's "Note" page is filled in with, for a note of a view

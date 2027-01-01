@@ -113,9 +113,9 @@ A GPU made since about 2018 can be asked the question this note began with: is a
 
 What that changes:
 
-- **The edge of a shadow is as sharp as the edge of the thing that casts it**, near the camera or a kilometre off. There are no map pixels to show through, so nothing crawls or breaks into teeth when the sun moves, which is the fault above.
+- **A shadow's edge owes nothing to a map**, near the camera or a kilometre off. There are no map pixels to show through, so nothing crawls or breaks into teeth when the sun moves, which is the fault above.
 - **Shadows reach as far as the scene does.** The maps stop 150 m from the camera; a hill now shades the far side of its own island.
-- **The edge is hard everywhere.** A real shadow's edge is a blur that widens with the distance from what casts it, about a centimetre for each metre, because the sun is a disc and not a point. That is not drawn yet. Doing it with rays takes several to a pixel, which is grain again unless it is blurred afterwards by how far away the caster is; that is a later piece.
+- **The edge is as soft as the sun makes it.** A real shadow's edge is a blur that widens with the distance from what casts it, about a centimetre for each metre, because the sun is a disc and not a point: a table's shadow is crisp and an airship's, from 60 m up, has an edge half a metre wide. "A soft edge", below, says how that is drawn.
 
 ![Three frames in a row with the clock running, read from the maps and found by rays](../images/traced-shadows-moving.png)
 
@@ -131,9 +131,37 @@ How it is switched. A GPU that does not follow rays refuses a shader that mentio
 
 What it costs was measured in one place only: the day-and-night test scene at 2560 by 1440 on an RTX 4090. The shadow pass went from 0.60 ms to 0.22 ms, which is now only the building of the scene for rays, and the scene's own pass from 0.78 ms to 1.33 ms, where the rays are followed. That card is far faster than the game is meant to need, and an older one that follows rays may find the maps cheaper; nothing here has been measured on one.
 
+### A soft edge
+
+A place at a shadow's edge sees part of the sun's disc past the thing in the way, and is lit by that share of it. One ray to the sun's middle cannot say what the share is. So the shader counts it: it follows rays to places spread evenly over the disc and takes the share of them that got there (`sun_reaching_by_ray`).
+
+![A ball's shadow with a hard edge, with sixteen rays at the edge, and a reference with 256 rays from every pixel](../images/soft-ray-shadows.png)
+
+Three things keep that from costing too much or looking wrong:
+
+- **Only the edges pay for it.** Sixteen rays from every pixel would be sixteen times the work, and everywhere but at an edge they would all agree. So four are tried first, one to the sun's middle and three evenly round its rim. If none is stopped the place is in the sun, if all are it is in shadow, and only where they disagree are the sixteen followed. Those four are still four times the rays of a hard edge for every lit pixel, which is why there are not more (the costs are below). What three miss is an edge that cuts the sun between two of them: a place that sees more than four fifths of the sun is sometimes taken to see all of it. Which places changes with the angle below, so with frames mixed that comes to 2.5 parts in a hundred of the light at most, on top of whatever the count itself gets wrong: with sixteen rays that is little, with a handful it is more, and with one there is no count at all. A thing thinner than the gap between the rays, seen from far off, can be missed too; its shadow by then is nearly gone anyway.
+- **The places on the disc are turned by a different angle at each pixel.** With the same sixteen at every pixel the edge would be sixteen hard edges laid over each other, in bands. Turned, the bands become grain.
+- **The angle changes every frame too, when frames are mixed** into the ones before them ([anti-aliasing.md](anti-aliasing.md)), and the mixing makes the grain into a smooth edge: the middle picture above is that. It is the same trick the maps' filter uses (`turn_at` is shared by both). With smooth edges off the angle stays the same from frame to frame, and the grain is still and shows.
+
+**It is off as it comes**, because of what it costs. The sun's width is 0, a point, whose shadows have the hard edge and follow one ray a place. The debug panel's "Shadows" page has a dial for each setting: "Sun's width", in widths of the real sun, and "Rays at an edge". A saved note keeps them (`shadows.sun_width`, `shadows.edge_rays`). The width goes to the shader as how far the sun's rim is from its middle for each unit towards it (`gfx::ray_shadow_values`).
+
+What it costs, measured on an RTX 4090 at 2560 by 1440 with the sun's width at 1, in the passes that follow rays (the scene's and the sea's together; two runs of 240 frames each, which differed by up to 0.15 ms):
+
+| View | Hard edge | Soft edge |
+| --- | --- | --- |
+| A ball's shadow on the ground, the ground filling the view | 0.35 to 0.49 ms | 1.34 to 1.64 ms |
+| The island | 0.20 to 0.29 ms | 0.40 to 0.60 ms |
+| Everything together, from low over the sea | 0.32 to 0.41 ms | 0.41 ms |
+
+The first is the worst case, a lit surface over the whole picture: about a millisecond more, which on that card is most of a frame's time again. Nearly all of it is the three more rays every lit place follows to learn whether it is at an edge; the sixteen at the edges themselves are few. With six round the rim the first view's scene pass took 2.14 ms. A cheaper way was tried and not kept: two rays a place, with the four pixels of each block of two by two sharing what they found. It cost 0.69 ms in the first view but left the edge visibly narrower and speckled. On the software renderer the tests use, which follows rays on the processor, the soft edge made the whole game about half as slow again.
+
+With the day's clock running, a frame differed from the average of the frames before and after it by a little less with the soft edge (0.81 parts in 255, averaged over the picture) than with the hard one (1.13), and by a little more than with 256 rays at each edge (0.73). Nobody has yet watched it move.
+
+A test draws a place under a sheet with a straight edge, for which the share of the sun's disc left showing can be worked out exactly, and checks the drawn light against it at seven places across the edge (`tests/gfx/shading.test.cpp`).
+
 ## Seeing the maps
 
-The debug panel's "Shadows" page has the switch between rays and maps, on a GPU that follows rays, and two ways of looking at the maps. With rays on no map is drawn, so the two are greyed out until it is turned off.
+The debug panel's "Shadows" page has the switch between rays and maps, on a GPU that follows rays, the two dials for a soft edge, and two ways of looking at the maps. With rays on no map is drawn, so the two are greyed out until it is turned off.
 
 **Colour by map** tints everything lit by which map it was read from: red for the nearest, then green, blue and yellow (`gfx::View::colour_stretches`, and `stretch_colours` in `shaders/lighting.slang`). Where one map hands over to the next the colours mix, as the maps do. It shows where each map's stretch begins and ends, how much of the view each covers, and where a shadow's edge gets softer because it is read from a further map.
 

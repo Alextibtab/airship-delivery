@@ -400,11 +400,13 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     // moved: as the caller gave it, like `back` below. Before the first frame
     // it is where it is.
     constants.view_before = m_view_before.value_or(view.view_projection);
-    // With smooth edges, two things change from frame to frame for the mixing
-    // of frames to average: the disc the shadow filter reads round each place
-    // turns (shaders/lighting.slang, lit_share_turning), and the walk through a
-    // cloud starts a different part of a step in (shaders/clouds.slang). The
-    // cloud's does whether or not there are shadows. The count goes round
+    // With smooth edges, three things change from frame to frame for the
+    // mixing of frames to average: the disc the shadow filter reads round each
+    // place turns (shaders/lighting.slang, lit_share_turning), so do the rays
+    // spread over the sun's disc at the edge of a shadow found by rays
+    // (sun_reaching_by_ray), and the walk through a cloud starts a different
+    // part of a step in (shaders/clouds.slang). The cloud's does whether or
+    // not there are shadows. The count goes round
     // every 64, which the noise both take it through cannot tell from
     // counting on, and keeps the float exact.
     if (display.smoothing.has_value()) {
@@ -422,7 +424,7 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     // it, each place asks for itself whether anything stands between it and
     // the sun, of the scene's solids that this frame builds (record).
     if (view.shadows.has_value() && view.shadows->by_rays && m_device->traces_rays()) {
-      constants.shadow_rays.x = 1.0F;
+      constants.shadow_rays = ray_shadow_values(*view.shadows);
     } else if (view.shadows.has_value()) {
       std::vector<Cascade> maps = cascades(view, *view.shadows, lit.towards, m_sun_map.pixels());
       // With smooth edges, each map is moved a fraction of its own pixel each
