@@ -28,7 +28,7 @@ static_assert(floats_in<gfx::PointLight> == 8);
 static_assert(floats_in<gfx::DayCycle> == 9);
 static_assert(floats_in<gfx::Smoothing> == 3);
 static_assert(floats_in<gfx::Surroundings> == 9);
-static_assert(floats_in<gfx::Sea> == 10);
+static_assert(floats_in<gfx::Sea> == 11);
 // Two whole numbers and five floats, each the size of a float.
 static_assert(floats_in<sim::WaveSettings> == 7);
 
@@ -191,6 +191,7 @@ void each_setting(Io &io, Note &note) {
     io("sea.ripple_towards", note.sun.sea->ripple_towards);
     io("sea.ripple_speed", note.sun.sea->ripple_speed, not_below_nothing);
     io("sea.moved_by_waves", note.sun.sea->moved_by_waves);
+    io("sea.foam", note.sun.sea->foam, Limits{.least = 0.0F, .most = 1.0F});
   }
   if (note.waves) {
     // Each within what sim::make_waves will make a sea from, and no more

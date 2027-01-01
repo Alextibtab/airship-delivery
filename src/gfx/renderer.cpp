@@ -167,7 +167,7 @@ Renderer::Renderer(const Device &device, core::Extent size,
           device,
           m_atmosphere.tables(),
           {.code = load_spirv(shader_directory / "air-in-front.spv"), .slots = frames_in_flight}},
-      m_no_air{device},
+      m_no_air{device}, m_no_bed{device, SeaBedSource{}},
       m_clouds{device,
                {.code = load_spirv(shader_directory / "clouds.spv"),
                 .noise_code = load_spirv(shader_directory / "cloud-noise.spv"),
@@ -216,7 +216,8 @@ Renderer::Renderer(const Device &device, core::Extent size,
       from_the_sun.reserve(m_sun_map.maps());
       for (std::uint32_t map = 0; map < m_sun_map.maps(); ++map) {
         from_the_sun.emplace_back(device, *m_frame_layout, m_sky, m_sun_map.source(),
-                                  m_no_air.source(), m_cloud_shade.source(m_fine_cloud_shade));
+                                  m_no_air.source(), m_cloud_shade.source(m_fine_cloud_shade),
+                                  &m_no_bed);
       }
       m_slots.push_back(FrameSlot{
           .commands = std::move(buffer),
@@ -225,8 +226,9 @@ Renderer::Renderer(const Device &device, core::Extent size,
           // last" passes the first time, when there was none.
           .done = vk::raii::Fence{handle,
                                   vk::FenceCreateInfo{.flags = vk::FenceCreateFlagBits::eSignaled}},
-          .uniforms = FrameUniforms{device, *m_frame_layout, m_sky, m_sun_map.source(),
-                                    m_no_air.source(), m_cloud_shade.source(m_fine_cloud_shade)},
+          .uniforms =
+              FrameUniforms{device, *m_frame_layout, m_sky, m_sun_map.source(), m_no_air.source(),
+                            m_cloud_shade.source(m_fine_cloud_shade), &m_no_bed},
           .from_the_sun = std::move(from_the_sun),
           .solids = device.traces_rays() ? std::optional<SolidScene>{std::in_place, device}
                                          : std::nullopt,
@@ -396,6 +398,17 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
         view, lit,
         by_sky ? SkyNumbers{.matt = {}, .levels = m_sky_reflections.reflections().mip_levels()}
                : m_sky.numbers());
+    // The ground under the sea is the scene's, and each frame's values are
+    // pointed at it afresh: the scene may not be the one this slot last
+    // drew. A scene with none has the renderer's empty one.
+    if (const SeaBed *bed = scene.sea_bed()) {
+      slot.uniforms.show_bed(*bed);
+      constants.show_sea_bed(bed->patches());
+      slot.bed_shown = true;
+    } else if (slot.bed_shown) {
+      slot.uniforms.show_bed(m_no_bed);
+      slot.bed_shown = false;
+    }
     constants.towards_second = glm::vec4{second.towards, 0.0F};
     constants.second_colour = glm::vec4{second.colour, 0.0F};
     constants.air_in_front.x = air_reach;

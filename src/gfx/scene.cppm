@@ -6,6 +6,7 @@ import vulkan;
 import :device;
 import :model;
 import :pipeline;
+import :sea_bed;
 import :solid;
 
 export namespace airship::gfx {
@@ -37,6 +38,9 @@ struct SceneSource {
   // Drawn in this order. With a depth buffer the order does not change the
   // picture, only how much work is thrown away: nearest first is cheapest.
   std::vector<Item> items;
+  // The ground the scene has near its sea, for the sea to know how deep it
+  // is (SeaBed). None, for a scene whose sea meets no ground.
+  SeaBedSource sea_bed{};
 };
 
 // A scene on the GPU: what Renderer::draw_frame draws. The renderer does not
@@ -95,6 +99,9 @@ public:
   Scene &operator=(const Scene &) = delete;
 
   [[nodiscard]] std::size_t item_count() const { return m_items.size(); }
+  // The ground under the scene's sea on the GPU, or nothing if the scene
+  // gave none.
+  [[nodiscard]] const SeaBed *sea_bed() const { return m_bed ? &*m_bed : nullptr; }
   // Decides, for the frame about to be drawn, which copy of each item is
   // drawn and whether it is drawn at all: the coarsest copy that still
   // shows no coarser than coarse_grain_pixels from `eye`, and nothing for
@@ -179,6 +186,7 @@ private:
 
   const Device *m_device;
   std::vector<Item> m_items;
+  std::optional<SeaBed> m_bed;
 };
 
 } // namespace airship::gfx

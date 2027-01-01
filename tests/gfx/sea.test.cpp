@@ -72,6 +72,8 @@ struct Lit {
   // which waves are too small on the screen to move the surface. A test of
   // something else says there are far more than there are, and then none is.
   std::uint32_t rows_told = 64;
+  // The ground under the sea, if it is told of any.
+  const SeaBed *bed = nullptr;
 };
 
 // What every pixel holds before the sea is drawn. Its last number is 0 and
@@ -180,7 +182,8 @@ struct Water {
                            sky,
                            shadows.source(),
                            (lit.air != nullptr ? *lit.air : no_air).source(),
-                           no_shade.source()};
+                           no_shade.source(),
+                           lit.bed};
     FrameConstants constants =
         FrameConstants::from({.view_projection = eye.matrix(),
                               .eye = eye.at,
@@ -189,6 +192,9 @@ struct Water {
                               .sea_waves = lit.waves,
                               .sea_waves_around = lit.waves_around},
                              {.towards = lit.towards_sun, .colour = lit.sun}, sky.numbers());
+    if (lit.bed != nullptr) {
+      constants.show_sea_bed(lit.bed->patches());
+    }
     constants.air_in_front.x = lit.air_reach;
     constants.air_takes = {glm::vec3{lit.air_takes}, 1e9F};
     uniforms.write(constants);
@@ -1617,5 +1623,55 @@ TEST_CASE("A sea sent no waves, or only trains that are none, is the sea without
   const Picture plain = water.draw_rippled(rippled, {}, light);
   light.waves = none;
   CHECK(water.draw_rippled(rippled, {}, light).colours == plain.colours);
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("Over shallow ground the sea shows the sand, and foam lies at its edge",
+          "[gfx][sea][shore]") {
+  const auto device = open_device({.validation = Validation::Required});
+  Water water{*device};
+  // A beach 40 m square round the middle of the world, going down to the
+  // east: level with the sea at its west edge and 5 m under it at its east.
+  SeaBedSource source;
+  SeaBedSource::Patch &beach = source.patches.emplace_back();
+  beach.side = 21;
+  beach.spacing = 2.0F;
+  for (std::uint32_t row = 0; row < beach.side; ++row) {
+    for (std::uint32_t column = 0; column < beach.side; ++column) {
+      beach.heights.push_back(-0.25F * static_cast<float>(column));
+    }
+  }
+  const SeaBed bed{*device, source};
+  const Lit plain{.sky = glm::vec3{1.0F}};
+  const Lit over_ground{.sky = glm::vec3{1.0F}, .bed = &bed};
+  const Sea foaming{.roughness = 0.0F};
+  const Sea without_foam{.roughness = 0.0F, .foam = 0.0F};
+  // Straight down from 10 m, at the middle pixel: within a few centimetres
+  // of the place under the camera.
+  const auto seen = [&](const Sea &sea, float east, const Lit &lit) {
+    return glm::vec3{water.draw(sea, above({east, 0.0F}, 10.0F), lit).colour(32, 32)};
+  };
+
+  // Off the beach the sea is as it is with no ground at all.
+  const glm::vec3 deep = seen(foaming, 100.0F, plain);
+  CHECK(seen(foaming, 100.0F, over_ground) == deep);
+
+  // 12 m east of the middle the water is 4 m deep: too deep for foam, and
+  // the sand adds green and a little red to the water's own colour.
+  const glm::vec3 shallow = seen(foaming, 12.0F, over_ground);
+  CHECK(shallow == seen(without_foam, 12.0F, over_ground));
+  CHECK(shallow.g > deep.g + 0.05F);
+  CHECK(shallow.r > deep.r);
+  // Shallower, more of the sand: 1 m deep, still without foam.
+  const glm::vec3 shallower = seen(without_foam, -12.0F, over_ground);
+  CHECK(shallower.g > shallow.g);
+  CHECK(shallower.r > shallow.r + 0.05F);
+
+  // A hand's breadth from the water's edge, 2 cm deep, it is foam: far
+  // paler than the wet sand the same place shows without.
+  const glm::vec3 edge = seen(foaming, -19.84F, over_ground);
+  const glm::vec3 no_edge = seen(without_foam, -19.84F, over_ground);
+  CHECK(edge.b > no_edge.b + 0.3F);
+  CHECK(edge.r > 0.6F);
   CHECK(device->validation_message_count() == 0);
 }

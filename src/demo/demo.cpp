@@ -723,6 +723,12 @@ Setup all_together(const Resources &resources) {
     item.model = std::move(ground);
     item.placement = glm::rotate(glm::translate(glm::mat4{1.0F}, stands), island.placed.turned,
                                  glm::vec3{0.0F, 1.0F, 0.0F});
+    // The sea is told of the island's ground, for its foam and shallows.
+    setup.content.sea_bed.patches.push_back({.side = island.heights.side,
+                                             .spacing = island.heights.spacing,
+                                             .heights = island.heights.heights,
+                                             .at = island.placed.at,
+                                             .turned = island.placed.turned});
     // From far off it is drawn from fewer points (gfx::Scene::choose).
     for (std::size_t copy = 0; copy < island_coarser.size(); ++copy) {
       gfx::ModelSource far;

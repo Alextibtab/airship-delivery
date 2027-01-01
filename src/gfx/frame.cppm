@@ -7,6 +7,7 @@ import :atmosphere;
 import :device;
 import :environment;
 import :memory;
+import :sea_bed;
 import :sky_light;
 
 export namespace airship::gfx {
@@ -214,6 +215,10 @@ struct Sea {
   // flat sheet lit as if it had waves, which is cheaper and is there to
   // compare with.
   bool moved_by_waves = true;
+  // How much foam there is where the sea meets ground it has been told of
+  // (SceneSource::sea_bed): at the water's edge and in lines coming in over
+  // the shallows. 0 is none, 1 all of it.
+  float foam = 1.0F;
 };
 
 // The stars, drawn in the sky behind everything (docs/notes/night.md). They
@@ -641,6 +646,17 @@ struct FrameConstants {
   // with the clouds by the drift (shade_place). The renderer fills in the
   // third number, since it is what has a fine picture.
   glm::vec4 cloud_drift{0.0F};
+  // The ground under the sea (SeaBed). In the first number, how many
+  // patches of it there are; three of padding. The renderer fills these in
+  // from the scene (show_sea_bed), since a view does not know its ground.
+  glm::vec4 sea_bed{0.0F};
+  // Three groups of four for each patch: SeaBedPatch's, in its order.
+  std::array<glm::vec4, most_sea_bed_patches * 3> sea_bed_patches{};
+
+  // Tells the shaders of these patches of ground under the sea, in place of
+  // any they were told of before. Throws Error for more than
+  // most_sea_bed_patches.
+  void show_sea_bed(std::span<const SeaBedPatch> patches);
 
   // The constants for a view and a sun, and for the light from the
   // surroundings as a SkyLight made from them gives it. The surroundings are
@@ -777,8 +793,13 @@ public:
   // must outlive this. `air` is the air in front of the scene, which must
   // outlive this or be replaced with `show_air` before it goes. `shade` is
   // the clouds' shade, which must outlive this.
+  //
+  // `bed` is the ground under the sea, which must outlive this or be
+  // replaced with `show_bed` before it goes. Left out, this makes an empty
+  // one of its own: no ground anywhere.
   FrameUniforms(const Device &device, vk::DescriptorSetLayout layout, const SkyLight &sky,
-                ShadowSource shadows, AirSource air, ShadeSource shade);
+                ShadowSource shadows, AirSource air, ShadeSource shade,
+                const SeaBed *bed = nullptr);
 
   // Replaces the values. The copy happens at once, so the GPU must have
   // finished every frame that read the old ones.
@@ -802,6 +823,10 @@ public:
   // which must be in the layout for being read by a shader whenever a draw
   // reads it. When it may be called is as for `show`.
   void show_air(AirSource air);
+
+  // Points the shaders at another picture of the ground under the sea. The
+  // same rule as `show`.
+  void show_bed(const SeaBed &bed);
   // Points the shaders at the scene in the form a ray is followed through
   // (SolidScene::handle), which must have been built before a draw asks rays
   // of it. Until this is called the set points at none, and no shader that
@@ -826,6 +851,8 @@ public:
 private:
   const Device *m_device;
   Buffer m_buffer;
+  // The empty ground under the sea, if none was given.
+  std::optional<SeaBed> m_no_bed;
   vk::raii::DescriptorPool m_pool{nullptr};
   vk::raii::DescriptorSet m_set{nullptr};
 };

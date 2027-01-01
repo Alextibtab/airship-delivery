@@ -19,9 +19,11 @@ constexpr std::uint32_t shadow_binding = 2;
 constexpr std::uint32_t air_binding = 3;
 // The clouds' shade (`cloud_shade` in the shaders).
 constexpr std::uint32_t shade_binding = 4;
+// The ground under the sea (`ground_heights` in the shaders).
+constexpr std::uint32_t bed_binding = 5;
 // The scene in the form a ray is followed through (SolidScene). Only in the
-// set of a device that follows rays.
-constexpr std::uint32_t solids_binding = 5;
+// set of a device that follows rays, which is why it is last.
+constexpr std::uint32_t solids_binding = 6;
 
 } // namespace
 
@@ -540,13 +542,19 @@ vk::raii::DescriptorSetLayout create_frame_layout(const Device &device) {
     };
     // The last is what a shader asks rays of. A GPU that does not follow
     // rays does not know the kind, so its set stops one short.
+    const vk::DescriptorSetLayoutBinding bed{
+        .binding = bed_binding,
+        .descriptorType = vk::DescriptorType::eCombinedImageSampler,
+        .descriptorCount = 1,
+        .stageFlags = vk::ShaderStageFlagBits::eFragment,
+    };
     const vk::DescriptorSetLayoutBinding solids{
         .binding = solids_binding,
         .descriptorType = vk::DescriptorType::eAccelerationStructureKHR,
         .descriptorCount = 1,
         .stageFlags = vk::ShaderStageFlagBits::eFragment,
     };
-    const std::array bindings{constants, surroundings, shadows, air, shade, solids};
+    const std::array bindings{constants, surroundings, shadows, air, shade, bed, solids};
     const std::size_t count = device.traces_rays() ? bindings.size() : bindings.size() - 1;
     return vk::raii::DescriptorSetLayout{device.handle(),
                                          vk::DescriptorSetLayoutCreateInfo{
@@ -560,7 +568,7 @@ vk::raii::DescriptorSetLayout create_frame_layout(const Device &device) {
 
 FrameUniforms::FrameUniforms(const Device &device, vk::DescriptorSetLayout layout,
                              const SkyLight &sky, ShadowSource shadows, AirSource air,
-                             ShadeSource shade)
+                             ShadeSource shade, const SeaBed *bed)
     : m_device{&device},
       // Read by shaders, and copied into by the GPU when the sky lights
       // the scene (buffer()).
@@ -577,7 +585,7 @@ FrameUniforms::FrameUniforms(const Device &device, vk::DescriptorSetLayout layou
     const std::array sizes{
         vk::DescriptorPoolSize{.type = vk::DescriptorType::eUniformBuffer, .descriptorCount = 1},
         vk::DescriptorPoolSize{.type = vk::DescriptorType::eCombinedImageSampler,
-                               .descriptorCount = 5},
+                               .descriptorCount = 6},
         vk::DescriptorPoolSize{.type = vk::DescriptorType::eAccelerationStructureKHR,
                                .descriptorCount = 1},
     };
@@ -657,6 +665,10 @@ FrameUniforms::FrameUniforms(const Device &device, vk::DescriptorSetLayout layou
             .pImageInfo = shaded.data(),
         },
         nullptr);
+    if (bed == nullptr) {
+      bed = &m_no_bed.emplace(device, SeaBedSource{});
+    }
+    show_bed(*bed);
   } catch (...) {
     rethrow_as_gfx_error("creating the frame's uniform buffer");
   }
@@ -698,6 +710,37 @@ void FrameUniforms::show_air(AirSource air) {
           .pImageInfo = &image,
       },
       nullptr);
+}
+
+void FrameUniforms::show_bed(const SeaBed &bed) {
+  const vk::DescriptorImageInfo image{
+      .sampler = bed.sampler(),
+      .imageView = bed.picture(),
+      .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal,
+  };
+  m_device->handle().updateDescriptorSets(
+      vk::WriteDescriptorSet{
+          .dstSet = *m_set,
+          .dstBinding = bed_binding,
+          .descriptorCount = 1,
+          .descriptorType = vk::DescriptorType::eCombinedImageSampler,
+          .pImageInfo = &image,
+      },
+      nullptr);
+}
+
+void FrameConstants::show_sea_bed(std::span<const SeaBedPatch> patches) {
+  if (patches.size() > most_sea_bed_patches) {
+    throw Error{std::format("A sea is told of at most {} patches of ground, and was given {}.",
+                            most_sea_bed_patches, patches.size())};
+  }
+  sea_bed = {static_cast<float>(patches.size()), 0.0F, 0.0F, 0.0F};
+  sea_bed_patches.fill(glm::vec4{0.0F});
+  for (std::size_t patch = 0; patch < patches.size(); ++patch) {
+    sea_bed_patches[3 * patch] = patches[patch].across;
+    sea_bed_patches[3 * patch + 1] = patches[patch].down;
+    sea_bed_patches[3 * patch + 2] = patches[patch].in_picture;
+  }
 }
 
 void FrameUniforms::show_solids(vk::AccelerationStructureKHR solids) {

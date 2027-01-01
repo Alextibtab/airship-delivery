@@ -23,11 +23,12 @@ TEST_CASE("The frame constants are laid out as the shader declares them", "[gfx]
   // round. Then two groups of four for the clouds'
   // shade, and three for how the air dims what is seen through it. Then the
   // sea's waves: one group of four, and two for each train. Then one group
-  // for whether shadows are found by rays, and last one for how far the wind
-  // has carried the clouds' shade.
+  // for whether shadows are found by rays, and one for how far the wind has
+  // carried the clouds' shade. Last the ground under the sea: one group,
+  // and three for each patch.
   STATIC_CHECK(sizeof(FrameConstants) ==
                (16 + 15 * 4 + 4 * 16 + 5 * 4 + 16 + 4 + 8 + most_point_lights * 8 + 4 + 16 + 8 +
-                12 + 4 + most_sea_waves * 8 + 4 + 4) *
+                12 + 4 + most_sea_waves * 8 + 4 + 4 + 4 + most_sea_bed_patches * 12) *
                    sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, air_takes) ==
                (216 + most_point_lights * 8) * sizeof(float));
@@ -601,11 +602,18 @@ TEST_CASE("The frame's values live in one small buffer", "[gfx][frame]") {
        .material_layout = *material_layout}};
   const PlainAir no_air{*device};
   const PlainShade no_shade{*device};
+  const SeaBed no_bed{*device, SeaBedSource{}};
   const auto before = memory_usage(*device).allocations;
 
   {
-    FrameUniforms frame{*device,          *layout,         sky,
-                        shadows.source(), no_air.source(), no_shade.source()};
+    // Given no ground under the sea, it makes an empty one of its own.
+    const FrameUniforms alone{*device,          *layout,         sky,
+                              shadows.source(), no_air.source(), no_shade.source()};
+    CHECK(memory_usage(*device).allocations == before + 2);
+  }
+  {
+    FrameUniforms frame{*device,         *layout,           sky,    shadows.source(),
+                        no_air.source(), no_shade.source(), &no_bed};
     CHECK(memory_usage(*device).allocations == before + 1);
     // Pointed at another sky, with nothing made or freed.
     frame.show(another_sky);

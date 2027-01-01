@@ -101,6 +101,7 @@ airship_add_test(
     gfx/scene.test.cpp
     gfx/screen.test.cpp
     gfx/sea.test.cpp
+    gfx/sea_bed.test.cpp
     gfx/shader.test.cpp
     gfx/shadow.test.cpp
     gfx/shading.test.cpp
