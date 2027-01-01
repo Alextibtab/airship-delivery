@@ -619,77 +619,37 @@ Setup sky(const Resources &resources) {
   return setup;
 }
 
-// A hill as a plain cone: a metre high over a base two metres across, its
-// sides flat. Each side is three points of its own, so that it can face its
-// own way.
-gfx::ModelSource::Mesh cone(std::uint32_t sides) {
-  gfx::ModelSource::Mesh mesh;
-  const glm::vec3 top{0.0F, 1.0F, 0.0F};
-  const auto foot = [&](std::uint32_t step) {
-    const float turn = glm::two_pi<float>() * static_cast<float>(step) / static_cast<float>(sides);
-    return glm::vec3{std::cos(turn), 0.0F, std::sin(turn)};
-  };
-  for (std::uint32_t side = 0; side < sides; ++side) {
-    const glm::vec3 here = foot(side);
-    const glm::vec3 next = foot(side + 1);
-    const glm::vec3 out = glm::normalize(glm::cross(top - here, next - here));
-    const auto first = static_cast<std::uint32_t>(mesh.vertices.size());
-    // Anticlockwise seen from outside, like every other shape here.
-    for (const glm::vec3 corner : {here, top, next}) {
-      mesh.vertices.push_back({.position = {corner.x, corner.y, corner.z},
-                               .colour = {1.0F, 1.0F, 1.0F},
-                               .normal = {out.x, out.y, out.z}});
-    }
-    mesh.indices.insert(mesh.indices.end(), {first, first + 1, first + 2});
-  }
-  return mesh;
-}
-
-// A row of hills running east to west, so far north of the origin.
-struct Range {
-  // How far north its hills stand, and how high they are, in metres.
-  float away;
-  float height;
-};
-
-// The distances the sea's cones stand at: each two and a half times further
-// off than the last, out to 50 km, and each a little taller for its
-// distance, so that it shows over the ones in front.
-constexpr std::array far_ranges{
-    Range{.away = 600.0F, .height = 28.0F},      Range{.away = 1500.0F, .height = 85.0F},
-    Range{.away = 4000.0F, .height = 270.0F},    Range{.away = 10'000.0F, .height = 780.0F},
-    Range{.away = 25'000.0F, .height = 2200.0F}, Range{.away = 50'000.0F, .height = 5200.0F},
-};
-// Every hill is this one dark green, so that whatever tells one range from
-// the next in the picture is the air in front of it and nothing else.
-constexpr glm::vec3 hill_colour{0.10F, 0.15F, 0.08F};
-
-// How far below the shadows scene's ground the sea of the sea scene lies, in
-// metres: the ground becomes a deck standing over the water.
-constexpr float deck_height = 3.0F;
-// How far north of the deck the middle of the island scene's island is, in
+// How far north of the origin the middle of the world scene's island is, in
 // metres.
 constexpr float island_north = 1900.0F;
-// How deep under the sea the island scene still keeps its ground, in metres
-// of the island's own heights. The sea can be let down as far as
-// gfx::Sea::lowest_level, by the debug panel or by a note, and ground that
-// uncovers has to be there. The scene stands the ground `deck_height` lower
-// than its heights say, so water at that level lies `deck_height` higher on
-// them; a metre more is kept, so that the gap's edge is never at the
-// waterline itself.
-constexpr float island_deepest_kept = -gfx::Sea::lowest_level - deck_height + 1.0F;
+// How deep under the sea the world scene still keeps its ground, in metres.
+// The sea can be let down as far as gfx::Sea::lowest_level, by the debug
+// panel or by a note, and ground that uncovers has to be there. A metre more
+// is kept, so that the gap's edge is never at the waterline itself.
+constexpr float island_deepest_kept = -gfx::Sea::lowest_level + 1.0F;
+// Where the world scene's airship hangs, in metres: over the sea to the
+// south-west of the island, 160 m up.
+constexpr glm::vec3 airship_hangs{-700.0F, 160.0F, -800.0F};
 
-// The sea (docs/notes/sea.md): the sky scene with its field taken away and
-// the sea in its place, three metres under the ground the things stand on,
-// which is then a deck over the water with a shadow of its own. Islands as
-// plain cones stand in the sea from 400 m to 50 km off, to show the sea
-// meeting things, their shadows on it, and the air in front of it. Like the
-// shadows scene, it is a set of cases and not a look for the game.
-Setup sea(const Resources &resources) {
-  Setup setup = sky(resources);
-  // The field is the last thing the sky scene put in.
-  setup.content.items.pop_back();
-  setup.sun.sea = gfx::Sea{.level = -deck_height};
+// The world so far, and nothing that is not part of it: an island made from
+// noise (docs/notes/terrain.md) in a sea with waves, a sky of clouds over
+// it, the detailed airship at its full size on the way there, and a day and
+// a night with the moon and the stars. The clock stands still at seven in
+// the morning, with the sun low in the east to the camera's right, until it
+// is started under Time of day. The island is made the first time the scene
+// is built and kept, since making one takes a moment. None of it is a
+// decided look for the game.
+Setup all_together(const Resources &resources) {
+  Setup setup;
+  setup.sky = clear_sky();
+  setup.display.tone_map = gfx::ToneMap::Neutral;
+  // The sky is far dimmer than a white surface in the sun, and the exposure
+  // is raised to suit.
+  setup.display.exposure_stops = 2.0F;
+  setup.sun.air = gfx::Atmosphere{};
+  // A sky of clouds, over everything out to the horizon.
+  setup.sun.clouds = gfx::CloudLayer{};
+  setup.sun.sea = gfx::Sea{};
   // A breezy day's waves, driven the way the ripples drift. As many trains
   // as a frame can be told of, straying further from the wind than a sea is
   // made with to begin with: with eight keeping close to it the sea looked
@@ -698,143 +658,14 @@ Setup sea(const Resources &resources) {
                                   .towards = setup.sun.sea->ripple_towards,
                                   .spread = 1.0F,
                                   .shorter = 0.78F};
-  // Four boxes for the sea to carry (docs/notes/floating.md), out over the
-  // water in front of the camera and clear of the deck, which they would
-  // fall through. Each is let go again every half minute. They are plain
-  // boxes of one stuff all through, and say nothing of what the game's
-  // cargo will be.
-  struct Dropped {
-    sim::Box box;
-    glm::vec3 colour;
-  };
-  const glm::quat askew =
-      glm::angleAxis(glm::radians(25.0F), glm::normalize(glm::vec3{1.0F, 0.3F, 0.6F}));
-  const std::array dropped{
-      // A crate, a cubic metre of 400 kg, from 12 m over the water and a
-      // little askew. It goes right under, and floats corner up, as a cube
-      // of that weight does.
-      Dropped{.box = {.size = glm::vec3{1.0F},
-                      .mass = 400.0F,
-                      .at = {-46.0F, 12.0F - deck_height, -95.0F},
-                      .turned = askew,
-                      .spin = {0.4F, 0.0F, 0.9F}},
-              .colour = {0.45F, 0.25F, 0.10F}},
-      // A raft, set down just over the water. It floats flat, 10 cm deep,
-      // and shows the waves' slope by its tilt.
-      Dropped{.box = {.size = {2.0F, 0.4F, 2.0F},
-                      .mass = 400.0F,
-                      .at = {-52.0F, 0.5F - deck_height, -100.0F}},
-              .colour = {0.55F, 0.08F, 0.05F}},
-      // A plank, from 6 m and tumbling.
-      Dropped{.box = {.size = {3.0F, 0.3F, 0.6F},
-                      .mass = 250.0F,
-                      .at = {-50.0F, 6.0F - deck_height, -91.0F},
-                      .turned = askew,
-                      .spin = {0.0F, 1.5F, 2.0F}},
-              .colour = {0.60F, 0.50F, 0.30F}},
-      // A block of foam, a thirtieth of water's weight, from 8 m. It hardly
-      // goes under at all, and sits on top of the water.
-      Dropped{.box = {.size = glm::vec3{0.8F},
-                      .mass = 17.0F,
-                      .at = {-43.0F, 8.0F - deck_height, -101.0F},
-                      .turned = askew},
-              .colour = {0.80F, 0.80F, 0.78F}},
-  };
-  for (const Dropped &one : dropped) {
-    gfx::ModelSource model;
-    gfx::ModelSource::Mesh &mesh = model.meshes.emplace_back(plain_box());
-    mesh.colour = {one.colour, 1.0F};
-    model.parts.push_back({.mesh = 0});
-    setup.floats.push_back(
-        {.item = setup.content.items.size(), .box = one.box, .again_every = 30.0F});
-    setup.content.items.push_back({.model = std::move(model), .placement = placement_of(one.box)});
-  }
-  gfx::ModelSource islands;
-  gfx::ModelSource::Mesh &island = islands.meshes.emplace_back(cone(14));
-  island.colour = {hill_colour, 1.0F};
-  // A few islands at each of those distances, spread well apart,
-  // each standing a tenth of its height under the water so that the sea
-  // cuts across its side. The numbers are always the same, so the picture
-  // does not change from run to run.
-  std::uint32_t number = 0;
-  for (const Range &range : far_ranges) {
-    const float width = 2.4F * range.height;
-    const float spacing = 5.0F * width;
-    const auto to_each_side = static_cast<int>(1.2F * range.away / spacing);
-    for (int place = -to_each_side; place <= to_each_side; ++place) {
-      const auto count = static_cast<float>(++number);
-      const float tall = 0.6F + 0.8F * glm::fract(0.618F * count);
-      const float wide = 0.8F + 0.6F * glm::fract(0.414F * count);
-      const float north = range.away * (0.7F + 0.5F * glm::fract(0.732F * count));
-      const float east =
-          spacing * (static_cast<float>(place) + 0.6F * glm::fract(0.323F * count) - 0.3F);
-      const float height = tall * range.height;
-      const glm::vec3 foot{east, -deck_height - 0.1F * height, -north};
-      islands.parts.push_back(
-          {.mesh = 0,
-           .transform = glm::scale(glm::translate(glm::mat4{1.0F}, foot),
-                                   glm::vec3{wide * width, 1.1F * height, wide * width})});
-    }
-  }
-  setup.content.items.push_back({.model = std::move(islands)});
-  // From over the deck's north edge, looking out over the water a little to
-  // the sun's side and a little down: the sun's highlight on the sea, the
-  // islands, and a corner of the deck.
-  setup.camera_position = {-30.0F, 16.0F, -62.0F};
-  setup.camera_target = {-76.0F, 0.4F, -149.0F};
-  setup.camera_view = glm::radians(60.0F);
-  return setup;
-}
-
-// An island made from noise (docs/notes/terrain.md) standing in the sea
-// scene's sea in place of its cones, its middle 1.9 km north of the deck,
-// seen from the air to the south-west of it. It is made the first time the scene
-// is built and kept, since making one takes a moment. Like the shadows
-// scene, it is for looking at what the generator makes and not a look for
-// the game.
-Setup island(const Resources &resources) {
-  Setup setup = sea(resources);
-  // The cones are the last thing the sea scene put in.
-  setup.content.items.pop_back();
   static const terrain::HeightField made = terrain::make_island({.seed = 11});
   gfx::ModelSource ground;
   gfx::ModelSource::Mesh &mesh = ground.meshes.emplace_back(ground_mesh(made, island_deepest_kept));
   mesh.double_sided = false;
-  // Its heights are counted from the sea, so it stands at the sea's level.
+  // Its heights are counted from the sea, which lies at nothing.
   ground.parts.push_back(
-      {.mesh = 0,
-       .transform = glm::translate(glm::mat4{1.0F}, {0.0F, -deck_height, -island_north})});
+      {.mesh = 0, .transform = glm::translate(glm::mat4{1.0F}, {0.0F, 0.0F, -island_north})});
   setup.content.items.push_back({.model = std::move(ground)});
-  // From the air to the south-west of it, looking north-east, with the sun
-  // off to the left: its lit and its shaded slopes both in the picture, and
-  // the sun's glare on the water out of it.
-  setup.camera_position = {-1500.0F, 260.0F, -620.0F};
-  setup.camera_target = {0.0F, 40.0F, -island_north};
-  setup.camera_view = glm::radians(60.0F);
-  return setup;
-}
-
-// Where the detailed airship of the all-together scene hangs, in metres: over
-// the sea to the south-west of the island, 160 m up.
-constexpr glm::vec3 airship_hangs{-700.0F, 160.0F, -800.0F};
-
-// Everything the renderer draws so far in one place, to see the pieces with
-// each other and not each alone: the island in its rippled sea, a sky of
-// clouds over it, the detailed airship at its full size on the way there, the
-// deck with its things and its orbs, and a day and a night with the moon and
-// the stars. The clock stands still at seven in the morning, with the sun
-// low in the east to the camera's right, until it is started under Time of
-// day. It is not a look for the game.
-Setup all_together(const Resources &resources) {
-  Setup setup = island(resources);
-  // A sky of clouds, over everything out to the horizon.
-  setup.sun.clouds = gfx::CloudLayer{};
-  // The orbs among the deck's things, turned down as the night scene's are
-  // for the night's exposure.
-  add_orbs(setup);
-  for (gfx::PointLight &light : setup.lights) {
-    light.colour *= 0.3F;
-  }
   // The airship with its nose towards the island's middle. A model's nose is
   // to the north; turning it about the vertical by a positive angle turns it
   // to its left, towards the west.
@@ -844,8 +675,8 @@ Setup all_together(const Resources &resources) {
       {.model = model_source(resources.detailed_airship),
        .placement = glm::rotate(glm::translate(glm::mat4{1.0F}, airship_hangs), -east_of_north,
                                 glm::vec3{0.0F, 1.0F, 0.0F})});
-  // A day and a night, as the day-and-night scene has them, with the night
-  // scene's moon and stars.
+  // A day and a night, as the day-and-night scene has them, with its moon
+  // and stars.
   gfx::Moon moon;
   moon.disc_size = 5.0F;
   moon.disc_brightness = 0.00032F;
@@ -867,7 +698,7 @@ Setup all_together(const Resources &resources) {
 }
 
 // The scenes there are. The builders above that are not listed here
-// (shadows, sky, lights, night, sea, island) are what these are made from.
+// (shadows, sky, lights, night) are what day-and-night is made from.
 constexpr std::array entries{
     Entry{.name = "sunlight",
           .title = "Sunlight",
@@ -881,10 +712,9 @@ constexpr std::array entries{
                    "out, and the orbs show at night. Change it under Time of day.",
           .build = day_and_night},
     Entry{.name = "all-together",
-          .title = "All together",
-          .about = "Everything so far in one place: the island in its sea, a sky of clouds, "
-                   "the airship, the deck and its orbs, and a day and a night. Start the clock "
-                   "under Time of day.",
+          .title = "The world",
+          .about = "The world so far: an island in its sea, a sky of clouds, the airship, and "
+                   "a day and a night. Start the clock under Time of day.",
           .build = all_together},
 };
 

@@ -6,7 +6,7 @@ The game has no levels yet. It starts in a test scene, a small world for trying 
 | --- | --- |
 | `sunlight` | Two squares through each other, a picture on one, and the placeholder airship, under one sun. The game starts here, because `tools/render-smoke.sh` checks this picture point by point. |
 | `day-and-night` | A deck with things standing on it and held over it, coloured orbs, and a sky with a sun, a moon and stars that go round: a day every two minutes. |
-| `all-together` | Everything so far in one place: an island in its sea, a sky of clouds, the detailed airship, the deck and its orbs, and a day and a night. The clock stands still at seven in the morning until "Running" is ticked under "Time of day". |
+| `all-together` | "The world" in the panel's list. The world so far and nothing else: an island in its sea, a sky of clouds, the detailed airship, and a day and a night. The clock stands still at seven in the morning until "Running" is ticked under "Time of day". |
 
 ```sh
 ./build/dev/app/airship-delivery --scene all-together
@@ -21,7 +21,7 @@ The debug panel has a list to pick another from. A saved note names its scene ([
 
 A function in `src/demo/demo.cpp` that returns a `demo::Setup`: what is drawn and where, the sun and sky, the lights, the waves, the boxes afloat, how the picture is exposed, and where the camera starts. `demo::scenes()` lists them. The module fills in plain data for `airship.gfx` and never touches the GPU, so its tests need no graphics card.
 
-The three are built in layers, each a function that starts from the one before: `shadows` (the deck), `sky`, `lights`, `night`, `day_and_night`; and `sky`, `sea`, `island`, `all_together`. The ones in between are not in the list.
+`day-and-night` is built in layers, each a function that starts from the one before: `shadows` (the deck), `sky`, `lights`, `night`, `day_and_night`. The ones in between are not in the list. `all_together` stands alone.
 
 - **A `Setup` points at its pictures and does not copy them.** `demo::Resources`, the files read at start-up, must stay where it is until the `gfx::Scene` has been made.
 - **Where a moving thing is, is a function of the time**, not a step added to where it was (`Setup::animate`). It can be tested at any moment, and a slow frame makes things jump ahead, not fall behind. This is for test scenes only; the game's own things are moved by `airship.sim` in fixed steps.

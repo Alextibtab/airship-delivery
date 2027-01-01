@@ -27,7 +27,7 @@ The sea is asked once a step, for the water over the box's middle, and taken as 
 
 ![Four boxes: let go, two seconds on, nine, and twenty-seven](../images/sea-boxes.png)
 
-`all-together` has four boxes over the water near the deck: a crate, a plank, a block of foam and a raft. `demo::Afloat` (`src/demo/afloat.cppm`) keeps them.
+A scene's boxes (`Setup::floats`) are kept by `demo::Afloat` (`src/demo/afloat.cppm`). No scene has any to begin with now; the picture is from when `all-together` had four.
 
 - **Stepped by the scene's time**, a sixtieth of a second at a time, through the scene's own sea, so the Sea page's dials move the boxes too. "Move the surface" is the exception: it changes only how the sea is drawn.
 - **Let go again every half minute**, which makes where a box is depend on the time and nothing else, so a note or a recording gets the same picture every time.
