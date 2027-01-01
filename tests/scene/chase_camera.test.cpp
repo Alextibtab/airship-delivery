@@ -9,7 +9,7 @@ using namespace airship;
 using Catch::Approx;
 
 TEST_CASE("A chase camera sits astern of what it follows and looks at it", "[scene][chase]") {
-  scene::ChaseCamera chase{.above = 0.0F, .distance = 100.0F};
+  const scene::ChaseCamera chase{.above = 0.0F, .distance = 100.0F};
   scene::Camera camera;
   const glm::vec3 target{50.0F, 200.0F, -70.0F};
   // The thing heads north (-Z): the camera is 100 m to its south, level.
