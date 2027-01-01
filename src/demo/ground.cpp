@@ -7,8 +7,9 @@ import airship.terrain;
 
 namespace airship::demo {
 
-gfx::ModelSource::Mesh ground_mesh(const terrain::HeightField &ground, const GroundLook &look) {
+gfx::ModelSource::Mesh ground_mesh(const terrain::HeightField &ground, float deepest_kept) {
   gfx::ModelSource::Mesh mesh;
+  mesh.look = gfx::Look::Ground;
   const std::uint32_t side = ground.side;
   if (side < 2) {
     return mesh;
@@ -44,12 +45,10 @@ gfx::ModelSource::Mesh ground_mesh(const terrain::HeightField &ground, const Gro
     // A surface that climbs to the east leans its face to the west, and the
     // same to the south: up, less the slope each way, made one unit long.
     const glm::vec3 normal = glm::normalize(glm::vec3{-slope.x, 1.0F, -slope.y});
-    const float rocky = glm::smoothstep(look.rock_from, look.rock_by, glm::length(slope));
-    const float sandy =
-        1.0F - glm::smoothstep(look.sand_up_to, look.sand_up_to + look.sand_fades, height);
-    const glm::vec3 colour = glm::mix(glm::mix(look.grass, look.rock, rocky), look.sand, sandy);
+    const glm::vec2 on_square = (place + 0.5F * ground.size()) / ground.size();
     mesh.vertices.push_back({.position = {place.x, height, place.y},
-                             .colour = {colour.r, colour.g, colour.b},
+                             .colour = {1.0F, 1.0F, 1.0F},
+                             .uv = {on_square.x, on_square.y},
                              .normal = {normal.x, normal.y, normal.z}});
     return mine;
   };
@@ -59,7 +58,7 @@ gfx::ModelSource::Mesh ground_mesh(const terrain::HeightField &ground, const Gro
       const float top_right = ground.at(east + 1, south);
       const float bottom_left = ground.at(east, south + 1);
       const float bottom_right = ground.at(east + 1, south + 1);
-      if (std::max({top_left, top_right, bottom_left, bottom_right}) < -look.deepest_kept) {
+      if (std::max({top_left, top_right, bottom_left, bottom_right}) < -deepest_kept) {
         continue;
       }
       const std::uint32_t a = vertex_of(east, south);

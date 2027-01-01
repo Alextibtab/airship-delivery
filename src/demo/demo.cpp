@@ -798,8 +798,7 @@ Setup island(const Resources &resources) {
   setup.content.items.pop_back();
   static const terrain::HeightField made = terrain::make_island({.seed = 11});
   gfx::ModelSource ground;
-  gfx::ModelSource::Mesh &mesh =
-      ground.meshes.emplace_back(ground_mesh(made, {.deepest_kept = island_deepest_kept}));
+  gfx::ModelSource::Mesh &mesh = ground.meshes.emplace_back(ground_mesh(made, island_deepest_kept));
   mesh.double_sided = false;
   // Its heights are counted from the sea, so it stands at the sea's level.
   ground.parts.push_back(

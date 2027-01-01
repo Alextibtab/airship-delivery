@@ -8,10 +8,10 @@ import :device;
 export namespace airship::gfx {
 
 // What a Pipeline is built from.
-// Which shaders a mesh is drawn with. Everything in the game is Lit; the
-// others are the moving colours of the first test scenes
-// (shaders/effects.slang), which take no notice of the light. Each is a
-// pipeline of its own, since which shaders run is part of what a pipeline is.
+// Which shaders a mesh is drawn with. Nearly everything is Lit. Rings and
+// Plasma are moving colours that take no notice of the light
+// (shaders/effects.slang). Each is a pipeline of its own, since which
+// shaders run is part of what a pipeline is.
 enum class Look : std::uint8_t {
   Lit = 0,
   Rings = 1,
@@ -20,8 +20,13 @@ enum class Look : std::uint8_t {
   // drawn at all. For a single-sided surface (ModelSource::Mesh::double_sided),
   // which a mesh asks for by that and not by this; the model picks it.
   LitFrontOnly = 3,
+  // Lit, with the colour and the facing worked out at every pixel from how
+  // high and how steep the surface is (shaders/ground.slang): for ground
+  // made from a grid of heights, whose corners are too far apart to carry
+  // either.
+  Ground = 4,
 };
-inline constexpr std::size_t look_count = 4;
+inline constexpr std::size_t look_count = 5;
 
 // How much of each corner of a mesh (gfx::Vertex) a vertex shader reads. A
 // pipeline should offer a shader only the inputs it declares: the validation
