@@ -480,6 +480,14 @@ struct View {
 // (shade_place in shaders/frame-inputs.slang).
 inline constexpr float cloud_shade_across = 40'000.0F;
 inline constexpr std::uint32_t cloud_shade_size = 512;
+// A second picture of the same size is laid over less ground around the
+// camera, so that its pixels are a quarter as wide: 20 m and not 78. Near
+// the camera that one is read, and a shadow there has the shape of its
+// cloud; further off the wide one takes over. No finer than this is worth
+// drawing: the sun's own width blurs the shadow of a cloud 2 km up over
+// about 20 m. The wide picture's width is a whole number of this one's, so
+// the one drift serves both.
+inline constexpr float cloud_shade_fine_across = 10'000.0F;
 
 // How much of what lies `distance` metres away gets through the air between,
 // seen from `from_height` metres above the ground at something `to_height`
@@ -591,9 +599,11 @@ struct FrameConstants {
   // world, and all of the sun.
   glm::vec4 cloud_shade{0.0F, 0.0F, 1.0F / cloud_shade_across, 1.0F};
   // How high the lowest of the clouds' bases and the highest of their tops
-  // are, in metres; how many metres of ground a pixel of the clouds' shade
-  // is across; and a number of padding. Where there are no clouds, higher
-  // than anything.
+  // are, in metres; how many metres of ground a pixel of the wide picture
+  // of the clouds' shade is across, which no shader reads now that there
+  // are two pictures (each is told its own as it is drawn,
+  // CloudConstants::walk); and a number of padding. Where there are no
+  // clouds, higher than anything.
   glm::vec4 cloud_heights{1e8F, 2e8F, cloud_shade_across / static_cast<float>(cloud_shade_size),
                           0.0F};
   // How the air dims what is seen through it (air_lets_through, above; the
@@ -625,8 +635,11 @@ struct FrameConstants {
   glm::vec4 shadow_rays{0.0F};
   // How far the wind has carried the layer of clouds since the scene began,
   // east and south in metres, less whole widths of the shade's picture; and
-  // two numbers of padding. The picture goes with the clouds by this
-  // (shade_place).
+  // then one over how many metres the fine picture of the shade is across
+  // (cloud_shade_fine_across), or 0 where there is no fine picture and the
+  // wide one is read everywhere; and a number of padding. The pictures go
+  // with the clouds by the drift (shade_place). The renderer fills in the
+  // third number, since it is what has a fine picture.
   glm::vec4 cloud_drift{0.0F};
 
   // The constants for a view and a sun, and for the light from the
@@ -653,6 +666,17 @@ struct ShadowSource {
 // How many frames the clouds' shade takes to be drawn afresh: each frame one
 // of this many level strips of it is (ShadeWatch).
 inline constexpr std::uint32_t cloud_shade_parts = 8;
+// How far the camera may go over the clouds, as a share of a picture's
+// width, before a strip drawn where it was is no longer to be trusted
+// (ShadeWatch). The picture is laid over the ground as a tile, so ground
+// that comes into reach at one edge is kept in the pixels of the ground
+// that went out of reach at the other, and until their strip is drawn again
+// those pixels hold the other ground's shade. The shaders let a picture
+// count for less and less over the outer fifth of its reach
+// (sun_through_clouds), which is a tenth of its width each side. A tenth of
+// that band is this: pixels left behind by so little count for under three
+// parts in a hundred.
+inline constexpr float cloud_shade_moved_most = 0.01F;
 // The lowest the sun is taken to stand for the clouds' shade, as the height
 // of a line towards it one unit long (LOWEST_SUN in
 // shaders/frame-inputs.slang, which says why).
@@ -661,9 +685,15 @@ inline constexpr float lowest_sun_for_shade = 0.1F;
 // The clouds' shade as a shader reads it (CloudShade::source, or
 // PlainShade::source): the picture, and a sampler that blends between its
 // pixels and repeats past its edges.
+//
+// `fine` is the picture of less ground around the camera
+// (cloud_shade_fine_across). Left out, the one picture stands for both,
+// which is right for as long as the frame's values say there is no fine one
+// (FrameConstants::cloud_drift).
 struct ShadeSource {
   vk::ImageView picture;
   vk::Sampler sampler;
+  vk::ImageView fine{};
 };
 
 // Where a sun's clouds put their shade, for a camera at `eye`, `seconds`
@@ -691,6 +721,12 @@ struct ShadePlace {
 // sunrise).
 class ShadeWatch {
 public:
+  // For the wide picture.
+  ShadeWatch() = default;
+  // For a picture `across` metres of ground wide: the fine one has a watch
+  // of its own, since a pixel of it is less ground and so is its width.
+  explicit ShadeWatch(float across) : m_across{across} {}
+
   // What to draw for this frame's sun and camera: a strip's number, from 0,
   // or nothing for the whole picture. `sun` is the light as the scene's
   // values hold it (what FrameConstants::from is given), since that is what
@@ -700,6 +736,7 @@ public:
                                                   float seconds = 0.0F);
 
 private:
+  float m_across = cloud_shade_across;
   bool m_begun = false;
   // The clouds the picture was last drawn for.
   std::optional<CloudLayer> m_layer;
@@ -708,6 +745,11 @@ private:
   glm::vec2 m_middle{0.0F};
   // The time of the frame before, by which the clouds' drift since is found.
   double m_seconds = 0.0;
+  // How far the camera has gone over the clouds since the picture was last
+  // drawn whole, east and south in metres, and where along that it was when
+  // each strip was last drawn.
+  glm::dvec2 m_over{0.0};
+  std::array<glm::dvec2, cloud_shade_parts> m_drawn_over{};
   std::uint32_t m_part = 0;
 };
 

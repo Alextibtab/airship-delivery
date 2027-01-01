@@ -1007,19 +1007,36 @@ TEST_CASE("The clouds' shade is drawn whole when what is there is no longer righ
     CHECK(watch.next(sun, eye, seconds + 6200.0F) == std::nullopt);
     CHECK(watch.next(sun, eye, seconds + 6200.0F) == 0);
   }
+  SECTION("the fine picture's sooner than the wide one's") {
+    // A watch each, asked together as the renderer asks them.
+    ShadeWatch fine{cloud_shade_fine_across};
+    static_cast<void>(fine.next(sun, eye));
+    REQUIRE(fine.next(sun, eye) == 0);
+    // 300 m is more than a hundredth of a picture 10 km wide, and less than
+    // a hundredth of one 40 km wide.
+    eye.z += 300.0F;
+    CHECK(fine.next(sun, eye) == std::nullopt);
+    CHECK(watch.next(sun, eye) == 3);
+    CHECK(fine.next(sun, eye) == 0);
+    // The tallest cloud's shade moved by some 5 m: a quarter of a pixel 20 m
+    // wide, and a sixteenth of one 78 m wide.
+    sun.towards.x += 0.002F;
+    CHECK(fine.next(sun, eye) == std::nullopt);
+    CHECK(watch.next(sun, eye) == 4);
+  }
   SECTION("when a gap in time carries the picture off from under a cloud that stays") {
     sun.clouds->towards = std::numbers::pi_v<float> / 2.0F;
     sun.clouds->speed = 8.0F;
     float seconds = 0.0F;
     CHECK(watch.next(sun, eye, seconds) == std::nullopt);
-    // Ten minutes of that wind is 4.8 km: not a jump, for a layer alone.
-    seconds += 600.0F;
+    // Half a minute of that wind is 240 m: little enough, for a layer alone.
+    seconds += 30.0F;
     CHECK(watch.next(sun, eye, seconds) == 0);
     // With one cloud as well, which the wind does not carry, the strips not
-    // yet drawn again would hold its shadow 4.8 km downwind.
+    // yet drawn again would hold its shadow 240 m downwind.
     sun.cloud = Cloud{};
     CHECK(watch.next(sun, eye, seconds) == std::nullopt);
-    seconds += 600.0F;
+    seconds += 30.0F;
     CHECK(watch.next(sun, eye, seconds) == std::nullopt);
     // Frame by frame the picture goes a few centimetres, which is let be.
     for (std::uint32_t frame = 0; frame < 3; ++frame) {
@@ -1034,8 +1051,27 @@ TEST_CASE("The clouds' shade is drawn whole when what is there is no longer righ
     eye.z += 5100.0F;
     CHECK(watch.next(sun, eye) == std::nullopt);
     CHECK(watch.next(sun, eye) == 0);
-    eye.x -= 4900.0F;
-    CHECK(watch.next(sun, eye) == 1);
+    // Half a kilometre at once is past a hundredth of the picture's width
+    // (400 m): the ground that came into reach at one edge is kept in pixels
+    // that still hold the ground gone out of reach at the other.
+    eye.x -= 500.0F;
+    CHECK(watch.next(sun, eye) == std::nullopt);
+    CHECK(watch.next(sun, eye) == 0);
+    // And so is the same by degrees. At 90 m a frame the strip drawn first
+    // is 360 m behind after four frames, and 450 m after five.
+    for (std::uint32_t frame = 1; frame <= 4; ++frame) {
+      eye.x += 90.0F;
+      CHECK(watch.next(sun, eye) == frame);
+    }
+    eye.x += 90.0F;
+    CHECK(watch.next(sun, eye) == std::nullopt);
+    // Slower than that, each strip is drawn again before it is far behind:
+    // 40 m a frame is 320 m in the eight frames a round takes.
+    for (std::uint32_t frame = 0; frame < 20; ++frame) {
+      eye.x += 40.0F;
+      CAPTURE(frame);
+      CHECK(watch.next(sun, eye) == frame % cloud_shade_parts);
+    }
   }
   SECTION("while the sun races, and not while it creeps") {
     // The tallest cloud's shade moves by a metre or so, a small part of a

@@ -28,7 +28,10 @@ struct CloudConstants {
   // small cloud is; z, w: how fast the clouds drift east and south.
   glm::vec4 layer{0.0F};
   // For a layer's walk. x: the least a step is, as a share of how far it has
-  // come; y: how far from the camera the layer is drawn, in metres.
+  // come; y: how far from the camera the layer is drawn, in metres. For the
+  // clouds' shade alone, which fills them in (CloudShade::draw). z: how many
+  // metres of ground the picture being drawn is across; w: how many metres
+  // a pixel of it is.
   glm::vec4 walk{0.0F};
 
   // A cloud's numbers as the shader wants them, each held to what it can
@@ -207,6 +210,10 @@ struct CloudShadeOptions {
   std::span<const std::uint32_t> code;
   // From create_frame_layout. Must outlive the shade.
   vk::DescriptorSetLayout frame_layout{};
+  // How many metres of ground the picture is across: the wide picture's, or
+  // cloud_shade_fine_across for the fine one. Throws Error from the
+  // constructor if it is not above nothing.
+  float across = cloud_shade_across;
 };
 
 // The clouds' shade (docs/notes/clouds.md, "Their shadows"): a picture, seen
@@ -222,7 +229,8 @@ struct CloudShadeOptions {
 // lies and how much ground it covers is in the frame's values
 // (shade_place): cloud_shade_across metres around the camera, each pixel
 // a fixed piece of the clouds' pattern, which the wind carries over the
-// ground.
+// ground. A second one of these is the fine picture, the same over
+// cloud_shade_fine_across metres.
 //
 // The clouds and the device must outlive it, and the GPU must have finished
 // any work that uses it before it is destroyed.
@@ -233,8 +241,13 @@ public:
 
   CloudShade(const Device &device, const Clouds &clouds, const CloudShadeOptions &options);
 
+  // This picture alone, as the wide one. `with_fine` puts another's beside
+  // it as the fine one.
   [[nodiscard]] ShadeSource source() const {
     return {.picture = m_picture.view(), .sampler = *m_sampler};
+  }
+  [[nodiscard]] ShadeSource source(const CloudShade &with_fine) const {
+    return {.picture = m_picture.view(), .sampler = *m_sampler, .fine = with_fine.m_picture.view()};
   }
   [[nodiscard]] const Image &picture() const { return m_picture; }
 
@@ -255,6 +268,7 @@ public:
             std::optional<std::uint32_t> part = std::nullopt) const;
 
 private:
+  float m_across;
   Image m_picture;
   vk::raii::Sampler m_sampler;
   vk::raii::DescriptorPool m_pool{nullptr};

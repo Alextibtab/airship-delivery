@@ -34,7 +34,9 @@ struct CloudConstants {
     // For a layer's walk. x: the least a step is, as a share of how far it
     // has come; y: how far from the eye the layer is drawn, over the ground,
     // in metres. Its clouds shrink away over the last quarter of that, so
-    // that there is no edge to see.
+    // that there is no edge to see. For the clouds' shade alone
+    // (cloud-shade.slang): z: how many metres of ground the picture being
+    // drawn is across; w: how many metres a pixel of it is.
     float4 walk;
 };
 [[vk::push_constant]] CloudConstants cloud;

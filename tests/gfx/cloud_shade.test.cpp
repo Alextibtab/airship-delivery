@@ -20,6 +20,8 @@ std::vector<std::uint32_t> shader(std::string_view name) {
 // The clouds' shade as it was drawn: one number from 0 to 1 for each pixel.
 struct Shaded {
   std::vector<std::byte> bytes;
+  // How many metres of ground the picture is across.
+  float ground = cloud_shade_across;
 
   [[nodiscard]] float at(std::uint32_t across, std::uint32_t down) const {
     return static_cast<float>(std::to_integer<std::uint8_t>(
@@ -30,8 +32,7 @@ struct Shaded {
   // picture is laid over the ground like a tile, so what counts is how far
   // across its own tile the place is.
   [[nodiscard]] float over(glm::vec2 place) const {
-    const glm::vec2 pixel =
-        glm::fract(place / cloud_shade_across) * static_cast<float>(cloud_shade_size);
+    const glm::vec2 pixel = glm::fract(place / ground) * static_cast<float>(cloud_shade_size);
     return at(std::min(static_cast<std::uint32_t>(pixel.x), cloud_shade_size - 1),
               std::min(static_cast<std::uint32_t>(pixel.y), cloud_shade_size - 1));
   }
@@ -54,9 +55,12 @@ struct Shade {
   PlainShade no_shade;
   Clouds clouds;
   CloudShade shade;
+  float ground;
   Buffer copy;
 
-  explicit Shade(const Device &gpu)
+  // `across` metres of ground wide: the wide picture, unless told the fine
+  // one's width.
+  explicit Shade(const Device &gpu, float across = cloud_shade_across)
       : device{&gpu}, frame_layout{create_frame_layout(gpu)},
         material_layout{create_material_layout(gpu)},
         shadows{gpu,
@@ -70,9 +74,11 @@ struct Shade {
                                             .upsample_code = shader("cloud-upsample.spv"),
                                             .target_format = vk::Format::eR8G8B8A8Unorm,
                                             .frame_layout = *frame_layout}},
-        shade{gpu, clouds, {.code = shader("cloud-shade.spv"), .frame_layout = *frame_layout}},
-        copy{gpu, std::size_t{cloud_shade_size} * cloud_shade_size,
-             vk::BufferUsageFlagBits::eTransferDst} {}
+        shade{gpu,
+              clouds,
+              {.code = shader("cloud-shade.spv"), .frame_layout = *frame_layout, .across = across}},
+        ground{across}, copy{gpu, std::size_t{cloud_shade_size} * cloud_shade_size,
+                             vk::BufferUsageFlagBits::eTransferDst} {}
 
   // Changes the picture's layout between two uses.
   void change(const vk::raii::CommandBuffer &commands, vk::ImageLayout from,
@@ -123,7 +129,7 @@ struct Shade {
              vk::ImageLayout::eShaderReadOnlyOptimal);
     });
     const std::span<const std::byte> arrived = copy.bytes();
-    return {.bytes = {arrived.begin(), arrived.end()}};
+    return {.bytes = {arrived.begin(), arrived.end()}, .ground = ground};
   }
 };
 
@@ -215,6 +221,59 @@ TEST_CASE("Under a high sun a cloud's shade is right under it", "[gfx][cloud-sha
     CHECK(made.over({-under.x, under.y}) == 1.0F);
     CHECK(made.over({under.x, -under.y}) == 1.0F);
     CHECK(made.over({under.y, under.x}) == 1.0F);
+  }
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("The fine picture holds the same shade, of the ground nearest the camera",
+          "[gfx][cloud-shade]") {
+  const auto device = open_device({.validation = Validation::Required});
+  {
+    Shade fine{*device, cloud_shade_fine_across};
+    constexpr float fine_pixel = cloud_shade_fine_across / static_cast<float>(cloud_shade_size);
+    // A quarter of the wide picture's pixel: a shadow's edge is found four
+    // times as closely.
+    STATIC_CHECK(fine_pixel * 4.0F == pixel_across);
+    // The wide picture's width is a whole number of the fine one's, which
+    // is what lets the one drift serve both.
+    STATIC_CHECK(cloud_shade_across == 4.0F * cloud_shade_fine_across);
+
+    const Cloud cloud{.centre = {1000.0F, 1700.0F, -2000.0F}};
+    const Shaded made = fine.draw({.towards = straight_up, .cloud = cloud});
+    const glm::vec2 under{cloud.centre.x, cloud.centre.z};
+    CHECK(made.over(under) < 0.05F);
+    // Past the box's sides by two of its own pixels, 39 m, all of the sun:
+    // the wide picture cannot say so nearer than 156 m.
+    for (const glm::vec2 aside : {glm::vec2{1.0F, 0.0F}, glm::vec2{-1.0F, 0.0F},
+                                  glm::vec2{0.0F, 1.0F}, glm::vec2{0.0F, -1.0F}}) {
+      CAPTURE(aside.x, aside.y);
+      CHECK(made.over(under + aside * (0.5F * cloud.size.x + 2.0F * fine_pixel)) == 1.0F);
+    }
+    CHECK(made.over({-under.x, under.y}) == 1.0F);
+    CHECK(made.over({under.y, under.x}) == 1.0F);
+
+    // It reaches 5 km each way from the camera and no further: a cloud 7 km
+    // off is not in it, and the pixel that would be its is the clear ground
+    // one width of the picture nearer.
+    const Cloud beyond{.centre = {1000.0F, 1700.0F, -7000.0F}};
+    const Shaded without = fine.draw({.towards = straight_up, .cloud = beyond});
+    CHECK(without.over({beyond.centre.x, beyond.centre.z}) == 1.0F);
+    CHECK(without.mean() == 1.0F);
+    // Until the camera goes there.
+    const Shaded there =
+        fine.draw({.towards = straight_up, .cloud = beyond}, glm::vec3{0.0F, 0.0F, -6000.0F});
+    CHECK(there.over({beyond.centre.x, beyond.centre.z}) < 0.05F);
+
+    // A picture has to cover some ground.
+    const auto no_ground = [&](float across) {
+      return CloudShade{*device,
+                        fine.clouds,
+                        {.code = shader("cloud-shade.spv"),
+                         .frame_layout = *fine.frame_layout,
+                         .across = across}};
+    };
+    CHECK_THROWS_AS(no_ground(0.0F), Error);
+    CHECK_THROWS_AS(no_ground(std::numeric_limits<float>::quiet_NaN()), Error);
   }
   CHECK(device->validation_message_count() == 0);
 }

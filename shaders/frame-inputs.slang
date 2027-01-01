@@ -79,7 +79,8 @@ struct FrameConstants {
     float4 cloud_shade;
     // In x and y, how high the lowest of the clouds' bases and the highest
     // of their tops are, in metres. In z, how many metres of ground a pixel
-    // of the clouds' shade is across.
+    // of the wide picture of the clouds' shade is across, which is not read:
+    // cloud-shade.slang is told the pixel of the picture it is drawing.
     float4 cloud_heights;
     // How the air dims what is seen through it (through_air, below;
     // gfx::air_lets_through). The air's molecules: in rgb, the share of red,
@@ -110,7 +111,9 @@ struct FrameConstants {
     float4 shadow_rays;
     // In x and y, how far the wind has carried the layer of clouds since
     // the scene began, east and south in metres, less whole widths of the
-    // shade's picture (gfx::shade_place).
+    // shade's picture (gfx::shade_place). In z, one over how many metres of
+    // ground the fine picture of the shade is across, or 0 if there is no
+    // fine picture.
     float4 cloud_drift;
 };
 [[vk::binding(0, 0)]] ConstantBuffer<FrameConstants> frame;
@@ -137,7 +140,14 @@ struct FrameConstants {
 // line to the sun meets the ground (shade_ground, below), so one picture
 // serves a low sun as well as a high one. Where there are no clouds it is
 // 1 everywhere (gfx::PlainShade is such a picture).
-[[vk::binding(4, 0)]] Sampler2D cloud_shade;
+//
+// There are two, and `[2]` makes the one binding a list of them. The first
+// is the wide one, 40 km of ground across. The second is the fine one, the
+// same number of pixels over a quarter of that around the camera, so each
+// of its pixels is a quarter as wide (gfx::cloud_shade_fine_across).
+[[vk::binding(4, 0)]] Sampler2D cloud_shade[2];
+static const uint WIDE_SHADE = 0;
+static const uint FINE_SHADE = 1;
 
 #ifdef TRACED_SHADOWS
 // Everything in the scene that casts a shadow, sorted so that a line can be
@@ -179,8 +189,13 @@ float2 shade_ground(float3 world) {
 // does not drift (gfx::Cloud, beside a layer that does) is the one thing
 // this is wrong for, by the few metres the layer moves before the pixel is
 // next drawn.
-float2 shade_place(float2 on_ground) {
-    return (on_ground - frame.cloud_drift.xy) * frame.cloud_shade.z;
+//
+// `per_metre` is one over how many metres the picture is across:
+// frame.cloud_shade.z for the wide one, frame.cloud_drift.z for the fine
+// one. The drift has whole widths of the wide picture taken off it, which
+// are whole widths of the fine one too.
+float2 shade_place(float2 on_ground, float per_metre) {
+    return (on_ground - frame.cloud_drift.xy) * per_metre;
 }
 
 // How many slices deep the table is: gfx::AirInFront::slices.

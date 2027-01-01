@@ -446,10 +446,10 @@ float sun_reaching(float3 place, float3 faces, float2 screen, out float3 stretch
 // B-spline"), and does it with four reads: each read is put between two
 // pixels at just the place where the sampler's own blend of the two gives
 // them the weights the curve asks for.
-float shade_at(float2 across) {
+float shade_at(Sampler2D shade, float2 across) {
     uint width;
     uint height;
-    cloud_shade.GetDimensions(width, height);
+    shade.GetDimensions(width, height);
     const float2 size = float2(float(width), float(height));
     // Counted in pixels from the middle of the first, and split into the
     // pixel it is in and how far through it.
@@ -466,10 +466,10 @@ float shade_at(float2 across) {
     // Where between the two pixels of each pair to read.
     const float2 first = (whole - 0.5 + nearer / first_pair) / size;
     const float2 second = (whole + 1.5 + after / second_pair) / size;
-    const float near_row = lerp(cloud_shade.SampleLevel(float2(second.x, first.y), 0.0).r,
-                                cloud_shade.SampleLevel(float2(first.x, first.y), 0.0).r, first_pair.x);
-    const float far_row = lerp(cloud_shade.SampleLevel(float2(second.x, second.y), 0.0).r,
-                               cloud_shade.SampleLevel(float2(first.x, second.y), 0.0).r, first_pair.x);
+    const float near_row = lerp(shade.SampleLevel(float2(second.x, first.y), 0.0).r,
+                                shade.SampleLevel(float2(first.x, first.y), 0.0).r, first_pair.x);
+    const float far_row = lerp(shade.SampleLevel(float2(second.x, second.y), 0.0).r,
+                               shade.SampleLevel(float2(first.x, second.y), 0.0).r, first_pair.x);
     return lerp(far_row, near_row, first_pair.y);
 }
 
@@ -478,13 +478,32 @@ float shade_at(float2 across) {
 // of the clouds' shade (frame-inputs.slang).
 float sun_through_clouds(float3 place) {
     const float2 on_ground = shade_ground(place);
-    // The picture covers so much ground around the camera and no more. Over
-    // the outer fifth of that what it holds gives way to the share that gets
-    // through the sky as a whole, so that there is no line where it stops.
-    const float2 from_middle = abs(on_ground - frame.cloud_shade.xy) * frame.cloud_shade.z * 2.0;
-    const float beyond = smoothstep(0.8, 1.0, max(from_middle.x, from_middle.y));
-    const float through =
-        lerp(shade_at(shade_place(on_ground)), frame.cloud_shade.w, beyond);
+    // Twice how far the place is from the middle of the pictures, which is
+    // under the camera: times one over a picture's width, it is 1 at that
+    // picture's edge.
+    const float2 from_middle = abs(on_ground - frame.cloud_shade.xy) * 2.0;
+    const float furthest = max(from_middle.x, from_middle.y);
+    // The fine picture covers the ground nearest the camera. Over the outer
+    // fifth of it what it holds gives way to the wide picture, so that there
+    // is no line where the shadows turn soft. With no fine picture (0 for
+    // its width) the wide one is read everywhere.
+    const float past_fine =
+        frame.cloud_drift.z > 0.0 ? smoothstep(0.8, 1.0, furthest * frame.cloud_drift.z) : 1.0;
+    float through = 1.0;
+    if (past_fine > 0.0) {
+        // The wide picture covers so much ground and no more either. Over
+        // its outer fifth it gives way to the share that gets through the
+        // sky as a whole.
+        const float beyond = smoothstep(0.8, 1.0, furthest * frame.cloud_shade.z);
+        through = lerp(shade_at(cloud_shade[WIDE_SHADE], shade_place(on_ground, frame.cloud_shade.z)),
+                       frame.cloud_shade.w, beyond);
+    }
+    if (past_fine < 1.0) {
+        // Each picture is read only where it counts for something, so a
+        // place costs four reads, and eight only in the band between them.
+        through = lerp(shade_at(cloud_shade[FINE_SHADE], shade_place(on_ground, frame.cloud_drift.z)),
+                       through, past_fine);
+    }
     // The picture is right for whatever is below the clouds. Above them
     // nothing is in the way, and on the way up through them less and less
     // is, which is taken as a smooth change from their bases to their tops:

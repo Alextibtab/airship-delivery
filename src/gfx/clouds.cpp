@@ -247,7 +247,10 @@ PlainShade::PlainShade(const Device &device, float through)
     : m_picture{create_plain_shade(device, through)}, m_sampler{create_shade_sampler(device)} {}
 
 CloudShade::CloudShade(const Device &device, const Clouds &clouds, const CloudShadeOptions &options)
-    : m_picture{device,
+    : m_across{options.across > 0.0F && std::isfinite(options.across)
+                   ? options.across
+                   : throw Error{"The clouds' shade must cover some ground."}},
+      m_picture{device,
                 {.extent = {.width = cloud_shade_size, .height = cloud_shade_size},
                  .format = format,
                  .usage = vk::ImageUsageFlagBits::eColorAttachment |
@@ -343,7 +346,9 @@ void CloudShade::draw(const vk::raii::CommandBuffer &commands, const FrameUnifor
                                                   .clearValue = all_through},
                               vk::ClearRect{.rect = drawn, .baseArrayLayer = 0, .layerCount = 1});
   }
-  const auto shade_of = [&](const CloudConstants &constants) {
+  const auto shade_of = [&](CloudConstants constants) {
+    constants.walk.z = m_across;
+    constants.walk.w = m_across / static_cast<float>(extent.width);
     // In the game the frame's values name this very picture as the clouds'
     // shade (binding 4), and it is being drawn to here. That is allowed for
     // as long as shaders/cloud-shade.slang never reads `cloud_shade`: a
