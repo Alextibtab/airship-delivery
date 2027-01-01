@@ -38,6 +38,10 @@ struct FlightControls {
   float throttle = 0.0F;
   float helm = 0.0F;
   float lift = 0.0F;
+  // How many times its top speed it is asked to make going ahead: more than
+  // 1 to cross a sea quickly. It changes the speed asked for and nothing
+  // else: the rudder is still measured against the top speed itself.
+  float boost = 1.0F;
 };
 
 // The airship at one moment.

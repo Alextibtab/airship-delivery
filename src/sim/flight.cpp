@@ -37,7 +37,9 @@ void fly(Flight &flight, const FlightControls &controls, float seconds,
   const float helm = std::clamp(controls.helm, -1.0F, 1.0F);
   const float lift = std::clamp(controls.lift, -1.0F, 1.0F);
 
-  const float wanted_speed = throttle * (throttle >= 0.0F ? settings.top_speed : settings.astern);
+  const float boost = std::isfinite(controls.boost) ? std::max(controls.boost, 0.0F) : 1.0F;
+  const float wanted_speed =
+      throttle * (throttle >= 0.0F ? settings.top_speed * boost : settings.astern);
   flight.speed = towards(flight.speed, wanted_speed, seconds, settings.speed_takes);
   // The rudder bites harder the faster the air goes past it.
   const float bite = settings.top_speed > 0.0F
@@ -73,8 +75,8 @@ glm::mat4 placement_of(const Flight &flight, const FlightSettings &settings) {
   // Read from the right: lean about the nose, lift the nose, turn to the
   // heading, then move there. A turn about the way up by a positive angle
   // goes anticlockwise seen from above, and a bearing goes clockwise, hence
-  // the minus. About the nose's own line (-Z) a negative angle drops the
-  // starboard side, which is the way to lean in a turn to starboard.
+  // the minus. About +Z, the line from nose to tail, a negative angle drops
+  // the starboard side, which is the way to lean in a turn to starboard.
   glm::mat4 placement = glm::translate(glm::mat4{1.0F}, flight.at);
   placement = glm::rotate(placement, -flight.heading, glm::vec3{0.0F, 1.0F, 0.0F});
   placement = glm::rotate(placement, nose, glm::vec3{1.0F, 0.0F, 0.0F});

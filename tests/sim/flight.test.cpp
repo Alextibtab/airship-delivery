@@ -147,3 +147,29 @@ TEST_CASE("A model is put where the flight is, nose to its heading", "[sim][flig
   const glm::vec3 lifted{sim::placement_of(climbing) * glm::vec4{0.0F, 0.0F, -1.0F, 0.0F}};
   CHECK(lifted.y > 0.1F);
 }
+
+TEST_CASE("Asked for more than its top speed an airship goes faster and steers no worse",
+          "[sim][flight]") {
+  const sim::FlightSettings settings;
+  // At its top speed, helm hard over, with and without four times the
+  // speed asked for: a moment later it is turning at least as fast with.
+  sim::Flight plain{.speed = settings.top_speed};
+  sim::Flight boosted = plain;
+  for (int step = 0; step < 30; ++step) {
+    sim::fly(plain, {.throttle = 1.0F, .helm = 1.0F}, 1.0F / 60.0F, settings);
+    sim::fly(boosted, {.throttle = 1.0F, .helm = 1.0F, .boost = 4.0F}, 1.0F / 60.0F, settings);
+  }
+  CHECK(boosted.turning >= plain.turning);
+  CHECK(boosted.speed > plain.speed);
+  // Given time it makes four times its top speed, and no more astern than
+  // before.
+  for (int step = 0; step < 60 * 60; ++step) {
+    sim::fly(boosted, {.throttle = 1.0F, .boost = 4.0F}, 1.0F / 60.0F, settings);
+  }
+  CHECK(boosted.speed == Approx(4.0F * settings.top_speed).epsilon(0.01));
+  sim::Flight astern;
+  for (int step = 0; step < 60 * 60; ++step) {
+    sim::fly(astern, {.throttle = -1.0F, .boost = 4.0F}, 1.0F / 60.0F, settings);
+  }
+  CHECK(astern.speed == Approx(-settings.astern).epsilon(0.01));
+}

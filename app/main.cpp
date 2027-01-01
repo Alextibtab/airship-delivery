@@ -518,8 +518,10 @@ int run(const Options &options) {
     // The controller keeps the camera's direction as two angles of its own.
     fly = scene::FlyCamera{camera};
     // A note says where the camera is, which a camera following the airship
-    // would not keep to.
+    // would not keep to. It does not say where the airship is, so the
+    // airship is left where it is with its engines stopped.
     flying_airship = false;
+    throttle = 0.0F;
     held_seconds = note.seconds;
     drawn_seconds = note.seconds;
     scene_shown = std::chrono::steady_clock::now() -
@@ -824,18 +826,21 @@ int run(const Options &options) {
     if (flown) {
       // Flown, the keys are its controls: W and S move the throttle, which
       // stays where it is left, and Shift is four times the speed. Not
-      // flown, it keeps going as it was left, with its helm amidships.
+      // flown, it keeps to its throttle, with its helm amidships.
       sim::FlightControls asked{.throttle = throttle};
-      sim::FlightSettings answers = flown->settings;
       if (flying_airship) {
         constexpr float throttle_a_second = 0.5F;
         throttle = std::clamp(throttle + flying.forward * throttle_a_second * seconds, -1.0F, 1.0F);
-        asked = {.throttle = throttle, .helm = flying.right, .lift = flying.up};
-        if (flying.fast) {
-          answers.top_speed *= 4.0F;
-        }
+        asked = {.throttle = throttle,
+                 .helm = flying.right,
+                 .lift = flying.up,
+                 .boost = flying.fast ? 4.0F : 1.0F};
       }
-      sim::fly(flight, asked, seconds, answers);
+      // While the scene's clock is held (--still, or a recording being
+      // played) nothing in the scene moves, and nor does the airship.
+      if (!options.still && playing.empty()) {
+        sim::fly(flight, asked, seconds, flown->settings);
+      }
     }
     if (flown && flying_airship) {
       // The camera looks at a place a little over the airship's own, which
@@ -875,7 +880,8 @@ int run(const Options &options) {
       camera_dials.airship_throttle = throttle;
       camera_dials.airship_height = flight.at.y;
       camera_dials.airship_heading = flight.heading;
-      camera_dials.crates = flown.has_value() && dropped.size() > 0;
+      camera_dials.crates =
+          flown.has_value() && dropped.size() > 0 && !options.still && playing.empty();
       overlay->debug_panel(
           {
               .gpu_name = device->info().name,
@@ -1001,8 +1007,12 @@ int run(const Options &options) {
     // A crate is let go just under the airship, going as the airship goes
     // and turning over slowly, a different way each time. Then the crates
     // that are out are stepped along as the scene's own boxes are.
+    // None is let go while the scene's clock is held (--still, or a
+    // recording being played): the crates move by that clock, and one let
+    // go then would hang where it was.
     const bool timed_drop = options.drop_crates && frames % 120 == 60;
-    if ((std::exchange(crate_key_pressed, false) || timed_drop) && flown && sun.sea) {
+    const bool time_held = options.still || !playing.empty();
+    if ((std::exchange(crate_key_pressed, false) || timed_drop) && flown && sun.sea && !time_held) {
       const auto turn = static_cast<float>(crates_dropped++);
       dropped.drop({.at = flight.at - glm::vec3{0.0F, 1.5F, 0.0F},
                     .velocity = sim::ahead_of(flight) * flight.speed +
