@@ -4,9 +4,8 @@ The renderer is explained in notes kept beside the code, under [`docs/notes`](ht
 
 ## If you are new to this
 
-1. [The renderer, stage by stage](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/renderer-stages.md). Twelve test scenes, each with one thing more than the last: a cleared window, a triangle, a camera, depth, a texture, a model, sunlight, and on to shadows.
-2. [Vulkan](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/vulkan.md). What each Vulkan term means, added as it first appears in the code.
-3. [Shaders](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/shaders.md). What a shader is and how the Slang ones here are built.
+1. [Vulkan](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/vulkan.md). What each Vulkan term means, added as it first appears in the code.
+2. [Shaders](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/shaders.md). What a shader is and how the Slang ones here are built.
 
 ## One subject each
 

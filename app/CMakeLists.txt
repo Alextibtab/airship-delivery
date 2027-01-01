@@ -35,15 +35,13 @@ if(BUILD_TESTING)
   # A scene is chosen by name, and each one is built even with nothing to draw it.
   add_test(
     NAME app_starts_in_a_named_scene
-    COMMAND airship_app --headless --frames 1 --scene airship
+    COMMAND airship_app --headless --frames 1 --scene day-and-night
   )
   add_test(NAME app_rejects_unknown_scene COMMAND airship_app --headless --scene no-such-scene)
   add_test(NAME app_lists_its_scenes COMMAND airship_app --list-scenes)
   set_tests_properties(
     app_lists_its_scenes
-    PROPERTIES
-      PASS_REGULAR_EXPRESSION
-        "^clear-colour\ntriangle\n.*\nsunlight\nbright-light\nmaterials\nsurface-pictures\nshadows\nairship\n"
+    PROPERTIES PASS_REGULAR_EXPRESSION "^sunlight\nday-and-night\nall-together\n$"
   )
   # Goes round every scene several times over, building each one again.
   add_test(

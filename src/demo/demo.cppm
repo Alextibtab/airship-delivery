@@ -1,7 +1,7 @@
-// airship.demo: the test scenes. Each is a small world made to try one thing
-// the engine can do: what is in it, where it is seen from and how it is lit.
-// The module describes scenes as plain data and draws nothing, so it uses the
-// types airship.gfx is handed and never the GPU.
+// airship.demo: the test scenes. Each is a small world to try the engine in:
+// what is in it, where it is seen from and how it is lit. The module
+// describes scenes as plain data and draws nothing, so it uses the types
+// airship.gfx is handed and never the GPU.
 export module airship.demo;
 
 import std;
@@ -12,7 +12,6 @@ import airship.sim;
 export import :afloat;
 export import :ground;
 export import :note;
-export import :surfaces;
 
 export namespace airship::demo {
 
@@ -22,13 +21,6 @@ struct Resources {
   assets::Image checker;
   assets::Model airship;
   assets::Model detailed_airship;
-  // A test scene that is a file, with its own camera and sun
-  // (assets/scenes/test-scene.glb).
-  assets::Model test_scene;
-  // Khronos' standard test of metal and roughness: spheres from metal at the
-  // top to not at the bottom, and from smooth on the left to rough on the
-  // right (assets/khronos/MetalRoughSpheres.glb).
-  assets::Model metal_rough_spheres;
 };
 
 // Reads them from the folder the game's assets are in. Throws assets::Error if
@@ -94,21 +86,6 @@ struct Setup {
 [[nodiscard]] std::vector<gfx::SeaWave> waves_drawn(std::span<const sim::Wave> waves,
                                                     glm::vec2 around, double seconds);
 
-// How many lux of a file's sun make the game's 1, a screen's white on a white
-// surface facing it. Blender writes a sun's strength, in watts a square
-// metre, as lux by multiplying by 683 (the exporter's "standard" units), so
-// a Blender sun of strength 1 is the game's 1.
-inline constexpr float lux_per_unit = 683.0F;
-
-// A model read from a file, shown as a scene: from the first camera the file
-// places, if it places one, and under the first directional light, if it has
-// one, as the sun. Of the camera, where it is, the way it looks and how much
-// it sees from top to bottom are taken; not its roll, since the game's camera
-// is one that turns and tilts but never leans, nor its shape, since the
-// picture is the window's shape. Without them, from where model_alone would look and under
-// its sun. The model must outlive what is returned, as with model_source.
-[[nodiscard]] Setup file_scene(const assets::Model &model);
-
 // A scene in the list: what it is called, and how to build it.
 struct Entry {
   // What the scene is asked for by, on the command line: lower-case words
@@ -121,8 +98,7 @@ struct Entry {
   Setup (*build)(const Resources &resources);
 };
 
-// Every scene, in the order a menu shows them: first the stages the renderer
-// went through, oldest first, then the others.
+// Every scene, in the order a menu shows them.
 [[nodiscard]] std::span<const Entry> scenes();
 
 // The scene shown when none is asked for.

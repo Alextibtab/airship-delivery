@@ -12,13 +12,13 @@
 
 ## Test scenes
 
-The game starts in a test scene: a small world made to try one thing the renderer can do. They are not levels. Pick another from the list at the top of the debug panel, or name one when starting:
+The game starts in a test scene, and there are three. They are not levels. Pick another from the list at the top of the debug panel, or name one when starting:
 
 ```sh
-./build/dev/app/airship-delivery --scene shadows
+./build/dev/app/airship-delivery --scene all-together
 ```
 
-`--list-scenes` prints the names. What each is for is in [`docs/notes/scenes.md`](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/scenes.md), and the first twelve, which replay how the renderer was built up, are walked through in [`docs/notes/renderer-stages.md`](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/renderer-stages.md).
+`--list-scenes` prints the names. What each is for is in [`docs/notes/scenes.md`](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/scenes.md).
 
 ## The debug panel
 

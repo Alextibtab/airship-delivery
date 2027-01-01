@@ -41,7 +41,7 @@ The specular part is a product of three things, and the shader has a function fo
 - **Without a sky, most scenes' surroundings are one colour.** Reflections need something to reflect. The shader lights with a picture of the surroundings ("Light from the surroundings" below). In a scene whose sun has air, that picture is the sky ([sky.md](sky.md), "The sky lights the scene"). Of the scenes without, `materials` has one with three colours in it. In the others it is one colour from every direction, so a metal there shows that flat colour tinted by its own.
 - **Without a sky, what is reflected is not what is behind.** The window's background is then a flat colour that has nothing to do with the surroundings' picture, so a polished ball in the `materials` scene shows a horizon that is not there to be seen behind it. With a sky, the ball reflects the same air that is drawn behind it.
 - **Old scenes look almost the same.** Something drawn with no word on what it is made of counts as not metal and fully rough. It gains only the faint 4%, which moves the smoke test's expected colours by a few 255ths.
-- **No model of the game's has pictures yet.** A material's numbers can vary over a surface, and a picture can give it bumps ("Pictures of the numbers" and "Bumps" below), and a glTF file can supply both ([assets.md](assets.md)). Neither of the game's own models does. What shows them is stage 11, with pictures that are worked out and not drawn ("Made-up surfaces" below).
+- **No model of the game's has pictures yet.** A material's numbers can vary over a surface, and a picture can give it bumps ("Pictures of the numbers" and "Bumps" below), and a glTF file can supply both ([assets.md](assets.md)). Neither of the game's own models does, so no scene shows them; the tests under `tests/gfx` do.
 
 ## Pictures of the numbers
 
@@ -82,20 +82,6 @@ Lighting depends on which way a surface faces, and a triangle faces one way. To 
 - **Seen from behind, a bump is a dent.** Triangles are drawn from both sides, and from the back the plain normal is turned round. The tilted one is turned round whole in the same way.
 - **A mirrored mesh.** A matrix that mirrors a mesh (a negative scale) makes the GPU take its outside for its back. The vertex shader already turns the normal round for such a matrix so that the rule above puts it right; the tangent is turned round with it for the same reason.
 - **Plain numbers again.** Like the picture of metal and roughness, this one is `ColourSpace::Linear`, and `gfx::Model` refuses one stored as colours.
-
-## Made-up surfaces
-
-![Four balls each of one plain material, and below each the same material with its pictures](../images/stage-11-surface-pictures.png)
-
-Stage 11 ([renderer-stages.md](renderer-stages.md)) needs materials with pictures, and the game has none, so `demo::make_surfaces` (`src/demo/surfaces.cpp`) works four out: riveted plates, hammered copper, chipped paint and planks. Each is a small function that says what the surface is at one place on its picture: how far it stands out there, its colour, how metallic and how rough. The three pictures are made from that, one pixel at a time.
-
-- **Bumps from heights.** A picture of bumps holds directions, and a direction is hard to think up. A height is easy: a rivet is a dome, a groove is a drop. So each surface gives heights, and the direction at a pixel comes from the heights either side of it: a surface that climbs to the right faces a little to the left. Tools for painting materials offer the same sum, for the same reason.
-- **Joining up.** The pictures are repeated round each ball, so each must meet itself at its edges without a seam. Every surface is built from things that repeat (a grid of plates, of dents, of noise), and the slopes at the edge are taken from the heights on the far side.
-- **Noise without dice.** Wear, grain and the edge of the paint need something irregular. `scattered` turns three whole numbers into a number from 0 to 1 that looks random and is the same every time; `noise` blends those between the crossings of a grid, and `ragged` lays finer noise over coarser. Nothing is random, so the scene is the same on every run and its tests can look at single pixels.
-- **The plain ball's numbers** are each picture's average, which is what the surface would have to be drawn as if one number had to do for all of it. For the chipped paint that average is a half-metal of a muddy blue: a material nothing is made of, and the plainest case for a picture.
-- **Round a ball.** The pictures are wrapped like a map round a globe (`ball` in `src/demo/demo.cpp`), four times round and twice from top to bottom, which keeps them square at the ball's middle and squeezes them at its top and bottom, as a map's top edge is squeezed at the pole. Each corner's tangent points along the picture's left-to-right there.
-
-They are stand-ins for testing the renderer. None of them is a decision about how the game looks.
 
 ## Light from the surroundings
 
