@@ -1108,3 +1108,29 @@ TEST_CASE("The clouds' shade is drawn whole when what is there is no longer righ
     CHECK(watch.next(sun, eye) == 0);
   }
 }
+
+TEST_CASE("Shadows found by rays are told how wide the sun is and how many rays an edge gets",
+          "[gfx][frame]") {
+  // As it comes: the real sun, whose rim is a little under half a hundredth
+  // of the way to it from its middle, and sixteen rays.
+  const glm::vec4 real = ray_shadow_values({});
+  CHECK(real.x == 1.0F);
+  CHECK_THAT(real.y, Catch::Matchers::WithinRel(std::tan(sun_angular_radius), 1e-5F));
+  CHECK_THAT(real.y, Catch::Matchers::WithinAbs(0.00465, 1e-5));
+  CHECK(real.z == 16.0F);
+  CHECK(real.w == 0.0F);
+  // A point, which is also what a width below nothing or not a number is.
+  CHECK(ray_shadow_values({.sun_width = 0.0F}).y == 0.0F);
+  CHECK(ray_shadow_values({.sun_width = -1.0F}).y == 0.0F);
+  CHECK(ray_shadow_values({.sun_width = std::numeric_limits<float>::quiet_NaN()}).y == 0.0F);
+  CHECK(ray_shadow_values({.sun_width = std::numeric_limits<float>::infinity()}).y == 0.0F);
+  // Twice as wide is twice the blur, and no wider than the widest.
+  CHECK_THAT(ray_shadow_values({.sun_width = 2.0F}).y,
+             Catch::Matchers::WithinRel(std::tan(2.0F * sun_angular_radius), 1e-5F));
+  CHECK_THAT(ray_shadow_values({.sun_width = 100.0F}).y,
+             Catch::Matchers::WithinRel(std::tan(widest_shadow_sun * sun_angular_radius), 1e-5F));
+  // An edge follows at least one ray, and no more than the most.
+  CHECK(ray_shadow_values({.edge_rays = 0}).z == 1.0F);
+  CHECK(ray_shadow_values({.edge_rays = 40}).z == 40.0F);
+  CHECK(ray_shadow_values({.edge_rays = 100'000}).z == static_cast<float>(most_edge_rays));
+}

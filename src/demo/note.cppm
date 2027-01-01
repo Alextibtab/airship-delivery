@@ -51,6 +51,10 @@ struct Note {
   // The sun's shadows are found by following rays, where the GPU can
   // (gfx::Shadows::by_rays).
   bool shadows_by_rays = true;
+  // For such shadows, how wide the sun is taken to be and how many rays a
+  // place at a shadow's edge follows (gfx::Shadows::sun_width and edge_rays).
+  float shadow_sun_width = 1.0F;
+  std::uint32_t shadow_edge_rays = 16;
 };
 
 // The note as the text of a file. `remarks` are written first, as comments:

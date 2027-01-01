@@ -266,13 +266,20 @@ float lit_share_still(float2 on_map, float depth, float map) {
 // Warfare", 2014): a number from 0 to 1 that changes from pixel to pixel in
 // a pattern with no clumps, moved along by a fixed step each frame. Bevy's
 // "temporal" shadow filter is these two together.
+//
+// The angle, for a pixel of the screen. In a frame that is not mixed into
+// the ones before it the frame's count is left at nothing, and the angle is
+// the same in every frame.
+float turn_at(float2 screen) {
+    const float2 at = screen + 5.588238 * frame.time.y;
+    return 6.2831853 * frac(52.9829189 * frac(dot(at, float2(0.06711056, 0.00583715))));
+}
+
 static const float disc_radius = 1.5;
 static const uint disc_reads = 8;
 float lit_share_turning(float2 on_map, float depth, float map, float2 screen) {
     const float pixels = frame.shadow.y;
-    const float2 at = screen + 5.588238 * frame.time.y;
-    const float noise = frac(52.9829189 * frac(dot(at, float2(0.06711056, 0.00583715))));
-    const float turn = noise * 6.2831853;
+    const float turn = turn_at(screen);
     const float golden_angle = 2.3999632;
     float share = 0.0;
     for (uint each = 0; each < disc_reads; each++) {
@@ -345,23 +352,12 @@ static const float ray_lift_per_metre = 0.0005;
 // clear: further than anything is across.
 static const float ray_reach = 1e6;
 
-// How much of the sun's light reaches a place, found by following a line
-// from it towards the sun and asking the GPU whether any triangle of the
-// scene is in the way: 0 if one is, 1 if none. There is nothing between the
-// two, so the edge of such a shadow is as sharp as the edge of the thing
-// that casts it, and as steady. The frame's mixing smooths its steps as it
-// does any other edge on screen.
-float sun_reaching_by_ray(float3 place, float3 faces) {
-    const float3 towards_sun = frame.towards_sun.xyz;
-    // A surface turned away from the sun is in its own shadow, with no
-    // need to ask: a ray from it would only go through the thing itself.
-    if (dot(faces, towards_sun) <= 0.0) {
-        return 0.0;
-    }
+// Whether any triangle of the scene lies along a line from a place: the GPU
+// is asked.
+bool anything_along(float3 from, float3 towards) {
     RayDesc ray;
-    ray.Origin =
-        place + faces * (ray_lift + ray_lift_per_metre * distance(place, frame.eye.xyz));
-    ray.Direction = towards_sun;
+    ray.Origin = from;
+    ray.Direction = towards;
     ray.TMin = 0.0;
     ray.TMax = ray_reach;
     // A ray query is a search that the shader steps itself. Told that
@@ -371,7 +367,81 @@ float sun_reaching_by_ray(float3 place, float3 faces) {
     RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> search;
     search.TraceRayInline(solids, RAY_FLAG_NONE, 0xFF, ray);
     search.Proceed();
-    return search.CommittedStatus() == COMMITTED_TRIANGLE_HIT ? 0.0 : 1.0;
+    return search.CommittedStatus() == COMMITTED_TRIANGLE_HIT;
+}
+
+// How many lines towards the sun's rim are tried before any more, evenly
+// spaced round it. An edge that hides less of the sun than lies between two
+// of them and the rim is missed, which with six is under three parts in a
+// hundred of the sun.
+static const uint rim_rays = 6;
+
+// How much of the sun's light reaches a place, found by following lines
+// from it towards the sun and asking the GPU whether any triangle of the
+// scene is in the way.
+//
+// The sun is a disc and not a point, so at a shadow's edge a place sees part
+// of it: the edge is a blur, wider the further the place is from what casts
+// the shadow (a centimetre for each metre, for the real sun). One line to
+// the sun's middle knows nothing of that and gives an edge as sharp as the
+// thing's own, which is what a frame whose sun has no width asks for
+// (frame.shadow_rays.y of nothing).
+//
+// Otherwise the share of the sun that is seen is counted: lines are followed
+// to places spread over its disc (a Vogel disc, as lit_share_turning has
+// it), and the answer is the share of them that got there. That many lines
+// from every pixel would cost too much, and all but the pixels at an edge
+// would have them all agree. So a few are tried first, to the sun's middle
+// and round its rim: if none is stopped the place is in the sun, if all are
+// it is in shadow, and only a place where they disagree follows the rest.
+//
+// The places on the disc are turned by a different angle at each pixel, or
+// the shadow's edge would be as many sharp edges laid over each other as
+// there are lines. In a frame that is mixed into the ones before it the
+// angle changes every frame too, and the mixing is what makes the grain
+// into a smooth edge (turn_at).
+float sun_reaching_by_ray(float3 place, float3 faces, float2 screen) {
+    const float3 towards_sun = frame.towards_sun.xyz;
+    // A surface turned away from the sun is in its own shadow, with no
+    // need to ask: a ray from it would only go through the thing itself.
+    if (dot(faces, towards_sun) <= 0.0) {
+        return 0.0;
+    }
+    const float3 from =
+        place + faces * (ray_lift + ray_lift_per_metre * distance(place, frame.eye.xyz));
+    // How far the sun's rim is from its middle, for each unit towards it.
+    const float rim = frame.shadow_rays.y;
+    if (rim <= 0.0) {
+        return anything_along(from, towards_sun) ? 0.0 : 1.0;
+    }
+    // Two directions square to the sun's and to each other, to measure
+    // across its disc by. Which two does not matter.
+    const float3 upright = abs(towards_sun.y) < 0.99 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0);
+    const float3 aside = normalize(cross(towards_sun, upright));
+    const float3 other = cross(towards_sun, aside);
+    const float turn = turn_at(screen);
+    uint stopped = anything_along(from, towards_sun) ? 1 : 0;
+    for (uint each = 0; each < rim_rays; each++) {
+        const float angle = turn + 6.2831853 * float(each) / float(rim_rays);
+        const float3 towards = towards_sun + rim * (cos(angle) * aside + sin(angle) * other);
+        stopped += anything_along(from, normalize(towards)) ? 1 : 0;
+    }
+    if (stopped == 0) {
+        return 1.0;
+    }
+    if (stopped == rim_rays + 1) {
+        return 0.0;
+    }
+    const uint rays = max(uint(frame.shadow_rays.z), 1);
+    const float golden_angle = 2.3999632;
+    float arrived = 0.0;
+    for (uint each = 0; each < rays; each++) {
+        const float out_by = rim * sqrt((float(each) + 0.5) / float(rays));
+        const float angle = turn + golden_angle * float(each);
+        const float3 towards = towards_sun + out_by * (cos(angle) * aside + sin(angle) * other);
+        arrived += anything_along(from, normalize(towards)) ? 0.0 : 1.0;
+    }
+    return arrived / float(rays);
 }
 #endif
 
@@ -387,7 +457,7 @@ float sun_reaching(float3 place, float3 faces, float2 screen, out float3 stretch
 #ifdef TRACED_SHADOWS
     // The same for every pixel of the frame, like the choice below.
     if (frame.shadow_rays.x > 0.5) {
-        return sun_reaching_by_ray(place, faces);
+        return sun_reaching_by_ray(place, faces, screen);
     }
 #endif
     // A frame without shadows. The same for every pixel of the frame, so no

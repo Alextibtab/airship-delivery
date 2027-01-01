@@ -209,6 +209,11 @@ struct With {
   // of. `ask_rays` is whether the frame says to ask (Shadows::by_rays).
   const SolidScene *solids = nullptr;
   bool ask_rays = true;
+  // For such a draw, how wide the sun is and how many rays a place at a
+  // shadow's edge follows, as the frame's values have them
+  // (FrameConstants::shadow_rays, y and z): a point, unless given.
+  float sun_rim = 0.0F;
+  std::uint32_t edge_rays = 16;
 };
 
 // Draws a Surface with the mesh shader to a picture of one pixel and reads the
@@ -448,7 +453,8 @@ struct Lit {
     }
     if (with.solids != nullptr) {
       uniforms.show_solids(with.solids->handle());
-      constants.shadow_rays.x = with.ask_rays ? 1.0F : 0.0F;
+      constants.shadow_rays = {with.ask_rays ? 1.0F : 0.0F, with.sun_rim,
+                               static_cast<float>(with.edge_rays), 0.0F};
     }
     if (with.air_takes > 0.0F) {
       // A height so great that the air is as thick at every height there is.
@@ -2586,5 +2592,75 @@ TEST_CASE("The clouds' shade is read where a place's line to the sun meets the g
   // ground it was over is in the sun's share of its neighbour.
   CHECK_THAT(share_at({27'500.0F, 0.0F, 0.0F}, 50.0F), WithinAbs(1.0 / 3.0, 0.01));
   CHECK_THAT(share_at({22'500.0F, 0.0F, 0.0F}, 50.0F), WithinAbs(5.0 / 6.0, 0.01));
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("A sun with some width gives a shadow found by rays an edge that is part shadow",
+          "[gfx][shading][shadow][solid]") {
+  const auto device = open_device({.validation = Validation::Required});
+  if (!device->traces_rays()) {
+    SKIP("This GPU does not follow rays.");
+  }
+  Lit lit{*device};
+  const Shaded shaded{lit};
+  REQUIRE_FALSE(close(shaded.in_the_sun, shaded.in_shadow));
+
+  SolidScene solids{*device};
+  // The light on the place looked at, under a sheet square to the sun's rays
+  // and a metre towards the sun, whose straight edge passes `clear` to the
+  // side of the line from the place to the sun's middle.
+  const auto under = [&](float clear, float sun_rim, std::uint32_t edge_rays = 64) {
+    const std::array all{shaded.itself,
+                         Sheet{.middle = seen + shaded.sunward + (3.0F + clear) * shaded.beside,
+                               .across = 3.0F * shaded.beside,
+                               .up = 3.0F * shaded.above}};
+    const Scene scene{*device, sheets(all), lit.model_surroundings()};
+    run_commands(*device, [&](const vk::raii::CommandBuffer &commands) {
+      solids.build(commands, scene.placed_solids());
+    });
+    return lit.draw(shaded.surface,
+                    {.solids = &solids, .sun_rim = sun_rim, .edge_rays = edge_rays});
+  };
+  // How far a drawn colour is from the shadow's towards the sunlit one: the
+  // share of the sun's light that reached the place.
+  const auto share_in = [&](glm::vec3 drawn) {
+    const glm::vec3 whole = shaded.in_the_sun - shaded.in_shadow;
+    return glm::dot(drawn - shaded.in_shadow, whole) / glm::dot(whole, whole);
+  };
+  // A sun far wider than the real one, so that the edge is wide beside the
+  // little a ray starts off its surface: its rim a fifth of a metre from its
+  // middle at the sheet, a metre off. From the place the sun is then a disc
+  // of that radius on the sheet, and the sheet's edge cuts it straight
+  // across. The share of a disc on the open side of a line `clear` from its
+  // middle is what should arrive.
+  const float rim = 0.2F;
+  const auto share_seen = [&](float clear) {
+    const double along = std::clamp(double{clear} / double{rim}, -1.0, 1.0);
+    const double hidden =
+        (std::acos(along) - along * std::sqrt(1.0 - along * along)) / std::numbers::pi;
+    return static_cast<float>(1.0 - hidden);
+  };
+  REQUIRE_THAT(share_seen(0.0F), WithinAbs(0.5, 1e-6));
+  REQUIRE_THAT(share_seen(0.1F), WithinAbs(0.8045, 1e-4));
+
+  // Well clear of the edge, either side, no part of the sun is cut and the
+  // answer is the whole one: what the first few rays settle alone.
+  CHECK(close(under(-3.0F, rim), shaded.in_shadow));
+  CHECK(close(under(-0.5F, rim), shaded.in_shadow));
+  CHECK(close(under(0.5F, rim), shaded.in_the_sun));
+  // Across the edge the light is the share of the sun that is seen, as near
+  // as sixty-four rays count it.
+  for (const float clear : {-0.15F, -0.1F, -0.05F, 0.0F, 0.05F, 0.1F, 0.15F}) {
+    const glm::vec3 drawn = under(clear, rim);
+    CAPTURE(clear, share_in(drawn), share_seen(clear));
+    CHECK_THAT(share_in(drawn), WithinAbs(double{share_seen(clear)}, 0.04));
+  }
+  // The same places under a sun that is a point are wholly one or the other.
+  CHECK(close(under(-0.1F, 0.0F), shaded.in_shadow));
+  CHECK(close(under(0.1F, 0.0F), shaded.in_the_sun));
+  // Fewer rays count the share more roughly, but still count it.
+  CHECK_THAT(share_in(under(0.0F, rim, 8)), WithinAbs(0.5, 0.2));
+
+  device->retired().flush();
   CHECK(device->validation_message_count() == 0);
 }

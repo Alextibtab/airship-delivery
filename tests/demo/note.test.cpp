@@ -72,6 +72,8 @@ demo::Note full_note() {
   note.bump_strength = 0.6F;
   note.colour_stretches = true;
   note.shadows_by_rays = false;
+  note.shadow_sun_width = 2.5F;
+  note.shadow_edge_rays = 48;
   // As the game does every frame, and so as every note it writes has them:
   // what the time of day decides is what this time of day decides.
   const gfx::DayLook look = gfx::day_look(*note.cycle);
@@ -134,6 +136,8 @@ TEST_CASE("A note is written as lines that can be read by eye", "[demo][note]") 
   CHECK(has_line("smoothing.cycle = 16"));
   CHECK(has_line("shadows.colour_stretches = yes"));
   CHECK(has_line("shadows.by_rays = no"));
+  CHECK(has_line("shadows.sun_width = 2.5"));
+  CHECK(has_line("shadows.edge_rays = 48"));
   CHECK(has_line("waves.count = 11"));
   CHECK(has_line("waves.seed = 7"));
   CHECK(has_line("waves.steepness = 0.55"));

@@ -379,7 +379,37 @@ struct Shadows {
   // far as the scene does. Where the GPU does not follow rays this changes
   // nothing, and the maps are used.
   bool by_rays = true;
+  // For shadows found by rays, how wide the sun is taken to be, in widths of
+  // the real one: up to widest_shadow_sun. A real shadow's edge is a blur
+  // that widens with the distance from what casts it, because a place at the
+  // edge sees part of the sun's disc: with 1 the blur is a centimetre wide
+  // for each metre, as the real sun's is. With 0 the sun is a point and the
+  // edge is as sharp as the thing's own, for the price of one ray a place.
+  float sun_width = 1.0F;
+  // How many rays a place at a shadow's edge follows to count how much of
+  // the sun it sees, from 1 to most_edge_rays. Only such places follow them
+  // (sun_reaching_by_ray in shaders/lighting.slang). More is a smoother edge
+  // and costs more there.
+  std::uint32_t edge_rays = 16;
 };
+
+// The sun's radius as seen from the Earth, in radians: a little over a
+// quarter of a degree.
+inline constexpr float sun_angular_radius = 0.004651F;
+// The moon's, a little smaller.
+inline constexpr float moon_angular_radius = 0.004520F;
+// The widest the sun is taken to be for shadows found by rays, in widths of
+// the real one, and the most rays a place at a shadow's edge follows.
+inline constexpr float widest_shadow_sun = 8.0F;
+inline constexpr std::uint32_t most_edge_rays = 256;
+
+// What a frame whose shadows are found by rays tells its shaders of them
+// (FrameConstants::shadow_rays): 1, the tangent of the angle from the sun's
+// middle to its rim, and the rays at an edge. A width or a count out of
+// range is brought to the nearest that is in it, and a width that is not a
+// number is none. The moon's shadows are given the sun's width: the two are
+// within three parts in a hundred of each other.
+[[nodiscard]] glm::vec4 ray_shadow_values(const Shadows &shadows);
 
 // The most trains of waves a sea is drawn with: as many places as the
 // frame's values have for them (FrameConstants::sea_waves).
@@ -630,8 +660,10 @@ struct FrameConstants {
   // its cycle it is at that place now, in radians, and three of padding.
   std::array<glm::vec4, most_sea_waves * 2> sea_waves{};
   // In the first number, 1 if the sun's shadows are found by following rays
-  // in this frame (Shadows::by_rays), and 0 if not. The renderer fills it
-  // in, since it knows what the GPU can do. Three of padding.
+  // in this frame (Shadows::by_rays), and 0 if not; in y and z, how wide the
+  // sun is for them and how many rays an edge gets (ray_shadow_values). The
+  // renderer fills it in, since it knows what the GPU can do. One of
+  // padding.
   glm::vec4 shadow_rays{0.0F};
   // How far the wind has carried the layer of clouds since the scene began,
   // east and south in metres, less whole widths of the shade's picture; and

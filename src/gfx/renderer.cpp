@@ -422,7 +422,7 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     // it, each place asks for itself whether anything stands between it and
     // the sun, of the scene's solids that this frame builds (record).
     if (view.shadows.has_value() && view.shadows->by_rays && m_device->traces_rays()) {
-      constants.shadow_rays.x = 1.0F;
+      constants.shadow_rays = ray_shadow_values(*view.shadows);
     } else if (view.shadows.has_value()) {
       std::vector<Cascade> maps = cascades(view, *view.shadows, lit.towards, m_sun_map.pixels());
       // With smooth edges, each map is moved a fraction of its own pixel each

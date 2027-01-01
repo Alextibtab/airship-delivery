@@ -243,6 +243,14 @@ std::optional<std::uint32_t> ShadeWatch::next(const Sun &sun, glm::vec3 eye, flo
   return part;
 }
 
+glm::vec4 ray_shadow_values(const Shadows &shadows) {
+  const float width = std::isfinite(shadows.sun_width)
+                          ? std::clamp(shadows.sun_width, 0.0F, widest_shadow_sun)
+                          : 0.0F;
+  const std::uint32_t rays = std::clamp(shadows.edge_rays, std::uint32_t{1}, most_edge_rays);
+  return {1.0F, std::tan(sun_angular_radius * width), static_cast<float>(rays), 0.0F};
+}
+
 SkyAngles sky_angles(glm::vec3 direction) {
   if (!one_unit_long(direction).has_value()) {
     throw Error{"A direction with no length has no angles."};

@@ -457,6 +457,8 @@ int run(const Options &options) {
         .bump_strength = bump_strength,
         .colour_stretches = shadow_views.colour_stretches,
         .shadows_by_rays = shadow_views.by_rays,
+        .shadow_sun_width = shadow_views.sun_width,
+        .shadow_edge_rays = shadow_views.edge_rays,
     };
   };
   // Puts the camera, the clock and every setting where a note has them. The
@@ -480,6 +482,8 @@ int run(const Options &options) {
     bump_strength = note.bump_strength;
     shadow_views.colour_stretches = note.colour_stretches;
     shadow_views.by_rays = note.shadows_by_rays;
+    shadow_views.sun_width = note.shadow_sun_width;
+    shadow_views.edge_rays = note.shadow_edge_rays;
   };
   if (note_text) {
     // Read over what the scene starts with, so that a setting the note does
@@ -939,25 +943,26 @@ int run(const Options &options) {
     }
     bool drawn = false;
     try {
-      drawn =
-          renderer && scene &&
-          renderer->draw_frame(
-              sky,
-              {.view_projection = view_projection,
-               .eye = camera.position,
-               .time = scene_seconds,
-               .bump_strength = bump_strength,
-               // Shadows need a camera's view,
-               // which a window with no shape
-               // does not give.
-               .shadows = has_area ? std::optional{gfx::Shadows{.nearest = camera.near_plane,
-                                                                .by_rays = shadow_views.by_rays}}
-                                   : std::nullopt,
-               .colour_stretches = shadow_views.colour_stretches,
-               .lights = lights,
-               .sea_waves = sea_waves,
-               .sea_waves_around = waves_around},
-              sun, display, *scene, drawer);
+      drawn = renderer && scene &&
+              renderer->draw_frame(sky,
+                                   {.view_projection = view_projection,
+                                    .eye = camera.position,
+                                    .time = scene_seconds,
+                                    .bump_strength = bump_strength,
+                                    // Shadows need a camera's view,
+                                    // which a window with no shape
+                                    // does not give.
+                                    .shadows = has_area ? std::optional{gfx::Shadows{
+                                                              .nearest = camera.near_plane,
+                                                              .by_rays = shadow_views.by_rays,
+                                                              .sun_width = shadow_views.sun_width,
+                                                              .edge_rays = shadow_views.edge_rays}}
+                                                        : std::nullopt,
+                                    .colour_stretches = shadow_views.colour_stretches,
+                                    .lights = lights,
+                                    .sea_waves = sea_waves,
+                                    .sea_waves_around = waves_around},
+                                   sun, display, *scene, drawer);
     } catch (const std::exception &error) {
       if (!thrown_on_purpose) {
         throw;
