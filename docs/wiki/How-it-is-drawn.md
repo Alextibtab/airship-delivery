@@ -1,28 +1,23 @@
 # How it is drawn
 
-The renderer is explained in notes kept beside the code, under [`docs/notes`](https://github.com/Alextibtab/airship-delivery/tree/main/docs/notes). Each is rewritten as the code changes, so it describes the game as it is. This page says which note answers which question.
+The notes under [`docs/notes`](https://github.com/Alextibtab/airship-delivery/tree/main/docs/notes) say how each part works and why it was done that way. Start with Vulkan and Shaders if the terms are new.
 
-## If you are new to this
-
-1. [Vulkan](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/vulkan.md). What each Vulkan term means, added as it first appears in the code.
-2. [Shaders](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/shaders.md). What a shader is and how the Slang ones here are built.
-
-## One subject each
-
-| Note | What it explains |
+| Note | |
 |---|---|
-| [Materials](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/materials.md) | How a surface is lit: metal, roughness and bumps, by the sun and by its surroundings |
-| [Lights](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/lights.md) | Lamps and glowing things beside the sun |
-| [Tone mapping](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/tone-mapping.md) | Light kept as bright as it really is, and squeezed onto a screen at the last step |
-| [Shadows](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/shadows.md) | The sun's shadows: found by following a ray to the sun where the GPU can, and read from shadow maps where it cannot |
-| [Smooth edges](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/anti-aliasing.md) | Why edges are stepped, and the mixing of frames that smooths them |
-| [Sky](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/sky.md) | Sunlight scattered by air, by Hillaire's 2020 method, with the time of day |
-| [Night](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/night.md) | The moon and the stars |
-| [Assets](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/assets.md) | Loading pictures and models, and making models with Blender scripts |
-| [Test scenes](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/scenes.md) | What a scene is, and how one is added and checked |
-| [The debug panel](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/ui.md) | Dear ImGui, and how the panel is put together |
-| [Maths](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/maths.md) | The maths library and the conventions for directions and matrices |
+| [Vulkan](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/vulkan.md) | What each Vulkan term in the code means; a frame from start to finish |
+| [Shaders](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/shaders.md) | How the Slang shaders are built and matched to the C++ |
+| [Maths](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/maths.md) | Axes, matrices, reversed depth, and working far from the world's middle |
+| [Materials](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/materials.md) | Metal, roughness and bumps, lit by the sun and the surroundings |
+| [Lights](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/lights.md) | Lamps and glowing things |
+| [Tone mapping](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/tone-mapping.md) | Bringing real brightness to a screen |
+| [Shadows](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/shadows.md) | By following rays where the GPU can, from shadow maps where not |
+| [Smooth edges](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/anti-aliasing.md) | Mixing frames, and what it costs things that move |
+| [Sky](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/sky.md), [Night](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/night.md) | Sunlight scattered by air; the moon and stars |
+| [Clouds](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/clouds.md) | Volumes walked through, and their shadows |
+| [Sea](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/sea.md), [Waves](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/waves.md), [Floating](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/floating.md) | The water's surface, its waves, and what rides on them |
+| [Terrain](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/terrain.md) | Islands from noise |
+| [Assets](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/assets.md) | Loading pictures and models; making models with Blender scripts |
+| [Test scenes](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/scenes.md) | The three scenes, and adding one |
+| [The debug panel](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/ui.md), [View notes](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/view-notes.md) | The panel; saving a view or a recording to reproduce a fault |
 
-## How the code is laid out
-
-Everything is a named C++ module, `airship.<area>`, with one library for each. The simulation and the game never import the renderer, the window or the debug panel, so they can run with no screen at all. The reasons are in the plan's [architecture section](https://github.com/Alextibtab/airship-delivery/blob/main/docs/PLAN.md#3-architecture).
+Everything is a named C++ module, `airship.<area>`, one library each. The simulation and terrain never import the renderer, the window or the panel, so they run with no screen ([architecture](https://github.com/Alextibtab/airship-delivery/blob/main/docs/PLAN.md#3-architecture)).

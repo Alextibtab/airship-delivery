@@ -1,33 +1,48 @@
 # Building and running
 
-The [README](https://github.com/Alextibtab/airship-delivery#building) is the full account and is kept current with the build. This page is the short of it.
+## Build
 
-## What you need
-
-- CMake 4.5 and Ninja.
-- [vcpkg](https://vcpkg.io), with `VCPKG_ROOT` pointing at it. It fetches and builds the libraries.
+- CMake 4.5, Ninja, and [vcpkg](https://vcpkg.io) with `VCPKG_ROOT` pointing at it.
 - **Linux:** Clang 23, a Vulkan 1.4 driver and the Vulkan validation layers.
-- **Windows:** MSVC from Visual Studio 2026, from an "x64 Native Tools" command prompt.
-
-## Build and test
+- **Windows:** MSVC from Visual Studio 2026, from an "x64 Native Tools" command prompt. The presets are `windows-dev` and `windows-release`.
 
 ```sh
 cmake --workflow --preset dev      # configure, build, run the tests (Debug)
 cmake --workflow --preset release  # optimised
 ```
 
-On Windows the presets are `windows-dev` and `windows-release`. Output goes to `build/<preset>/`.
+Or take a package from the [releases page](https://github.com/Alextibtab/airship-delivery/releases). The [README](https://github.com/Alextibtab/airship-delivery#building) has the rest: formatting, clang-tidy, packaging.
 
 ## Run
 
 ```sh
-./build/dev/app/airship-delivery
 ./build/dev/app/airship-delivery --scene all-together
-./build/dev/app/airship-delivery --list-scenes
 ```
 
-Escape or the window's close button quits. What to do once it is open is on [[Looking around]].
+| Option | |
+|---|---|
+| `--scene <name>` | Start in that test scene: `sunlight`, `day-and-night` or `all-together` ([what each is for](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/scenes.md)) |
+| `--list-scenes` | Print the scenes' names and stop |
+| `--note <file>` | Start from a saved note or play a recording; `--still` stops time |
+| `--save-frames <folder>` | Write every frame drawn as a PNG |
+| `--no-smooth-edges` | Start with smooth edges off |
+| `--frames <count>` | Stop after that many frames |
+| `--headless` | No window and no drawing |
 
-## Without building
+The rest are for the tests; the game prints them all when given an option it does not know.
 
-Every release has packages for Linux and Windows on the [releases page](https://github.com/Alextibtab/airship-delivery/releases). They are test builds of an unfinished thing: a window, the test scenes and the debug panel.
+## Keys
+
+| | |
+|---|---|
+| Right mouse button held | Look |
+| W, A, S, D | Move |
+| Q; E or Space | Down; up |
+| Left Shift | Faster |
+| Escape | Quit |
+
+## The debug panel
+
+![Three of the debug panel's pages](https://raw.githubusercontent.com/Alextibtab/airship-delivery/main/docs/images/debug-panel-pages.png)
+
+The scene is picked at the top; the pages are down the left, and a page with nothing to do in the scene shown is fainter. Nothing a dial changes is kept when the game closes, unless a note is saved ([the panel](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/ui.md)).
