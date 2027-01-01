@@ -1,19 +1,32 @@
 # Airship Delivery
 
-A 3D game in the making: C++26 with named modules, drawn with Vulkan, built for Linux and Windows. The working idea is flying a cargo airship round an archipelago of islands and delivering packages. That idea is a draft and not a decision.
+A 3D game in the making: C++26 with named modules, drawn with Vulkan, for Linux and Windows.
+
+**There is no game yet.** What exists is a renderer and its tools, shown in three test scenes. Flying a cargo airship between islands is the working idea, a draft and not a decision; the game's loop, world and look are all open.
 
 ![The day-and-night test scene](https://raw.githubusercontent.com/Alextibtab/airship-delivery/main/docs/images/day-and-night.png)
 
-**There is no game to play yet.** What exists is a renderer and the tools round it, shown in a set of small test scenes. What is built and what comes next is on [[Where the project stands]].
+- [[Building and running]]: build it, move the camera, the options worth knowing.
+- [[How it is drawn]]: which note explains what.
 
-## Start here
+## Where it stands
 
-- [[Building and running]]: what you need, and the three commands.
-- [[Looking around]]: the camera, the test scenes, the debug panel and the command line.
-- [[How it is drawn]]: a guide to the notes that explain the renderer, one idea at a time.
-- [[Known faults]]: what is wrong and known to be, and where each is written up.
-- [[Where the project stands]]: milestones, and what has not been decided.
+| Milestone | State |
+|---|---|
+| M0 Foundations: build, CI, a window, Vulkan, releases | Done |
+| M1 Renderer basics: shaders, depth, textures, glTF models, a sun | Done |
+| M2 Renderer groundwork: passes, HDR, physically based materials, shadows, smooth edges, GPU timings | Done |
+| M3 Sky and atmosphere: sky, time of day, moon and stars, clouds and their shadows | Under way |
+| M3b Sea and islands: a sea with waves, things that float, an island from noise | Under way |
+| M4 General systems: input, a scene of objects, assets, sound, saving, physics | Not started |
+| M5 The game | A draft, not scheduled |
+| M6 Release 0.1 | Later |
 
-## How this is being made
+What is open in each is on the [milestones](https://github.com/Alextibtab/airship-delivery/milestones). The plan and its reasons are in [`docs/PLAN.md`](https://github.com/Alextibtab/airship-delivery/blob/main/docs/PLAN.md).
 
-Every change goes through a small pull request that says what changed, why, how it was tested and what to look at. The first time a Vulkan or C++26 technique appears it is explained, in a comment or in a note under [`docs/notes`](https://github.com/Alextibtab/airship-delivery/tree/main/docs/notes). The plan, with the reasons for its choices, is [`docs/PLAN.md`](https://github.com/Alextibtab/airship-delivery/blob/main/docs/PLAN.md).
+## Known faults
+
+- **A shadow's edge is noisy while it moves**, on a GPU that cannot follow rays and so uses shadow maps ([#302](https://github.com/Alextibtab/airship-delivery/issues/302), with a [report](https://github.com/Alextibtab/airship-delivery/blob/main/docs/reports/2026-12-22-shadow-edges.pdf)).
+- **The clouds' shadows move in steps** while the day's clock runs fast ([#398](https://github.com/Alextibtab/airship-delivery/issues/398)).
+
+To report one, save a note from the debug panel's Note page: a file holding the scene, the camera and every dial, which the game can be started from again ([view notes](https://github.com/Alextibtab/airship-delivery/blob/main/docs/notes/view-notes.md)).
