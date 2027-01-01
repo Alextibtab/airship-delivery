@@ -1,6 +1,6 @@
 # Notes of a view
 
-When something on screen looks wrong, a picture is not enough to fix it: the same thing has to be seen again, from the same place, with the same settings. A note (`demo::Note`, `src/demo/note.cppm`) is everything needed for that, in a text file: a title and description, the scene's name, the camera, how long the scene had been shown, and every setting the debug panel can change.
+When something on screen looks wrong, a picture is not enough to fix it: the same thing has to be seen again, from the same place, with the same settings. A note (`demo::Note`, `src/demo/note.cppm`) is everything needed for that, in a text file: a title and description, the scene's name, the camera, how long the scene had been shown, and every setting the debug panel can change. It does not keep the airship: where it has been flown to, or its throttle. Taking a note up gives the keys back to the camera and stops the airship's engines.
 
 ```
 title = The shadow under the gondola

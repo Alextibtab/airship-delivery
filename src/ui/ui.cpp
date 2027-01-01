@@ -850,7 +850,7 @@ void camera_page(const Look &look, CameraDials &camera, glm::vec3 position) {
   note(look, "F does the same as the tick. W and S move the throttle, which stays where it is "
              "left; A and D turn; Q and E go down and up; Shift is four times the speed. The "
              "camera follows, and the right mouse button carries it round the airship. Left "
-             "alone, the airship keeps going as it was.");
+             "alone, the airship keeps to its throttle.");
 }
 
 // The settings of smooth edges (gfx::Smoothing, docs/notes/anti-aliasing.md),
