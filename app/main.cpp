@@ -872,7 +872,8 @@ int run(const Options &options) {
       camera_dials.airship_throttle = throttle;
       camera_dials.airship_height = flight.at.y;
       camera_dials.airship_heading = flight.heading;
-      camera_dials.crates = flown.has_value() && dropped.size() > 0;
+      camera_dials.crates =
+          flown.has_value() && dropped.size() > 0 && !options.still && playing.empty();
       overlay->debug_panel(
           {
               .gpu_name = device->info().name,
@@ -998,8 +999,12 @@ int run(const Options &options) {
     // A crate is let go just under the airship, going as the airship goes
     // and turning over slowly, a different way each time. Then the crates
     // that are out are stepped along as the scene's own boxes are.
+    // None is let go while the scene's clock is held (--still, or a
+    // recording being played): the crates move by that clock, and one let
+    // go then would hang where it was.
     const bool timed_drop = options.drop_crates && frames % 120 == 60;
-    if ((std::exchange(crate_key_pressed, false) || timed_drop) && flown && sun.sea) {
+    const bool time_held = options.still || !playing.empty();
+    if ((std::exchange(crate_key_pressed, false) || timed_drop) && flown && sun.sea && !time_held) {
       const auto turn = static_cast<float>(crates_dropped++);
       dropped.drop({.at = flight.at - glm::vec3{0.0F, 1.5F, 0.0F},
                     .velocity = sim::ahead_of(flight) * flight.speed +
