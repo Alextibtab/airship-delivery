@@ -46,7 +46,23 @@ TEST_CASE("A pipeline builds from each of the effects shader's fragment shaders"
                              .material_layout = *material_layout}};
     CHECK(pipeline.target_format() == vk::Format::eR16G16B16A16Sfloat);
   }
-  CHECK(look_count == 4);
+  CHECK(look_count == 5);
+  CHECK(device->validation_message_count() == 0);
+}
+
+TEST_CASE("A pipeline builds from the ground shader", "[gfx][pipeline]") {
+  const auto device = open_device({.validation = Validation::Required});
+  const vk::raii::DescriptorSetLayout frame_layout = create_frame_layout(*device);
+  const vk::raii::DescriptorSetLayout material_layout = create_material_layout(*device);
+  const Pipeline pipeline{
+      *device,
+      {.code = load_spirv(std::filesystem::path{AIRSHIP_SHADER_DIRECTORY} / "ground.spv"),
+       // Ground has no picture of bumps: its bumps are worked out.
+       .reads = Corners::WithoutTangents,
+       .target_format = vk::Format::eR16G16B16A16Sfloat,
+       .frame_layout = *frame_layout,
+       .material_layout = *material_layout}};
+  CHECK(pipeline.target_format() == vk::Format::eR16G16B16A16Sfloat);
   CHECK(device->validation_message_count() == 0);
 }
 

@@ -129,8 +129,7 @@ TEST_CASE("Ground deep under the sea is left out, with the points only it used",
   // east, 11 points a side and 10 m apart: a column of points every 10 m of
   // height.
   const terrain::HeightField ground = field(11, 10.0F, [](glm::vec2 place) { return place.x; });
-  const demo::GroundLook look{.deepest_kept = 15.0F};
-  const gfx::ModelSource::Mesh mesh = demo::ground_mesh(ground, look);
+  const gfx::ModelSource::Mesh mesh = demo::ground_mesh(ground, 15.0F);
   // Squares are kept from the one whose shallower side is at -10 m: its
   // deeper side, at -20 m, is in the mesh, and nothing deeper is.
   float deepest = 0.0F;
@@ -149,30 +148,20 @@ TEST_CASE("Ground deep under the sea is left out, with the points only it used",
   CHECK(none.indices.empty());
 }
 
-TEST_CASE("Ground is sand by the water, rock where it is steep and grass between",
+TEST_CASE("Ground is drawn by the ground shader and says where on its square each point is",
           "[demo][ground]") {
-  const demo::GroundLook look{};
-  const auto colour_of = [&](float height, float slope) {
-    const gfx::ModelSource::Mesh mesh = demo::ground_mesh(
-        field(3, 4.0F, [&](glm::vec2 place) { return height + slope * place.x; }), look);
-    // The middle point, whose height is the one asked for.
-    const auto middle = std::ranges::find_if(mesh.vertices, [](const gfx::Vertex &vertex) {
-      return vertex.position[0] == 0.0F && vertex.position[2] == 0.0F;
-    });
-    REQUIRE(middle != mesh.vertices.end());
-    return colour(*middle);
-  };
-  check_close(colour_of(1.0F, 0.0F), look.sand);
-  check_close(colour_of(-3.0F, 0.0F), look.sand);
-  check_close(colour_of(60.0F, 0.0F), look.grass);
-  check_close(colour_of(60.0F, 0.3F), look.grass);
-  check_close(colour_of(60.0F, 1.5F), look.rock);
-  // Between sand and grass, and between grass and rock, it is some of each.
-  const glm::vec3 drying = colour_of(look.sand_up_to + 0.5F * look.sand_fades, 0.0F);
-  CHECK(drying.g > look.grass.g);
-  CHECK(drying.r < look.sand.r);
-  const glm::vec3 stony = colour_of(60.0F, 0.5F * (look.rock_from + look.rock_by));
-  check_close(stony, 0.5F * (look.grass + look.rock));
+  const gfx::ModelSource::Mesh mesh =
+      demo::ground_mesh(field(3, 4.0F, [](glm::vec2 place) { return 60.0F + place.x; }));
+  // The shader works the colour out at every pixel. A vertex carries white,
+  // which leaves it as it is.
+  CHECK(mesh.look == gfx::Look::Ground);
+  REQUIRE(mesh.vertices.size() == 9);
+  for (const gfx::Vertex &vertex : mesh.vertices) {
+    check_close(colour(vertex), glm::vec3{1.0F});
+    // From (0, 0) at the north-west corner to (1, 1): 8 m of ground a side.
+    CHECK(vertex.uv[0] == Approx((vertex.position[0] + 4.0F) / 8.0F));
+    CHECK(vertex.uv[1] == Approx((vertex.position[2] + 4.0F) / 8.0F));
+  }
 }
 
 TEST_CASE("The all-together scene has an island standing in its sea", "[demo][ground]") {

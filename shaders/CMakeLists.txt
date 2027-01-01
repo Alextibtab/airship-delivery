@@ -16,6 +16,7 @@ airship_compile_shaders(
     display.slang
     effects.slang
     gather-light.slang
+    ground.slang
     history.slang
     mesh.slang
     moved.slang
@@ -27,6 +28,6 @@ airship_compile_shaders(
     sky.slang
     sum-light.slang
     transmittance.slang
-  # The two that ask how much of the sun reaches a place.
-  TRACED_SOURCES mesh.slang sea.slang
+  # The ones that ask how much of the sun reaches a place.
+  TRACED_SOURCES ground.slang mesh.slang sea.slang
 )

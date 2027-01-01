@@ -36,13 +36,23 @@ Every grid point is land or sea as the outline says. Between points the shore ca
 `demo::ground_mesh` (`src/demo/ground.cppm`) turns the heights into a mesh. It lives with the test scenes because it is a way of looking at an island, not yet how the game will draw ground.
 
 - Each square is two triangles, cut along whichever diagonal has its ends nearer in height. Cut the other way, a ridge running across the squares comes out as a row of teeth.
-- Each vertex has a colour: sand up to 2.5 m, rock where it is steep, grass between (`GroundLook`). They tell the parts apart and are not a look for the game.
-- Squares deeper than `GroundLook::deepest_kept` are left out, since nothing is seen through the sea. The scene keeps its ground to a metre below `gfx::Sea::lowest_level`, so lowering the water in the panel never uncovers the gap.
+- Squares deeper than `deepest_kept` are left out, since nothing is seen through the sea. The scene keeps its ground to a metre below `gfx::Sea::lowest_level`, so lowering the water in the panel never uncovers the gap.
+
+The mesh is drawn with `gfx::Look::Ground` (`shaders/ground.slang`). The grid's points are 4.7 m apart, so a colour or a facing kept at the points is a smear between them. The shader works both out at every pixel instead:
+
+![The same view with the colour blended between the grid's points, above, and worked out at every pixel, below](../images/ground-per-pixel.png)
+
+Both halves are cut from 1920 by 1080 frames at full size.
+
+- What the ground is (sand, grass or rock) goes by the height and the slope at the pixel, pushed about by noise so that no line follows a level exactly. Sand is wet by the water.
+- Eight sizes of noise bump, from 28 m down to under a quarter of a metre, tilt the facing: gently on sand, steeply on rock. A size is faded out before it is smaller than a pixel, as the sea's ripples are.
+- The colours and numbers are constants at the top of the shader. They tell the parts apart and are not a look for the game.
+- A vertex's colour and the mesh's picture multiply the result, and both are white: room for painting an island later.
 
 ## What is missing
 
-- **Close up there is nothing to see.** The points are 4.7 m apart with the colour blended between them. Finer ground and pictures on it are issue #349.
-- **The sea meets the land in a hard line**: no shallows, no foam, no wet sand.
+- **The shape itself is still 4.7 m points.** The bumps are shading only: a ridge or a coast is no finer than the grid. A finer grid costs four times the triangles for twice the fineness, with every triangle drawn however far off, so it waits for ground cut into tiles that can be left out or drawn coarser (issue #349).
+- **The sea meets the land in a hard line**: no shallows and no foam.
 - **One mesh at one fineness**, drawn whole however far off it is.
 - **Nothing reads or writes an island file** (issue #325).
 - **Water inside an island is the sea**: where the outline dips inland there is a pool at sea level.

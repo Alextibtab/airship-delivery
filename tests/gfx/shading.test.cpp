@@ -336,7 +336,7 @@ struct Lit {
            .frame_layout = *frame_layout,
            .material_layout = *material_layout}};
     };
-    return {another(), another(), another(), another()};
+    return {another(), another(), another(), another(), another()};
   }
 
   // What a scene for the sun's map is made with.

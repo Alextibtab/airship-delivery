@@ -88,6 +88,8 @@ std::array<Pipeline, look_count> scene_pipelines(const Device &device,
   const std::vector<std::uint32_t> mesh =
       load_spirv(shader_directory / (device.traces_rays() ? "mesh-traced.spv" : "mesh.spv"));
   const std::vector<std::uint32_t> effects = load_spirv(shader_directory / "effects.spv");
+  const std::vector<std::uint32_t> ground =
+      load_spirv(shader_directory / (device.traces_rays() ? "ground-traced.spv" : "ground.spv"));
   // Only the shaders that light surfaces apply pictures of bumps, and so
   // only they read tangents.
   const auto pipeline = [&](std::span<const std::uint32_t> code, const char *fragment_entry,
@@ -104,7 +106,8 @@ std::array<Pipeline, look_count> scene_pipelines(const Device &device,
   return {pipeline(mesh, "fragment_main", Corners::Whole),
           pipeline(effects, "rings_main", Corners::WithoutTangents),
           pipeline(effects, "plasma_main", Corners::WithoutTangents),
-          pipeline(mesh, "fragment_main", Corners::Whole, true)};
+          pipeline(mesh, "fragment_main", Corners::Whole, true),
+          pipeline(ground, "fragment_main", Corners::WithoutTangents)};
 }
 
 } // namespace
