@@ -457,6 +457,10 @@ bool Renderer::draw_frame(Colour clear, const View &view, const Sun &sun, const 
     // own matrix is moved, after the sun's maps were fitted to the view as it
     // is: they must not shift with it.
     const vk::Extent2D extent = m_swapchain.extent();
+    // Which copy of each thing this frame draws, and which things not at
+    // all: by the view as it is, before it is moved aside, so that the
+    // choice does not flicker with the fraction of a pixel.
+    scene.choose(view.view_projection, view.eye, static_cast<float>(extent.height));
     if (display.smoothing.has_value()) {
       constants.view_projection = jittered(constants.view_projection,
                                            jitter_offset(m_frames_drawn, display.smoothing->cycle),

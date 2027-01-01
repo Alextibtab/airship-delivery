@@ -23,7 +23,14 @@ export namespace airship::demo {
 // the sea is drawn as a surface nothing is seen through, so its floor far
 // from a shore would be triangles nobody sees. Drawn from above only: its
 // triangles are anticlockwise seen from there.
-[[nodiscard]] gfx::ModelSource::Mesh ground_mesh(const terrain::HeightField &ground,
-                                                 float deepest_kept = 8.0F);
+//
+// `every` makes a coarser copy of the same ground, for drawing from far off
+// (gfx::SceneSource::Item::coarser): only every so-many-th point of the grid
+// each way becomes a vertex, and a square of the mesh is that many squares
+// of the grid a side. The last row and column are always used, so the copy
+// reaches the ground's edge whether or not its squares divide evenly.
+// Nothing is made of an `every` of nothing.
+[[nodiscard]] gfx::ModelSource::Mesh
+ground_mesh(const terrain::HeightField &ground, float deepest_kept = 8.0F, std::uint32_t every = 1);
 
 } // namespace airship::demo

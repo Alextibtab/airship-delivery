@@ -65,7 +65,7 @@ Both halves are cut from 1920 by 1080 frames at full size.
 
 - **The shape itself is still 4.7 m points.** The bumps are shading only: a ridge or a coast is no finer than the grid. A finer grid costs four times the triangles for twice the fineness, with every triangle drawn however far off, so it waits for ground cut into tiles that can be left out or drawn coarser (issue #349).
 - **The sea meets the land in a hard line**: no shallows and no foam.
-- **Every island is one mesh at one fineness**, drawn whole however far off it is. With eight islands that is the scene pass's cost: about 2 ms on the RTX 4090.
+- **An island is drawn whole**, at one fineness chosen for all of it by how far off it is ([performance.md](performance.md)).
 - **Nothing reads or writes an island file** (issue #325).
 - **Water inside an island is the sea**: where the outline dips inland there is a pool at sea level.
 - No rivers, no wearing away by water, no cliffs.

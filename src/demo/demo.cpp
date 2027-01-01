@@ -631,12 +631,18 @@ constexpr float island_deepest_kept = -gfx::Sea::lowest_level + 1.0F;
 // south-west of the first island, 160 m up.
 constexpr glm::vec3 airship_hangs{-700.0F, 160.0F, -800.0F};
 
-// An island of the world scene: where it stands, its heights, and those
-// heights as a mesh.
+// How many times as far apart the points of an island's coarser copies are
+// as the island's own: each copy has a quarter of the triangles of the one
+// before.
+constexpr std::array<std::uint32_t, 3> island_coarser{2, 4, 8};
+
+// An island of the world scene: where it stands, its heights, those heights
+// as a mesh, and the same as coarser meshes for drawing it from far off.
 struct WorldIsland {
   terrain::PlacedIsland placed;
   terrain::HeightField heights;
   gfx::ModelSource::Mesh mesh;
+  std::array<gfx::ModelSource::Mesh, island_coarser.size()> coarser;
 };
 
 // The world scene's islands: the one the scene has always had, 1.9 km north
@@ -656,10 +662,17 @@ const std::vector<WorldIsland> &world_islands() {
     being_made.reserve(places.size());
     for (const terrain::PlacedIsland &placed : places) {
       being_made.push_back(std::async(std::launch::async, [placed] {
-        WorldIsland island{
-            .placed = placed, .heights = terrain::make_island(placed.settings), .mesh = {}};
+        WorldIsland island{.placed = placed,
+                           .heights = terrain::make_island(placed.settings),
+                           .mesh = {},
+                           .coarser = {}};
         island.mesh = ground_mesh(island.heights, island_deepest_kept);
         island.mesh.double_sided = false;
+        for (std::size_t copy = 0; copy < island_coarser.size(); ++copy) {
+          island.coarser[copy] =
+              ground_mesh(island.heights, island_deepest_kept, island_coarser[copy]);
+          island.coarser[copy].double_sided = false;
+        }
         return island;
       }));
     }
@@ -706,10 +719,19 @@ Setup all_together(const Resources &resources) {
     ground.meshes.push_back(island.mesh);
     ground.parts.push_back({.mesh = 0});
     const glm::vec3 stands{island.placed.at.x, 0.0F, island.placed.at.y};
-    setup.content.items.push_back(
-        {.model = std::move(ground),
-         .placement = glm::rotate(glm::translate(glm::mat4{1.0F}, stands), island.placed.turned,
-                                  glm::vec3{0.0F, 1.0F, 0.0F})});
+    gfx::SceneSource::Item &item = setup.content.items.emplace_back();
+    item.model = std::move(ground);
+    item.placement = glm::rotate(glm::translate(glm::mat4{1.0F}, stands), island.placed.turned,
+                                 glm::vec3{0.0F, 1.0F, 0.0F});
+    // From far off it is drawn from fewer points (gfx::Scene::choose).
+    for (std::size_t copy = 0; copy < island_coarser.size(); ++copy) {
+      gfx::ModelSource far;
+      far.meshes.push_back(island.coarser[copy]);
+      far.parts.push_back({.mesh = 0});
+      item.coarser.push_back(
+          {.model = std::move(far),
+           .grain = island.heights.spacing * static_cast<float>(island_coarser[copy])});
+    }
   }
   // The airship with its nose towards the island's middle. A model's nose is
   // to the north; turning it about the vertical by a positive angle turns it
