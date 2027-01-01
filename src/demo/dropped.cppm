@@ -18,6 +18,26 @@ struct Crates {
   sim::Box crate{};
 };
 
+// A crate going into the sea: where, when by the scene's clock, and how big
+// a splash it makes (gfx::SeaSplash::size).
+struct Splash {
+  glm::vec2 at{0.0F};
+  double seconds = 0.0;
+  float size = 1.0F;
+};
+
+// How many splashes are remembered: the newest.
+inline constexpr std::size_t splashes_kept = 8;
+
+// A crate going in slower than this, in metres a second, makes no splash: a
+// crate bobbing on the waves leaves the water and comes back all the time.
+inline constexpr float gentlest_splash = 3.0F;
+
+// How big a splash a crate makes going in at `speed` metres a second: its
+// own width when it only just splashes, up to two and a half widths from 40
+// metres a second.
+[[nodiscard]] float splash_size(const sim::Box &crate, float speed);
+
 // Where a crate that has not been let go is put: far under the sea.
 [[nodiscard]] glm::mat4 crate_parked();
 
@@ -51,6 +71,9 @@ public:
   // Where it is drawn: between its last two steps, as a scene's boxes are,
   // or parked.
   [[nodiscard]] glm::mat4 placement(std::size_t which) const;
+  // Where crates have gone into the sea, the oldest first: at most
+  // splashes_kept of them.
+  [[nodiscard]] std::span<const Splash> splashes() const { return m_splashes; }
 
 private:
   struct One {
@@ -60,6 +83,7 @@ private:
     sim::Box now{};
   };
   std::vector<One> m_crates;
+  std::vector<Splash> m_splashes;
   sim::Box m_crate{};
   // The crate to let go next.
   std::size_t m_next = 0;

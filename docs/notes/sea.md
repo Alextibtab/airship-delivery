@@ -61,6 +61,18 @@ A scene tells the sea what ground it has (`SceneSource::sea_bed`): each island's
 
 Waves are not slowed or turned by the shallows: they still go through an island at full height. Nothing is wet above the water's edge, and a coarse copy of a far island has a slightly different shoreline from the picture, so far shores can show a sliver of sand-coloured sea.
 
+## Splashes (`gfx::SeaSplash`)
+
+Where something has just fallen in. A frame is told of up to eight (`View::sea_splashes`): the place, how old, how big. The shader draws each from its age alone, so nothing is kept between frames:
+
+- **Froth**: a ragged disc that spreads for 0.7 s, breaks into patches and is gone by 3.5 s.
+- **A ring of foam** going outwards at 2.4 m a second, broken by noise, gone by 4 s.
+- **Ripples** behind the ring: a few crests, each lower than the one in front, tilting the surface only. Gone by 6 s.
+
+The crates dropped from the airship make them (`demo::Dropped`): one when a crate goes from out of the water to in it at more than 3 m a second, sized by its width and speed.
+
+Nothing is thrown up into the air: that needs particles, which the engine does not have.
+
 ## Cost
 
 At 2560 by 1440 on an RTX 4090, about 0.5 ms with sixteen trains moving the surface; 0.13 ms with ripples alone. Each pixel is lit once. The shore adds about 0.1 ms at 1920 by 1080 with eight islands: one read of the ground's picture for each island a pixel is over. The fan is 122,688 triangles, and each of its 61,632 corners adds up every train once.
@@ -69,7 +81,7 @@ At 2560 by 1440 on an RTX 4090, about 0.5 ms with sixteen trains moving the surf
 
 In the order planned (issue #347):
 
-1. A splash where something lands.
+1. Spray thrown up by a splash (needs particles).
 2. Waves that slow, steepen and calm at a shore.
 3. Seeing into the water near the surface.
 4. Finer waves on top, as detail only.

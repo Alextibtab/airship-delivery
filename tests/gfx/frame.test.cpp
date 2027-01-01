@@ -24,11 +24,12 @@ TEST_CASE("The frame constants are laid out as the shader declares them", "[gfx]
   // shade, and three for how the air dims what is seen through it. Then the
   // sea's waves: one group of four, and two for each train. Then one group
   // for whether shadows are found by rays, and one for how far the wind has
-  // carried the clouds' shade. Last the ground under the sea: one group,
-  // and three for each patch.
+  // carried the clouds' shade. Then the ground under the sea: one group,
+  // and three for each patch. Last one group for each splash.
   STATIC_CHECK(sizeof(FrameConstants) ==
                (16 + 15 * 4 + 4 * 16 + 5 * 4 + 16 + 4 + 8 + most_point_lights * 8 + 4 + 16 + 8 +
-                12 + 4 + most_sea_waves * 8 + 4 + 4 + 4 + most_sea_bed_patches * 12) *
+                12 + 4 + most_sea_waves * 8 + 4 + 4 + 4 + most_sea_bed_patches * 12 +
+                most_sea_splashes * 4) *
                    sizeof(float));
   STATIC_CHECK(offsetof(FrameConstants, air_takes) ==
                (216 + most_point_lights * 8) * sizeof(float));
@@ -1115,4 +1116,29 @@ TEST_CASE("The clouds' shade is drawn whole when what is there is no longer righ
     sun.towards = {-1.0F, 0.5F, 0.0F};
     CHECK(watch.next(sun, eye) == 0);
   }
+}
+
+TEST_CASE("A frame is told of the splashes on the sea, and only of those to draw", "[gfx][frame]") {
+  STATIC_CHECK(most_sea_splashes == 8);
+  const float never = std::numeric_limits<float>::quiet_NaN();
+  const std::array splashes{
+      SeaSplash{.at = {10.0F, -20.0F}, .age = 0.5F, .size = 3.0F},
+      // Over, still to come, of no size, and nowhere: none of these.
+      SeaSplash{.age = sea_splash_lasts},
+      SeaSplash{.age = -0.1F},
+      SeaSplash{.size = 0.0F},
+      SeaSplash{.at = {never, 0.0F}},
+      SeaSplash{.at = {1.0F, 2.0F}, .age = 4.0F, .size = 1.5F},
+  };
+  const FrameConstants sent = FrameConstants::from({.sea_splashes = splashes}, Sun{});
+  CHECK(sent.sea_waves_around.w == 2.0F);
+  CHECK(sent.sea_splashes[0] == glm::vec4{10.0F, -20.0F, 0.5F, 3.0F});
+  CHECK(sent.sea_splashes[1] == glm::vec4{1.0F, 2.0F, 4.0F, 1.5F});
+  CHECK(sent.sea_splashes[2] == glm::vec4{0.0F});
+
+  // No more than there are places for.
+  const std::vector<SeaSplash> many(20, SeaSplash{.age = 1.0F});
+  CHECK(FrameConstants::from({.sea_splashes = many}, Sun{}).sea_waves_around.w == 8.0F);
+  // And none, when a view has none.
+  CHECK(FrameConstants::from({}, Sun{}).sea_waves_around.w == 0.0F);
 }

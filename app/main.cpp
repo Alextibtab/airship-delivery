@@ -53,6 +53,9 @@ struct Options {
   // the first after one: for a picture of one falling with nobody there to
   // press G.
   bool drop_crates = false;
+  // Start with the camera that follows the airship high over it, looking
+  // down past it at the sea: for a picture of what falls from it.
+  bool look_down = false;
   // Start as a note of a view says (demo::Note): its scene, with the camera
   // and every setting as they were when it was saved.
   std::optional<std::filesystem::path> note;
@@ -139,7 +142,7 @@ constexpr double frame_budget_milliseconds = 1000.0 / 60.0;
 constexpr std::string_view usage =
     "usage: airship-delivery [--headless] [--frames <count>] [--scene <name>]"
     " [--next-scene-every <frames>] [--resize-every <frames>] [--no-smooth-edges] [--camera-drifts]"
-    " [--fly-airship] [--drop-crates]"
+    " [--fly-airship] [--drop-crates] [--look-down]"
     " [--fail-frame <frame>] [--note <file>] [--still] [--save-frames <folder>]"
     " [--list-scenes]";
 
@@ -170,6 +173,8 @@ std::expected<Options, std::string> parse_options(std::span<const char *const> a
       options.fly_airship = true;
     } else if (argument == "--drop-crates") {
       options.drop_crates = true;
+    } else if (argument == "--look-down") {
+      options.look_down = true;
     } else if (argument == "--still") {
       options.still = true;
     } else if (argument == "--note") {
@@ -467,6 +472,9 @@ int run(const Options &options) {
     throttle = 0.0F;
     flying_airship = false;
     chase = scene::ChaseCamera{};
+    if (options.look_down) {
+      chase.above = 1.2F;
+    }
     if (options.fly_airship && flown) {
       throttle = 1.0F;
       flying_airship = true;
@@ -1069,6 +1077,9 @@ int run(const Options &options) {
     // The sea's waves as they stand at this frame's moment, worked out for
     // the place under the camera (gfx::SeaWave::angle says why).
     const glm::vec2 waves_around{camera.position.x, camera.position.z};
+    // Where crates have just gone into the sea, for the sea to draw.
+    const std::vector<gfx::SeaSplash> sea_splashes =
+        demo::splashes_drawn(dropped.splashes(), scene_clock);
     std::vector<gfx::SeaWave> sea_waves;
     if (waves && sun.sea) {
       sea_waves = demo::waves_drawn(trains, waves_around, scene_clock);
@@ -1092,7 +1103,8 @@ int run(const Options &options) {
                .colour_stretches = shadow_views.colour_stretches,
                .lights = lights,
                .sea_waves = sea_waves,
-               .sea_waves_around = waves_around},
+               .sea_waves_around = waves_around,
+               .sea_splashes = sea_splashes},
               sun, display, *scene, drawer);
     } catch (const std::exception &error) {
       if (!thrown_on_purpose) {

@@ -97,7 +97,8 @@ struct FrameConstants {
     float4 ozone_takes;
     // The sea's waves (gfx::View::sea_waves; docs/notes/waves.md). In x and
     // y, the place on the sea, east and south in metres, that the trains'
-    // angles are worked out for; in z, how many trains there are.
+    // angles are worked out for; in z, how many trains there are; and in w,
+    // how many splashes (sea_splashes).
     float4 sea_waves_around;
     // Two groups of four for each train, and as many places as
     // gfx::most_sea_waves. The first: the way it travels, one unit long,
@@ -120,6 +121,10 @@ struct FrameConstants {
     // Three groups of four for each patch (gfx::SeaBedPatch): how far across
     // it a place is, how far down it, and where in the picture it is kept.
     float4 sea_bed_patches[48];
+    // Where something has just fallen into the sea (gfx::SeaSplash), and as
+    // many places as gfx::most_sea_splashes: in x and y the place, east and
+    // south in metres; in z how long ago it was, in seconds; in w its size.
+    float4 sea_splashes[8];
 };
 [[vk::binding(0, 0)]] ConstantBuffer<FrameConstants> frame;
 // The picture of the surroundings, read by direction (a cube map). Its mip

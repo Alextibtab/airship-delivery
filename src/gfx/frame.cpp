@@ -314,6 +314,11 @@ std::optional<glm::vec4> shape_sent(const SeaWave &wave) {
 
 } // namespace
 
+bool is_a_splash(const SeaSplash &splash) {
+  return std::isfinite(splash.at.x) && std::isfinite(splash.at.y) && std::isfinite(splash.size) &&
+         splash.size > 0.0F && splash.age >= 0.0F && splash.age < sea_splash_lasts;
+}
+
 bool is_a_wave(const SeaWave &wave) {
   return shape_sent(wave).has_value();
 }
@@ -360,6 +365,16 @@ FrameConstants FrameConstants::from(const View &view, const Sun &sun, const SkyN
     sea_waves.at(2 * trains + 1) = glm::vec4{wave.angle, 0.0F, 0.0F, 0.0F};
     ++trains;
   }
+  std::array<glm::vec4, most_sea_splashes> sea_splashes{};
+  std::size_t splashes = 0;
+  for (const SeaSplash &splash : view.sea_splashes) {
+    if (splashes == most_sea_splashes) {
+      break;
+    }
+    if (is_a_splash(splash)) {
+      sea_splashes.at(splashes++) = glm::vec4{splash.at, splash.age, splash.size};
+    }
+  }
   return {
       .view_projection = view.view_projection,
       .towards_sun = glm::vec4{*towards, 0.0F},
@@ -386,9 +401,11 @@ FrameConstants FrameConstants::from(const View &view, const Sun &sun, const SkyN
                             : glm::vec4{0.0F, 1.0F, 1.0F, 6360.0F},
       .ozone_takes =
           sun.air ? glm::vec4{sun.air->ozone_absorption, sun.air->ozone_centre} : glm::vec4{0.0F},
-      .sea_waves_around = glm::vec4{view.sea_waves_around, static_cast<float>(trains), 0.0F},
+      .sea_waves_around = glm::vec4{view.sea_waves_around, static_cast<float>(trains),
+                                    static_cast<float>(splashes)},
       .sea_waves = sea_waves,
       .cloud_drift = shade.drift,
+      .sea_splashes = sea_splashes,
   };
 }
 
