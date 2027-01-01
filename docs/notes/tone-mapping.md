@@ -1,54 +1,28 @@
 # Light in its real range, and tone mapping
 
-Two ideas that come as a pair. The scene is lit and drawn with light as bright as it really is, and only at the last step is the result squeezed into what a screen can show.
+The scene is lit and drawn with light as bright as it really is, and only at the last step is the result squeezed into what a screen can show.
 
-## Why keep light in its real range
+## Why
 
-A screen shows colours from 0 (black) to 1 (its brightest white). Light does not stop at 1. Outdoors, a white wall in the sun is many times brighter than the same wall in shade, and the sun's glint on metal or water is brighter again by orders of magnitude.
-
-If the renderer's own image stopped at 1, everything brighter would be cut off the moment it was drawn. The wall in the sun and the glint would both be "1", the detail in bright areas would be gone, and nothing later could get it back. Dimming the picture afterwards would only make that flat white a flat grey.
-
-So the scene is drawn to an image that can hold the real numbers: `scene_colour_format` in `src/gfx/device.cppm`, a 16-bit float each for red, green and blue. This is what **HDR** (high dynamic range) means in a renderer. It is about the working image, and has nothing to do with whether the monitor is an "HDR monitor".
+A screen shows colours from 0 to 1, and light does not stop at 1. If the renderer's own image stopped there, a white wall in the sun and the sun's glint on water would both be "1", and nothing later could tell them apart. So the scene is drawn to an image that holds the real numbers: `scene_colour_format` in `src/gfx/device.cppm`, a 16-bit float each for red, green and blue. That is what **HDR** means in a renderer. It has nothing to do with whether the monitor is an "HDR monitor".
 
 ## Exposure
 
-A camera in a bright place lets in less light, and in a dark place more. **Exposure** is that choice: a number the scene's light is multiplied by before anything else.
-
-It is given in **stops**, a photographer's unit. One stop up doubles the light, one stop down halves it, so three stops up is eight times. `Display::exposure_stops` is 0 by default, which changes nothing.
-
-For now the exposure is set by hand. Choosing it automatically from how bright the picture is, as an eye or a phone camera does, is a later step.
+A number the scene's light is multiplied by first, in **stops**: one stop up doubles the light (`Display::exposure_stops`, 0 by default). A scene sets it, or the day's cycle does ([night.md](night.md)). Nothing measures the picture to choose it.
 
 ## Tone mapping
 
-After exposure, some of the picture is still brighter than 1, and the screen cannot show that. A **tone-mapping curve** takes light of any brightness and returns a colour from 0 to 1. Every curve is a compromise between three things: keeping contrast in the middle of the range, keeping detail in the bright parts, and keeping colours what they were.
-
-`gfx::ToneMap` offers four, all in `shaders/display.slang`:
+A **tone-mapping curve** takes light of any brightness and returns a colour from 0 to 1. `gfx::ToneMap` offers four, all in `shaders/display.slang`:
 
 | Curve | What it does | What it costs |
 | --- | --- | --- |
-| `Clamp` | Nothing. Whatever is brighter than 1 is cut off at 1. | Bright areas burn out to flat white or to a flat, wrong colour: a bright orange becomes yellow, because its red is cut off before its green. |
-| `Reinhard` | `x / (1 + x)` on each of red, green and blue. Never reaches 1, so nothing is ever cut off. | Light of 1 comes out at one half. The whole picture is dimmer and flatter, and colours wash out. |
-| `Aces` | [Krzysztof Narkowicz's fit](https://knarkowicz.wordpress.com/2016/01/06/aces-filmic-tone-mapping-curve/) to the film industry's ACES curve. More contrast in the middle, a gentle roll-off at the top, and very bright colours drift towards white, as on film. | It has a look of its own. Dark tones come out darker and strong colours shift a little, so a colour chosen by an artist does not arrive exactly as chosen. |
-| `Neutral` | The Khronos group's ["PBR Neutral"](https://github.com/KhronosGroup/ToneMapping/tree/main/PBR_Neutral) curve. Anything dimmer than about 0.8 is left very nearly as it was; only what is brighter is compressed and faded towards white. | Less drama than a filmic curve, on purpose. It was made for showing products in their true colours. |
+| `Clamp` | Cuts off at 1. The default. | Bright areas burn out to flat white or to a wrong colour: a bright orange becomes yellow, because its red is cut off before its green. |
+| `Reinhard` | `x / (1 + x)` on each of red, green and blue. | Light of 1 comes out at one half. The picture is dimmer and flatter. |
+| `Aces` | [Krzysztof Narkowicz's fit](https://knarkowicz.wordpress.com/2016/01/06/aces-filmic-tone-mapping-curve/) to the film industry's curve: more contrast, and very bright colours drift towards white. | A look of its own. A colour does not arrive exactly as chosen. |
+| `Neutral` | Khronos' ["PBR Neutral"](https://github.com/KhronosGroup/ToneMapping/tree/main/PBR_Neutral). Anything dimmer than about 0.8 is left very nearly as it was. | Less drama, on purpose. |
 
-`Clamp` is the default, so until a scene asks for a curve the picture is exactly what it was before any of this existed.
+![One bright scene through each of the four curves](../images/tone-mapping-curves.png)
 
-The same scene, lit about eight times brighter than a screen's white, through each of them:
+`day-and-night` and `all-together` use `Neutral`. Which curve the game should use is a question of its look, which is not decided.
 
-![The bright-light scene with each of the four curves](../images/tone-mapping-curves.png)
-
-With no curve the airship's envelope is a flat white shape and the middle of the coloured square has burnt out. Reinhard keeps everything and dims it all. The filmic curve keeps the shading and pulls bright colours towards white. The neutral curve keeps the envelope's cream.
-
-To try them, use "Display" in the debug panel: a slider for the exposure and a list of the curves.
-
-Which curve the game should use is a question of how the game should look, which has not been decided. A stylised game with hand-picked colours tends to want `Neutral` or something like it; one after a photographic look tends to want a filmic curve.
-
-## Where it happens
-
-In the second pass, the one that brings the scene's picture to the window (see "Passes" in `docs/notes/vulkan.md`). The scene's light is read, multiplied by the exposure, put through the curve, and written to the window's image. The GPU then encodes it as sRGB for the display, as it always has.
-
-The background colour a frame is cleared to is part of the scene's picture, so it goes through the same steps as everything else.
-
-## How it is tested
-
-`tests/gfx/screen.test.cpp` draws a small picture through the real shader on the GPU, three stops up, with each curve in turn, reads the result back, and compares every pixel with the curve's formula worked out again on the CPU.
+It happens in the second pass, the one that brings the scene's picture to the window ([vulkan.md](vulkan.md), "Passes"): read, multiply by the exposure, apply the curve, write. The GPU then encodes the result as sRGB.

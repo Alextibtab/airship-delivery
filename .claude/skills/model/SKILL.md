@@ -61,7 +61,7 @@ The tool runs the game out of sight (the `run` skill, step 3) and takes several 
 
 1. Write it into `assets/models/` by running the script without the path.
 2. Run the script twice and compare the two files with `cmp`. They must be identical, so that `git status` shows whether the committed file is up to date. What breaks this: a Python `set` of Blender's faces or edges (use `dict.fromkeys`), Blender's ready-made cube and ball, and its bevel and inset tools, which leave faces in an order that changes from run to run. The cure for the last is to sort each part's points and faces by position just before it is turned into an object.
-3. Check the file has nothing the game's loader refuses (`docs/notes/assets.md`, "What is not read yet"), and that a test under `tests/assets/` loads it and passes. A new model needs a new test: add it to a test file that is already there, or list a new test file in `tests/CMakeLists.txt`, where no file is found without being named.
+3. Check the file has nothing the game's loader refuses (`docs/notes/assets.md`, "Models"), and that a test under `tests/assets/` loads it and passes. A new model needs a new test: add it to a test file that is already there, or list a new test file in `tests/CMakeLists.txt`, where no file is found without being named.
 4. List the file in `assets/CREDITS.md`, in `assets/CMakeLists.txt` (a file not listed there is not copied beside the game or packaged) and in the asset list of `tools/check-package.sh`.
 5. Put a sheet in the pull request, under `docs/images/`.
 
