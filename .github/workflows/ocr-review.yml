@@ -160,7 +160,7 @@ jobs:
       # .opencodereview/rule.json.
       - name: Review
         if: steps.ask.outputs.present == 'true'
-        uses: alibaba/open-code-review@a4057fb8d401866eeb54b7317802fcff27d78b5c # v1.15.1
+        uses: alibaba/open-code-review@fcc59d0f86d7ea7249d9678eb3efa71327c42576 # v1.15.5
         with:
           ocr_version: "1.15.1"
           llm_url: https://opencode.ai/inference/go/openai/v1
